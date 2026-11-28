@@ -29,6 +29,17 @@ else
   printf '%s\n' "$banned"
 fi
 
+# The orchestrator is removed: no file but the decision records in docs/adr/ and the breaking
+# changes in docs/settings.md names its command, the state command or the ready limit setting.
+lead=mentat-lead verb=orchestrate cmd=mentat sub=state limit=READY_LIMIT
+gone=$(git grep -n -I -F --untracked -e "$lead:$verb" -e "$cmd $sub" -e "MENTAT_$limit" -- . ':!docs/adr/' ':!docs/settings.md')
+if [ -z "$gone" ]; then
+  pass "no file but docs/adr/ and docs/settings.md names the removed orchestrator command, state command or ready limit"
+else
+  fail "files name the removed orchestrator command, state command or ready limit:"
+  printf '%s\n' "$gone"
+fi
+
 # skill_path <owner> <file>: the path of <file> in the folder of the skill <owner> (mentat:<skill> or mentat-<module>:<skill>).
 skill_path() {
   case $1 in

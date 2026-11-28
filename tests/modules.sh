@@ -5,7 +5,8 @@
 # marketplace entry, the marketplace lists the core plugin and the four modules, the
 # modules' descriptions stay short, this repository's committed settings turn on
 # the modules it uses, and bin/mentat hands the reviewers module's commands to its
-# entries. Prints PASS/FAIL per case; exits 1 on any FAIL.
+# entries and reads the removed orchestrator state command as a usage error. Prints PASS/FAIL
+# per case; exits 1 on any FAIL.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -113,6 +114,19 @@ done
 for e in mentat-review-outside mentat-reviewer-list mentat-second-opinion; do
   out=$(env -u MENTAT_ROOT "plugins/mentat-reviewers/bin/$e" 7 2>&1); rc=$?
   check "$e without MENTAT_ROOT exits 64 and says it needs it" '[ "$rc" = 64 ] && grep -q "^$e: needs MENTAT_ROOT" <<<"$out"'
+done
+
+# The removed orchestrator state command is a usage error: bin/mentat prints its own usage line,
+# which does not name it, and exits 64. The command word is held in a variable, so this file
+# holds no removed name (tests/references.sh). Only reading forms run, so no store is written.
+sub=state
+# shellcheck disable=SC2034 # the checks' strings read it
+usage=$(PATH="$sys" bin/mentat 2>&1)
+check "bin/mentat's usage line does not name the removed $sub command" '[[ $usage == "mentat: usage: mentat review "* ]] && [[ $usage != *"mentat $sub"* ]]'
+for args in "" show; do
+  # shellcheck disable=SC2086 # the words are the arguments
+  out=$(PATH="$sys" bin/mentat "$sub" $args 2>&1); rc=$?
+  check "bin/mentat $sub${args:+ $args} exits 64 with bin/mentat's usage line" '[ "$rc" = 64 ] && [ "$out" = "$usage" ]'
 done
 
 [ "$failures" -eq 0 ]

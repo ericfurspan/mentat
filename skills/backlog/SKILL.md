@@ -25,7 +25,7 @@ Reach an external backlog with the tracker's tools by the name AGENTS.md gives. 
 
 - Inbox: undecided, not triaged, Claude Code's suggestions included; not an item yet (no type, no item shape, not in the order of agreed work). Triage (`/mentat-linear:triage`) settles it, or, with that module off, the maintainer in chat; the outcome (accept, close, merge, later) is written as the adapter says. Accepting keeps the entry as the item.
 - Backlog: accepted, not committed; also a parked item (an agreed one keeps its spec and any wait and leaves the order of agreed work) and an item holding only a decision for the maintainer.
-- Todo: committed, agreed with a spec. Only the maintainer's yes in `mentat:plan`, or `mentat-lead:orchestrate`'s default agreement, commits an item and moves it from Backlog to Todo.
+- Todo: committed, agreed with a spec. Only the maintainer's yes in `mentat:plan` commits an item and moves it from Backlog to Todo.
 - In Progress: a branch or pull request exists.
 - Done: ended, as done, canceled or duplicate.
 
@@ -39,7 +39,7 @@ A wait on a manual check or manual step goes at the top of its item, else right 
 
 Each step is written as `records.md` "Wait steps" says. A manual check's step: when the session can read the check's output and the spec gives a pass condition that needs no taste, the maintainer only runs it and the session judges the output against that condition; otherwise the step says where the output appears, how long it takes and what passing looks like. A visual or subjective check stays the maintainer's to judge.
 
-The steps go in full in the last message of the turn that first leaves the wait, saying the work waits on the maintainer, and likewise in a started session's message to its starting session and an implementation run's final message; later turns repeat them only when asked. GitHub records: `github.md`.
+The steps go in full in the last message of the turn that first leaves the wait, saying the work waits on the maintainer, and likewise in an implementation run's final message; later turns repeat them only when asked. GitHub records: `github.md`.
 
 ## Blocked-by links
 
@@ -57,11 +57,11 @@ Where the adapter says; every skill that reads, writes or fingerprints a spec ta
 
 ## Agreement
 
-When the maintainer agrees, with either Agree answer to `mentat:plan`'s agreement question, or `mentat-lead:orchestrate` agrees an item by default, do all of this before its branch is cut. A chat request has no item yet: first create one in Claude Code's words.
+When the maintainer agrees, with either Agree answer to `mentat:plan`'s agreement question, do all of this before its branch is cut. A chat request has no item yet: first create one in Claude Code's words.
 
 - Write the spec: one sentence of intent; numbered requirements, each checkable in one or two lines and each may name the entry point it is tested through; and "Out of scope:", scaled to the change. The pull request's requirement table cites each by number; one the maintainer checks says so, and "after the merge" when it takes effect only once merged. Reviewers read it in public, so it is public-safe (`records.md`) and names neither the workspace nor the item; a requirement that cannot be public goes to the maintainer.
 - On an item created here, write the plan check and second opinion records kept for it.
-- Record the fingerprint: read the spec back from the tracker, which may re-serialize Markdown, save that body to a temporary file and run `mentat fingerprint <file>`, never on the text written. Record it with the answer (`build: now` or `build: later`), citing the agreement, in the agent records; an item agreed by default records `build: now` and the default-agreement line that record gives, never as the maintainer's answer. Record it again whenever an agreed change of scope rewrites the spec.
+- Record the fingerprint: read the spec back from the tracker, which may re-serialize Markdown, save that body to a temporary file and run `mentat fingerprint <file>`, never on the text written. Record it with the answer (`build: now` or `build: later`), citing the agreement, in the agent records. Record it again whenever an agreed change of scope rewrites the spec.
 - Scope triage merged into a Todo item joins the spec only once agreed through `mentat:plan`; if the item ends without that, it goes to the Inbox as one entry naming the item.
 - Move the item to Todo on agreement, to In Progress when the branch exists, and to Done when the pull request merges or, with manual checks after the merge, once each result is reported. Link the pull request from the item.
 
@@ -85,10 +85,6 @@ An open comment that bears on a decision the session asks is named in that quest
 ## Replies in chat
 
 After the plan check and after each `mentat second-opinion` round, show the replies in chat as `records.md` "Reply block" says; with an external backlog, also record the settlement and attach the replies as its "Plan check and second opinions" says.
-
-## Forwarded writes
-
-A backlog write a started implementation session sends back is made by its starting session, as `mentat-lead:orchestrate` says.
 
 ## Tracker: Linear
 

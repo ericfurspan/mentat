@@ -20,9 +20,7 @@ Left alone, AI agents drift from requests, review their own work and merge mista
 
 ## Main ideas
 
-- Orchestrator (`mentat-lead`): the one session you talk to (`/mentat-lead:orchestrate`), handing agreed items to implementation sessions where its host can start and message them.
 - Implementation session: one pull request per agreed item.
-- Handover (`mentat-lead`): an item with its spec's fingerprint, taken only if unchanged.
 - Grill (`mentat-lead`): an interview on your open decisions.
 - Plan check: a fresh agent checks most plans before agreement.
 - [Fast track](skills/review/SKILL.md#fast-track): if you agree, only a diff that clearly cannot alter code behavior or agents' instructions skips review.

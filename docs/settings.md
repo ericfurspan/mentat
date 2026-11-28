@@ -14,7 +14,6 @@ The review model settings, `MENTAT_REVIEW_MODEL` and `MENTAT_FIRST_REVIEW_MODEL`
 | `MENTAT_CODEX_MODEL` | The model Codex runs, in reviews (`mentat review --outside`) and second opinions: a model on [Codex's model list](https://learn.chatgpt.com/docs/models). Not checked and with no fallback: a failed Codex run names the model asked for, and a review record whose Codex ran another model adds `(asked for <model>)`. | Off: Codex runs its own default model. | Off. |
 | `MENTAT_PLAN_CHECK_MODEL` | The model of the plan check: a short Claude Code model name, such as `opus`. | The plan checker definition's own model. | The default. |
 | `MENTAT_BUILDER_MODEL` | The model of every builder run: a build, a CI fix and a review fix. A short Claude Code model name, such as `opus`. | The builder definition's own model. | The default. |
-| `MENTAT_READY_LIMIT` | The open pull requests with a "Ready to merge" line at which `/mentat-lead:orchestrate` hands over no more items; a whole number of 1 or more. | `3` | The default. |
 
 `mentat second-opinion` runs every listed, available reviewer on an idea.
 
@@ -41,5 +40,6 @@ Moving a backlog to Linear: [steps](../plugins/mentat-linear/skills/linear/SKILL
 
 ## Breaking changes
 
-- orchestrate-notes.md is not read (move live entries into `mentat state`); retro is removed.
+- `/mentat-lead:orchestrate`, `mentat state` and `MENTAT_READY_LIMIT` are removed: each session is one you started and talk to directly. Let running orchestrated work (an orchestrator, a build session it started, or a session that owns an open pull request's review or after-merge steps) finish before updating. A leftover state store (`mentat/state.json` in the git common directory) and orchestrate-notes.md are not read: move their live entries into the tracker, then delete them.
+- retro is removed.
 - `mentat-reviewers` needs a list: `"env": {"MENTAT_REVIEWERS": "codex"}`, read only from the default branch's `.claude/settings.json`, which must also turn the module on: `"enabledPlugins": {"mentat-reviewers@mentat": true}`, as a `--scope project` install writes; a user-scope install does not count.
