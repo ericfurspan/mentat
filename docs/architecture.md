@@ -24,7 +24,7 @@ Code enforces these, among others:
 - The git hooks, where set up, refuse a staged or pushed likely secret and a push updating a non-local remote's default branch.
 - The `mentat-public-text` hook denies a listed `gh` or GitHub MCP write holding a private word or home path.
 - `mentat review` runs Claude headless in a temporary worktree of the head with read tools only, refuses a round past `MENTAT_REVIEW_ROUNDS`, and before posting waits for any CI on the head and runs a publish check.
-- `mentat fingerprint`, `mentat worktree` and `mentat state` compute spec fingerprints, make and check branches and check worktrees, and keep the orchestrator's state; `mentat check` reports the setup.
+- `mentat fingerprint` and `mentat worktree` compute spec fingerprints, make and check branches and check worktrees; `mentat check` reports the setup.
 
 Prompts carry the workflow: `rules.md`, skills and agent files tell agents when a plan comes first, what goes to you, how to sort findings and when a pull request is ready. [invariants.md](invariants.md) lists each guardrail and rule, the file holding it and how it is checked.
 
