@@ -5,7 +5,7 @@
 # marketplace entry, the marketplace lists the core plugin and the four modules, the
 # modules' descriptions stay short, this repository's committed settings turn on
 # the modules it uses, and bin/mentat hands the reviewers module's commands to its
-# entries and reads the removed handover-state command as a usage error. Prints PASS/FAIL
+# entries and reads the removed orchestrator state command as a usage error. Prints PASS/FAIL
 # per case; exits 1 on any FAIL.
 set -uo pipefail
 
@@ -116,7 +116,7 @@ for e in mentat-review-outside mentat-reviewer-list mentat-second-opinion; do
   check "$e without MENTAT_ROOT exits 64 and says it needs it" '[ "$rc" = 64 ] && grep -q "^$e: needs MENTAT_ROOT" <<<"$out"'
 done
 
-# The removed handover-state command is a usage error: bin/mentat prints its own usage line,
+# The removed orchestrator state command is a usage error: bin/mentat prints its own usage line,
 # which does not name it, and exits 64. The command word is held in a variable, so this file
 # holds no removed name (tests/references.sh). Only reading forms run, so no store is written.
 sub=state

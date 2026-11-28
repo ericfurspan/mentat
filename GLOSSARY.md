@@ -45,7 +45,7 @@ Heading: the answers `Agree and build now` and `Agree, build later` keep their f
 A session that implements one or more agreed items.
 
 Avoid: build session
-Machine-read name: `mentat:build`, typed as `/mentat:build`, and `plugins/mentat-lead/skills/orchestrate/build-sessions.md`.
+Machine-read name: `mentat:build`, typed as `/mentat:build`.
 
 ## implementer
 
