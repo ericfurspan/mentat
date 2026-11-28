@@ -15,11 +15,6 @@ Mentat is a Claude Code plugin for building software with multiple AI agents.
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/mentat-loop-dark.svg">
   <img src="docs/images/mentat-loop.svg" alt="Mentat's loop: you plan with Claude, a fresh agent checks the plan, you agree, an implementer opens a pull request, reviews and fixes repeat, and you merge.">
 </picture>
-<!-- demo -->
-
-## Why
-
-Left alone, AI agents drift from requests, review their own work and merge mistakes. With Mentat, work follows a spec you plan with Claude, fresh reviewers check it, and only you merge.
 
 ## Main ideas
 
