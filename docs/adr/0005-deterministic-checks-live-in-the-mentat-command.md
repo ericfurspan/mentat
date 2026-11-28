@@ -1,3 +1,5 @@
 # Deterministic git and spec checks live in the mentat command
 
+Status: superseded in part by [0011](0011-each-session-is-one-the-maintainer-started.md), for the orchestrator's state store; the rest stands.
+
 Skills carried checks that always give the same answer for the same repository state, such as a spec's fingerprint, making a build branch, noting and comparing the main checkout, and removing a merged branch's worktree, as English recipes an agent had to follow step by step. These checks now live in the `mentat` command as tested subcommands (`mentat fingerprint` and `mentat worktree`), and skills call them in place of the recipes as each skill is rewritten, because a tested command gives the same result every run while a recipe depends on each agent reading and following it the same way. The orchestrator's handover state, kept as prose in a notes file, moves the same way into one JSON store under the repository's git common directory that `mentat state` reads and writes under a kernel lock, so a skill records or asks for that state with one command.
