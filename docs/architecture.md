@@ -1,6 +1,9 @@
 # Architecture
 
-<!-- loop picture -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/mentat-loop-dark.svg">
+  <img src="images/mentat-loop.svg" alt="Mentat's loop: you plan with Claude, a fresh agent checks the plan, you agree, an implementer opens a pull request, reviews and fixes repeat, and you merge.">
+</picture>
 
 ## Parts
 
