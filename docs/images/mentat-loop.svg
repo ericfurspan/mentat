@@ -4,7 +4,7 @@
   <defs>
     <style>.t{font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;}</style>
     <marker id="ar-g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.8 5 L 1 8.5 z" fill="#94A3B8"/>
+      <path d="M 1 1.5 L 8.8 5 L 1 8.5 z" fill="#7C8BA1"/>
     </marker>
     <marker id="ar-o" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 1 1.5 L 8.8 5 L 1 8.5 z" fill="#D96B27"/>
@@ -26,12 +26,12 @@
   <line x1="450" y1="40" x2="450" y2="328" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4 4"/>
   <line x1="844" y1="40" x2="844" y2="328" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4 4"/>
 
-  <path d="M 109 196 V 232 Q 109 244 121 244 H 203" fill="none" stroke="#94A3B8" stroke-width="1.8" marker-end="url(#ar-g)"/>
-  <line x1="330" y1="206" x2="330" y2="133" stroke="#94A3B8" stroke-width="1.8" marker-end="url(#ar-g)"/>
+  <path d="M 109 196 V 232 Q 109 244 121 244 H 203" fill="none" stroke="#7C8BA1" stroke-width="1.8" marker-end="url(#ar-g)"/>
+  <line x1="330" y1="206" x2="330" y2="133" stroke="#7C8BA1" stroke-width="1.8" marker-end="url(#ar-g)"/>
   <path d="M 432 105 H 532 Q 544 105 544 117 V 203" fill="none" stroke="#D96B27" stroke-width="1.8" marker-end="url(#ar-o)"/>
-  <line x1="620" y1="234" x2="679" y2="234" stroke="#94A3B8" stroke-width="1.8" marker-end="url(#ar-g)"/>
+  <line x1="620" y1="234" x2="679" y2="234" stroke="#7C8BA1" stroke-width="1.8" marker-end="url(#ar-g)"/>
   <text x="651" y="225" text-anchor="middle" class="t" font-size="11.5" font-weight="500" fill="#475569">PR</text>
-  <path d="M 682 262 C 664 296, 638 296, 623 265" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ar-g)"/>
+  <path d="M 682 262 C 664 296, 638 296, 623 265" fill="none" stroke="#7C8BA1" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ar-g)"/>
   <text x="651" y="309" text-anchor="middle" class="t" font-size="11.5" font-weight="500" fill="#475569">fix loop</text>
   <path d="M 830 244 H 917 Q 929 244 929 232 V 133" fill="none" stroke="#D96B27" stroke-width="1.8" marker-end="url(#ar-o)"/>
 
