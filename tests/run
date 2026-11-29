@@ -126,7 +126,7 @@ plugins/mentat-linear/skills/triage/SKILL.md|Ask|asked when its item is planned,
 skills/backlog/SKILL.md|Ending a session|the turn that resolves the handoff ends with exactly one of these as its last line, once per turn
 skills/backlog/SKILL.md|Ending a session|- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open
 skills/backlog/SKILL.md|Ending a session|- "You can close or archive this session." otherwise. A manual check after the merge runs in a new session and does not keep this one open.
-skills/backlog/SKILL.md|Ending a session|No line on a turn ending with a question or a "Hold #N" line, while an implementer, review or test run of the session is still running
+skills/backlog/SKILL.md|Ending a session|No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running
 skills/review/SKILL.md|Final check|one line each, then the last line \`mentat:backlog\` "Ending a session" gives (in a \`mentat:build\` run, its final message's). Stop.
 skills/build/SKILL.md||Its last line is the one \`mentat:backlog\` "Ending a session" gives, one line for the whole message. Then end.
 skills/backlog/SKILL.md|Ending a session|an item it holds and will start itself (not one its \`/mentat:build <ids>\` line sends to a new session), a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending

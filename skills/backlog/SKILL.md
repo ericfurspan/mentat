@@ -48,7 +48,7 @@ In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build` or `m
 - "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), a manual check before the merge to act on when the maintainer reports, an item it holds and will start itself (not one its `/mentat:build <ids>` line sends to a new session), a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>) and say so here."
 - "You can close or archive this session." otherwise. A manual check after the merge runs in a new session and does not keep this one open.
 
-No line on a turn ending with a question or a "Hold #N" line, while an implementer, review or test run of the session is still running, or with no Mentat skill running. Only the maintainer's chat gets it; the `mentat:builder` and `mentat:plan-checker` subagents keep their own reply formats.
+No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running, or with no Mentat skill running. Only the maintainer's chat gets it; the `mentat:builder` and `mentat:plan-checker` subagents keep their own reply formats.
 
 ## Blocked-by links
 
