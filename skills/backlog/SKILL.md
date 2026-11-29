@@ -41,6 +41,15 @@ Each step is written as `records.md` "Wait steps" says. A manual check's step: w
 
 The steps go in full in the last message of the turn that first leaves the wait, saying the work waits on the maintainer, and likewise in an implementation run's final message; later turns repeat them only when asked. GitHub records: `github.md`.
 
+## Ending a session
+
+In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build` or `mentat:review`, the turn that resolves the handoff ends with exactly one of these as its last line, once per turn:
+
+- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), a manual check before the merge to act on when the maintainer reports, an item it holds and will start itself (not one its `/mentat:build <ids>` line sends to a new session), a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>) and say so here."
+- "You can close or archive this session." otherwise. A manual check after the merge runs in a new session and does not keep this one open.
+
+No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running, or with no Mentat skill running. Only the maintainer's chat gets it; the `mentat:builder` and `mentat:plan-checker` subagents keep their own reply formats.
+
 ## Blocked-by links
 
 Agreed work that cannot start until other items are done carries the tracker's blocked-by link to each, as the adapter says; any other wait, such as on a pull request, is named in the `Now:` line. Agreement writes the links with it, then reads them back; one still missing after one retry keeps the item out of Todo and is told to the maintainer. `Now:` writes and triage leave links unchanged.

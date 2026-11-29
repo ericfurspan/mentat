@@ -66,7 +66,10 @@ fi
 # decisions line, and a later plan lists and answers each one and is asked, not as a small request.
 # A build run starts only from the maintainer's own typed command or from Agree and build now, and
 # it resumes its held items when the maintainer says in that session that what they waited
-# on merged and the after-merge steps read it merged.
+# on merged and the after-merge steps read it merged. Triage's order question offers every accepted
+# item, one with a decision sent to planning included, which it leaves out of part 6 once in part 5.
+# A finished triage, planning, build or review session ends with one of two lines, defined in
+# mentat:backlog "Ending a session", which each skill ending points to.
 while IFS='|' read -r f section want; do
   [ -n "$f" ] || continue
   if [ -z "$want" ]; then
@@ -116,6 +119,33 @@ skills/plan/session.md||none already answered except one with new evidence that 
 skills/plan/session.md||with \`Agree and build now\`, in the order step 3 followed,
 rules.md|What goes to the maintainer|After agreement, stop for the maintainer only when:
 plugins/mentat-linear/skills/triage/SKILL.md|Report|answered "Plan them in this order" (recommended) or "Not now"
+plugins/mentat-linear/skills/triage/SKILL.md|Report|or accepted items, whether or not a decision was sent to planning.
+plugins/mentat-linear/skills/triage/SKILL.md|Report|saying for an item with a decision sent to planning that the decision is asked in planning
+plugins/mentat-linear/skills/triage/SKILL.md|Report|leaving out an item already in part 5
+plugins/mentat-linear/skills/triage/SKILL.md|Ask|asked when its item is planned, not in a planning session of the item's own
+skills/backlog/SKILL.md|Ending a session|the turn that resolves the handoff ends with exactly one of these as its last line, once per turn
+skills/backlog/SKILL.md|Ending a session|- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open
+skills/backlog/SKILL.md|Ending a session|- "You can close or archive this session." otherwise. A manual check after the merge runs in a new session and does not keep this one open.
+skills/backlog/SKILL.md|Ending a session|No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running
+skills/review/SKILL.md|Final check|one line each, then the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's). Stop.
+skills/build/SKILL.md||Its last line is the one \`mentat:backlog\` "Ending a session" gives, one line for the whole message. Then end.
+skills/backlog/SKILL.md|Ending a session|an item it holds and will start itself (not one its \`/mentat:build <ids>\` line sends to a new session), a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending
+skills/review/after-ready.md||tell the maintainer the new head was not reviewed, with no new "Ready to merge: #N", ending with the session line, which waits until #N merges or closes.
+skills/review/after-ready.md||The session line is the last line \`mentat:backlog\` "Ending a session" gives.
+skills/review/after-ready.md||as \`../build/SKILL.md\` "Held items" says; that turn says its branch is kept until the maintainer says to drop it and ends with the session line.
+skills/review/after-ready.md||say so in one line (for a closed #N, that it closed without merging and its branch is kept until the maintainer says to drop it), then the session line, and change nothing
+skills/review/after-ready.md||adds and the session line; otherwise report in one line.
+skills/review/after-ready.md||with no session line on the merge report when held items start, the run's final message carrying it; when none start, or with no such run, end with the session line.
+skills/review/ready-gate.md||the chat reply gives the wait's steps in full, as that section says, its last line the one \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's).
+skills/review/ready-gate.md||and tell the maintainer which and why instead, its last line the one \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's); once it reads otherwise
+skills/review/SKILL.md|When the loop ends|Then tell the maintainer, ending with the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's).
+skills/review/stop.md|The question|The turn that carries out a close says its branch is kept until the maintainer says to drop it and ends with the last line \`mentat:backlog\` "Ending a session" gives.
+skills/plan/SKILL.md|Steps|it is not asked again until next planned, and for a chat request that turn ends with the last line \`mentat:backlog\` "Ending a session" gives.
+skills/plan/SKILL.md|Steps|For a chat request, the turn that records an Agree answer ends with the last line \`mentat:backlog\` "Ending a session" gives.
+skills/plan/session.md||Each stop message ends with the last line \`mentat:backlog\` "Ending a session" gives.
+skills/plan/session.md||With none, or after step 6's stop, end the report with the last line \`mentat:backlog\` "Ending a session" gives.
+plugins/mentat-linear/skills/triage/SKILL.md|Report|A report with no closing question, and the reply to "Not now" with parts 6 and 7, end with the last line \`mentat:backlog\` "Ending a session" gives.
+plugins/mentat-linear/skills/triage/SKILL.md|Report|With no closing question, the reply is the report, ending with the last line the end of this section gives.
 skills/plan/SKILL.md||or says yes to the order question of \`mentat-linear:triage\` "Report", read \`session.md\`
 skills/plan/SKILL.md||When Claude Code calls this skill itself to give a view on or suggest a change, other than on that triage yes, it plans one change and starts no planning session; when a rule or skill sends it here only for "Decisions", its "Recommendations" included, it applies that section and runs none of the steps.
 skills/build/SKILL.md||what to merge (each item's "🔔 Ready to merge: #N" line, icon included, with the sentences \`mentat:review\` "Final check" adds after it)
