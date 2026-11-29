@@ -41,12 +41,10 @@ A decision that sets direction past its own item, or needs analysis or discussio
 
 Record each answer before asking the next, as `mentat:backlog`, the tracker's adapter and the maintainer's instructions say, so "The Inbox" does not find the item again, and post the answer reply to the open maintainer comments it answered (`mentat:backlog` "Reading an item"). For an item from a reader that posts outcomes at its source, follow that reader's steps, which may post before the item is removed.
 
-- Accept: Claude Code writes the item shape through `mentat:backlog`, moves it to Backlog, not committed (`mentat:backlog` "Stages"), and reads it back, never through the tracker's own triage actions.
+- Accept: Claude Code writes the item shape through `mentat:backlog`, moves it to Backlog, not committed (`mentat:backlog` "Stages"), and reads it back, never through the tracker's own triage actions. An accepted item with a decision sent to planning gets a next step (`mentat:backlog` "Item shape"): in the session's project, `/mentat:plan <id>`; else one line saying in plain words to plan it in a session where its project, named, is worked, first giving it a project if it has none. The record holds no line to paste; "Report" gives it.
 - Close, with a reason: one update adds the first description line `Closed <date>: <the maintainer's reason in their terms>.` and ends the item as canceled. A retry adds no line the description already opens with.
 - Merge into a named existing item: read that item in full, mark this one its duplicate, and leave on that item one comment line naming the item merged and citing the answer, without the merged text. Scope merged into a Todo item joins its spec only once agreed through `mentat:plan`, which asks for it, after its plan check, when that item is next planned.
 - Later: the item stays in the Inbox with a dated comment note citing the answer, and may take an approved rewording, which changes it to that exact text. When another item ending brings it back, the note says "Back when <id> is done.", naming only an item still open.
-
-An item with a decision sent to planning gets a next step (`mentat:backlog` "Item shape"): in the session's project, `/mentat:plan <id>`; else one line saying in plain words to plan it in a session where its project, named, is worked, first giving it a project if it has none. The record holds no line to paste; "Report" gives it.
 
 ## Report
 
@@ -56,7 +54,7 @@ Report once, after the asking, with only these parts, in this order, one line pe
 2. Each covered project's item "The Inbox" left out for its Later note: its id, the note's date and what it says would bring it back, or that it names nothing, and any failed read of its named item, with why. Such an item is neither a question left nor an item to settle.
 3. A failure, only when something is still broken or was skipped, an item skipped for an incomplete read included, saying what it blocks.
 4. Each reader run unscoped.
-5. Each decision sent to planning, with its item's next step.
+5. Each decision sent to planning on an accepted item, with the next step Accept gave it.
 6. Each item the order question below would offer but for its project, another or none (a ranked Backlog item of another project, or an accepted item), leaving out an item already in part 5: the item, its project, and that it is planned in a session where that project is worked, after it is given one if it has none.
 7. Lines to paste: per project other than the session's, one fenced line to paste as the first message of a session where it is worked, `Plan <ids>` for its items in parts 5 and 6, naming no command and no folder.
 8. Each consequential call Claude Code made without the maintainer.
