@@ -1,7 +1,5 @@
 # Architecture
 
-<!-- loop picture -->
-
 ## Parts
 
 - `rules.md`: core rules, which `hooks/session-start` prints into sessions where Mentat is on.
