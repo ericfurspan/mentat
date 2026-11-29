@@ -1,10 +1,5 @@
 # Architecture
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/mentat-loop-dark.svg">
-  <img src="images/mentat-loop.svg" alt="Mentat's loop: you and Claude plan together, a fresh agent checks most plans and you agree once; an implementer makes the change in its own worktree, review rounds on its pull request send findings to fix back to it until it is ready to merge, and you merge. A strip below names the guardrails: the no-merge hook, opt-in secret and default-branch git hooks, and the public-text module.">
-</picture>
-
 ## Parts
 
 - `rules.md`: core rules, which `hooks/session-start` prints into sessions where Mentat is on.
