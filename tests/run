@@ -127,7 +127,7 @@ skills/backlog/SKILL.md|Ending a session|the turn that resolves the handoff ends
 skills/backlog/SKILL.md|Ending a session|- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open
 skills/backlog/SKILL.md|Ending a session|- "You can close or archive this session." otherwise. A manual check after the merge runs in a new session and does not keep this one open.
 skills/backlog/SKILL.md|Ending a session|No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running
-skills/review/SKILL.md|Final check|one line each, then the last line \`mentat:backlog\` "Ending a session" gives (in a \`mentat:build\` run, its final message's). Stop.
+skills/review/SKILL.md|Final check|one line each, then the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's). Stop.
 skills/build/SKILL.md||Its last line is the one \`mentat:backlog\` "Ending a session" gives, one line for the whole message. Then end.
 skills/backlog/SKILL.md|Ending a session|an item it holds and will start itself (not one its \`/mentat:build <ids>\` line sends to a new session), a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending
 skills/review/after-ready.md||tell the maintainer the new head was not reviewed, with no new "Ready to merge: #N", ending with the session line, which waits until #N merges or closes.
@@ -136,9 +136,9 @@ skills/review/after-ready.md||as \`../build/SKILL.md\` "Held items" says; that t
 skills/review/after-ready.md||say so in one line (for a closed #N, that it closed without merging and its branch is kept until the maintainer says to drop it), then the session line, and change nothing
 skills/review/after-ready.md||adds and the session line; otherwise report in one line.
 skills/review/after-ready.md||with no session line on the merge report when held items start, the run's final message carrying it; when none start, or with no such run, end with the session line.
-skills/review/ready-gate.md||the chat reply gives the wait's steps in full, as that section says, its last line the one \`mentat:backlog\` "Ending a session" gives (in a \`mentat:build\` run, its final message's).
-skills/review/ready-gate.md||and tell the maintainer which and why instead, its last line the one \`mentat:backlog\` "Ending a session" gives (in a \`mentat:build\` run, its final message's); once it reads otherwise
-skills/review/SKILL.md|When the loop ends|Then tell the maintainer, ending with the last line \`mentat:backlog\` "Ending a session" gives (in a \`mentat:build\` run, its final message's).
+skills/review/ready-gate.md||the chat reply gives the wait's steps in full, as that section says, its last line the one \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's).
+skills/review/ready-gate.md||and tell the maintainer which and why instead, its last line the one \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's); once it reads otherwise
+skills/review/SKILL.md|When the loop ends|Then tell the maintainer, ending with the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's).
 skills/review/stop.md|The question|The turn that carries out a close ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/SKILL.md|Steps|it is not asked again until next planned, and for a chat request that turn ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/SKILL.md|Steps|For a chat request, the turn that records \`Agree, build later\` ends with the last line \`mentat:backlog\` "Ending a session" gives
