@@ -68,6 +68,8 @@ fi
 # it resumes its held items when the maintainer says in that session that what they waited
 # on merged and the after-merge steps read it merged. Triage's order question offers every accepted
 # item, one with a decision sent to planning included, which it leaves out of part 6 once in part 5.
+# A finished triage, planning, build or review session ends with one of two lines, defined in
+# mentat:backlog "Ending a session", which each skill ending points to.
 while IFS='|' read -r f section want; do
   [ -n "$f" ] || continue
   if [ -z "$want" ]; then
@@ -121,6 +123,23 @@ plugins/mentat-linear/skills/triage/SKILL.md|Report|or accepted items, whether o
 plugins/mentat-linear/skills/triage/SKILL.md|Report|saying for an item with a decision sent to planning that the decision is asked in planning
 plugins/mentat-linear/skills/triage/SKILL.md|Report|leaving out an item already in part 5
 plugins/mentat-linear/skills/triage/SKILL.md|Ask|asked when its item is planned, not in a planning session of the item's own
+skills/backlog/SKILL.md|Ending a session|the turn that resolves the handoff ends with exactly one of these as its last line, once per turn
+skills/backlog/SKILL.md|Ending a session|- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open
+skills/backlog/SKILL.md|Ending a session|- "You can close or archive this session." otherwise. A manual check after the merge runs in a new session and does not keep this one open.
+skills/backlog/SKILL.md|Ending a session|No line on a turn ending with a question or a "Hold #N" line, while an implementer, review or test run of the session is still running
+skills/review/SKILL.md|Final check|one line each, then the last line \`mentat:backlog\` "Ending a session" gives (in a \`mentat:build\` run, its final message's). Stop.
+skills/build/SKILL.md||Its last line is the one \`mentat:backlog\` "Ending a session" gives, one line for the whole message. Then end.
+skills/review/after-ready.md||The session line is the last line \`mentat:backlog\` "Ending a session" gives.
+skills/review/after-ready.md||as \`../build/SKILL.md\` "Held items" says; that turn ends with the session line.
+skills/review/after-ready.md||say so in one line, then the session line, and change nothing
+skills/review/after-ready.md||adds and the session line; otherwise report in one line.
+skills/review/after-ready.md||with no session line on the merge report when held items start, the run's final message carrying it; when none start, or with no such run, end with the session line.
+skills/review/ready-gate.md||the chat reply gives the wait's steps in full, as that section says, its last line the one \`mentat:backlog\` "Ending a session" gives.
+skills/plan/SKILL.md|Steps|it is not asked again until next planned, and for a chat request that turn ends with the last line \`mentat:backlog\` "Ending a session" gives.
+skills/plan/SKILL.md|Steps|For a chat request, the turn that records \`Agree, build later\` ends with the last line \`mentat:backlog\` "Ending a session" gives
+skills/plan/session.md||Each stop message ends with the last line \`mentat:backlog\` "Ending a session" gives.
+skills/plan/session.md||With none, or after step 6's stop, end the report with the last line \`mentat:backlog\` "Ending a session" gives.
+plugins/mentat-linear/skills/triage/SKILL.md|Report|A report with no closing question, and the reply to "Not now" with parts 6 and 7, end with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/SKILL.md||or says yes to the order question of \`mentat-linear:triage\` "Report", read \`session.md\`
 skills/plan/SKILL.md||When Claude Code calls this skill itself to give a view on or suggest a change, other than on that triage yes, it plans one change and starts no planning session; when a rule or skill sends it here only for "Decisions", its "Recommendations" included, it applies that section and runs none of the steps.
 skills/build/SKILL.md||what to merge (each item's "🔔 Ready to merge: #N" line, icon included, with the sentences \`mentat:review\` "Final check" adds after it)
