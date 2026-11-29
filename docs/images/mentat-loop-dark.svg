@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 970 380" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
-<title>Mentat's loop: you and Claude plan together, a fresh agent checks most plans and you agree once; an implementer opens one pull request from its own worktree, review rounds send findings to fix back to it until it is ready to merge, and you merge. A strip below names the guardrails: the no-merge hook, opt-in secret and default-branch git hooks, and the public-text module</title>
+<title>Mentat's loop: you and Claude plan together, a fresh agent checks most plans and you agree once; an implementer makes the change in its own worktree, review rounds on its pull request send findings to fix back to it until it is ready to merge, and you merge. A strip below names the guardrails: the no-merge hook, opt-in secret and default-branch git hooks, and the public-text module</title>
 <line x1="356" y1="66" x2="379" y2="66" stroke="#787D86" stroke-width="2.5"/>
 <polygon points="392,66 378,74 378,58" fill="#787D86"/>
 <line x1="578" y1="66" x2="601" y2="66" stroke="#787D86" stroke-width="2.5"/>
