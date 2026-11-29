@@ -145,6 +145,7 @@ skills/plan/SKILL.md|Steps|For a chat request, the turn that records \`Agree, bu
 skills/plan/session.md||Each stop message ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/session.md||With none, or after step 6's stop, end the report with the last line \`mentat:backlog\` "Ending a session" gives.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|A report with no closing question, and the reply to "Not now" with parts 6 and 7, end with the last line \`mentat:backlog\` "Ending a session" gives.
+plugins/mentat-linear/skills/triage/SKILL.md|Report|With no closing question, the reply is the report, ending with the last line the end of this section gives.
 skills/plan/SKILL.md||or says yes to the order question of \`mentat-linear:triage\` "Report", read \`session.md\`
 skills/plan/SKILL.md||When Claude Code calls this skill itself to give a view on or suggest a change, other than on that triage yes, it plans one change and starts no planning session; when a rule or skill sends it here only for "Decisions", its "Recommendations" included, it applies that section and runs none of the steps.
 skills/build/SKILL.md||what to merge (each item's "🔔 Ready to merge: #N" line, icon included, with the sentences \`mentat:review\` "Final check" adds after it)
