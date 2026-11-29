@@ -23,7 +23,7 @@ One decision, asked as `rules.md` "What goes to the maintainer" says: go on, shr
 
 - Go on (a settled stop's only move): fixes that round's findings only, from every review (sorted as `findings.md` says), and keeps the spec (an open disproved assumption stays as it is); it adds no round past the limit and gives no Ready for an unreviewed fix.
 - Shrink: asks the scope change as one question, then rewrites the spec and records its fingerprint (`mentat:backlog` "Agreement"). This is how a disproved assumption changes scope. Its new implementation needs a review round within the limit.
-- Close: the answer says the pull request closes without merging, nothing in it merges unless it is reopened, its branch is kept and its item is canceled. A close, here or at the round limit, is carried out only from the maintainer's words given after that round ended: their answer to the question, or their own word to close given unprompted after it. The turn that carries out a close ends with the last line `mentat:backlog` "Ending a session" gives.
+- Close: the answer says the pull request closes without merging, nothing in it merges unless it is reopened, its branch is kept and its item is canceled. A close, here or at the round limit, is carried out only from the maintainer's words given after that round ended: their answer to the question, or their own word to close given unprompted after it. The turn that carries out a close says its branch is kept until the maintainer says to drop it and ends with the last line `mentat:backlog` "Ending a session" gives.
 
 ## Round limit
 
