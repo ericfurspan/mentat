@@ -136,9 +136,9 @@ skills/review/after-ready.md||as \`../build/SKILL.md\` "Held items" says; that t
 skills/review/after-ready.md||say so in one line (for a closed #N, that it closed without merging and its branch is kept until the maintainer says to drop it), then the session line, and change nothing
 skills/review/after-ready.md||adds and the session line; otherwise report in one line.
 skills/review/after-ready.md||with no session line on the merge report when held items start, the run's final message carrying it; when none start, or with no such run, end with the session line.
-skills/review/ready-gate.md||the chat reply gives the wait's steps in full, as that section says, its last line the one \`mentat:backlog\` "Ending a session" gives.
-skills/review/ready-gate.md||and tell the maintainer which and why instead, its last line the one \`mentat:backlog\` "Ending a session" gives; once it reads otherwise
-skills/review/SKILL.md|When the loop ends|Then tell the maintainer, ending with the last line \`mentat:backlog\` "Ending a session" gives.
+skills/review/ready-gate.md||the chat reply gives the wait's steps in full, as that section says, its last line the one \`mentat:backlog\` "Ending a session" gives (in a \`mentat:build\` run, its final message's).
+skills/review/ready-gate.md||and tell the maintainer which and why instead, its last line the one \`mentat:backlog\` "Ending a session" gives (in a \`mentat:build\` run, its final message's); once it reads otherwise
+skills/review/SKILL.md|When the loop ends|Then tell the maintainer, ending with the last line \`mentat:backlog\` "Ending a session" gives (in a \`mentat:build\` run, its final message's).
 skills/review/stop.md|The question|The turn that carries out a close ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/SKILL.md|Steps|it is not asked again until next planned, and for a chat request that turn ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/SKILL.md|Steps|For a chat request, the turn that records \`Agree, build later\` ends with the last line \`mentat:backlog\` "Ending a session" gives

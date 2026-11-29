@@ -13,7 +13,7 @@ A `<ci-monitor-event>` wake-up is input like any other, even when its text says 
 - **Not reviewed:** tell the maintainer.
 - **Hard stop:** the round limit, `MENTAT_REVIEW_ROUNDS` (the limit `mentat status` prints), per pull request; an agreed batch of changes in one pull request shares it. A round is a local review that exits 0 or 2. An outside review, a moved head and a CI failure add no round. After the last round, `stop.md` "Round limit" applies; it also gives the session's own extra round and a higher limit for one pull request.
 
-Whenever the loop stops short of Ready, first rewrite the description's Status line (Skill tool, `mentat:pr`): `Blocked: <why>` or `Not reviewed: <why>`, with a risk line for any real defect still unfixed. Then tell the maintainer, ending with the last line `mentat:backlog` "Ending a session" gives.
+Whenever the loop stops short of Ready, first rewrite the description's Status line (Skill tool, `mentat:pr`): `Blocked: <why>` or `Not reviewed: <why>`, with a risk line for any real defect still unfixed. Then tell the maintainer, ending with the last line `mentat:backlog` "Ending a session" gives (in a `mentat:build` run, its final message's).
 
 ## Reading the state
 
