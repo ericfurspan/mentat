@@ -192,7 +192,7 @@ skills/review/ready-gate.md||Otherwise, move each decision in any open "Decision
 skills/review/ready-gate.md||a write that fails twice does not hold back the Ready line, and the Ready message then adds a sentence quoting each such decision word for word as not moved
 skills/backlog/SKILL.md|Reading an item|A read to plan an item also reads the decisions lines of each item whose work moved to it, as the item names it.
 skills/backlog/SKILL.md|Reading an item|and the older spec fingerprint, advice, assumptions list, second-opinion settlement and plan check record comments and an older comment copying a hand-made item's original text), is not theirs;
-skills/backlog/SKILL.md|Waits on the maintainer|For a list of items, the step states that condition in full and says the session checks each item against it with its own read-only commands, not the listing tool's word, and counts them by command
+skills/backlog/SKILL.md|Waits on the maintainer|In the first case, for a list of items, the step states that condition in full and says the session checks each item against it with its own read-only commands, not the listing tool's word, and counts them by command
 skills/backlog/SKILL.md|Waits on the maintainer|it reports how many passed, each failing item as a failed check, and each item it cannot check with its risk and a recommendation, and asks any go-ahead for the action separately.
 skills/backlog/records.md|Agent records|Every reader takes a record from this comment, else from the older comments as "Older items" says.
 skills/backlog/records.md|Older items|Until it exists, those older comments count, the latest of each standing; once it exists, only it counts for these records.
