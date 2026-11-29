@@ -11,16 +11,7 @@
 
 Mentat is a Claude Code plugin for building software with multiple AI agents.
 
-```mermaid
-flowchart LR
-    accTitle: Mentat workflow
-    accDescr: You plan with an agent, a fresh agent checks most plans, and you approve the spec. An agent implements it and opens a pull request. Code review by a separate agent sends fixes back in a loop. You merge the pull request.
-    plan[Plan] --> check[Plan Check] --> approve[Approve Spec]
-    approve --> implement[Implement]
-    implement -- PR --> review[Code Review]
-    review -. fix loop .-> implement
-    review --> merge[Merge PR]
-```
+![Mentat's workflow in two lanes, you and agents: you and an agent plan together; a fresh agent checks most plans; you approve the spec; an agent implements it in a worktree; a separate agent reviews the pull request, sending fixes back; you merge it.](docs/images/mentat-loop.svg#gh-light-mode-only)![Mentat's workflow in two lanes, you and agents: you and an agent plan together; a fresh agent checks most plans; you approve the spec; an agent implements it in a worktree; a separate agent reviews the pull request, sending fixes back; you merge it.](docs/images/mentat-loop-dark.svg#gh-dark-mode-only)
 
 ## Main ideas
 
