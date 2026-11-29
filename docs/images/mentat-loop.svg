@@ -46,8 +46,7 @@
 <rect x="234.5" y="190.5" width="195" height="89" rx="4" fill="none" stroke="#D3D2DB" stroke-width="1"/>
 <text x="252" y="220" font-size="18" font-weight="600" fill="#1A1830">Ready to merge</text>
 <line x1="252" y1="232.5" x2="412" y2="232.5" stroke="#D3D2DB" stroke-width="1"/>
-<text x="252" y="253" font-size="15.5" fill="#5E5C70">a line on the</text>
-<text x="252" y="272" font-size="15.5" fill="#5E5C70">pull request</text>
+<text x="252" y="253" font-size="15.5" fill="#5E5C70">a line in chat</text>
 <rect x="10.75" y="190.75" width="194.5" height="88.5" rx="4" fill="none" stroke="#EE8340" stroke-width="1.5"/>
 <circle cx="32" cy="214" r="4" fill="#EE8340"/>
 <text x="44" y="220" font-size="18" font-weight="600" fill="#1A1830">You merge</text>
