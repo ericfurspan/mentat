@@ -66,7 +66,8 @@ fi
 # decisions line, and a later plan lists and answers each one and is asked, not as a small request.
 # A build run starts only from the maintainer's own typed command or from Agree and build now, and
 # it resumes its held items when the maintainer says in that session that what they waited
-# on merged and the after-merge steps read it merged.
+# on merged and the after-merge steps read it merged. Triage's order question offers every accepted
+# item, one with a decision sent to planning included, which it leaves out of part 6 once in part 5.
 while IFS='|' read -r f section want; do
   [ -n "$f" ] || continue
   if [ -z "$want" ]; then
@@ -116,6 +117,10 @@ skills/plan/session.md||none already answered except one with new evidence that 
 skills/plan/session.md||with \`Agree and build now\`, in the order step 3 followed,
 rules.md|What goes to the maintainer|After agreement, stop for the maintainer only when:
 plugins/mentat-linear/skills/triage/SKILL.md|Report|answered "Plan them in this order" (recommended) or "Not now"
+plugins/mentat-linear/skills/triage/SKILL.md|Report|or accepted items, whether or not a decision was sent to planning.
+plugins/mentat-linear/skills/triage/SKILL.md|Report|saying for an item with a decision sent to planning that the decision is asked in planning
+plugins/mentat-linear/skills/triage/SKILL.md|Report|leaving out an item already in part 5
+plugins/mentat-linear/skills/triage/SKILL.md|Ask|asked when its item is planned, not in a planning session of the item's own
 skills/plan/SKILL.md||or says yes to the order question of \`mentat-linear:triage\` "Report", read \`session.md\`
 skills/plan/SKILL.md||When Claude Code calls this skill itself to give a view on or suggest a change, other than on that triage yes, it plans one change and starts no planning session; when a rule or skill sends it here only for "Decisions", its "Recommendations" included, it applies that section and runs none of the steps.
 skills/build/SKILL.md||what to merge (each item's "🔔 Ready to merge: #N" line, icon included, with the sentences \`mentat:review\` "Final check" adds after it)
