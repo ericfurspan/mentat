@@ -130,7 +130,7 @@ skills/backlog/SKILL.md|Ending a session|No line on a turn ending with a questio
 skills/review/SKILL.md|Final check|one line each, then the last line \`mentat:backlog\` "Ending a session" gives (in a \`mentat:build\` run, its final message's). Stop.
 skills/build/SKILL.md||Its last line is the one \`mentat:backlog\` "Ending a session" gives, one line for the whole message. Then end.
 skills/backlog/SKILL.md|Ending a session|an item it holds and will start itself (not one its \`/mentat:build <ids>\` line sends to a new session), a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending
-skills/review/after-ready.md||tell the maintainer the new head was not reviewed, with no new "Ready to merge: #N", ending with the session line.
+skills/review/after-ready.md||tell the maintainer the new head was not reviewed, with no new "Ready to merge: #N", ending with the session line, which waits until #N merges or closes.
 skills/review/after-ready.md||The session line is the last line \`mentat:backlog\` "Ending a session" gives.
 skills/review/after-ready.md||as \`../build/SKILL.md\` "Held items" says; that turn ends with the session line.
 skills/review/after-ready.md||say so in one line (for a closed #N, that it closed without merging and its branch is kept until the maintainer says to drop it), then the session line, and change nothing
