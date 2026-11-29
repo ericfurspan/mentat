@@ -181,6 +181,7 @@ skills/plan/SKILL.md|Steps|as \`mentat:backlog\` "Agreement" says, posting the a
 skills/plan/SKILL.md|Steps|Settle each point (\`mentat:backlog\` "Replies in chat"); for a situation list, a situation the check names as missing or conflicting, and each situation an adopted change adds, is decided and listed before agreement, with no second check.
 skills/plan/SKILL.md|Steps|only for what neither the session nor the implementer can run and judge with its own tools before the merge, such as taste, the maintainer's own accounts or devices, an outside service a session cannot reach, or a change that works only once merged, and that the maintainer can try in a few minutes
 skills/plan/SKILL.md|Steps|A check the session or implementer runs instead goes in the requirement it checks, naming who runs it by hand and what passing looks like.
+skills/plan/SKILL.md|Steps|A check over a list of items that commands can check, such as what a command would delete, names the condition each item must meet, or the requirements that state it.
 skills/plan/session.md||Write to the backlog only what \`SKILL.md\` records for answers and agreements given here
 skills/plan/session.md||each call the session settles, logged on its item (\`SKILL.md\` "Decisions"), a fold's lines
 skills/plan/SKILL.md|Decisions|and any recommendation against the maintainer's earlier answers, goals and recorded objections, adopted plan-check points and the plan's answers to objections; correct a conflict or ask it as revisiting, never override it silently.
@@ -191,6 +192,8 @@ skills/review/ready-gate.md||Otherwise, move each decision in any open "Decision
 skills/review/ready-gate.md||a write that fails twice does not hold back the Ready line, and the Ready message then adds a sentence quoting each such decision word for word as not moved
 skills/backlog/SKILL.md|Reading an item|A read to plan an item also reads the decisions lines of each item whose work moved to it, as the item names it.
 skills/backlog/SKILL.md|Reading an item|and the older spec fingerprint, advice, assumptions list, second-opinion settlement and plan check record comments and an older comment copying a hand-made item's original text), is not theirs;
+skills/backlog/SKILL.md|Waits on the maintainer|For a list of items, the step states that condition in full and says the session checks each item against it with its own read-only commands, not the listing tool's word, and counts them by command
+skills/backlog/SKILL.md|Waits on the maintainer|it reports how many passed, each failing item as a failed check, and each item it cannot check with its risk and a recommendation, and asks any go-ahead for the action separately.
 skills/backlog/records.md|Agent records|Every reader takes a record from this comment, else from the older comments as "Older items" says.
 skills/backlog/records.md|Older items|Until it exists, those older comments count, the latest of each standing; once it exists, only it counts for these records.
 skills/backlog/records.md|Reply block|A round ending in \`mentat:plan\` steps 6 and 7 prints nothing; there the maintainer's \`Show the full proposal\` prints every round's block
