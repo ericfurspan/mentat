@@ -61,7 +61,7 @@ The `mentat-reviewers` module has Codex review each pull request once Claude's r
 
 The hooks in `git-hooks/` refuse likely secrets (in staged changes, outgoing commits and commit or tag messages) and non-local default-branch pushes (and the first branch pushed to a remote with none), then run the repository's own hooks except `reference-transaction` and `post-index-change`.
 
-They are a net for agents' `git` only; your own `git` outside Claude Code is unchanged. For agents' `git`, your global `core.hooksPath` and any earlier `GIT_CONFIG_*` hooks path stop running. The repository's own hooks are looked up in the worktree's `core.hooksPath`, then the repository-local one, then `hooks` in git's common directory (usually `.git/hooks`).
+They are a net for agents' `git` only; your own `git` outside Claude Code is unchanged. For agents' `git`, your global `core.hooksPath` and any earlier `GIT_CONFIG_*` hooks path stop running. The repository's own hooks come from one folder: the worktree's `core.hooksPath` if set, else the repository-local one, else `hooks` in git's common directory (usually `.git/hooks`).
 
 1. Install `gitleaks` and `jq`:
 
