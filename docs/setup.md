@@ -1,24 +1,20 @@
 # Setup
 
-Setup beyond the README's Quick start: a team install, approving reviews, updates and removal, outside reviews with Codex, and the optional git hooks.
-
-Mentat's scripts also need `jq`, which macOS includes from macOS 15. On earlier versions, install it with `brew install jq`.
+How to install, update and extend Mentat beyond the README's Quick start.
 
 ## Team install
 
-To turn Mentat on for everyone in a repository, install it at project scope in your clone, then commit the `.claude/settings.json` it writes:
+Install Mentat at project scope in your clone:
 
 ```bash
 claude plugin install mentat --marketplace ericfurspan/mentat --scope project
 ```
 
-The committed file turns Mentat on for collaborators but does not install it for them: each runs the same command once in their own clone. To turn Mentat on in every repository on your machine instead, use `--scope user`.
-
-A `--scope local` install, as in the Quick start, writes `.claude/settings.local.json`, which holds your own settings only. Keep it out of commits, for example by adding it to `.gitignore`.
+Commit the `.claude/settings.json` it writes, which turns Mentat on for collaborators; each still runs the command once in their own clone. To turn Mentat on in every repository on your machine instead, use `--scope user`. A `--scope local` install writes `.claude/settings.local.json`; keep it out of commits.
 
 ## Approving reviews
 
-GitHub does not let you approve your own pull request. Claude opens pull requests with your `gh` sign-in, so if your repository requires an approving review before merge, sign `gh` in as a separate GitHub account for Mentat's work.
+If your repository requires an approving review and you approve Mentat's pull requests yourself, sign `gh` in as a separate GitHub account for Mentat's work, since GitHub does not let anyone approve their own pull request; another eligible reviewer can approve instead.
 
 ## Updates and removal
 
@@ -29,15 +25,15 @@ claude plugin marketplace update mentat
 claude plugin update mentat@mentat --scope <scope>
 ```
 
-Or have Claude Code do it for you: run `/plugin`, open the marketplaces list, select `mentat` and turn on auto-update, which is off by default for marketplaces other than Anthropic's own ([Claude Code docs](https://code.claude.com/docs/en/plugins/install)).
+Or turn on auto-update for the `mentat` marketplace in `/plugin` ([Claude Code docs](https://code.claude.com/docs/en/plugins/install)).
 
-Either way, read the [breaking changes](settings.md#breaking-changes) first, start a new Claude Code session afterwards (a running one keeps the version it loaded), and refresh your copy of the [git hooks](#git-hooks) if Mentat reports it changed (step 5). Modules update the same way, by their own names, such as `mentat-reviewers@mentat`.
+Either way, read the [breaking changes](settings.md#breaking-changes) first, start a new Claude Code session afterwards, and refresh your copy of the [git hooks](#git-hooks) if Mentat reports it changed (step 5). Modules update the same way, by their own names, such as `mentat-reviewers@mentat`.
 
 Remove Mentat with `claude plugin uninstall mentat@mentat --scope <scope>`.
 
 ## Outside reviews
 
-The `mentat-reviewers` module runs outside reviewers, today Codex, on each pull request once Claude's review leaves nothing to fix. It runs only with all three of these:
+The `mentat-reviewers` module has Codex review each pull request once Claude's review leaves nothing to fix. It needs:
 
 1. The module installed at project scope, with the `.claude/settings.json` it writes committed on the default branch:
 
@@ -45,34 +41,27 @@ The `mentat-reviewers` module runs outside reviewers, today Codex, on each pull 
    claude plugin install mentat-reviewers@mentat --scope project
    ```
 
-2. `"MENTAT_REVIEWERS": "codex"` in the `env` block of that same committed file ([Settings](settings.md)).
-3. The Codex CLI, installed and signed in as the next section says.
+2. `"MENTAT_REVIEWERS": "codex"` in that file's `env` block on origin's default branch ([Settings](settings.md)).
+3. A Codex CLI whose `codex exec` accepts `--ignore-rules`, such as 0.172.0. If `codex exec --help` does not list the flag, upgrade it.
+4. Codex installed into a prefix outside `$HOME` that does not contain it, such as Homebrew's:
 
-## Codex outside the home folder
+   ```bash
+   npm install -g --prefix "$(brew --prefix)" @openai/codex
+   ```
 
-The Codex reviewer needs a Codex CLI whose `codex exec` accepts `--ignore-rules`, such as 0.172.0, the version CI tests. With a Codex whose `codex exec --help` does not list the flag, every Codex run fails, so upgrade it.
+   `node` needs such a prefix too, because Mentat's Codex profile cannot read it inside `$HOME`. Without Homebrew, replace `$(brew --prefix)` with any such absolute prefix, such as `/usr/local`. Check that `PATH` selects the intended Codex and Node:
 
-Install the Codex CLI into a prefix outside `$HOME`, such as Homebrew's:
+   ```bash
+   codex_bin=$(command -v codex) && node_bin=$(command -v node) && realpath "$codex_bin" "$node_bin"
+   ```
 
-```bash
-npm install -g --prefix "$(brew --prefix)" @openai/codex
-```
-
-`node` needs an install prefix outside `$HOME` too, because Mentat's Codex profile cannot read it inside `$HOME`. Without Homebrew, replace `$(brew --prefix)` with any absolute prefix that is outside `$HOME` and does not contain it, such as `/usr/local`.
-
-Check that the executables selected from `PATH` resolve to the intended Codex and Node installations:
-
-```bash
-codex_bin=$(command -v codex) && node_bin=$(command -v node) && realpath "$codex_bin" "$node_bin"
-```
-
-Sign in with `codex login`.
+5. Codex signed in with `codex login`.
 
 ## Git hooks
 
 The hooks in `git-hooks/` refuse likely secrets (in staged changes, outgoing commits and commit or tag messages) and non-local default-branch pushes (and the first branch pushed to a remote with none), then run the repository's own hooks except `reference-transaction` and `post-index-change`.
 
-The hooks are nets for mistakes by agents' `git` only, not a security boundary, and your own `git` outside Claude Code is unchanged. For agents' `git`, your global `core.hooksPath` no longer runs; after Mentat's checks, only the repository's own hooks run (its local `core.hooksPath`, else `.git/hooks`).
+They are a net for agents' `git` only; your own `git` outside Claude Code is unchanged. For agents' `git`, your global `core.hooksPath` and any earlier `GIT_CONFIG_*` hooks path stop running. The repository's own hooks are looked up in the worktree's `core.hooksPath`, then the repository-local one, then `hooks` in git's common directory (usually `.git/hooks`).
 
 1. Install `gitleaks` and `jq`:
 
@@ -80,7 +69,7 @@ The hooks are nets for mistakes by agents' `git` only, not a security boundary, 
    brew install gitleaks jq
    ```
 
-2. Find the installed plugin's `git-hooks/` folder beside its `bin/` and copy it to a new absolute path outside any repository. Run this in the Claude Code session using the plugin's `mentat` on `PATH`; it prints the folder it copies from:
+2. In a Claude Code session with the plugin's `mentat` on `PATH`, copy the plugin's `git-hooks/` folder to a new absolute path outside any repository. The command prints the folder it copies from:
 
    ```bash
    dest="$HOME/.config/mentat/git-hooks"
@@ -88,7 +77,9 @@ The hooks are nets for mistakes by agents' `git` only, not a security boundary, 
      printf '%s\n' "$src" && mkdir -p "${dest%/*}" && cp -Rp "$src" "$dest"
    ```
 
-3. Add the Git entries to the existing `"env"` block in Claude Code's user settings (`~/.claude/settings.json`) or its git-ignored local settings (`.claude/settings.local.json`). Keep the machine-specific path out of committed project settings (`.claude/settings.json`). Keep existing entries, set `GIT_CONFIG_KEY_<n>` to `core.hooksPath` and `GIT_CONFIG_VALUE_<n>` to the absolute `<copy>/hooks` path, and raise `GIT_CONFIG_COUNT` from `<n>` to `<n> + 1`. With no existing entries, use index `0` and a count of `"1"`. Mentat's entry must be the last `core.hooksPath` among the `GIT_CONFIG_*` entries (the highest index), which adding it at index `<n>` and raising the count gives. This example keeps an existing index-`0` entry and adds index `1`:
+When an administrator's managed settings already set agents' hooks path, leave it, add no entry and ask whoever set it.
+
+3. Add the Git entries to the `"env"` block of Claude Code's user settings (`~/.claude/settings.json`) or git-ignored local settings (`.claude/settings.local.json`), never to committed project settings (`.claude/settings.json`). Keep existing entries, set `GIT_CONFIG_KEY_<n>` to `core.hooksPath` and `GIT_CONFIG_VALUE_<n>` to the absolute `<copy>/hooks` path, and raise `GIT_CONFIG_COUNT` from `<n>` to `<n> + 1`. With no existing entries, use index `0` and a count of `"1"`. Mentat's entry must be the last `core.hooksPath` entry, at the highest index, which this gives. This example keeps an earlier index-`0` entry you control and adds index `1`:
 
    ```json
    {
@@ -102,18 +93,18 @@ The hooks are nets for mistakes by agents' `git` only, not a security boundary, 
    }
    ```
 
-4. Start a new Claude Code session, where agents' `git` runs with these entries, and run in it:
+4. Start a new Claude Code session and run in it:
 
    ```bash
    git config core.hooksPath
    mentat check
    ```
 
-   `git config` prints the path git uses, which should be the copy's `hooks` path. `mentat check` reports the guards' state, including that the git hooks in `<copy>` are installed and current.
+   `git config` should print the copy's `hooks` path, and `mentat check` that the git hooks in `<copy>` are installed and current.
 
-5. This step is only for a copy you made. When `git config core.hooksPath` shows a path you did not add, such as one an administrator's managed settings set, leave it: whoever installed it updates it.
+5. This step is only for a copy you made. A path you did not add, such as one managed settings set, is left to whoever installed it.
 
-   Refresh your copy only when `mentat check` or the session's `Mentat PROBLEM` line reports its hook files missing or changed, which a plugin update can cause. Run the refresh in a Claude Code session started after the update, since a running session's `mentat` still points at the old version, and between agents' tasks. Set `dest` to the folder you copied to in step 2. The command builds the new copy in full beside the old one and swaps it in only then, so a failed copy leaves the old one in place and in use, and rerunning it after an interrupted run is safe:
+   Refresh only when `mentat check` or the session's `Mentat PROBLEM` line reports hook files missing or changed. Run it in a session started after the update, between agents' tasks, with `dest` set to the folder from step 2. A failed copy leaves the old one in use, and a rerun is safe:
 
    ```bash
    dest="$HOME/.config/mentat/git-hooks"
@@ -123,4 +114,4 @@ The hooks are nets for mistakes by agents' `git` only, not a security boundary, 
      { [ ! -e "$dest" ] || mv "$dest" "$dest.old"; } && mv "$dest.new" "$dest" && rm -rf "$dest.old"
    ```
 
-   Then run step 4's `mentat check` again.
+   Then run `mentat check` again.
