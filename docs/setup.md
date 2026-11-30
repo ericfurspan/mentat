@@ -119,7 +119,7 @@ The hooks are nets for mistakes by agents' `git` only, not a security boundary, 
    dest="$HOME/.config/mentat/git-hooks"
    src=$(mentat_bin=$(command -v mentat) && CDPATH='' cd -P "${mentat_bin%/*}/.." && pwd -P)/git-hooks &&
      printf '%s\n' "$src" &&
-     rm -rf "$dest.new" "$dest.old" && cp -Rp "$src" "$dest.new" &&
+     rm -rf "$dest.new" && cp -Rp "$src" "$dest.new" && rm -rf "$dest.old" &&
      { [ ! -e "$dest" ] || mv "$dest" "$dest.old"; } && mv "$dest.new" "$dest" && rm -rf "$dest.old"
    ```
 
