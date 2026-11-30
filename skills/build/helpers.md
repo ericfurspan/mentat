@@ -46,4 +46,4 @@ When the maintainer says #N merged, or the recovery read finds it merged, run `m
 
 ## A separate session
 
-Implementation runs start only from the maintainer's typed `/mentat:build` command, in whichever session it is typed (`mentat:plan` "Starting implementation").
+`mentat:build` runs start only from the maintainer's typed `/mentat:build` command, in whichever session it is typed (`mentat:plan` "Starting implementation").
