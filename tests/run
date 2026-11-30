@@ -168,6 +168,7 @@ skills/review/after-ready.md||When the maintainer objects to the item's design, 
 skills/plan/SKILL.md||When the maintainer objects to the item's design, plan or pull request in their reply to the agreement question or in any talk after it, the session writes one decisions line on the item recording each objection (\`../backlog/records.md\` "Decision lines").
 skills/backlog/records.md|Decision lines|each objection its own clause saying what they object to, one phrased as a question included, and never a reviewer's or the session's own reasons in their place.
 skills/backlog/records.md|Decision lines|With GitHub issues it is in Claude Code's words, as \`records.md\` says.
+skills/backlog/records.md|Decision lines|An option the maintainer did not choose in answering a decision is not by itself an objection; an objection recorded as the paragraph above says stays one, with or without a reason.
 skills/plan/SKILL.md||and no objection of the maintainer's recorded for the work (\`../backlog/records.md\` "Decision lines"), such as fixing a typo)
 skills/plan/SKILL.md|Small requests|gets steps 1 and 2 and a one-line view
 skills/plan/SKILL.md|Small requests|a one-line view with any manual-check offer or fast track (step 5)
