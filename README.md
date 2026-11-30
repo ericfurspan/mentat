@@ -9,21 +9,27 @@
 
 <p align="center"><a href="https://github.com/ericfurspan/mentat/actions/workflows/tests.yml"><img src="https://github.com/ericfurspan/mentat/actions/workflows/tests.yml/badge.svg" alt="tests"></a></p>
 
-Mentat is a Claude Code plugin for building software with multiple AI agents.
+**Mentat is a Claude Code plugin. You agree on a spec with Claude. One agent builds the change, another reviews the pull request, and only you merge.**
 
 ![Mentat's workflow in two lanes, you and agents: you and an agent plan together; a fresh agent checks most plans; you approve the spec; an agent implements it in a worktree; a separate agent reviews the pull request, sending fixes back; you merge it.](docs/images/mentat-loop.svg#gh-light-mode-only)![Mentat's workflow in two lanes, you and agents: you and an agent plan together; a fresh agent checks most plans; you approve the spec; an agent implements it in a worktree; a separate agent reviews the pull request, sending fixes back; you merge it.](docs/images/mentat-loop-dark.svg#gh-dark-mode-only)
 
-## Main ideas
+## How it works
 
-- Implementation session: one pull request per agreed item.
-- Grill (`mentat-lead`): an interview on your open decisions.
-- Plan check: a fresh agent checks most plans before agreement.
-- [Fast track](skills/review/SKILL.md#fast-track): if you agree, only a diff that clearly cannot alter code behavior or agents' instructions skips review.
-- Review rounds: fresh Claude reviews each head, within a limit; outside reviewers (`mentat-reviewers`) review heads with nothing left to push.
-- Safety nets: a hook blocks agents' merges; [opt-in](docs/setup.md#git-hooks) git hooks refuse likely secrets and non-local default-branch pushes. `mentat-public-text` blocks listed GitHub writes holding home paths or private words.
-- `mentat-linear`: the Linear adapter and any backlog's Inbox triage ([`/mentat-linear:triage`](docs/settings.md#module-commands)).
+- **Plan together.** You shape the change with Claude; a fresh agent checks most plans before you agree.
+- **Build in isolation.** Each agreed item gets its own implementer, worktree and pull request.
+- **Review with fresh eyes.** A new Claude reviews each push, within a round limit. A diff that cannot change code behavior or agents' instructions can skip review on a [fast track](skills/review/SKILL.md#fast-track), if you agree.
+- **You merge.** A hook blocks agents' merges. [Opt-in](docs/setup.md#git-hooks) git hooks refuse agents' likely secrets and non-local pushes to the default branch.
 
 [Architecture](docs/architecture.md).
+
+## Optional modules
+
+Each installs as `<module>@mentat`:
+
+- `mentat-reviewers`: when configured, Codex reviews once Claude's review leaves nothing to push, and can give second opinions on plans.
+- `mentat-lead`: the grill, an interview on your open decisions.
+- `mentat-linear`: Linear as the backlog, and Inbox triage for any backlog ([`/mentat-linear:triage`](docs/settings.md#module-commands)).
+- `mentat-public-text`: blocks supported GitHub writes, such as pull requests and comments, that hold home paths or private words you list.
 
 ## Requirements
 
@@ -31,9 +37,9 @@ Mentat is a Claude Code plugin for building software with multiple AI agents.
 - For `mentat-reviewers`: each listed reviewer's command, signed in: Codex CLI, [outside the home folder](docs/setup.md#codex-outside-the-home-folder).
 - For the git hooks: `gitleaks` ([setup](docs/setup.md#git-hooks)).
 
-## Install
+## Quick start
 
-Per repository:
+Install in a repository:
 
 ```bash
 claude plugin install mentat --marketplace ericfurspan/mentat --scope project
@@ -41,19 +47,15 @@ claude plugin install mentat --marketplace ericfurspan/mentat --scope project
 
 This writes `.claude/settings.json`, turning Mentat on for everyone there (`--scope local`: only you; `--scope user`: every folder).
 
-- Update: `claude plugin marketplace update mentat`, then `claude plugin update mentat@mentat --scope <install-scope>` (re-copy any [git hooks](docs/setup.md#git-hooks)).
-- Remove: `claude plugin uninstall mentat@mentat --scope <install-scope>`.
+Then ask for a change in chat. When you agree on the spec, Mentat moves the item to Todo. You can [build it now or later](skills/plan/SKILL.md#starting-implementation). Filed ideas wait in Inbox or Backlog.
+
+- `/mentat:plan [item id]`: plan an item together.
+- `/mentat:build [item id ...]`: build agreed items.
 
 Where pull requests need approval, give the agent a separate GitHub account.
 
-Optional modules install as `<module>@mentat`: `mentat-reviewers`, `mentat-public-text`, `mentat-lead` and `mentat-linear`.
-
-## Usage
-
-Ask for a change in chat; agreeing to its spec commits it to Todo, [to implement now or later](skills/plan/SKILL.md#starting-implementation). Filed ideas wait in Inbox or Backlog.
-
-- `/mentat:plan [item id]`: plan an item together.
-- `/mentat:build [item id ...]`: implement committed items.
+- Update: `claude plugin marketplace update mentat`, then `claude plugin update mentat@mentat --scope <install-scope>` (re-copy any [git hooks](docs/setup.md#git-hooks)).
+- Remove: `claude plugin uninstall mentat@mentat --scope <install-scope>`.
 
 [`rules.md`](rules.md) holds core rules, `skills/` step details.
 
