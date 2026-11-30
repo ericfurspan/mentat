@@ -1,62 +1,129 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 348" role="img" aria-labelledby="title desc">
-  <title id="title">Mentat workflow</title>
-  <desc id="desc">Two swimlanes across three phases: Plan, Build and Review, and Ship. You and an agent start together at Scope and Plan to produce decisions and a spec. An agent runs an independent Plan Check before you Approve Spec. Agents then Implement in an isolated worktree with one branch and PR, cycling through Code Review by a separate agent and opt-in reviewers before handing off for you to Merge PR.</desc>
-  <defs>
-    <style>.t{font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;}</style>
-    <marker id="ar-g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.8 5 L 1 8.5 z" fill="#64748B"/>
-    </marker>
-    <marker id="ar-o" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.8 5 L 1 8.5 z" fill="#EE8340"/>
-    </marker>
-  </defs>
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Drawn with the diagram-design skill (github.com/cathrynlavery/diagram-design, commit 795eec47fd376e5dda0b9e056a49520060cd2f13), used under its license:
 
-  <rect x="1" y="1" width="1038" height="346" rx="16" fill="#11161E" stroke="#2B3440" stroke-width="1.2"/>
+MIT License
 
-  <text x="42" y="25" class="t" font-size="10.5" font-weight="700" letter-spacing="0.09em" fill="#8B949E">01 · PLAN</text>
-  <text x="468" y="25" class="t" font-size="10.5" font-weight="700" letter-spacing="0.09em" fill="#8B949E">02 · BUILD &amp; REVIEW</text>
-  <text x="858" y="25" class="t" font-size="10.5" font-weight="700" letter-spacing="0.09em" fill="#8B949E">03 · SHIP</text>
+Copyright (c) 2025 Cathryn Lavery
 
-  <rect x="20" y="38" width="1000" height="110" rx="14" fill="#161D27" stroke="#2D3746" stroke-width="1.15"/>
-  <text x="42" y="60" class="t" font-size="10.5" font-weight="700" letter-spacing="0.09em" fill="#E6EDF3"><tspan fill="#EE8340">●&#160;</tspan>YOU</text>
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-  <rect x="20" y="164" width="1000" height="166" rx="14" fill="#131922" stroke="#252E3B" stroke-width="1.15"/>
-  <text x="206" y="187" class="t" font-size="10.5" font-weight="700" letter-spacing="0.09em" fill="#8B949E">AGENTS</text>
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-  <line x1="450" y1="40" x2="450" y2="328" stroke="#252E3B" stroke-width="1" stroke-dasharray="4 4"/>
-  <line x1="844" y1="40" x2="844" y2="328" stroke="#252E3B" stroke-width="1" stroke-dasharray="4 4"/>
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<svg viewBox="0 0 900 336" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="mentat-loop-dark-title mentat-loop-dark-desc" id="mentat-loop-dark-root">
+        <title id="mentat-loop-dark-title">Mentat workflow</title>
+        <desc id="mentat-loop-dark-desc">Swimlane of Mentat's workflow in three phases: you scope and plan with an agent, an agent checks the plan independently and you approve the spec, then agents implement in an isolated worktree on one branch and pull request and cycle through code review and fixes until you merge the pull request.</desc>
+        <defs>
+      <style>#mentat-loop-dark-root { --color-paper:   #2d3142;   
+      --color-ink:     #f5f5f5;   
+      --color-muted:   #bfc0c0;
+      --color-accent:  #f08a59;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #mentat-loop-dark-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #mentat-loop-dark-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#mentat-loop-dark-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="mentat-loop-dark-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
+          <marker id="mentat-loop-dark-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
+          <marker id="mentat-loop-dark-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#739fdf"/></marker>
+        </defs>
 
-  <path d="M 109 196 V 232 Q 109 244 121 244 H 203" fill="none" stroke="#64748B" stroke-width="1.8" marker-end="url(#ar-g)"/>
-  <line x1="330" y1="206" x2="330" y2="133" stroke="#64748B" stroke-width="1.8" marker-end="url(#ar-g)"/>
-  <path d="M 432 105 H 532 Q 544 105 544 117 V 203" fill="none" stroke="#EE8340" stroke-width="1.8" marker-end="url(#ar-o)"/>
-  <line x1="620" y1="234" x2="679" y2="234" stroke="#64748B" stroke-width="1.8" marker-end="url(#ar-g)"/>
-  <text x="651" y="225" text-anchor="middle" class="t" font-size="11.5" font-weight="500" fill="#CBD5E1">PR</text>
-  <path d="M 682 262 C 664 296, 638 296, 623 265" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ar-g)"/>
-  <text x="651" y="309" text-anchor="middle" class="t" font-size="11.5" font-weight="500" fill="#CBD5E1">fix loop</text>
-  <path d="M 830 244 H 917 Q 929 244 929 232 V 133" fill="none" stroke="#EE8340" stroke-width="1.8" marker-end="url(#ar-o)"/>
+        <rect width="100%" height="100%" fill="#2d3142"/>
 
-  <rect x="40" y="116" width="138" height="80" rx="14" fill="#1D2532" stroke="#64748B" stroke-width="1.4"/>
-  <text x="109" y="137" text-anchor="middle" class="t" font-size="9.5" font-weight="700" letter-spacing="0.08em" fill="#94A3B8">SHARED</text>
-  <text x="109" y="160" text-anchor="middle" class="t" font-size="15" font-weight="600" fill="#F8FAFC">Scope &amp; Plan</text>
-  <text x="109" y="179" text-anchor="middle" class="t" font-size="12" fill="#94A3B8">decisions &amp; spec</text>
+        <!-- Phase eyebrows -->
+        <text x="116" y="48" fill="#bfc0c0" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">01 · PLAN</text>
+        <text x="436" y="48" fill="#bfc0c0" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">02 · BUILD &amp; REVIEW</text>
+        <text x="756" y="48" fill="#bfc0c0" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">03 · SHIP</text>
 
-  <rect x="268" y="80" width="164" height="50" rx="25" fill="#F0F6FC" stroke="#F0F6FC" stroke-width="1.5"/>
-  <text x="350" y="110.5" text-anchor="middle" class="t" font-size="15" font-weight="600" fill="#0F172A">Approve Spec</text>
+        <!-- Lane dividers -->
+        <line x1="40" y1="60" x2="860" y2="60" stroke="#f5f5f5" stroke-width="1" stroke-opacity="0.22"/>
+        <line x1="40" y1="156" x2="860" y2="156" stroke="#f5f5f5" stroke-width="1" stroke-opacity="0.10"/>
+        <line x1="40" y1="296" x2="860" y2="296" stroke="#f5f5f5" stroke-width="1" stroke-opacity="0.22"/>
 
-  <rect x="858" y="80" width="142" height="50" rx="25" fill="#F0F6FC" stroke="#F0F6FC" stroke-width="1.5"/>
-  <text x="929" y="110.5" text-anchor="middle" class="t" font-size="15" font-weight="600" fill="#0F172A">Merge PR</text>
+        <!-- Actor column divider -->
+        <line x1="96" y1="60" x2="96" y2="296" stroke="#f5f5f5" stroke-width="1" stroke-opacity="0.22"/>
 
-  <rect x="206" y="206" width="156" height="76" rx="12" fill="#18202B" stroke="#303B4A" stroke-width="1.15"/>
-  <text x="224" y="238" class="t" font-size="15" font-weight="600" fill="#F1F5F9">Plan Check</text>
-  <text x="224" y="259" class="t" font-size="12.5" fill="#94A3B8">independent audit</text>
+        <!-- Phase dividers -->
+        <line x1="420" y1="60" x2="420" y2="296" stroke="#f5f5f5" stroke-width="1" stroke-dasharray="4,4" stroke-opacity="0.10"/>
+        <line x1="748" y1="60" x2="748" y2="296" stroke="#f5f5f5" stroke-width="1" stroke-dasharray="4,4" stroke-opacity="0.10"/>
 
-  <rect x="468" y="206" width="152" height="76" rx="12" fill="#18202B" stroke="#303B4A" stroke-width="1.15"/>
-  <text x="486" y="233" class="t" font-size="15" font-weight="600" fill="#F1F5F9">Implement</text>
-  <text x="486" y="252" class="t" font-size="12.5" fill="#94A3B8">isolated worktree,</text>
-  <text x="486" y="268" class="t" font-size="12.5" fill="#94A3B8">one branch &amp; PR</text>
+        <!-- Lane labels -->
+        <text x="40" y="111" fill="#bfc0c0" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">YOU</text>
+        <text x="40" y="211" fill="#bfc0c0" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">AGENTS</text>
 
-  <rect x="682" y="206" width="148" height="76" rx="12" fill="#18202B" stroke="#303B4A" stroke-width="1.15"/>
-  <text x="700" y="233" class="t" font-size="15" font-weight="600" fill="#F1F5F9">Code Review</text>
-  <text x="700" y="252" class="t" font-size="12.5" fill="#94A3B8">separate agent &amp;</text>
-  <text x="700" y="268" class="t" font-size="12.5" fill="#94A3B8">opt-in reviewers</text>
-</svg>
+        <!-- Arrows (drawn first) -->
+        <!-- 1. Scope & Plan -> Plan Check (You -> Agents handoff) -->
+        <path d="M 240,108 H 256 Q 264,108 264,116 V 184" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#mentat-loop-dark-arrow)"/>
+        <!-- 2. Plan Check -> Approve Spec (Agents -> You handoff) -->
+        <path d="M 324,208 H 340 Q 348,208 348,200 V 132" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#mentat-loop-dark-arrow)"/>
+        <!-- 3. Approve Spec -> Implement (You -> Agents, coral handoff) -->
+        <path d="M 404,108 H 492 Q 500,108 500,116 V 176" fill="none" stroke="#f08a59" stroke-width="1.4" marker-end="url(#mentat-loop-dark-arrow-accent)"/>
+        <!-- 4. Implement -> Code Review (within Agents) -->
+        <line x1="564" y1="208" x2="612" y2="208" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#mentat-loop-dark-arrow)"/>
+        <!-- 5. Code Review -> Implement (fix loop, dashed return) -->
+        <path d="M 676,240 V 256 Q 676,264 668,264 H 508 Q 500,264 500,256 V 240" fill="none" stroke="#bfc0c0" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#mentat-loop-dark-arrow)"/>
+        <!-- 6. Code Review -> Merge PR (Agents -> You, coral handoff) -->
+        <path d="M 740,208 H 800 Q 808,208 808,200 V 132" fill="none" stroke="#f08a59" stroke-width="1.4" marker-end="url(#mentat-loop-dark-arrow-accent)"/>
+
+        <!-- Arrow labels -->
+        <rect x="576" y="190" width="24" height="12" rx="2" fill="#2d3142"/>
+        <text x="588" y="199" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PR</text>
+
+        <rect x="562" y="270" width="52" height="12" rx="2" fill="#2d3142"/>
+        <text x="588" y="279" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FIX LOOP</text>
+
+        <!-- Steps -->
+        <!-- You: Scope & Plan, done with an agent -->
+        <rect x="116" y="76" width="124" height="64" rx="6" fill="#2d3142"/>
+        <rect x="116" y="76" width="124" height="64" rx="6" fill="#bfc0c0" stroke="#949eb2" stroke-width="1" fill-opacity="0.10"/>
+        <rect x="124" y="82" width="60" height="12" rx="2" fill="none" stroke="#949eb2" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="154" y="91" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">YOU + AGENT</text>
+        <text x="178" y="112" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Scope &amp; Plan</text>
+        <text x="178" y="128" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">decisions &amp; spec</text>
+
+        <!-- Agents: Plan Check -->
+        <rect x="204" y="184" width="120" height="48" rx="6" fill="#2d3142"/>
+        <rect x="204" y="184" width="120" height="48" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <text x="264" y="206" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Plan Check</text>
+        <text x="264" y="220" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">independent audit</text>
+
+        <!-- You: Approve Spec -->
+        <rect x="292" y="84" width="112" height="48" rx="6" fill="#2d3142"/>
+        <rect x="292" y="84" width="112" height="48" rx="6" fill="#bfc0c0" stroke="#949eb2" stroke-width="1" fill-opacity="0.10"/>
+        <text x="348" y="112" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Approve Spec</text>
+
+        <!-- Agents: Implement -->
+        <rect x="436" y="176" width="128" height="64" rx="6" fill="#2d3142"/>
+        <rect x="436" y="176" width="128" height="64" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <text x="500" y="200" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Implement</text>
+        <text x="500" y="216" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">isolated worktree,</text>
+        <text x="500" y="228" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">one branch &amp; PR</text>
+
+        <!-- Agents: Code Review -->
+        <rect x="612" y="176" width="128" height="64" rx="6" fill="#2d3142"/>
+        <rect x="612" y="176" width="128" height="64" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <text x="676" y="200" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Code Review</text>
+        <text x="676" y="216" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">separate agent &amp;</text>
+        <text x="676" y="228" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">opt-in reviewers</text>
+
+        <!-- You: Merge PR -->
+        <rect x="756" y="84" width="104" height="48" rx="6" fill="#2d3142"/>
+        <rect x="756" y="84" width="104" height="48" rx="6" fill="#bfc0c0" stroke="#949eb2" stroke-width="1" fill-opacity="0.10"/>
+        <text x="808" y="112" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Merge PR</text>
+      </svg>
