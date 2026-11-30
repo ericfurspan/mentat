@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the published Git hook setup and update on a scratch installation.
+# Exercise the published Git hook setup and refresh on a scratch installation.
 set -euo pipefail
 
 root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
@@ -35,8 +35,8 @@ extract_block() {
     END { if (fenced || count != 1) exit 1 }
   ' "$doc"
 }
-extract_block bash 'cp -Rp' >"$tmp/copy" || fail "expected one fenced bash copy block"
-extract_block bash 'rm -rf' >"$tmp/remove" || fail "expected one fenced bash removal block"
+extract_block bash 'mkdir -p' >"$tmp/copy" || fail "expected one fenced bash copy block"
+extract_block bash 'mv ' >"$tmp/refresh" || fail "expected one fenced bash refresh block"
 extract_block json '' >"$tmp/settings.json" || fail "expected one fenced JSON settings block"
 
 # Mark only a scan of the staged addition, so a commit-message hook alone cannot pass.
@@ -57,16 +57,6 @@ out=$(bash "$tmp/copy") || fail "the documented copy command failed"
 [ "$out" = "$plugin/git-hooks" ] || fail "the documented copy command did not print the plugin's git-hooks folder"
 git_hooks_problems "$plugin" "$dest" || fail "lib/git-hooks.sh rejected the initial copy"
 pass "documented copy works with spaces in the source and destination"
-
-printf '# old version\n' >>"$dest/scan"
-: >"$dest/hooks/stale-hook"
-bash "$tmp/remove" || fail "the documented removal command failed"
-[ ! -e "$dest" ] || fail "the documented removal left the old copy in place"
-out=$(bash "$tmp/copy") || fail "the documented copy command failed on update"
-[ "$out" = "$plugin/git-hooks" ] || fail "the documented copy command did not print the plugin's git-hooks folder on update"
-git_hooks_problems "$plugin" "$dest" || fail "lib/git-hooks.sh rejected the updated copy"
-[ ! -e "$dest/git-hooks" ] && [ ! -e "$dest/hooks/stale-hook" ] || fail "the update left stale or nested hooks"
-pass "documented removal and re-copy install current hooks"
 
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$tmp/gitconfig"
 unset XDG_CONFIG_HOME GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
@@ -107,3 +97,55 @@ pass "documented settings preserve index 0 and select the current copy"
 git -C "$tmp/repo" commit -qm "setup smoke test" || fail "git failed to commit with the documented settings"
 [ -f "$SETUP_SCAN_MARKER" ] && [ ! -e "$SETUP_OLD_HOOK_MARKER" ] || fail "git did not scan the staged change with the copied hook"
 pass "git runs the copied pre-commit hook"
+
+# Change a hook in the scratch plugin, as a plugin update does, so the copy is out of
+# date. The changed hook leaves a marker, so a commit shows which copy's hook ran.
+export SETUP_REFRESH_MARKER="$tmp/refreshed-hook-ran"
+hook="$plugin/git-hooks/hooks/pre-commit"
+# shellcheck disable=SC2016 # the hook expands the marker path when it runs.
+{ sed -n 1p "$hook"; printf ': >"$SETUP_REFRESH_MARKER"\n'; sed 1d "$hook"; } >"$tmp/pre-commit"
+cat "$tmp/pre-commit" >"$hook"
+: >"$dest/hooks/stale-hook"
+if git_hooks_problems "$plugin" "$dest" >/dev/null; then fail "lib/git-hooks.sh did not report the changed hook"; fi
+
+# commit_through_hooks <file>: commits a new file, which the copied hooks scan.
+commit_through_hooks() {
+  rm -f "$SETUP_SCAN_MARKER" "$SETUP_REFRESH_MARKER"
+  printf 'mentat setup test\n' >"$tmp/repo/$1"
+  git -C "$tmp/repo" add "$1"
+  git -C "$tmp/repo" commit -qm "setup $1" && [ -f "$SETUP_SCAN_MARKER" ]
+}
+
+# A copy that fails partway leaves the old copy in place and in use.
+cp -Rp "$dest" "$tmp/before"
+chmod 000 "$plugin/git-hooks/scan"
+if bash "$tmp/refresh" >/dev/null 2>&1; then
+  chmod 755 "$plugin/git-hooks/scan"
+  fail "the documented refresh succeeded with an unreadable source"
+fi
+chmod 755 "$plugin/git-hooks/scan"
+diff -r "$tmp/before" "$dest" >/dev/null || fail "a failed refresh changed the old copy"
+dir=$(git_hooks_dir) && [ "$dir" = "$dest" ] || fail "a failed refresh moved the configured copy"
+commit_through_hooks failed.txt && [ ! -e "$SETUP_REFRESH_MARKER" ] || fail "git did not run the old copy's hook after a failed refresh"
+pass "a failed refresh leaves the old copy in place and in use"
+
+# A rerun succeeds over the failed run's partial copy and an old copy another run set aside.
+mkdir -p "$dest.old/git-hooks"
+out=$(bash "$tmp/refresh") || fail "the documented refresh failed over an interrupted run's leftovers"
+[ "$out" = "$plugin/git-hooks" ] || fail "the documented refresh did not print the plugin's git-hooks folder"
+git_hooks_problems "$plugin" "$dest" || fail "lib/git-hooks.sh rejected the refreshed copy"
+[ ! -e "$dest/git-hooks" ] && [ ! -e "$dest/hooks/stale-hook" ] || fail "the refresh left stale or nested hooks"
+[ ! -e "$dest.new" ] && [ ! -e "$dest.old" ] || fail "the refresh left a folder beside the copy"
+pass "documented refresh replaces a changed copy over an interrupted run's leftovers"
+
+commit_through_hooks refreshed.txt && [ -f "$SETUP_REFRESH_MARKER" ] || fail "git did not run the refreshed pre-commit hook"
+pass "git runs the refreshed pre-commit hook"
+
+# A rerun also succeeds when a run stopped between setting the old copy aside and moving
+# the new one in.
+mv "$dest" "$dest.old"
+mkdir -p "$dest.new/hooks"
+bash "$tmp/refresh" >/dev/null || fail "the documented refresh failed after a run stopped between its moves"
+git_hooks_problems "$plugin" "$dest" || fail "lib/git-hooks.sh rejected the copy refreshed after a stopped run"
+[ ! -e "$dest/git-hooks" ] && [ ! -e "$dest.new" ] && [ ! -e "$dest.old" ] || fail "the refresh after a stopped run left nested or leftover folders"
+pass "documented refresh recovers from a run stopped between its moves"

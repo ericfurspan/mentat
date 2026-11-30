@@ -31,7 +31,7 @@ claude plugin update mentat@mentat --scope <scope>
 
 Or have Claude Code do it for you: run `/plugin`, open the marketplaces list, select `mentat` and turn on auto-update, which is off by default for marketplaces other than Anthropic's own ([Claude Code docs](https://code.claude.com/docs/en/plugins/install)).
 
-Either way, read the [breaking changes](settings.md#breaking-changes) first, start a new Claude Code session afterwards (a running one keeps the version it loaded), and copy the [git hooks](#git-hooks) again if you set them up (step 5). Modules update the same way, by their own names, such as `mentat-reviewers@mentat`.
+Either way, read the [breaking changes](settings.md#breaking-changes) first, start a new Claude Code session afterwards (a running one keeps the version it loaded), and refresh your copy of the [git hooks](#git-hooks) if Mentat reports it changed (step 5). Modules update the same way, by their own names, such as `mentat-reviewers@mentat`.
 
 Remove Mentat with `claude plugin uninstall mentat@mentat --scope <scope>`.
 
@@ -111,10 +111,16 @@ The hooks are nets for mistakes by agents' `git` only, not a security boundary, 
 
    `git config` prints the path git uses, which should be the copy's `hooks` path. `mentat check` reports the guards' state, including that the git hooks in `<copy>` are installed and current.
 
-5. After updating the Mentat plugin, remove the old copy before repeating step 2. Use the same destination for both commands so `cp` does not nest a new `git-hooks/` inside the old copy:
+5. This step is only for a copy you made. When `git config core.hooksPath` shows a path you did not add, such as one an administrator's managed settings set, leave it: whoever installed it updates it.
+
+   Refresh your copy only when `mentat check` or the session's `Mentat PROBLEM` line reports its hook files missing or changed, which a plugin update can cause. Run the refresh in a Claude Code session started after the update, since a running session's `mentat` still points at the old version, and between agents' tasks. Set `dest` to the folder you copied to in step 2. The command builds the new copy in full beside the old one and swaps it in only then, so a failed copy leaves the old one in place and in use, and rerunning it after an interrupted run is safe:
 
    ```bash
-   rm -rf "$HOME/.config/mentat/git-hooks"
+   dest="$HOME/.config/mentat/git-hooks"
+   src=$(mentat_bin=$(command -v mentat) && CDPATH='' cd -P "${mentat_bin%/*}/.." && pwd -P)/git-hooks &&
+     printf '%s\n' "$src" &&
+     rm -rf "$dest.new" "$dest.old" && cp -Rp "$src" "$dest.new" &&
+     { [ ! -e "$dest" ] || mv "$dest" "$dest.old"; } && mv "$dest.new" "$dest" && rm -rf "$dest.old"
    ```
 
-   Then repeat the copy command from step 2 in a new Claude Code session started after the update, since a running session's `mentat` still points at the old version.
+   Then run step 4's `mentat check` again.
