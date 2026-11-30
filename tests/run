@@ -64,7 +64,7 @@ fi
 # item to plan proposes an order once and plans through it. A pull request body goes to gh from a
 # file. The maintainer's objection to an item's design, plan or pull request is recorded as a
 # decisions line, and a later plan lists and answers each one and is asked, not as a small request.
-# A build run starts only from the maintainer's own typed command or from Agree and build now, and
+# A build run starts only from the maintainer's own typed command, and
 # it resumes its held items when the maintainer says in that session that what they waited
 # on merged and the after-merge steps read it merged. Triage's order question offers every accepted
 # item, one with a decision sent to planning included, which it leaves out of part 6 once in part 5.
@@ -89,9 +89,9 @@ while IFS='|' read -r f section want; do
     fail "$where must say: $want"
   fi
 done <<EOF
-plugins/mentat-linear/skills/linear/SKILL.md|Moving to Linear|Carry its agreement answer (\`build: now\` or \`build: later\`) with any \`Agreed by default\` line only when the two fingerprints match
-plugins/mentat-linear/skills/linear/SKILL.md|Moving to Linear|with the copied spec's fingerprint (\`mentat:backlog\` "Agreement")
-skills/backlog/records.md|Agent records|replaces the answer and keeps that line
+plugins/mentat-linear/skills/linear/SKILL.md|Moving to Linear|Carry the copied spec's fingerprint (\`mentat:backlog\` "Agreement") with any \`Agreed by default\` line only when the two fingerprints match
+plugins/mentat-linear/skills/linear/SKILL.md|Moving to Linear|Otherwise carry no fingerprint, so the item goes back to planning.
+skills/backlog/records.md|Agent records|an older record's \`; build: now\` or \`; build: later\` after it is read as the fingerprint alone.
 skills/backlog/records.md|Agent records|the maintainer's Agree answer that re-records the fingerprint removes it
 skills/plan/SKILL.md||Nothing is implemented before the maintainer agrees. The plan check's \`DO IT\` is not agreement.
 skills/plan/SKILL.md||The maintainer agrees once, and agreed work whose spec is unchanged and that takes in no scope still needing agreement, such as scope triage merged into it, gets no further plan check.
@@ -116,7 +116,7 @@ skills/plan/session.md||and again after a compaction or a resume, then go on wit
 skills/plan/session.md||An item not yet agreed, an agreed one whose recorded fingerprint is missing or differs from its current spec's, or one taking in scope that still needs agreement, such as an item another is folded into, goes through \`SKILL.md\` steps 2 to 8; any other agreed item gets only steps 2 and 4, the skeptic's pass and its open maintainer decisions asked and recorded, with no plan check, agreement question or spec.
 skills/plan/session.md||on an item left with an open decision, and its removal once none is open.
 skills/plan/session.md||none already answered except one with new evidence that changes its outcome, premise or likelihood, such as a skeptic's-pass finding (\`SKILL.md\` step 2) or a changed answer it rests on, asked once as revisiting,
-skills/plan/session.md||with \`Agree and build now\`, in the order step 3 followed,
+skills/plan/session.md||for the items committed in the session, in the order step 3 followed,
 rules.md|What goes to the maintainer|After agreement, stop for the maintainer only when:
 plugins/mentat-linear/skills/triage/SKILL.md|Report|answered "Plan them in this order" (recommended) or "Not now"
 plugins/mentat-linear/skills/triage/SKILL.md|Report|or accepted items, whether or not a decision was sent to planning.
@@ -143,7 +143,7 @@ skills/review/stop.md|The question|The turn that carries out a close says its br
 skills/plan/SKILL.md|Steps|it is not asked again until next planned, and for a chat request that turn ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/SKILL.md|Steps|For a chat request, the turn that records an Agree answer ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/session.md||Each stop message ends with the last line \`mentat:backlog\` "Ending a session" gives.
-skills/plan/session.md||With none, or after step 6's stop, end the report with the last line \`mentat:backlog\` "Ending a session" gives.
+skills/plan/session.md||with none committed, give no line. End the report with the last line \`mentat:backlog\` "Ending a session" gives.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|A report with no closing question, and the reply to "Not now" with parts 6 and 7, end with the last line \`mentat:backlog\` "Ending a session" gives.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|With no closing question, the reply is the report, ending with the last line the end of this section gives.
 skills/plan/SKILL.md||or says yes to the order question of \`mentat-linear:triage\` "Report", read \`session.md\`
@@ -159,7 +159,7 @@ skills/review/SKILL.md|Final check|Ready lines first shown in one turn share one
 skills/review/SKILL.md|Final check|A Ready line for a new head after a hold counts as first shown; one shown again, such as when listing what waits on the maintainer, sends none.
 skills/review/SKILL.md|Final check|With no such tool, or when the push is not sent, fails or is refused, go on: no retry, no report.
 skills/build/SKILL.md||This message is the first showing of its Ready lines: right after it, the session sends their one push as \`../review/SKILL.md\` "Final check" says.
-skills/build/SKILL.md||It starts only from the maintainer's typed \`/mentat:build\` command or from \`Agree and build now\` in a \`mentat:plan\` planning session
+skills/build/SKILL.md||It starts only from the maintainer's typed \`/mentat:build\` command.
 skills/build/SKILL.md||A command, a session's first message included, counts as typed only when it reads as the maintainer's own message; otherwise the run starts nothing and says the maintainer types the command.
 skills/build/SKILL.md|Held items|When the maintainer says in this session that a pull request one waits on merged, and \`../review/after-ready.md\` has read it merged and done its after-merge steps, the run resumes step 6 for its held items, in queue order, with step 6's re-checks.
 skills/pr/SKILL.md||Pass the body to \`gh pr create\` and \`gh pr edit\` with \`--body-file\`, naming a file written in an earlier call.
@@ -171,11 +171,11 @@ skills/backlog/records.md|Decision lines|With GitHub issues it is in Claude Code
 skills/plan/SKILL.md||and no objection of the maintainer's recorded for the work (\`../backlog/records.md\` "Decision lines"), such as fixing a typo)
 skills/plan/SKILL.md|Small requests|gets steps 1 and 2 and a one-line view
 skills/plan/SKILL.md|Small requests|a one-line view with any manual-check offer or fast track (step 5)
-skills/plan/SKILL.md|Small requests|answered \`Agree and build now\`, \`Agree, build later\` or \`Not now\`, ordered and any objection recorded as step 7 says, and the agreement recorded as step 8 says.
+skills/plan/SKILL.md|Small requests|answered \`Agree\` or \`Not now\`, ordered and any objection recorded as step 7 says, and the agreement recorded as step 8 says.
 skills/plan/SKILL.md|Steps|or on an item its work moved from (\`../backlog/records.md\` "Decision lines"), with how the plan meets it or why not.
 skills/plan/SKILL.md|Steps|each recorded objection and how the plan meets it or why not;
 skills/plan/SKILL.md|Steps|\`Not now\`: commits nothing and opens a talk
-skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree and build now\` where the maintainer wants it implemented in this session, else \`Agree, build later\`):
+skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree\`):
 skills/plan/SKILL.md|Steps|Ask only the maintainer's decisions, as "Decisions" says, and record each answer as a decisions line on the item (\`mentat:backlog\` "Item shape"), at step 8 when the request has none yet, and post the answer reply to the open maintainer comments it answered (\`mentat:backlog\` "Reading an item").
 skills/plan/SKILL.md|Steps|as \`mentat:backlog\` "Agreement" says, posting the answer reply (step 4) to the open maintainer comments the agreement question answered, adding a decisions line for each answer and objection not yet on the item,
 skills/plan/SKILL.md|Steps|Settle each point (\`mentat:backlog\` "Replies in chat"); for a situation list, a situation the check names as missing or conflicting, and each situation an adopted change adds, is decided and listed before agreement, with no second check.

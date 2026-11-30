@@ -37,8 +37,7 @@ Avoid: relay
 To carry out an agreed item: make its change, test it, get it reviewed and open its pull request.
 
 Avoid: build, built
-Machine-read name: `mentat:build`, typed as `/mentat:build`, and the agent records line `build: now`.
-Heading: the answers `Agree and build now` and `Agree, build later` keep their form; cite them in a code span.
+Machine-read name: `mentat:build`, typed as `/mentat:build`.
 
 ## implementation session
 
