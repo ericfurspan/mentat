@@ -11,20 +11,20 @@ Read this before writing a record on GitHub (an issue, a pull request, a comment
 
 An item keeps its agent records in one comment whose first line is `Agent records`. Only the main session writes it, never an implementer. The fingerprint and assumptions records are public-safe; the settlements may hold private evidence but no local path, secret or log path (GitHub issues hold none, so there the whole comment is public-safe). Each record sits under its own label:
 
-- `Spec fingerprint: <12 hex>; build: <now|later>`, citing the agreement (`SKILL.md` "Agreement"). An older item may carry, on its own line below `build: now`, `Agreed by default: nothing was open for the maintainer`, written by the orchestrator Mentat used to have; it is never read as the maintainer's answer. A later `build: later` replaces the answer and keeps that line; the maintainer's Agree answer that re-records the fingerprint removes it.
+- `Spec fingerprint: <12 hex>`, citing the agreement (`SKILL.md` "Agreement"); an older record's `; build: now` or `; build: later` after it is read as the fingerprint alone. An older item may carry, on its own line below that record, `Agreed by default: nothing was open for the maintainer`, written by the orchestrator Mentat used to have; it is never read as the maintainer's answer. That line stays until the maintainer's Agree answer that re-records the fingerprint removes it.
 - `Spec document: <id>`, with a tracker whose adapter keeps the spec in a document, kept on every later edit.
 - `Material assumptions:` and the list ("Assumptions").
 - `Plan check:` and `Second opinion, round <n>:`, the settlements ("Plan check and second opinions").
 - `Decisions:` one line per answered decision for the maintainer or call made without them: the question, the answer, its date and the rejected options in a few words ("Decision lines").
 - `Plan:` a current plan longer than the item's next step (`SKILL.md` "Item shape").
 
-A later fingerprint and answer, assumptions list or plan replaces the earlier one in place; settlements and decisions lines add one entry each. With GitHub issues the comment holds no settlements, decisions or plan: the issue keeps its plan and decisions in its body (`github.md`).
+A later fingerprint, assumptions list or plan replaces the earlier one in place; settlements and decisions lines add one entry each. With GitHub issues the comment holds no settlements, decisions or plan: the issue keeps its plan and decisions in its body (`github.md`).
 
 The first record posts the comment; every later one edits it in place, never posting another: with an external backlog, as its adapter says (`mentat-linear:linear` "Agent records"); with GitHub issues, `gh api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>`, the file holding the whole new comment. A chat request has no item yet: keep its plan check and second opinion records, and their files, for `SKILL.md` "Agreement", which writes them on the item it creates; if nothing is agreed, nothing is written. Every reader takes a record from this comment, else from the older comments as "Older items" says.
 
 ## Older items
 
-An item's first `Agent records` comment carries forward the latest fingerprint and answer and assumptions list from its older separate comments (`Spec fingerprint: ...`, `Material assumptions:`). Until it exists, those older comments count, the latest of each standing; once it exists, only it counts for these records. Older plan check, second opinion and advice comments are not carried and stay on the item as they are.
+An item's first `Agent records` comment carries forward the latest fingerprint and assumptions list from its older separate comments (`Spec fingerprint: ...`, `Material assumptions:`). Until it exists, those older comments count, the latest of each standing; once it exists, only it counts for these records. Older plan check, second opinion and advice comments are not carried and stay on the item as they are.
 
 ## Decision lines
 
