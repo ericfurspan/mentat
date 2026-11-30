@@ -1,6 +1,52 @@
 # Setup
 
-Extra setup for the optional Codex outside reviewer (`mentat-reviewers`) and the git hooks (`git-hooks/`).
+Setup beyond the README's Quick start: a team install, approving reviews, updates and removal, outside reviews with Codex, and the optional git hooks.
+
+Mentat's scripts also need `jq`, which macOS includes from macOS 15. On earlier versions, install it with `brew install jq`.
+
+## Team install
+
+To turn Mentat on for everyone in a repository, install it at project scope in your clone, then commit the `.claude/settings.json` it writes:
+
+```bash
+claude plugin install mentat --marketplace ericfurspan/mentat --scope project
+```
+
+The committed file turns Mentat on for collaborators but does not install it for them: each runs the same command once in their own clone. To turn Mentat on in every repository on your machine instead, use `--scope user`.
+
+A `--scope local` install, as in the Quick start, writes `.claude/settings.local.json`, which holds your own settings only. Keep it out of commits, for example by adding it to `.gitignore`.
+
+## Approving reviews
+
+GitHub does not let you approve your own pull request. Claude opens pull requests with your `gh` sign-in, so if your repository requires an approving review before merge, sign `gh` in as a separate GitHub account for Mentat's work.
+
+## Updates and removal
+
+Update with the scope you installed at:
+
+```bash
+claude plugin marketplace update mentat
+claude plugin update mentat@mentat --scope <scope>
+```
+
+Or have Claude Code do it for you: run `/plugin`, open the marketplaces list, select `mentat` and turn on auto-update, which is off by default for marketplaces other than Anthropic's own ([Claude Code docs](https://code.claude.com/docs/en/plugins/install)).
+
+Either way, read the [breaking changes](settings.md#breaking-changes) first, start a new Claude Code session afterwards (a running one keeps the version it loaded), and copy the [git hooks](#git-hooks) again if you set them up (step 5). Modules update the same way, by their own names, such as `mentat-reviewers@mentat`.
+
+Remove Mentat with `claude plugin uninstall mentat@mentat --scope <scope>`.
+
+## Outside reviews
+
+The `mentat-reviewers` module runs outside reviewers, today Codex, on each pull request once Claude's review leaves nothing to fix. It runs only with all three of these:
+
+1. The module installed at project scope, with the `.claude/settings.json` it writes committed on the default branch:
+
+   ```bash
+   claude plugin install mentat-reviewers@mentat --scope project
+   ```
+
+2. `"MENTAT_REVIEWERS": "codex"` in the `env` block of that same committed file ([Settings](settings.md)).
+3. The Codex CLI, installed and signed in as the next section says.
 
 ## Codex outside the home folder
 
