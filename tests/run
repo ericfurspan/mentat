@@ -143,7 +143,7 @@ skills/review/stop.md|The question|The turn that carries out a close says its br
 skills/plan/SKILL.md|Steps|it is not asked again until next planned, and for a chat request that turn ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/SKILL.md|Steps|For a chat request, the turn that records an Agree answer ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/session.md||Each stop message ends with the last line \`mentat:backlog\` "Ending a session" gives.
-skills/plan/session.md||with none committed, give no line. End the report with the last line \`mentat:backlog\` "Ending a session" gives.
+skills/plan/session.md||with none committed or every one left out, give no line. End the report with the last line \`mentat:backlog\` "Ending a session" gives.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|A report with no closing question, and the reply to "Not now" with parts 6 and 7, end with the last line \`mentat:backlog\` "Ending a session" gives.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|With no closing question, the reply is the report, ending with the last line the end of this section gives.
 skills/plan/SKILL.md||or says yes to the order question of \`mentat-linear:triage\` "Report", read \`session.md\`
