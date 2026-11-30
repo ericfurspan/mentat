@@ -168,12 +168,15 @@ skills/review/after-ready.md||When the maintainer objects to the item's design, 
 skills/plan/SKILL.md||When the maintainer objects to the item's design, plan or pull request in their reply to the agreement question or in any talk after it, the session writes one decisions line on the item recording each objection (\`../backlog/records.md\` "Decision lines").
 skills/backlog/records.md|Decision lines|each objection its own clause saying what they object to, one phrased as a question included, and never a reviewer's or the session's own reasons in their place.
 skills/backlog/records.md|Decision lines|With GitHub issues it is in Claude Code's words, as \`records.md\` says.
+skills/backlog/records.md|Decision lines|An option the maintainer did not choose in answering a decision is not by itself an objection; an objection recorded as the paragraph above says stays one, with or without a reason.
 skills/plan/SKILL.md||and no objection of the maintainer's recorded for the work (\`../backlog/records.md\` "Decision lines"), such as fixing a typo)
 skills/plan/SKILL.md|Small requests|gets steps 1 and 2 and a one-line view
 skills/plan/SKILL.md|Small requests|a one-line view with any manual-check offer or fast track (step 5)
 skills/plan/SKILL.md|Small requests|answered \`Agree\` or \`Not now\`, ordered and any objection recorded as step 7 says, and the agreement recorded as step 8 says.
 skills/plan/SKILL.md|Steps|or on an item its work moved from (\`../backlog/records.md\` "Decision lines"), with how the plan meets it or why not.
 skills/plan/SKILL.md|Steps|each recorded objection and how the plan meets it or why not;
+skills/plan/SKILL.md|Steps|opening with what the maintainer is choosing
+skills/plan/SKILL.md|Steps|when it bears on the choice, where the work came from and what the plan takes from that source and leaves
 skills/plan/SKILL.md|Steps|\`Not now\`: commits nothing and opens a talk
 skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree\`):
 skills/plan/SKILL.md|Steps|Ask only the maintainer's decisions, as "Decisions" says, and record each answer as a decisions line on the item (\`mentat:backlog\` "Item shape"), at step 8 when the request has none yet, and post the answer reply to the open maintainer comments it answered (\`mentat:backlog\` "Reading an item").
