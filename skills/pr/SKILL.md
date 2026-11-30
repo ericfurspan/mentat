@@ -38,7 +38,7 @@ Closes #<issue, with GitHub issues; Refs # in its place when the spec marks a ma
 
 Head: <commit>
 
-<One line per finding fixed or answered: reviewer, round, the finding, and its fix commit or its reason, such as settled by the maintainer.>
+<One line per finding fixed or answered: reviewer, round, the finding, and its fix commit (for instruction text, with the passage it replaced or tightened, or the case it adds text for) or its reason, such as settled by the maintainer.>
 <A higher round limit, the maintainer's or the session's own (`../review/stop.md` "Round limit"); each completed manual check, who ran it and what was seen; the line of each review stop that asks the maintainer and each round limit question, kept from when it asks and `pending` until answered (`../review/stop.md` "Durable pause").>
 
 | Requirement | Check | Observed |
