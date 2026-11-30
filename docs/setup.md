@@ -77,9 +77,9 @@ They are a net for agents' `git` only; your own `git` outside Claude Code is unc
      printf '%s\n' "$src" && mkdir -p "${dest%/*}" && cp -Rp "$src" "$dest"
    ```
 
-When an administrator's managed settings already set agents' hooks path, leave it, add no entry and ask whoever set it.
+When an administrator's managed settings already set agents' hooks path, leave it, add no entry, skip steps 3 to 5 and ask whoever set it.
 
-3. Add the Git entries to the `"env"` block of Claude Code's user settings (`~/.claude/settings.json`) or git-ignored local settings (`.claude/settings.local.json`), never to committed project settings (`.claude/settings.json`). Keep existing entries, set `GIT_CONFIG_KEY_<n>` to `core.hooksPath` and `GIT_CONFIG_VALUE_<n>` to the absolute `<copy>/hooks` path, and raise `GIT_CONFIG_COUNT` from `<n>` to `<n> + 1`. With no existing entries, use index `0` and a count of `"1"`. Mentat's entry must be the last `core.hooksPath` entry, at the highest index, which this gives. This example keeps an earlier index-`0` entry you control and adds index `1`:
+3. Add the Git entries to the `"env"` block of Claude Code's user settings (`~/.claude/settings.json`) or git-ignored local settings (`.claude/settings.local.json`), never to committed project settings (`.claude/settings.json`). Keep existing entries, set `GIT_CONFIG_KEY_<n>` to `core.hooksPath` and `GIT_CONFIG_VALUE_<n>` to the absolute `<copy>/hooks` path, and raise `GIT_CONFIG_COUNT` from `<n>` to `<n> + 1`. With no existing entries, use index `0` and a count of `"1"`. Mentat's entry must be the last `core.hooksPath` entry, at the highest index. This example keeps an earlier index-`0` entry you control and adds index `1`:
 
    ```json
    {
@@ -93,7 +93,7 @@ When an administrator's managed settings already set agents' hooks path, leave i
    }
    ```
 
-4. Start a new Claude Code session and run in it:
+4. In a new Claude Code session, run:
 
    ```bash
    git config core.hooksPath
