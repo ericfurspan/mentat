@@ -141,6 +141,17 @@ pass "documented refresh replaces a changed copy over an interrupted run's lefto
 commit_through_hooks refreshed.txt && [ -f "$SETUP_REFRESH_MARKER" ] || fail "git did not run the refreshed pre-commit hook"
 pass "git runs the refreshed pre-commit hook"
 
+# A refresh with no leftovers beside the copy, as most runs start, replaces a changed copy.
+{ sed -n 1p "$hook"; printf ': # changed again\n'; sed 1d "$hook"; } >"$tmp/pre-commit"
+cat "$tmp/pre-commit" >"$hook"
+if git_hooks_problems "$plugin" "$dest" >/dev/null; then fail "lib/git-hooks.sh did not report the hook changed again"; fi
+[ ! -e "$dest.new" ] && [ ! -e "$dest.old" ] || fail "a folder was left beside the copy before the plain refresh"
+bash "$tmp/refresh" >/dev/null || fail "the documented refresh failed with no leftovers"
+git_hooks_problems "$plugin" "$dest" || fail "lib/git-hooks.sh rejected the copy refreshed with no leftovers"
+cmp -s "$hook" "$dest/hooks/pre-commit" || fail "the refresh with no leftovers did not copy the changed hook"
+[ ! -e "$dest/git-hooks" ] && [ ! -e "$dest.new" ] && [ ! -e "$dest.old" ] || fail "the refresh with no leftovers left nested or leftover folders"
+pass "documented refresh replaces a changed copy with no leftovers"
+
 # A rerun also succeeds when a run stopped between setting the old copy aside and moving
 # the new one in.
 mv "$dest" "$dest.old"
