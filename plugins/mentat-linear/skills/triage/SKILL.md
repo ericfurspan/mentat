@@ -11,7 +11,7 @@ A session control, such as the opening question, the smaller-set prompt, "Stop" 
 ## Arguments
 
 - Check the arguments before any reader writes: `all` means every current project, never a project name or reader option, and project names match the backlog's. An option no reader takes, or a combination a reader refuses, stops the sitting with nothing changed, listing each reader's options.
-- Item mode: one or more item ids as the backlog writes them (such as `ABC-12`, or `#12` with GitHub issues) and nothing else; a repeated id counts once. A word matching a project name is that project. Ids with project names, `all` or reader options stop the sitting with nothing changed. After `brainstorm`, every word is brainstorm's text, an id-shaped one included.
+- Item mode: one or more item ids as the backlog writes them (such as `ABC-12`, or `#12` with GitHub issues) and nothing else; a repeated id counts once. A word matching a project name is that project. Ids with any other word stop the sitting with nothing changed. After `brainstorm`, every word is brainstorm's text, an id-shaped one included.
 - With neither project names nor `all`, reader options alone included, an opening question asks once, before any reader runs and never again after a compaction, which projects' ideas the sitting settles: the session's project first, then `all`, another through Other. Where the maintainer's own instructions name no project list, ask nothing: the sitting covers the session's repository. Brainstorm mode asks its own; item mode asks none.
 
 ## Readers
