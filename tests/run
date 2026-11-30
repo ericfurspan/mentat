@@ -174,6 +174,8 @@ skills/plan/SKILL.md|Small requests|a one-line view with any manual-check offer 
 skills/plan/SKILL.md|Small requests|answered \`Agree\` or \`Not now\`, ordered and any objection recorded as step 7 says, and the agreement recorded as step 8 says.
 skills/plan/SKILL.md|Steps|or on an item its work moved from (\`../backlog/records.md\` "Decision lines"), with how the plan meets it or why not.
 skills/plan/SKILL.md|Steps|each recorded objection and how the plan meets it or why not;
+skills/plan/SKILL.md|Steps|opening with what the maintainer is choosing
+skills/plan/SKILL.md|Steps|when it bears on the choice, where the work came from and what the plan takes from that source and leaves
 skills/plan/SKILL.md|Steps|\`Not now\`: commits nothing and opens a talk
 skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree\`):
 skills/plan/SKILL.md|Steps|Ask only the maintainer's decisions, as "Decisions" says, and record each answer as a decisions line on the item (\`mentat:backlog\` "Item shape"), at step 8 when the request has none yet, and post the answer reply to the open maintainer comments it answered (\`mentat:backlog\` "Reading an item").
