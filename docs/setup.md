@@ -49,7 +49,7 @@ The `mentat-reviewers` module has Codex review each pull request once Claude's r
    npm install -g --prefix "$(brew --prefix)" @openai/codex
    ```
 
-   `node` needs such a prefix too, because Mentat's Codex profile cannot read it inside `$HOME`. Without Homebrew, replace `$(brew --prefix)` with any such absolute prefix, such as `/usr/local`. Check that `PATH` selects the intended Codex and Node:
+   `node` needs an install prefix outside `$HOME` too, because Mentat's Codex profile cannot read it inside `$HOME`. Without Homebrew, replace `$(brew --prefix)` with any such absolute prefix, such as `/usr/local`. Check that `PATH` selects the intended Codex and Node:
 
    ```bash
    codex_bin=$(command -v codex) && node_bin=$(command -v node) && realpath "$codex_bin" "$node_bin"
