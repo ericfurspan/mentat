@@ -36,7 +36,7 @@ Moving a backlog to Linear: [steps](../plugins/mentat-linear/skills/linear/SKILL
 
 ## Module commands
 
-- `/mentat-linear:triage [project ... | all] | brainstorm <text or link>`: any backlog's Inbox triage (`mentat-linear`).
+- `/mentat-linear:triage [project ... | all] | <id> ... | brainstorm <text or link>`: any backlog's Inbox triage (`mentat-linear`).
 
 ## Breaking changes
 

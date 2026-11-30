@@ -343,10 +343,10 @@ if awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit 1 } NR > 
 else
   fail "$f's description must say Claude Code starts it only on the maintainer's word (Inbox triage, only when asked or its offer is taken.)"
 fi
-if awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit 1 } NR > 1 && /^description: / && /Arguments: projects or all, source options, or brainstorm with text or a link\./ { found = 1; exit 0 } END { exit !found }' "$f"; then
+if awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit 1 } NR > 1 && /^description: / && /Arguments: projects or all, item ids, source options, or brainstorm with text or a link\./ { found = 1; exit 0 } END { exit !found }' "$f"; then
   pass "$f's description lists its arguments"
 else
-  fail "$f's description must list its arguments (Arguments: projects or all, source options, or brainstorm with text or a link.)"
+  fail "$f's description must list its arguments (Arguments: projects or all, item ids, source options, or brainstorm with text or a link.)"
 fi
 
 # The / menu shows descriptions as plain text: no skill's description holds <, > or a backtick, and a menu
