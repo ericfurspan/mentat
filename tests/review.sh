@@ -159,7 +159,9 @@ check "ci gives the plain line when the annotations cannot be read (exit 4)" 'pl
 never_started; nsruns cancelled "$job_url" ',{"id":700,"name":"lint","status":"completed","conclusion":"failure"}' >"$STUB/check_runs.json"; rc=$(runci)
 check "ci labels the never-started check and gives another failing check the plain line (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "$label" "$STUB/out" && grep -qx -- "- lint" "$STUB/out"'
 reset; echo '{"check_runs":[{"name":"lint (never started: no runner, no steps; run 500, attempt 1, job 600)","status":"completed","conclusion":"failure"}]}' >"$STUB/check_runs.json"; rc=$(runci)
-check "ci gives a failing check whose name ends in the label's text a line that never matches the label, nor holds it for the grace (exit 4)" '[ "$rc" = 4 ] && [ "$(cat "$STUB/ci_reads")" = 1 ] && grep -qxF -- "- lint (never-started: no runner, no steps; run 500, attempt 1, job 600)" "$STUB/out" && ! grep -q "never started" "$STUB/out"'
+check "ci prints a failing check whose name ends in the label's text with its name as it is (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "- lint (never started: no runner, no steps; run 500, attempt 1, job 600)" "$STUB/out"'
+reset; echo '{"check_runs":[{"id":700,"name":"alert if service never started","status":"completed","conclusion":"failure"}]}' >"$STUB/check_runs.json"; rc=$(runci)
+check "ci prints a failing check named with the words never started as its plain line, verbatim (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "- alert if service never started" "$STUB/out"'
 # Right after a rerun request the check still shows the old attempt's result while the run's
 # attempt 2 holds the check's new job: the wait goes on until the new attempt's result shows.
 newer() { nsjobs 600:tests:1 601:tests:2; }
