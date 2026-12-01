@@ -373,10 +373,12 @@ unreadable "a scope that holds a project name" "[$(entry mentat@mentat user 1.0.
 # Outside reviewers: the switch, then each listed reviewer from the module's offline check.
 # A closed PATH holds the tools check needs, with no codex, or with a stub one. Origin's
 # main changes while the clone's origin/main stays as cloned (off), so each read is fresh.
+# The stub codex's exec help, which the offline check reads, lists --ignore-rules; any
+# other call is a tool run.
 mkdir "$root/noreviewers" "$root/reviewers"
 for t in git jq; do ln -s "$(command -v $t)" "$root/noreviewers/$t" && ln -s "$(command -v $t)" "$root/reviewers/$t"; done
 ln -s "$root/bin/gh" "$root/bin/claude" "$root/bin/gitleaks" "$root/noreviewers/" && ln -s "$root/bin/gh" "$root/bin/claude" "$root/bin/gitleaks" "$root/reviewers/"
-printf '#!/bin/sh\necho "$0 $*" >>"$STUB/tool_calls"\nexit 0\n' >"$root/reviewers/codex" && chmod +x "$root/reviewers/codex"
+printf '#!/bin/sh\nif [ "$*" = "exec --help" ]; then [ -f "$STUB/no_ignore_rules" ] || echo "      --ignore-rules"; exit 0; fi\necho "$0 $*" >>"$STUB/tool_calls"\nexit 0\n' >"$root/reviewers/codex" && chmod +x "$root/reviewers/codex"
 unset MENTAT_REVIEWERS
 tools_run() { (cd "$root/cwd" && PATH="$1:/usr/bin:/bin" "$mentat" check >"$STUB/out" 2>&1); echo $?; }
 no_tools() { (PATH="$root/noreviewers:/usr/bin:/bin"; ! command -v codex >/dev/null); }
@@ -388,6 +390,8 @@ check "off, with codex not installed: no reviewer line and no warning" 'no_tools
 origin_has "$LISTED" || exit 1
 reset; rc=$(tools_run "$root/reviewers")
 check "on in main on origin, though the clone's origin/main says off, listing codex, available: an OK line, no warning, no tool run" '[ "$rc" = 0 ] && grep -qxF "$REVIEWERS_ON_LINE" "$STUB/out" && grep -qx "OK: outside reviewer codex is listed and available" "$STUB/out" && [ ! -f "$STUB/tool_calls" ] && [ "$(last)" = "Check OK (0 warning(s))" ] && [ "$(git -C "$root/cwd" cat-file blob refs/remotes/origin/main:.claude/settings.json)" = "$REVIEWERS_OFF" ]'
+reset; touch "$STUB/no_ignore_rules"; rc=$(tools_run "$root/reviewers")
+check "on, listing a codex whose codex exec lacks --ignore-rules: one warning, naming why, and no tool run" '[ "$rc" = 0 ] && grep -qx "WARN: outside reviewer codex is listed but not available: codex exec does not accept --ignore-rules, which every Codex run passes: upgrade Codex; it will not finish here" "$STUB/out" && [ ! -f "$STUB/tool_calls" ] && [ "$(last)" = "Check OK (1 warning(s))" ]'
 reset; rc=$(tools_run "$root/noreviewers")
 check "on, listing codex, not installed: one warning, naming why, still exit 0" '[ "$rc" = 0 ] && grep -qxF "$REVIEWERS_ON_LINE" "$STUB/out" && grep -qx "WARN: outside reviewer codex is listed but not available: codex is not installed; it will not finish here" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 reset; touch "$STUB/signed_out"; rc=$(run)
