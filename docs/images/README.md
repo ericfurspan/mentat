@@ -18,9 +18,9 @@ Parts, top to bottom, with each line exactly as drawn:
    - • decide outcomes, scope, cost, risk -- rules.md:22
    - • merge every pull request on GitHub -- rules.md:35, README.md:41
 2. Claude Code -- rules.md:3
-   - • main session plans and sorts findings -- rules.md:3, rules.md:22
+   - • main session plans and sorts findings -- README.md:39
    - • builder codes in its own worktree -- rules.md:9, agents/builder.md:7
-   - • fresh-context Claude reviews by default -- rules.md:3, skills/review/SKILL.md:53
+   - • fresh-context Claude reviews by default -- rules.md:3, skills/review/SKILL.md:28
    - • agents never merge or deploy -- rules.md:38, rules.md:40
 3. Mentat (focal) -- docs/architecture.md:3
    - • startup hook loads rules.md -- docs/architecture.md:5, hooks/session-start:24
@@ -34,9 +34,9 @@ Parts, top to bottom, with each line exactly as drawn:
    - • public-text hook stops private words -- docs/architecture.md:23
    - • nets for mistakes, not walls -- docs/architecture.md:29
 5. Integrations -- README.md:20, README.md:47, README.md:49
-   - • git: branches and pushes -- README.md:20
+   - • git: branches and pushes -- README.md:21, README.md:39
    - • gh: pull requests on GitHub -- README.md:20
-   - • GitHub issues: the default backlog -- skills/backlog/SKILL.md:1
+   - • GitHub issues: the default backlog -- skills/backlog/SKILL.md:7
    - • Linear instead, optional module -- README.md:49
    - • Codex as outside reviewer, optional -- README.md:47
 
