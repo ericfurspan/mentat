@@ -18,8 +18,8 @@ check() { if eval "$2"; then printf 'PASS: review %s\n' "$1"; else printf 'FAIL:
 # State lives in $STUB: head, and check_runs.json (check_runs_later.json from the
 # second read on). A file named push_on_ci holds a head to switch to when CI is read.
 # An Actions job, a check run's annotations, a workflow run and its latest attempt's jobs
-# read job_<id>.json (else job.json), annotations.json, run.json (run_later.json from the
-# second CI read on) and attempt_jobs.json; a missing file is a failed read.
+# read job_<job id>.json, annotations_<check run id>.json, run.json (run_later.json from the
+# second CI read on) and attempt_jobs.json; a missing file, as by a wrong id, is a failed read.
 # Any other call is recorded and fails.
 cat >"$root/bin/gh" <<'STUBEOF'
 #!/usr/bin/env bash
@@ -40,8 +40,8 @@ case "$1 $2" in
       repos/owner/repo/actions/runs/*/attempts/*/jobs) cat "$STUB/attempt_jobs.json" 2>/dev/null || exit 99 ;;
       *) exit 99 ;;
     esac ;;
-  "api repos/owner/repo/actions/jobs/"*) cat "$STUB/job_${2##*/}.json" 2>/dev/null || cat "$STUB/job.json" 2>/dev/null || exit 99 ;;
-  "api repos/owner/repo/check-runs/"*/annotations) cat "$STUB/annotations.json" 2>/dev/null || exit 99 ;;
+  "api repos/owner/repo/actions/jobs/"*) cat "$STUB/job_${2##*/}.json" 2>/dev/null || exit 99 ;;
+  "api repos/owner/repo/check-runs/"*/annotations) id=${2%/annotations}; cat "$STUB/annotations_${id##*/}.json" 2>/dev/null || exit 99 ;;
   "api repos/owner/repo/actions/runs/"*)
     if [ "$(cat "$STUB/ci_reads" 2>/dev/null || echo 0)" -ge 2 ] && [ -f "$STUB/run_later.json" ]; then cat "$STUB/run_later.json"
     else cat "$STUB/run.json" 2>/dev/null || exit 99; fi ;;
@@ -85,41 +85,45 @@ reset; runs completed skipped >"$STUB/check_runs.json"; rc=$(runci)
 check "ci does not let a skipped check block (exit 0)" '[ "$rc" = 0 ] && grep -q "CI passed on $H" "$STUB/out"'
 # A check GitHub never started: cancelled, its Actions job (found from details_url,
 # confirmed by check_run_url) with no runner and no steps, and the check run annotated
-# that no runner acquired the job. Run 500, job and check run 600.
+# that no runner acquired the job. Run 500, job 600, its check run 900: GitHub gives a job
+# and its check run one id, but distinct ids here catch code that reads by the wrong one.
 job_url=https://github.com/owner/repo/actions/runs/500/job/600
-nsruns() { printf '{"check_runs":[{"id":600,"name":"tests","status":"completed","conclusion":"%s","details_url":"%s"}%s]}\n' "$1" "$2" "${3:-}"; }
+nsruns() { printf '{"check_runs":[{"id":900,"name":"tests","status":"completed","conclusion":"%s","details_url":"%s"}%s]}\n' "$1" "$2" "${3:-}"; }
 nsjob() { printf '{"id":600,"run_id":500,"run_attempt":%s,"runner_name":"%s","steps":%s,"check_run_url":"https://api.github.com/repos/owner/repo/check-runs/%s"}\n' "$1" "$2" "$3" "$4"; }
 nsrun() { printf '{"id":500,"run_attempt":%s,"status":"%s"}\n' "$1" "${2:-completed}"; }
 no_runner='[{"annotation_level":"failure","message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]'
 never_started() {
   reset
   nsruns cancelled "$job_url" >"$STUB/check_runs.json"
-  nsjob "${1:-1}" "" "[]" 600 >"$STUB/job.json"
-  printf '%s\n' "$no_runner" >"$STUB/annotations.json"
+  nsjob "${1:-1}" "" "[]" 900 >"$STUB/job_600.json"
+  printf '%s\n' "$no_runner" >"$STUB/annotations_900.json"
   nsrun "${1:-1}" >"$STUB/run.json"
 }
 label="- tests (never started: no runner, no steps; run 500, attempt 1)"
 never_started; rc=$(runci)
 check "ci labels a check GitHub never started, with its run and attempt (exit 4)" '[ "$rc" = 4 ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qxF -- "$label" "$STUB/out"'
-check "ci finds the never-started check's job from its details_url" 'grep -qx "api repos/owner/repo/actions/jobs/600" "$STUB/calls" && grep -qx "api repos/owner/repo/check-runs/600/annotations" "$STUB/calls"'
+check "ci finds the never-started check's job from its details_url" 'grep -qx "api repos/owner/repo/actions/jobs/600" "$STUB/calls" && grep -qx "api repos/owner/repo/check-runs/900/annotations" "$STUB/calls"'
+never_started; nsruns cancelled "$job_url" | sed 's/"id":900/"id":600/' >"$STUB/check_runs.json"
+nsjob 1 "" "[]" 600 >"$STUB/job_600.json"; mv "$STUB/annotations_900.json" "$STUB/annotations_600.json"; rc=$(runci)
+check "ci labels a never-started check whose job and check run share one id, as on GitHub (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "$label" "$STUB/out"'
 never_started 4; rc=$(runci)
 check "ci labels a check still never started at attempt 4 with that attempt (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "- tests (never started: no runner, no steps; run 500, attempt 4)" "$STUB/out"'
 plain() { [ "$rc" = 4 ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- tests" "$STUB/out" && ! grep -q "never started" "$STUB/out"; }
 never_started; nsruns failure "$job_url" >"$STUB/check_runs.json"; rc=$(runci)
 check "ci gives a failed (not cancelled) check the plain line (exit 4)" 'plain'
-never_started; nsjob 1 "GitHub Actions 5" "[]" 600 >"$STUB/job.json"; rc=$(runci)
+never_started; nsjob 1 "GitHub Actions 5" "[]" 900 >"$STUB/job_600.json"; rc=$(runci)
 check "ci gives a cancelled check whose job had a runner the plain line (exit 4)" 'plain'
-never_started; nsjob 1 "" '[{"name":"Set up job"}]' 600 >"$STUB/job.json"; rc=$(runci)
+never_started; nsjob 1 "" '[{"name":"Set up job"}]' 900 >"$STUB/job_600.json"; rc=$(runci)
 check "ci gives a cancelled check whose job ran steps the plain line (exit 4)" 'plain'
-never_started; echo '[{"annotation_level":"notice","message":"Due to capacity constraints, jobs may queue longer."}]' >"$STUB/annotations.json"; rc=$(runci)
+never_started; echo '[{"annotation_level":"notice","message":"Due to capacity constraints, jobs may queue longer."}]' >"$STUB/annotations_900.json"; rc=$(runci)
 check "ci gives a cancelled check without the no-runner annotation (a person, concurrency group or timeout) the plain line (exit 4)" 'plain'
-never_started; nsjob 1 "" "[]" 601 >"$STUB/job.json"; rc=$(runci)
+never_started; nsjob 1 "" "[]" 901 >"$STUB/job_600.json"; rc=$(runci)
 check "ci gives a check whose job names another check run the plain line (exit 4)" 'plain'
 never_started; nsruns cancelled "https://ci.example.com/build/600" >"$STUB/check_runs.json"; rc=$(runci)
 check "ci gives a cancelled check that is no Actions job the plain line, reading no job (exit 4)" 'plain && ! grep -q "actions/jobs" "$STUB/calls"'
-never_started; rm "$STUB/job.json"; rc=$(runci)
+never_started; rm "$STUB/job_600.json"; rc=$(runci)
 check "ci gives the plain line when the job cannot be read (exit 4)" 'plain'
-never_started; rm "$STUB/annotations.json"; rc=$(runci)
+never_started; rm "$STUB/annotations_900.json"; rc=$(runci)
 check "ci gives the plain line when the annotations cannot be read (exit 4)" 'plain'
 never_started; nsruns cancelled "$job_url" ',{"id":700,"name":"lint","status":"completed","conclusion":"failure"}' >"$STUB/check_runs.json"; rc=$(runci)
 check "ci labels the never-started check and gives another failing check the plain line (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "$label" "$STUB/out" && grep -qx -- "- lint" "$STUB/out"'
@@ -150,8 +154,9 @@ check "ci never reports a never-started check while its run's newer attempt cann
 # it passes and the run completes, lint gets its label.
 never_started; nsrun 2 in_progress >"$STUB/run.json"; nsrun 2 >"$STUB/run_later.json"
 echo '{"jobs":[{"id":601,"name":"tests","run_attempt":2},{"id":610,"name":"lint","run_attempt":1}]}' >"$STUB/attempt_jobs.json"
-echo '{"id":610,"run_id":500,"run_attempt":1,"runner_name":"","steps":[],"check_run_url":"https://api.github.com/repos/owner/repo/check-runs/610"}' >"$STUB/job_610.json"
-lint='{"id":610,"name":"lint","status":"completed","conclusion":"cancelled","details_url":"https://github.com/owner/repo/actions/runs/500/job/610"}'
+echo '{"id":610,"run_id":500,"run_attempt":1,"runner_name":"","steps":[],"check_run_url":"https://api.github.com/repos/owner/repo/check-runs/910"}' >"$STUB/job_610.json"
+cp "$STUB/annotations_900.json" "$STUB/annotations_910.json"
+lint='{"id":910,"name":"lint","status":"completed","conclusion":"cancelled","details_url":"https://github.com/owner/repo/actions/runs/500/job/610"}'
 rerun_url=https://github.com/owner/repo/actions/runs/500/job/601
 printf '{"check_runs":[{"id":601,"name":"tests","status":"in_progress","conclusion":null,"details_url":"%s"},%s]}\n' "$rerun_url" "$lint" >"$STUB/check_runs.json"
 printf '{"check_runs":[{"id":601,"name":"tests","status":"completed","conclusion":"success","details_url":"%s"},%s]}\n' "$rerun_url" "$lint" >"$STUB/check_runs_later.json"
