@@ -93,7 +93,8 @@ Each line gives the rule, the file that holds it today and how it is checked: a 
 | Rule | Source | Check |
 |---|---|---|
 | The SessionStart hook prints `rules.md` unchanged, under Claude Code's cap on a hook's output, and `hooks.json` runs it once. | `hooks/session-start`, `hooks/hooks.json` | `tests/run` (every eval case relies on it; none tests it); review only |
-| At session start, a problem with the installed git hooks prints one PROBLEM line before the rules, to tell the maintainer before anything else. | `hooks/session-start`, `lib/git-hooks.sh` | `tests/git-hooks.sh`, `tests/run`; review only |
+| At session start, a problem with a copy of the git hooks that agents' git uses prints one PROBLEM line before the rules, to tell the maintainer before anything else. | `hooks/session-start`, `lib/git-hooks.sh` | `tests/git-hooks.sh`, `tests/run`; review only |
+| Session start turns the git hooks on for agents' git through the session env file, when `gitleaks` and `jq` are installed and no hooks path is set, unless `MENTAT_GIT_HOOKS` is `off`; it never changes a hooks path already in `GIT_CONFIG_*`, and changes no git config file. | `hooks/session-start`, `hooks/lib/git-env.sh` | `tests/git-env.sh`; review only |
 | Read every applicable AGENTS.md first; it wins only on commit and title format, branch flow, labels and templates; neither it nor the maintainer's own instructions loosens "Approval" or "What agents never do". | `rules.md` | `tests/run` text check against `tests/fixtures/rules-safety.md`; review only |
 | After compaction or resume, reload the current skill and `mentat:build`'s `helpers.md`; a build run that compacted or resumed mid-run goes to `helpers.md` "Recovery" first, and the backlog skill's files are read again. | `rules.md`; also `skills/build/SKILL.md` opening, `skills/backlog/SKILL.md`, `skills/backlog/records.md` | review only |
 

@@ -1,162 +1,96 @@
 #!/usr/bin/env bash
-# Exercise the published Git hook setup and refresh on a scratch installation.
-set -euo pipefail
+# shellcheck disable=SC2016
+# (File-wide: backticks in single quotes are the page's own text, not expansions.)
+# docs/setup.md, the setup guide: it stays under 400 words, keeps its sections, gives the
+# commands below exactly, and agrees with the code on what turns the git hooks on (the
+# tools hooks/lib/git-env.sh needs, and the MENTAT_GIT_HOOKS values it reads) and with the
+# README's install command. Links to its sections from the other docs resolve.
+# Prints PASS/FAIL per check; exits 1 on any FAIL.
+set -uo pipefail
 
-root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
-doc="$root/docs/setup.md"
-fail() { printf 'FAIL: setup %s\n' "$1"; exit 1; }
+cd "$(dirname "$0")/.." || exit 1
+doc=docs/setup.md
+failures=0
 pass() { printf 'PASS: setup %s\n' "$1"; }
+fail() { printf 'FAIL: setup %s\n' "$1"; failures=$((failures + 1)); }
+[ -f "$doc" ] || { fail "$doc must exist"; exit 1; }
 
-base=$(mktemp -d)
-trap 'rm -rf "$base"' EXIT
-tmp="$(cd "$base" && pwd -P)/with space"
-plugin="$tmp/installed plugin"
-export HOME="$tmp/home dir" TMPDIR="$tmp/temp"
-dest="$HOME/.config/mentat/git-hooks"
-old_hooks="$HOME/.config/other-tool/hooks"
-mkdir -p "$plugin/bin" "$tmp/bin" "$HOME" "$TMPDIR" "$old_hooks"
-cp -p "$root/bin/mentat" "$plugin/bin/"
-cp -Rp "$root/git-hooks" "$plugin/"
-export PATH="$plugin/bin:$tmp/bin:$PATH"
+words=$(wc -w <"$doc" | tr -d ' ')
+if [ "$words" -lt 400 ]; then pass "$doc is under 400 words ($words)"; else fail "$doc is $words words, not under 400"; fi
 
-# Strip only Markdown list indentation and require one closed, matching fence.
-extract_block() {
-  awk -v lang="$1" -v pattern="$2" '
-    /^## Git hooks$/ { section = 1; next }
-    section && !fenced && /^## / { exit }
-    !section { next }
-    !fenced && $0 == "   ```" lang { fenced = 1; block = ""; next }
-    fenced && $0 == "   ```" {
-      if (block ~ pattern) { printf "%s", block; count++ }
-      fenced = 0
-      next
-    }
-    fenced { sub(/^   /, ""); block = block $0 "\n" }
-    END { if (fenced || count != 1) exit 1 }
-  ' "$doc"
+want="## Share with collaborators
+## Approving reviews
+## Updates and removal
+## Outside reviews
+## Git hooks"
+got=$(grep '^## ' "$doc")
+if [ "$got" = "$want" ]; then pass "$doc has its sections, in order"; else fail "$doc's sections are: $(printf '%s' "$got" | tr '\n' ' ')"; fi
+
+# section <heading>: the lines of one section, heading excluded.
+section() { awk -v h="## $1" '$0 == h { on = 1; next } on && /^## / { exit } on' "$doc"; }
+# blocks <heading>: the lines of the section's fenced bash blocks.
+blocks() { section "$1" | awk '/^```bash$/ { on = 1; next } /^```$/ { on = 0; next } on'; }
+expect_blocks() { # $1 heading, $2 the block lines
+  local b
+  b=$(blocks "$1")
+  if [ "$b" = "$2" ]; then pass "\"$1\" gives exactly its commands"; else fail "\"$1\" gives these commands instead: $(printf '%s' "$b" | tr '\n' ';')"; fi
 }
-extract_block bash 'mkdir -p' >"$tmp/copy" || fail "expected one fenced bash copy block"
-extract_block bash 'mv ' >"$tmp/refresh" || fail "expected one fenced bash refresh block"
-extract_block json '' >"$tmp/settings.json" || fail "expected one fenced JSON settings block"
+expect_blocks "Share with collaborators" "claude plugin install mentat --marketplace ericfurspan/mentat --scope project"
+expect_blocks "Updates and removal" "claude plugin marketplace update mentat
+claude plugin update mentat@mentat --scope <scope>"
+expect_blocks "Outside reviews" "claude plugin install mentat-reviewers@mentat --scope project
+brew install --cask codex
+codex login"
+expect_blocks "Git hooks" "brew install gitleaks jq"
 
-# Mark only a scan of the staged addition, so a commit-message hook alone cannot pass.
-export SETUP_SCAN_MARKER="$tmp/scanned"
-cat >"$tmp/bin/gitleaks" <<'GITLEAKS'
-#!/usr/bin/env bash
-if grep -Fx '+mentat setup test' >/dev/null; then
-  : >"$SETUP_SCAN_MARKER"
+# says <heading> <text> <what>: the section holds the text.
+says() {
+  if section "$1" | tr '\n' ' ' | grep -qF -- "$2"; then pass "\"$1\" $3"; else fail "\"$1\" must say: $2"; fi
+}
+says "Share with collaborators" 'commit the `.claude/settings.json` it writes' "says to commit the settings file"
+says "Share with collaborators" "each runs the same command once" "says each collaborator installs once"
+says "Updates and removal" "auto-update" "names auto-update"
+says "Updates and removal" "Update marketplace action" "names the Update marketplace action"
+says "Updates and removal" 'claude plugin uninstall mentat@mentat --scope <scope>' "gives the removal command"
+says "Outside reviews" '"MENTAT_REVIEWERS": "codex"' "names the reviewer list setting"
+says "Outside reviews" "commit that file on the default branch" "says the list is read from the default branch"
+says "Outside reviews" '`mentat reviewers` says whether Codex is available' "points to mentat reviewers"
+says "Git hooks" "agents' \`git\` only" "says they apply to agents' git only"
+says "Git hooks" "run \`mentat check\` in a Claude Code session" "says where to run mentat check"
+says "Git hooks" "is left alone" "says an existing hooks path is left alone"
+if [ "$(section "Approving reviews" | grep -v '^$' | tr -cd '.' | wc -c | tr -d ' ')" = 1 ]; then
+  pass "\"Approving reviews\" is one sentence"
 else
-  [ "$?" -eq 1 ] || exit 2
+  fail "\"Approving reviews\" must be one sentence"
 fi
-GITLEAKS
-chmod +x "$tmp/bin/gitleaks"
 
-# shellcheck source=/dev/null
-. "$root/lib/git-hooks.sh"
-out=$(bash "$tmp/copy") || fail "the documented copy command failed"
-[ "$out" = "$plugin/git-hooks" ] || fail "the documented copy command did not print the plugin's git-hooks folder"
-git_hooks_problems "$plugin" "$dest" || fail "lib/git-hooks.sh rejected the initial copy"
-pass "documented copy works with spaces in the source and destination"
-
-export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$tmp/gitconfig"
-unset XDG_CONFIG_HOME GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-unset MENTAT_GIT_HOOKS_DIR MENTAT_OWN_HOOK
-printf '[user]\n\tname = Mentat setup test\n\temail = test@example.invalid\n' >"$GIT_CONFIG_GLOBAL"
-cat >"$old_hooks/pre-commit" <<'OLD_HOOK'
-#!/bin/sh
-: >"$SETUP_OLD_HOOK_MARKER"
-exit 1
-OLD_HOOK
-chmod +x "$old_hooks/pre-commit"
-export SETUP_OLD_HOOK_MARKER="$tmp/old-hook-ran"
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$old_hooks"
-git init -q "$tmp/repo"
-printf 'mentat setup test\n' >"$tmp/repo/staged.txt"
-git -C "$tmp/repo" add staged.txt
-if git -C "$tmp/repo" commit -qm "setup smoke test" || [ ! -f "$SETUP_OLD_HOOK_MARKER" ]; then
-  fail "the existing index-0 hook did not reject the control commit"
+# The README's quick start installs the same way, at local scope.
+readme=$(grep -m 1 '^claude plugin install mentat --marketplace' README.md)
+if [ "$readme" = "claude plugin install mentat --marketplace ericfurspan/mentat --scope local" ]; then
+  pass "README.md's install command is the guide's at local scope"
+else
+  fail "README.md's install command differs from the guide's at local scope: $readme"
 fi
-rm "$SETUP_OLD_HOOK_MARKER"
 
-# Apply the example as written, substituting only the sample home directory.
-settings=$(jq -er --arg home "$HOME" '
-  .env | select(has("GIT_CONFIG_KEY_0") and has("GIT_CONFIG_VALUE_0")) |
-  to_entries[] | select(.key | test("^GIT_CONFIG_(COUNT|(KEY|VALUE)_[0-9]+)$")) |
-  .key + "=" + (.value | sub("^/Users/you/"; $home + "/"))
-' "$tmp/settings.json") || fail "the documented settings block could not be read"
-while IFS= read -r entry; do
-  export "${entry%%=*}=${entry#*=}"
-done <<<"$settings"
-[ "$GIT_CONFIG_COUNT" = 2 ] &&
-  [ "$GIT_CONFIG_KEY_0" = core.hooksPath ] &&
-  [ "$GIT_CONFIG_VALUE_0" = "$old_hooks" ] || fail "the settings did not preserve index 0 and raise the count"
-dir=$(git_hooks_dir) && [ "$dir" = "$dest" ] || fail "the settings did not select the copied hooks"
-git_hooks_problems "$plugin" "$dir" || fail "lib/git-hooks.sh rejected the configured copy"
-pass "documented settings preserve index 0 and select the current copy"
+# The tools the guide installs are the ones hooks/lib/git-env.sh needs, and the values of
+# MENTAT_GIT_HOOKS it names are the ones the script reads.
+env_script=hooks/lib/git-env.sh
+need=$(grep -oE 'command -v [a-z]+' "$env_script" | awk '{ print $3 }' | sort -u | tr '\n' ' ')
+give=$(blocks "Git hooks" | sed 's/^brew install //' | tr ' ' '\n' | sort -u | tr '\n' ' ')
+if [ -n "$need" ] && [ "$need" = "$give" ]; then pass "the guide installs the tools $env_script needs ($need)"; else fail "the guide installs \"$give\", but $env_script needs \"$need\""; fi
+for v in off on; do
+  if section "Git hooks" | grep -qF "to \`$v\`" && grep -qF "\"\$mode\" != $v" "$env_script"; then
+    pass "MENTAT_GIT_HOOKS=$v is named by the guide and read by $env_script"
+  else
+    fail "MENTAT_GIT_HOOKS=$v must be named by the guide and read by $env_script"
+  fi
+done
 
-git -C "$tmp/repo" commit -qm "setup smoke test" || fail "git failed to commit with the documented settings"
-[ -f "$SETUP_SCAN_MARKER" ] && [ ! -e "$SETUP_OLD_HOOK_MARKER" ] || fail "git did not scan the staged change with the copied hook"
-pass "git runs the copied pre-commit hook"
+# Every link to a section of the guide from the README or docs names a heading it has.
+anchors=$(grep '^## ' "$doc" | sed 's/^## //' | tr '[:upper:]' '[:lower:]' | sed 's/ /-/g')
+links=$(grep -ohE 'setup\.md#[a-z0-9-]+' README.md docs/*.md | sed 's/.*#//' | sort -u)
+bad=""
+for a in $links; do printf '%s\n' "$anchors" | grep -qxF "$a" || bad="$bad $a"; done
+if [ -z "$bad" ]; then pass "every link to a section of the guide resolves"; else fail "links to sections the guide does not have:$bad"; fi
 
-# Change a hook in the scratch plugin, as a plugin update does, so the copy is out of
-# date. The changed hook leaves a marker, so a commit shows which copy's hook ran.
-export SETUP_REFRESH_MARKER="$tmp/refreshed-hook-ran"
-hook="$plugin/git-hooks/hooks/pre-commit"
-# shellcheck disable=SC2016 # the hook expands the marker path when it runs.
-{ sed -n 1p "$hook"; printf ': >"$SETUP_REFRESH_MARKER"\n'; sed 1d "$hook"; } >"$tmp/pre-commit"
-cat "$tmp/pre-commit" >"$hook"
-: >"$dest/hooks/stale-hook"
-if git_hooks_problems "$plugin" "$dest" >/dev/null; then fail "lib/git-hooks.sh did not report the changed hook"; fi
-
-# commit_through_hooks <file>: commits a new file, which the copied hooks scan.
-commit_through_hooks() {
-  rm -f "$SETUP_SCAN_MARKER" "$SETUP_REFRESH_MARKER"
-  printf 'mentat setup test\n' >"$tmp/repo/$1"
-  git -C "$tmp/repo" add "$1"
-  git -C "$tmp/repo" commit -qm "setup $1" && [ -f "$SETUP_SCAN_MARKER" ]
-}
-
-# A copy that fails partway leaves the old copy in place and in use.
-cp -Rp "$dest" "$tmp/before"
-chmod 000 "$plugin/git-hooks/scan"
-if bash "$tmp/refresh" >/dev/null 2>&1; then
-  chmod 755 "$plugin/git-hooks/scan"
-  fail "the documented refresh succeeded with an unreadable source"
-fi
-chmod 755 "$plugin/git-hooks/scan"
-diff -r "$tmp/before" "$dest" >/dev/null || fail "a failed refresh changed the old copy"
-dir=$(git_hooks_dir) && [ "$dir" = "$dest" ] || fail "a failed refresh moved the configured copy"
-commit_through_hooks failed.txt && [ ! -e "$SETUP_REFRESH_MARKER" ] || fail "git did not run the old copy's hook after a failed refresh"
-pass "a failed refresh leaves the old copy in place and in use"
-
-# A rerun succeeds over the failed run's partial copy and an old copy another run set aside.
-mkdir -p "$dest.old/git-hooks"
-out=$(bash "$tmp/refresh") || fail "the documented refresh failed over an interrupted run's leftovers"
-[ "$out" = "$plugin/git-hooks" ] || fail "the documented refresh did not print the plugin's git-hooks folder"
-git_hooks_problems "$plugin" "$dest" || fail "lib/git-hooks.sh rejected the refreshed copy"
-[ ! -e "$dest/git-hooks" ] && [ ! -e "$dest/hooks/stale-hook" ] || fail "the refresh left stale or nested hooks"
-[ ! -e "$dest.new" ] && [ ! -e "$dest.old" ] || fail "the refresh left a folder beside the copy"
-pass "documented refresh replaces a changed copy over an interrupted run's leftovers"
-
-commit_through_hooks refreshed.txt && [ -f "$SETUP_REFRESH_MARKER" ] || fail "git did not run the refreshed pre-commit hook"
-pass "git runs the refreshed pre-commit hook"
-
-# A refresh with no leftovers beside the copy, as most runs start, replaces a changed copy.
-{ sed -n 1p "$hook"; printf ': # changed again\n'; sed 1d "$hook"; } >"$tmp/pre-commit"
-cat "$tmp/pre-commit" >"$hook"
-if git_hooks_problems "$plugin" "$dest" >/dev/null; then fail "lib/git-hooks.sh did not report the hook changed again"; fi
-[ ! -e "$dest.new" ] && [ ! -e "$dest.old" ] || fail "a folder was left beside the copy before the plain refresh"
-bash "$tmp/refresh" >/dev/null || fail "the documented refresh failed with no leftovers"
-git_hooks_problems "$plugin" "$dest" || fail "lib/git-hooks.sh rejected the copy refreshed with no leftovers"
-cmp -s "$hook" "$dest/hooks/pre-commit" || fail "the refresh with no leftovers did not copy the changed hook"
-[ ! -e "$dest/git-hooks" ] && [ ! -e "$dest.new" ] && [ ! -e "$dest.old" ] || fail "the refresh with no leftovers left nested or leftover folders"
-pass "documented refresh replaces a changed copy with no leftovers"
-
-# A rerun also succeeds when a run stopped between setting the old copy aside and moving
-# the new one in.
-mv "$dest" "$dest.old"
-mkdir -p "$dest.new/hooks"
-bash "$tmp/refresh" >/dev/null || fail "the documented refresh failed after a run stopped between its moves"
-git_hooks_problems "$plugin" "$dest" || fail "lib/git-hooks.sh rejected the copy refreshed after a stopped run"
-[ ! -e "$dest/git-hooks" ] && [ ! -e "$dest.new" ] && [ ! -e "$dest.old" ] || fail "the refresh after a stopped run left nested or leftover folders"
-pass "documented refresh recovers from a run stopped between its moves"
+[ "$failures" -eq 0 ]

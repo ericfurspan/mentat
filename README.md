@@ -30,7 +30,7 @@ claude plugin install mentat --marketplace ericfurspan/mentat --scope local
 
 Then start Claude Code there and ask for a change.
 
-`--scope local` installs Mentat for that repository only. For a team install, updates, or repositories that require approving reviews, see [Setup](docs/setup.md).
+`--scope local` installs Mentat for that repository only. To share it with collaborators, update it, or work in repositories that require approving reviews, see [Setup](docs/setup.md).
 
 ## How it works
 
