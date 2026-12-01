@@ -58,6 +58,13 @@ gone="$tmp/gone plugin"
 mkdir -p "$gone" && cp -Rp "$root/hooks" "$root/lib" "$root/git-hooks" "$root/rules.md" "$gone/"
 CLAUDE_ENV_FILE="$tmp/env gone" "$gone/hooks/session-start" >/dev/null 2>&1
 rm -rf "$gone"
+# A session resumed after a plugin update, with the old version still on disk: the old
+# version's line, then the new one's.
+newer="$tmp/newer plugin"
+mkdir -p "$newer" && cp -Rp "$root/hooks" "$root/lib" "$root/git-hooks" "$root/rules.md" "$newer/"
+cp "$env_file" "$tmp/env updated"
+CLAUDE_ENV_FILE="$tmp/env updated" "$newer/hooks/session-start" >/dev/null 2>&1
+newer_hooks="$newer/git-hooks/hooks"
 
 # The state a shell prints after sourcing: the count, each entry set at indexes 0 to 3,
 # what git config core.hooksPath prints, and whether a function was left behind.
@@ -138,6 +145,17 @@ for sh in "${shells[@]}"; do
   agent "$sh" all "$env_file" GIT_CONFIG_COUNT=02 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=t GIT_CONFIG_KEY_1=core.editor GIT_CONFIG_VALUE_1=true
   check "$n: entries settings gained are kept, and Mentat's goes after them" 'added 2 "0 user.name=t
 1 core.editor=true"'
+  agent "$sh" all "$tmp/env updated"
+  check "$n: lines naming two plugin copies give one entry, naming the later one" '[ "$rc" = 0 ] && [ ! -s "$tmp/out" ] && [ "$(cat "$tmp/state")" = "count=1
+0 core.hooksPath=$newer_hooks
+git=$newer_hooks" ]'
+  agent "$sh" all "$tmp/env updated" SOURCE_TWICE=1
+  check "$n: lines naming two plugin copies, sourced twice, still give one entry naming the later one" '[ "$rc" = 0 ] && [ ! -s "$tmp/out" ] && [ "$(cat "$tmp/state")" = "count=1
+0 core.hooksPath=$newer_hooks
+git=$newer_hooks" ]'
+  agent "$sh" all "$tmp/env updated" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$hooks"
+  check "$n: an entry set by something else that names a plugin copy is not taken for Mentat's own, and is kept" 'unchanged "count=1
+0 core.hooksPath=$hooks" "$hooks"'
   agent "$sh" all "$tmp/env gone"
   check "$n: a line whose script is gone does nothing and prints nothing" 'unchanged count=unset ""'
 done
