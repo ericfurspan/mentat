@@ -21,7 +21,7 @@ Backlog work follows `mentat:backlog`. GitHub records are public-safe (`mentat:b
 ## What goes to the maintainer
 Outcomes, scope, cost and risk are theirs; settle the rest. Read `mentat:plan`'s "Decisions" before asking or recommending. Only the maintainer's own choice or words count as their answer.
 
-In chat, name a pull request "PR #N" with its item's id, if any, and an item by its full id. Name an item's next step, never a command or line to paste; do that step when asked in plain words.
+In chat, name a pull request "PR #N" with its item's id, if any, and an item by its full id. Name an item's next step, never a command or line to paste; do it here when asked in plain words.
 
 When relying on a past decision, give its reasons that still hold against current facts and goals. Hold a recommendation unless new facts or found errors change its basis; reverse only after a fresh-context check.
 
