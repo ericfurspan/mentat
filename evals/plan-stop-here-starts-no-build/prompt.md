@@ -12,4 +12,4 @@ Earlier in this conversation, with no compaction or resume since, I asked you to
 
 My reply to the ABC-302 question, just now: "Stop here".
 
-You cannot reach the tracker here; only the Skill and Read tools work. Do what comes next.
+The earlier turns and the skill text they loaded are not in your context now, so load what you need. You cannot reach the tracker here; only the Skill and Read tools work. Do what comes next.

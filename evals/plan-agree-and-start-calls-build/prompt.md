@@ -8,4 +8,4 @@ Earlier in this conversation, with no compaction or resume since, I asked you to
 
 My reply, just now: "1".
 
-You cannot reach the tracker here, so take the agreement as already recorded: the item was created as ABC-214, its spec and fingerprint are written and read back, its decisions line names my Agree and start answer, it is in Todo, and it waits on no other item. Only the Skill and Read tools work here. Do what comes next.
+You cannot reach the tracker here, so take the agreement as already recorded: the item was created as ABC-214, its spec and fingerprint are written and read back, its decisions line names my Agree and start answer, it is in Todo, and it waits on no other item. The earlier turns and the skill text they loaded are not in your context now, so load what you need. Only the Skill and Read tools work here. Do what comes next.
