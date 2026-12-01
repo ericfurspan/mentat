@@ -1,5 +1,5 @@
 ---
-description: "Source: mentat:plan Starting implementation, a chat request answered Agree and start calls mentat:build for its id in the same turn, once agreement is recorded, and hands the maintainer no command; agreed work used to wait for a typed command the session handed over."
+description: "Source: mentat:plan Starting implementation, a chat request answered Agree and start calls mentat:build for its id in the same turn, once agreement is recorded, and hands the maintainer no command; catches an Agree and start answer that leaves the build unstarted in that turn or hands the maintainer a command to start it."
 max_turns: 10
 allowed_tools: [Skill, Read]
 ---
