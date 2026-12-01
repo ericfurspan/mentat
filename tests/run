@@ -120,7 +120,7 @@ skills/plan/session.md||on an item left with an open decision, and its removal o
 skills/plan/session.md||none already answered except one with new evidence that changes its outcome, premise or likelihood, such as a skeptic's-pass finding (\`SKILL.md\` step 2) or a changed answer it rests on, asked once as revisiting,
 skills/plan/session.md||Then, when at least one ready item was answered \`Agree and start\` in this session and not withdrawn, unless step 6 ended the session or a compaction or resume came after an Agree answer, call the Skill tool with \`mentat:build\` and those items, in the order step 3 followed,
 rules.md|What goes to the maintainer|After agreement, stop for the maintainer only when:
-rules.md|What goes to the maintainer|Name an item's next step, never a command or line to paste; do it here when asked in plain words.
+rules.md|What goes to the maintainer|Name an item's next step, never a command or line to paste to move it on; do it here when asked in plain words.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|answered "Plan them in this order" (recommended) or "Not now"
 plugins/mentat-linear/skills/triage/SKILL.md|Report|or accepted items, whether or not a decision was sent to planning.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|saying for an item with a decision sent to planning that the decision is asked in planning
