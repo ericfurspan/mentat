@@ -50,6 +50,11 @@ check "session start with no env file prints rules.md alone, exit 0, nothing on 
 # The same line twice, as after a resume.
 twice="$tmp/env twice"
 cat "$env_file" "$env_file" >"$twice"
+# An env file another hook wrote first, its last line with no final newline.
+unended="$tmp/env unended"
+printf 'export EXTRA=example' >"$unended"
+CLAUDE_ENV_FILE=$unended "$plugin/hooks/session-start" >/dev/null 2>&1
+check "session start puts its line on a line of its own after a last line with no final newline" '[ "$(head -n 1 "$unended")" = "export EXTRA=example" ] && [ "$(wc -l <"$unended" | tr -d " ")" = 2 ] && [ "$(sed -n 2p "$unended")" = "$(cat "$env_file")" ]'
 # A plugin copy removed after its session started.
 gone="$tmp/gone plugin"
 mkdir -p "$gone" && cp -Rp "$root/hooks" "$root/lib" "$root/git-hooks" "$root/rules.md" "$gone/"
@@ -145,6 +150,8 @@ for sh in "${shells[@]}"; do
   done
   agent "$sh" all "$env_file" SOURCE_TWICE=1
   check "$n: the line sourced twice in one shell adds one entry" 'added 0 ""'
+  agent "$sh" all "$unended"
+  check "$n: an env file whose last line had no final newline still sources, and Mentat's entry is added" 'added 0 ""'
   agent "$sh" all "$twice"
   check "$n: the line twice in the env file adds one entry" 'added 0 ""'
   agent "$sh" all "$env_file" GIT_CONFIG_COUNT=02 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=t GIT_CONFIG_KEY_1=core.editor GIT_CONFIG_VALUE_1=true

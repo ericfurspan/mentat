@@ -20,7 +20,10 @@ case "$root" in *$'\n'*) ;; *)
   if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
     sq="'\\''" env_script="$root/hooks/lib/git-env.sh" env_hooks="$root/git-hooks/hooks"
     env_script="'${env_script//\'/$sq}'" env_hooks="'${env_hooks//\'/$sq}'"
-    { printf 'if [ -f %s ]; then . %s %s; fi\n' "$env_script" "$env_script" "$env_hooks" >>"$CLAUDE_ENV_FILE"; } 2>/dev/null || true
+    # A line of its own, even after a last line another hook left with no final newline.
+    lead=""
+    if [ -s "$CLAUDE_ENV_FILE" ] && [ -n "$(tail -c 1 "$CLAUDE_ENV_FILE" 2>/dev/null)" ]; then lead=$'\n'; fi
+    { printf '%sif [ -f %s ]; then . %s %s; fi\n' "$lead" "$env_script" "$env_script" "$env_hooks" >>"$CLAUDE_ENV_FILE"; } 2>/dev/null || true
   fi ;;
 esac
 problem=""
