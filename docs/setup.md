@@ -48,7 +48,7 @@ codex login
 
 ## Git hooks
 
-Mentat's git hooks refuse likely secrets in agents' commits and pushes, and agents' pushes to a remote's default branch, then run the repository's own hooks, except `reference-transaction` and `post-index-change`. They apply to agents' `git` only; your own `git` is unchanged.
+Mentat's git hooks refuse likely secrets in agents' commits and pushes, and agents' pushes that update a remote's default branch or give a remote with no branches its first branch (a local path or `file://` URL is exempt), then run the repository's own hooks, except `reference-transaction` and `post-index-change`. They apply to agents' `git` only; your own `git` is unchanged.
 
 Install their tools, and they are on from your next session:
 
