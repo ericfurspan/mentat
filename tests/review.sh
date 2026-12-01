@@ -124,6 +124,11 @@ nsjob 1 "" "[]" 600 >"$STUB/job_600.json"; mv "$STUB/annotations_900.json" "$STU
 check "ci labels a never-started check whose job and check run share one id, as on GitHub (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "$label" "$STUB/out"'
 never_started 4; rc=$(runci)
 check "ci labels a check still never started at attempt 4 with that attempt (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "- tests (never started: no runner, no steps; run 500, attempt 4, job 600)" "$STUB/out"'
+# The label's attempt counts this job's own runs: job build (581) was rerun in run attempts 2
+# and 3 (582, 583), and tests never started at attempt 1 (591) nor at 4 (600), its first
+# rerun. A job also listed again under a later attempt it was not rerun in counts once.
+never_started 4; nsjobs 591:tests:1 581:build:1 582:build:2 591:tests:1 583:build:3 591:tests:1 600:tests:4; rc=$(runci)
+check "ci labels a never-started job with its own attempt, not the run's (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "- tests (never started: no runner, no steps; run 500, attempt 2, job 600)" "$STUB/out"'
 plain() { [ "$rc" = 4 ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- tests" "$STUB/out" && ! grep -q "never started" "$STUB/out"; }
 never_started; nsruns failure "$job_url" >"$STUB/check_runs.json"; rc=$(runci)
 check "ci gives a failed (not cancelled) check the plain line (exit 4)" 'plain'
