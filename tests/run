@@ -144,7 +144,7 @@ skills/review/SKILL.md|When the loop ends|Then tell the maintainer, ending with 
 skills/review/stop.md|The question|The turn that carries out a close says its branch is kept until the maintainer says to drop it and ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/SKILL.md|Steps|A chat request's turn that records \`Agree, build later\`, or leaves the item after \`Not now\`, ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/SKILL.md|Starting implementation|A chat request's \`Agree and start\` calls the Skill tool with \`mentat:build\` and its id once agreement is recorded, in a turn with no "Ending a session" line;
-skills/plan/session.md||Each stop message ends with the last line \`mentat:backlog\` "Ending a session" gives.
+skills/plan/session.md||either is skipped, and with no other item, the session ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/session.md||committed, with its Agree answer and, unless it starts below, as waiting in Todo, implemented when the maintainer asks;
 skills/plan/session.md||Otherwise, call nothing and end with the last line \`mentat:backlog\` "Ending a session" gives.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|A report with no closing question, and the reply to "Not now" with part 6, end with the last line \`mentat:backlog\` "Ending a session" gives.
