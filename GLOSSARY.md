@@ -1,6 +1,6 @@
 # Glossary
 
-Mentat's rules, skills and agents use one word for each idea below. This file governs every rule, skill and agent file: `tests/run` fails when one uses a word an entry's Avoid line names. A heading or label a template requires that holds such a word is cited in a code span, which the check skips.
+Mentat's rules, skills and agents, its README and its top-level docs pages, decision records excepted, use one word for each idea below. This file governs all of them: `tests/run` fails when one uses a word an entry's Avoid line names. A heading or label a template requires that holds such a word is cited in a code span, which the check skips.
 
 Machine-read names never change here: file names, setting keys, and subagent, skill and command names. An entry notes one where it differs from the entry's word.
 

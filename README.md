@@ -9,7 +9,7 @@
 
 <p align="center"><a href="https://github.com/ericfurspan/mentat/actions/workflows/tests.yml"><img src="https://github.com/ericfurspan/mentat/actions/workflows/tests.yml/badge.svg" alt="tests"></a></p>
 
-**Mentat is a Claude Code workflow plugin for planning changes with Claude, building in worktrees, reviewing pull requests, and merging them yourself.**
+**Mentat is a Claude Code workflow plugin for planning changes with Claude, implementing them in worktrees, reviewing pull requests, and merging them yourself.**
 
 ![Mentat's workflow, described below.](docs/images/mentat-loop.svg#gh-light-mode-only)![Mentat's workflow, described below.](docs/images/mentat-loop-dark.svg#gh-dark-mode-only)
 
@@ -35,9 +35,9 @@ Then start Claude Code there and ask for a change.
 
 ## How it works
 
-**Plan.** Claude answers a change request with a short spec, not code, and builds nothing until the spec is agreed. Once you agree, Claude files it as GitHub issue #42. Answer `Agree and start` and it builds it in the same conversation; answer `Agree, build later` and ask for it in plain words, or type `/mentat:build` with its id, when you want it.
+**Plan.** Claude answers a change request with a short spec, not code, and implements nothing until the spec is agreed. Once you agree, Claude files it as GitHub issue #42. Answer `Agree and start` and it implements it in the same conversation; answer `Agree, build later` and ask for it in plain words, or type `/mentat:build` with its id, when you want it.
 
-**Build and review.** A builder agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43, and a fresh Claude session that did not write the code reviews it. The main session picks the findings worth fixing, a builder fixes them, and the review runs again, until nothing is left to fix or five rounds have run.
+**Implement and review.** An implementer agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43, and a fresh Claude session that did not write the code reviews it. The main session picks the findings worth fixing, an implementer fixes them, and the review runs again, until nothing is left to fix or five rounds have run.
 
 **Ship.** When the pull request is ready, Claude reports `🔔 Ready to merge: #43 (#42)`. Merge it on GitHub, which closes issue #42. Mentat's rules forbid agents to merge. After the merge, tell Claude, and it deletes the branch.
 
