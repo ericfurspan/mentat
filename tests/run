@@ -175,6 +175,8 @@ skills/backlog/records.md|Decision lines|An option the maintainer did not choose
 skills/plan/SKILL.md||and no objection of the maintainer's recorded for the work (\`../backlog/records.md\` "Decision lines"), such as fixing a typo)
 skills/plan/SKILL.md|Small requests|gets steps 1 and 2 and a one-line view
 skills/plan/SKILL.md|Small requests|a one-line view with any manual-check offer or fast track (step 5)
+skills/plan/SKILL.md|Small requests|\`manual-check.md\` read first
+skills/plan/SKILL.md|Steps|Manual check: as \`manual-check.md\` says.
 skills/plan/SKILL.md|Small requests|answered \`Agree and start\`, \`Agree, build later\` or \`Not now\`, ordered and any objection recorded as step 7 says, and the agreement recorded as step 8 says.
 skills/plan/SKILL.md|Steps|or on an item its work moved from (\`../backlog/records.md\` "Decision lines"), with how the plan meets it or why not.
 skills/plan/SKILL.md|Steps|each maintainer objection and how the plan meets it or why not, crediting them throughout only with what their words, in the session or on the item, or their recorded answers and objections hold;
