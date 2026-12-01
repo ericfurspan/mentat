@@ -18,7 +18,7 @@ fail() { printf 'FAIL: setup %s\n' "$1"; failures=$((failures + 1)); }
 words=$(wc -w <"$doc" | tr -d ' ')
 if [ "$words" -lt 400 ]; then pass "$doc is under 400 words ($words)"; else fail "$doc is $words words, not under 400"; fi
 
-want="## Share with collaborators
+want="## Project scope install
 ## Approving reviews
 ## Updates and removal
 ## Outside reviews
@@ -35,7 +35,7 @@ expect_blocks() { # $1 heading, $2 the block lines
   b=$(blocks "$1")
   if [ "$b" = "$2" ]; then pass "\"$1\" gives exactly its commands"; else fail "\"$1\" gives these commands instead: $(printf '%s' "$b" | tr '\n' ';')"; fi
 }
-expect_blocks "Share with collaborators" "claude plugin install mentat --marketplace ericfurspan/mentat --scope project"
+expect_blocks "Project scope install" "claude plugin install mentat --marketplace ericfurspan/mentat --scope project"
 expect_blocks "Updates and removal" "claude plugin marketplace update mentat
 claude plugin update mentat@mentat --scope <scope>"
 expect_blocks "Outside reviews" "claude plugin install mentat-reviewers@mentat --scope project
@@ -47,8 +47,8 @@ expect_blocks "Git hooks" "brew install gitleaks"
 says() {
   if section "$1" | tr '\n' ' ' | grep -qF -- "$2"; then pass "\"$1\" $3"; else fail "\"$1\" must say: $2"; fi
 }
-says "Share with collaborators" 'commit the `.claude/settings.json` it writes' "says to commit the settings file"
-says "Share with collaborators" "each runs the same command once" "says each collaborator installs once"
+says "Project scope install" 'commit the `.claude/settings.json` it writes' "says to commit the settings file"
+says "Project scope install" "each runs the same command once" "says each collaborator installs once"
 says "Updates and removal" "auto-update" "names auto-update"
 says "Updates and removal" "Update marketplace action" "names the Update marketplace action"
 says "Updates and removal" 'claude plugin uninstall mentat@mentat --scope <scope>' "gives the removal command"

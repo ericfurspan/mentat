@@ -2,7 +2,7 @@
 
 Setup beyond the README's Quick start.
 
-## Share with collaborators
+## Project scope install
 
 Install Mentat at project scope in your clone, then commit the `.claude/settings.json` it writes:
 
