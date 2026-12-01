@@ -108,7 +108,7 @@ c_git_hooks_off() {
   local t missing="" p scope all
   if [ "${MENTAT_GIT_HOOKS:-}" = off ]; then printf 'MENTAT_GIT_HOOKS is off\n'; return 0; fi
   for t in gitleaks jq; do command -v "$t" >/dev/null 2>&1 || missing+=" $t"; done
-  if [ -n "$missing" ]; then printf 'not installed:%s (brew install%s turns them on from the next session)\n' "$missing" "$missing"; return 0; fi
+  if [ -n "$missing" ]; then printf 'not installed:%s, which Mentat'"'"'s git hooks need (brew install%s)\n' "$missing" "$missing"; return 0; fi
   if [ "${MENTAT_GIT_HOOKS:-}" != on ]; then
     # Set, even to an empty value, is git listing the key from that scope, as
     # hooks/lib/git-env.sh reads it; git applies GIT_CONFIG_NOSYSTEM, which --system ignores.

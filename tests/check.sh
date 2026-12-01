@@ -120,7 +120,7 @@ OFF="WARN: agents' git does not use Mentat's git hooks:"
 NOT_SET="$OFF it is not set in this shell; run mentat check in a Claude Code session started with Mentat on"
 mkdir "$root/nogitleaks"; for t in git jq; do ln -s "$(command -v $t)" "$root/nogitleaks/$t"; done; ln -s "$root/bin/gh" "$root/bin/claude" "$root/nogitleaks/"
 reset; rc=$(cd "$root/cwd" && env -u MENTAT_GIT_HOOKS_DIR PATH="$root/nogitleaks:/usr/bin:/bin" "$mentat" check >"$STUB/out" 2>&1; echo $?)
-check "with no hooks path and no gitleaks, one warning says the hooks are off because gitleaks is not installed, exit 0" '[ "$rc" = 0 ] && grep -qxF "$OFF not installed: gitleaks (brew install gitleaks turns them on from the next session)" "$STUB/out" && [ "$(grep -c gitleaks "$STUB/out")" = 1 ] && [ "$(last)" = "Check OK (1 warning(s))" ]'
+check "with no hooks path and no gitleaks, one warning says the hooks are off because gitleaks is not installed, exit 0" '[ "$rc" = 0 ] && grep -qxF "$OFF not installed: gitleaks, which Mentat'"'"'s git hooks need (brew install gitleaks)" "$STUB/out" && [ "$(grep -c gitleaks "$STUB/out")" = 1 ] && [ "$(last)" = "Check OK (1 warning(s))" ]'
 reset; rc=$(cd "$root/cwd" && PATH="$root/nogitleaks:/usr/bin:/bin" "$mentat" check >"$STUB/out" 2>&1; echo $?)
 check "with the git hooks in use, a missing gitleaks is a problem (exit 1), not a warning" '[ "$rc" = 1 ] && grep -qxF "PROBLEM: gitleaks is not installed, so the git hooks in $MENTAT_GIT_HOOKS_DIR refuse every agent commit and push" "$STUB/out" && ! grep -q "^WARN: gitleaks" "$STUB/out" && [ "$(last)" = "Check failed: 1 problem(s)" ]'
 
