@@ -56,7 +56,7 @@ Report once, after the asking, with only these parts, in this order, one line pe
 3. A failure, only when something is still broken or was skipped, an item skipped for an incomplete read included, saying what it blocks.
 4. Each reader run unscoped.
 5. Each decision sent to planning on an accepted item, with the next step Accept gave it.
-6. Each item the order question below would offer but for its project, another or none (a ranked Backlog item of another project, or an accepted item), leaving out an item already in part 5: the item, its project, and that it is planned in a session where that project is worked, after it is given one if it has none.
+6. Each item the order question below would offer but for its project, another or none (a ranked Backlog item of another project, or an accepted item): the item, its project, and that it is planned in a session where that project is worked, after it is given one if it has none.
 7. Each consequential call Claude Code made without the maintainer.
 8. Only after a sitting that listed every covered project's Inbox ("The Inbox"), so never in item or brainstorm mode: when no item was accepted, no questions are left and none was skipped for an incomplete read, that the Inbox holds nothing more to settle.
 

@@ -68,7 +68,7 @@ fi
 # their Agree and start, which starts it in the same conversation with no session line, and
 # it resumes its held items when the maintainer says in that session that what they waited
 # on merged and the after-merge steps read it merged. Triage's order question offers every accepted
-# item, one with a decision sent to planning included, which it leaves out of part 6 once in part 5.
+# item, one with a decision sent to planning included.
 # A finished triage, planning, build or review session ends with one of two lines, defined in
 # mentat:backlog "Ending a session", which each skill ending points to; a planning session that
 # starts a build gives none.
@@ -124,7 +124,6 @@ rules.md|What goes to the maintainer|Name an item's next step, never a command o
 plugins/mentat-linear/skills/triage/SKILL.md|Report|answered "Plan them in this order" (recommended) or "Not now"
 plugins/mentat-linear/skills/triage/SKILL.md|Report|or accepted items, whether or not a decision was sent to planning.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|saying for an item with a decision sent to planning that the decision is asked in planning
-plugins/mentat-linear/skills/triage/SKILL.md|Report|leaving out an item already in part 5
 plugins/mentat-linear/skills/triage/SKILL.md|Ask|asked when its item is planned, not in a planning session of the item's own
 skills/backlog/SKILL.md|Ending a session|the turn that resolves the handoff ends with exactly one of these as its last line, once per turn
 skills/backlog/SKILL.md|Ending a session|- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open
