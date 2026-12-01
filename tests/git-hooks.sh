@@ -19,7 +19,7 @@ trap 'rm -rf "$base"' EXIT
 tmp="$base/with space"
 export STUB="$tmp/stub"
 export HOME="$tmp/home"
-unset XDG_CONFIG_HOME GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS MENTAT_OWN_HOOK MENTAT_GIT_HOOKS_DIR
+unset XDG_CONFIG_HOME GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS MENTAT_OWN_HOOK MENTAT_GIT_HOOKS_DIR CLAUDE_ENV_FILE
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$tmp/gitconfig"
 mkdir -p "$STUB" "$tmp/bin" "$HOME" "$tmp/tmpdir"
 export TMPDIR="$tmp/tmpdir"
@@ -617,16 +617,26 @@ GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x "$root/hooks/
 check "session start: GIT_CONFIG_* entries that name no core.hooksPath are not a use of the git hooks" 'alone'
 PATH="$tmp/nogitleaks:/usr/bin:/bin" "$root/hooks/session-start" >"$STUB/start" 2>&1; rc=$?
 check "session start: with the git hooks not in use, a missing gitleaks prints nothing extra" 'alone'
-GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$tmp/nowhere/hooks" GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1=x \
-  GIT_CONFIG_KEY_2=Core.HooksPath GIT_CONFIG_VALUE_2="$inst/hooks/" "$root/hooks/session-start" >"$STUB/start" 2>&1; rc=$?
-check "session start: the last core.hooksPath entry in GIT_CONFIG_* names a current copy, so rules.md prints alone" 'alone'
+# Two entries naming two copies: the current one first, then one with a changed hook.
+cp -Rp "$root/git-hooks" "$tmp/changed copy" && printf '# changed\n' >>"$tmp/changed copy/hooks/pre-push"
+GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$inst/hooks" GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1=x \
+  GIT_CONFIG_KEY_2=Core.HooksPath GIT_CONFIG_VALUE_2="$tmp/changed copy/hooks/" "$root/hooks/session-start" >"$STUB/start" 2>&1; rc=$?
+rm -rf "$tmp/changed copy"
+check "session start: the last core.hooksPath entry in GIT_CONFIG_*, matched ignoring case, is the copy compared" 'problem_is "1 changed"'
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$tmp/nowhere/hooks" "$root/hooks/session-start" >"$STUB/start" 2>&1; rc=$?
-check "session start: a core.hooksPath entry naming a missing folder prints a problem line, then rules.md" 'problem_is "the folder is missing"'
+check "session start: a core.hooksPath entry naming a missing folder is something else's, so rules.md prints alone" 'alone'
+mkdir -p "$tmp/other tool/hooks" && printf '#!/bin/sh\nexit 1\n' >"$tmp/other tool/hooks/pre-commit" && chmod +x "$tmp/other tool/hooks/pre-commit"
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$tmp/other tool/hooks" "$root/hooks/session-start" >"$STUB/start" 2>&1; rc=$?
+check "session start: a core.hooksPath entry naming a folder without own-hook.sh is not compared, so rules.md prints alone" 'alone'
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$inst/hooks" PATH="$tmp/nogitleaks:/usr/bin:/bin" "$root/hooks/session-start" >"$STUB/start" 2>&1; rc=$?
 check "session start: with the git hooks in use, a missing gitleaks prints a problem line, then rules.md" 'problem_is "not installed: gitleaks"'
 for f in scan own-hook.sh hooks/pre-commit hooks/pre-push hooks/commit-msg hooks/post-checkout; do
   mv "$inst/$f" "$tmp/away"; start; rc=$?; mv "$tmp/away" "$inst/$f"
-  check "session start: a missing $f prints a problem line counting it, then rules.md" 'problem_is "1 missing or not executable"'
+  if [ "$f" = own-hook.sh ]; then
+    check "session start: a folder missing own-hook.sh is not a copy of the git hooks, so rules.md prints alone" 'alone'
+  else
+    check "session start: a missing $f prints a problem line counting it, then rules.md" 'problem_is "1 missing or not executable"'
+  fi
   cp -p "$inst/$f" "$tmp/keep"; printf '# changed\n' >>"$inst/$f"; start; rc=$?; mv "$tmp/keep" "$inst/$f"
   check "session start: a changed $f prints a problem line counting it, then rules.md" 'problem_is "1 changed"'
 done
@@ -637,7 +647,7 @@ MENTAT_GIT_HOOKS_DIR=$inst PATH="$tmp/nogitleaks:/usr/bin:/bin" "$root/hooks/ses
 check "session start: several problems print one line of counts" 'problem_is "2 missing or not executable, 1 changed, not installed: gitleaks"'
 mv "$tmp/away" "$inst/scan"
 rm -rf "$inst"; start; rc=$?
-check "session start: a missing folder is a problem" 'problem_is "the folder is missing"'
+check "session start: a missing folder is not a copy of the git hooks, so rules.md prints alone" 'alone'
 # A plugin copy without lib/git-hooks.sh still prints the rules, after a problem line.
 mkdir -p "$tmp/plugin/hooks"
 cp "$root/hooks/session-start" "$tmp/plugin/hooks/"; cp "$root/rules.md" "$tmp/plugin/"

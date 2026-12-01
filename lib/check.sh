@@ -15,9 +15,10 @@
 # When claude is installed, it reads its version and the local plugin list, and prints
 # only the Claude Code version, the scope and version of each copy of the Mentat plugin,
 # and the names of the Mentat modules installed.
-# It warns when agents' git does not use the git hooks (lib/git-hooks.sh), and
-# when it does, a missing or changed installed copy, or a missing gitleaks or jq, is a
-# problem.
+# It says whether agents' git uses Mentat's git hooks (lib/git-hooks.sh), and warns with
+# the reason when it does not, reading the global and system git config's core.hooksPath
+# for that; when it uses a copy of them, a missing or changed file, or a missing gitleaks
+# or jq, is a problem.
 KEPT_BRANCHES_FILE="$HOME/.config/mentat/warn-kept-branches"
 check_problems=0 check_warnings=0
 c_ok() { printf 'OK: %s\n' "$1"; }
@@ -99,14 +100,51 @@ c_modules() {
     c_ok "no Mentat modules installed (optional: mentat-reviewers, mentat-linear, mentat-lead, mentat-public-text)"
   fi
 }
-# The git hooks (lib/git-hooks.sh): a warning when agents' git does not use
-# them; when it does, one problem per problem with the installed copy. An installed
-# folder named git-templates, the name it was copied under before Mentat's folder was
-# renamed, gets a line saying so before the lines that print its path.
+# Why agents' git, as this shell sets it up, does not use Mentat's git hooks when no
+# GIT_CONFIG_* entry names a hooks path: the reasons hooks/lib/git-env.sh adds no entry,
+# in its order, else that the entry is not set in this shell, as outside a Claude Code
+# session.
+c_git_hooks_off() {
+  local t missing="" p scope all
+  if [ "${MENTAT_GIT_HOOKS:-}" = off ]; then printf 'MENTAT_GIT_HOOKS is off\n'; return 0; fi
+  for t in gitleaks jq; do command -v "$t" >/dev/null 2>&1 || missing+=" $t"; done
+  if [ -n "$missing" ]; then printf 'not installed:%s, which Mentat'"'"'s git hooks need (brew install%s)\n' "$missing" "$missing"; return 0; fi
+  if [ "${MENTAT_GIT_HOOKS:-}" != on ]; then
+    # Set, even to an empty value, is git listing the key from that scope, as
+    # hooks/lib/git-env.sh reads it; git applies GIT_CONFIG_NOSYSTEM, which --system ignores.
+    all=$(git config --show-scope --includes --get-all core.hooksPath 2>/dev/null) || all=""
+    for scope in global system; do
+      p=$(printf '%s\n' "$all" | grep "^$scope"$'\t' | tail -n 1) || true
+      [ -n "$p" ] || continue
+      p=${p#*$'\t'}
+      if [ -n "$p" ]; then p="the hooks path $p"; else p="an empty hooks path"; fi
+      printf '%s is set by something else (%s git config); MENTAT_GIT_HOOKS=on uses Mentat'"'"'s in its place\n' "$p" "$scope"
+      return 0
+    done
+  fi
+  printf 'it is not set in this shell; run mentat check in a Claude Code session started with Mentat on\n'
+}
+# The git hooks (lib/git-hooks.sh): whether agents' git uses Mentat's git hooks, and a
+# warning saying why when it does not. A hooks path that names a copy of them (a folder
+# holding own-hook.sh) is compared with Mentat's files, one problem per problem; one set
+# by something else is named. An installed folder named git-templates, the name it was
+# copied under before Mentat's folder was renamed, gets a line saying so before the lines
+# that print its path.
 c_git_hooks() {
-  local dir problems p IFS=$'\n'
-  if ! dir=$(git_hooks_dir); then
-    c_warn "the git hooks are not in use for agents: no core.hooksPath entry in GIT_CONFIG_* names them"
+  local hooks dir problems p mine IFS=$'\n'
+  if ! hooks=$(git_hooks_path); then
+    c_warn "agents' git does not use Mentat's git hooks: $(c_git_hooks_off)"
+    return 0
+  fi
+  dir=$(git_hooks_dir)
+  # shellcheck disable=SC2154 # root, Mentat's folder, is set by bin/mentat.
+  mine=$(cd -P "$root/git-hooks/hooks" 2>/dev/null && pwd -P) || mine=""
+  if [ -n "$mine" ] && [ "$(cd -P "$hooks" 2>/dev/null && pwd -P)" = "$mine" ]; then
+    c_ok "agents' git uses Mentat's git hooks ($hooks)"
+  elif git_hooks_copy "$dir"; then
+    c_ok "agents' git uses the hooks path $hooks, set by something else, which holds a copy of Mentat's git hooks"
+  else
+    c_warn "agents' git does not use Mentat's git hooks: the hooks path $hooks is set by something else"
     return 0
   fi
   case ${dir%/} in git-templates | */git-templates) c_ok "the installed git hooks folder keeps its older name, git-templates" ;; esac

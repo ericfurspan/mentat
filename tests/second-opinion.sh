@@ -64,6 +64,7 @@ EOF
 cat >"$root/tools/bin/codex" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1" = --version ]; then echo "codex-cli 0.0-stub"; exit 0; fi
+if [ "$*" = "exec --help" ]; then printf '%s\n' "      --ignore-rules"; exit 0; fi
 printf '%s\n' "$@" >"$STUB/args"
 pwd -P >"$STUB/cwd"
 git rev-parse HEAD >"$STUB/cwd_head" 2>/dev/null

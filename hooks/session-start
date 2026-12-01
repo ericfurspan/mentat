@@ -3,18 +3,34 @@
 # adds to every session's context on startup, resume, clear, compact and fork.
 # Claude Code caps a hook's output at 10,000 characters; tests/run holds this
 # hook's output under a fixed limit, set so that its worst case stays under that cap.
-# When agents' git uses the git hooks (lib/git-hooks.sh), it first prints one
-# problem line of counts, with no names, when the installed copy has problems or cannot
-# be checked; tests/run holds that worst case under the cap.
+# When agents' git uses a copy of the git hooks (lib/git-hooks.sh: a hooks folder whose
+# parent holds Mentat's own-hook.sh), it first prints one problem line of counts, with no
+# names, when the copy has problems or cannot be checked; tests/run holds that worst case
+# under the cap.
 # Finds its files relative to this script, never the working directory, so it
 # also runs outside a plugin.
+# Before that, it appends one line to Claude Code's session env file (CLAUDE_ENV_FILE),
+# which Claude Code sources before each Bash tool command: it sources
+# hooks/lib/git-env.sh, by its quoted absolute path, when that file still exists, and that
+# file turns Mentat's git hooks on for agents' git. This step prints nothing, and when it
+# cannot write the file, or the folder's path holds a newline, it is skipped.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+case "$root" in *$'\n'*) ;; *)
+  if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+    sq="'\\''" env_script="$root/hooks/lib/git-env.sh" env_hooks="$root/git-hooks/hooks"
+    env_script="'${env_script//\'/$sq}'" env_hooks="'${env_hooks//\'/$sq}'"
+    # A line of its own, even after a last line another hook left with no final newline.
+    lead=""
+    if [ -s "$CLAUDE_ENV_FILE" ] && [ -n "$(tail -c 1 "$CLAUDE_ENV_FILE" 2>/dev/null)" ]; then lead=$'\n'; fi
+    { printf '%sif [ -f %s ]; then . %s %s; fi\n' "$lead" "$env_script" "$env_script" "$env_hooks" >>"$CLAUDE_ENV_FILE"; } 2>/dev/null || true
+  fi ;;
+esac
 problem=""
 # Bash 3.2 exits when . finds no file, so the file is looked for first.
 # shellcheck source=/dev/null
 if [ -f "$root/lib/git-hooks.sh" ] && . "$root/lib/git-hooks.sh" 2>/dev/null; then
-  if dir=$(git_hooks_dir); then problem=$(git_hooks_summary "$root" "$dir" 2>/dev/null) || true; fi
+  if dir=$(git_hooks_dir) && git_hooks_copy "$dir"; then problem=$(git_hooks_summary "$root" "$dir" 2>/dev/null) || true; fi
 else
   problem="the installed git hooks could not be checked"
 fi

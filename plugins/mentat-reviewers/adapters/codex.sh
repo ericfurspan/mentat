@@ -11,10 +11,26 @@ adapter_display=Codex
 CODEX_EFFORT="high"
 codex_asked=${MENTAT_CODEX_MODEL:-}
 
+# Codex is available when it is installed, neither it nor the node running it is
+# installed in or above the home folder (codex_prefixes), and its codex exec accepts
+# --ignore-rules, so mentat reviewers and mentat check report what a run would refuse.
+# The location is checked first, so a Codex refused for it is never run.
 adapter_available() {
-  command -v codex >/dev/null 2>&1 && return 0
-  adapter_why="codex is not installed"
-  return 1
+  if ! command -v codex >/dev/null 2>&1; then adapter_why="codex is not installed"; return 1; fi
+  codex_prefixes || return 1
+  if ! codex_ignores_rules; then
+    adapter_why="codex exec does not accept --ignore-rules, which every Codex run passes: upgrade Codex"
+    return 1
+  fi
+}
+
+# Whether codex exec's help lists --ignore-rules by its exact name, as an option line's
+# first word, so a renamed option such as --ignore-rules-files does not count. grep -c
+# reads the whole help, so the pipe never breaks early.
+codex_ignores_rules() {
+  local n
+  n=$(codex exec --help </dev/null 2>/dev/null | grep -cE '^[[:space:]]*--ignore-rules([[:space:]=]|$)')
+  [ "${n:-0}" -gt 0 ]
 }
 
 # A review reads the change with git in the checkout; a second opinion judges the idea at
@@ -116,13 +132,17 @@ install_prefix() {
 
 # Sets the caller's prefixes to the install prefixes Codex needs, one per line:
 # codex's and, for a script run by node, node's. One that cannot be resolved is left
-# out. Refuses the run (adapter_fail, not one of Codex's failures in a row) when one is
-# /, the home folder, in it or holds it.
+# out. Returns 1, setting adapter_why, when codex or that node is in the home folder,
+# when a prefix is /, the home folder, in it or holds it, or when the home folder cannot
+# be resolved; a run then refuses (codex_refused).
 codex_refused() { adapter_fail "$1" "" none; }
 codex_prefixes() {
   local home f p first prog who
   prefixes=""
-  home=$(cd -P "$HOME" 2>/dev/null && pwd -P) || codex_refused "the home folder cannot be resolved, so the Codex profile cannot keep it out"
+  home=$(cd -P "$HOME" 2>/dev/null && pwd -P) || {
+    adapter_why="the home folder cannot be resolved, so the Codex profile cannot keep it out"
+    return 1
+  }
   # Not "name": that is the reviewer's name, which adapter_fail writes under.
   for prog in codex node; do
     if [ "$prog" = codex ]; then
@@ -132,11 +152,13 @@ codex_prefixes() {
       case "$first" in '#!'*node*) who="node, which runs Codex, is" ;; *) return 0 ;; esac
     fi
     f=$(command -v "$prog") && f=$(real_file "$f") || return 0
-    p=$(install_prefix "$f") || continue
     who="$who installed in or above the home folder, which the Codex profile never grants"
+    # The program itself in the home folder, whether or not a prefix can be inferred.
+    case "$f" in "$home"/*) adapter_why=$who; return 1 ;; esac
+    p=$(install_prefix "$f") || continue
     # Inside the home folder, then the home folder or one holding it, / included.
-    case "$p/" in "$home"/*) codex_refused "$who" ;; esac
-    case "$home/" in "${p%/}"/*) codex_refused "$who" ;; esac
+    case "$p/" in "$home"/*) adapter_why=$who; return 1 ;; esac
+    case "$home/" in "${p%/}"/*) adapter_why=$who; return 1 ;; esac
     prefixes="$prefixes$p
 "
   done
@@ -151,7 +173,7 @@ run_codex() {
   local dir="$1" prompt="$2" out="$3" search="$4" log kept filesystem prefixes asked
   log="${out%/*}/codex.log"
   asked=$(codex_asked_note)
-  codex_prefixes
+  codex_prefixes || codex_refused "$adapter_why"
   filesystem=$(codex_filesystem "$dir" "$prefixes")
   # Plain `codex exec`, not `codex exec review`: review mode forces a JSON-only
   # final reply, so it cannot end with the status line the callers check.

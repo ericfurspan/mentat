@@ -18,6 +18,7 @@
 - macOS
 - Claude Code 2.1.295 or later
 - The GitHub CLI (`gh`), signed in
+- `jq`, which macOS includes from macOS 15 (`brew install jq` on earlier versions)
 - A GitHub repository with issues turned on, and permission to push branches and merge pull requests
 
 ## Quick start
@@ -30,7 +31,7 @@ claude plugin install mentat --marketplace ericfurspan/mentat --scope local
 
 Then start Claude Code there and ask for a change.
 
-`--scope local` installs Mentat for that repository only. For a team install, updates, or repositories that require approving reviews, see [Setup](docs/setup.md).
+`--scope local` installs Mentat for that repository only. For a project scope install, updates, or repositories that require approving reviews, see [Setup](docs/setup.md).
 
 ## How it works
 

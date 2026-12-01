@@ -74,6 +74,10 @@ chmod +x "$root/bin/gh" "$root/bin/claude" "$root/bin/gitleaks"
 export PATH="$root/bin:$PATH"
 
 export HOME="$root/home"
+# The test's own global and system git config, empty but where a case sets a hooks path.
+export GIT_CONFIG_GLOBAL="$root/gitconfig" GIT_CONFIG_SYSTEM="$root/gitconfig-system"
+: >"$GIT_CONFIG_GLOBAL"; : >"$GIT_CONFIG_SYSTEM"
+unset GIT_CONFIG_NOSYSTEM MENTAT_GIT_HOOKS
 # An installed and current copy of the git hooks, in use for every case but those that change it.
 unset GIT_CONFIG_COUNT
 export MENTAT_GIT_HOOKS_DIR="$root/installed"
@@ -110,25 +114,57 @@ check "writes nothing on GitHub, and leaves the checkout's refs, working tree an
 check "says outside reviewers are off here, from main on origin" 'grep -qxF "$REVIEWERS_OFF_LINE" "$STUB/out"'
 check "never prints what gh auth status prints" '! grep -q gho_secret "$STUB/out"'
 check "prints the installed gitleaks version" 'grep -qx "OK: gitleaks is installed (8.99.9)" "$STUB/out"'
-# Without gitleaks and with the git hooks not in use, nothing Mentat runs needs it: check names only the git hooks and still passes.
-NOT_IN_USE="WARN: the git hooks are not in use for agents: no core.hooksPath entry in GIT_CONFIG_* names them"
+# Without gitleaks and with no hooks path, nothing Mentat runs needs it: the one warning says
+# agents' git does not use Mentat's git hooks because it is missing, and check still passes.
+OFF="WARN: agents' git does not use Mentat's git hooks:"
+NOT_SET="$OFF it is not set in this shell; run mentat check in a Claude Code session started with Mentat on"
 mkdir "$root/nogitleaks"; for t in git jq; do ln -s "$(command -v $t)" "$root/nogitleaks/$t"; done; ln -s "$root/bin/gh" "$root/bin/claude" "$root/nogitleaks/"
 reset; rc=$(cd "$root/cwd" && env -u MENTAT_GIT_HOOKS_DIR PATH="$root/nogitleaks:/usr/bin:/bin" "$mentat" check >"$STUB/out" 2>&1; echo $?)
-check "with the git hooks not in use, a missing gitleaks is not reported, exit 0" '[ "$rc" = 0 ] && ! grep -q gitleaks "$STUB/out" && grep -qxF "$NOT_IN_USE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+check "with no hooks path and no gitleaks, one warning says the hooks are off because gitleaks is not installed, exit 0" '[ "$rc" = 0 ] && grep -qxF "$OFF not installed: gitleaks, which Mentat'"'"'s git hooks need (brew install gitleaks)" "$STUB/out" && [ "$(grep -c gitleaks "$STUB/out")" = 1 ] && [ "$(last)" = "Check OK (1 warning(s))" ]'
 reset; rc=$(cd "$root/cwd" && PATH="$root/nogitleaks:/usr/bin:/bin" "$mentat" check >"$STUB/out" 2>&1; echo $?)
 check "with the git hooks in use, a missing gitleaks is a problem (exit 1), not a warning" '[ "$rc" = 1 ] && grep -qxF "PROBLEM: gitleaks is not installed, so the git hooks in $MENTAT_GIT_HOOKS_DIR refuse every agent commit and push" "$STUB/out" && ! grep -q "^WARN: gitleaks" "$STUB/out" && [ "$(last)" = "Check failed: 1 problem(s)" ]'
 
-# Whether agents' git uses the git hooks: the override, else the last core.hooksPath entry in GIT_CONFIG_*.
+# Whether agents' git uses the git hooks: the override, else the last core.hooksPath entry in
+# GIT_CONFIG_*; with neither, why: MENTAT_GIT_HOOKS off, a tool missing (above), a global or
+# system hooks path, or none set in this shell.
 INSTALLED=$MENTAT_GIT_HOOKS_DIR
-reset; rc=$(cd "$root/cwd" && env -u MENTAT_GIT_HOOKS_DIR "$mentat" check >"$STUB/out" 2>&1; echo $?)
-check "with neither the override nor a core.hooksPath entry, one warning says the git hooks are not in use" '[ "$rc" = 0 ] && grep -qxF "$NOT_IN_USE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && ! grep -q "git hooks in" "$STUB/out"'
-reset; rc=$(cd "$root/cwd" && env -u MENTAT_GIT_HOOKS_DIR GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x "$mentat" check >"$STUB/out" 2>&1; echo $?)
-check "GIT_CONFIG_* entries with no core.hooksPath leave the git hooks not in use" '[ "$rc" = 0 ] && grep -qxF "$NOT_IN_USE" "$STUB/out"'
-reset; rc=$(cd "$root/cwd" && env -u MENTAT_GIT_HOOKS_DIR GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$root/none/hooks" \
-  GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1=x GIT_CONFIG_KEY_2=Core.HooksPath GIT_CONFIG_VALUE_2="$INSTALLED/hooks" "$mentat" check >"$STUB/out" 2>&1; echo $?)
-check "the last core.hooksPath entry in GIT_CONFIG_*, matched ignoring case, names the git hooks folder" '[ "$rc" = 0 ] && grep -qxF "OK: the git hooks in $INSTALLED are installed and current" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
-reset; rc=$(cd "$root/cwd" && env -u MENTAT_GIT_HOOKS_DIR GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$root/none/hooks" "$mentat" check >"$STUB/out" 2>&1; echo $?)
-check "a core.hooksPath entry naming a missing folder is a problem (exit 1)" '[ "$rc" = 1 ] && grep -qxF "PROBLEM: the git hooks folder $root/none is missing, so agents'"'"' git runs no hooks" "$STUB/out"'
+nohooks() { (cd "$root/cwd" && env -u MENTAT_GIT_HOOKS_DIR "$@" "$mentat" check >"$STUB/out" 2>&1; echo $?); }
+reset; rc=$(nohooks)
+check "with neither the override nor a core.hooksPath entry, one warning says no hooks path is set in this shell" '[ "$rc" = 0 ] && grep -qxF "$NOT_SET" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && ! grep -q "git hooks in" "$STUB/out"'
+reset; rc=$(nohooks GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x)
+check "GIT_CONFIG_* entries with no core.hooksPath leave the git hooks not in use" '[ "$rc" = 0 ] && grep -qxF "$NOT_SET" "$STUB/out"'
+reset; rc=$(nohooks MENTAT_GIT_HOOKS=off)
+check "MENTAT_GIT_HOOKS=off is the reason given" '[ "$rc" = 0 ] && grep -qxF "$OFF MENTAT_GIT_HOOKS is off" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+for scope in global system; do
+  f=$GIT_CONFIG_GLOBAL; [ "$scope" = global ] || f=$GIT_CONFIG_SYSTEM
+  printf '[core]\n\thooksPath = %s\n' "$root/$scope hooks" >"$f"
+  reset; rc=$(nohooks)
+  check "a $scope core.hooksPath is named as set by something else" '[ "$rc" = 0 ] && grep -qxF "$OFF the hooks path $root/$scope hooks is set by something else ($scope git config); MENTAT_GIT_HOOKS=on uses Mentat'"'"'s in its place" "$STUB/out"'
+  reset; rc=$(nohooks MENTAT_GIT_HOOKS=on)
+  check "a $scope core.hooksPath with MENTAT_GIT_HOOKS=on: the reason is that none is set in this shell" '[ "$rc" = 0 ] && grep -qxF "$NOT_SET" "$STUB/out"'
+  printf '[core]\n\thooksPath =\n' >"$f"
+  reset; rc=$(nohooks)
+  check "an empty $scope core.hooksPath is named as set by something else" '[ "$rc" = 0 ] && grep -qxF "$OFF an empty hooks path is set by something else ($scope git config); MENTAT_GIT_HOOKS=on uses Mentat'"'"'s in its place" "$STUB/out"'
+  : >"$f"
+done
+# GIT_CONFIG_NOSYSTEM, a boolean as git reads one, makes git ignore the system config.
+printf '[core]\n\thooksPath = %s\n' "$root/system hooks" >"$GIT_CONFIG_SYSTEM"
+reset; rc=$(nohooks GIT_CONFIG_NOSYSTEM=true)
+check "a system core.hooksPath git ignores (GIT_CONFIG_NOSYSTEM=true) is not the reason given" '[ "$rc" = 0 ] && grep -qxF "$NOT_SET" "$STUB/out" && ! grep -q "system git config" "$STUB/out"'
+reset; rc=$(nohooks GIT_CONFIG_NOSYSTEM=false)
+check "a system core.hooksPath git reads (GIT_CONFIG_NOSYSTEM=false) is named as set by something else" '[ "$rc" = 0 ] && grep -qxF "$OFF the hooks path $root/system hooks is set by something else (system git config); MENTAT_GIT_HOOKS=on uses Mentat'"'"'s in its place" "$STUB/out"'
+: >"$GIT_CONFIG_SYSTEM"
+mkdir -p "$root/other tool/hooks"
+reset; rc=$(nohooks GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$root/other tool/hooks")
+check "a core.hooksPath entry naming a folder without own-hook.sh is named as set by something else, and not compared" '[ "$rc" = 0 ] && grep -qxF "$OFF the hooks path $root/other tool/hooks is set by something else" "$STUB/out" && ! grep -q "^PROBLEM" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+mine=$(cd "$(dirname "$mentat")/../git-hooks/hooks" && pwd)
+reset; rc=$(nohooks GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$mine/")
+check "Mentat's own entry says agents' git uses Mentat's git hooks" '[ "$rc" = 0 ] && grep -qxF "OK: agents'"'"' git uses Mentat'"'"'s git hooks ($mine)" "$STUB/out" && ! grep -q "something else" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
+reset; rc=$(nohooks GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$root/none/hooks" \
+  GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1=x GIT_CONFIG_KEY_2=Core.HooksPath GIT_CONFIG_VALUE_2="$INSTALLED/hooks")
+check "the last core.hooksPath entry in GIT_CONFIG_*, matched ignoring case, names a copy set by something else, which is compared" '[ "$rc" = 0 ] && grep -qxF "OK: agents'"'"' git uses the hooks path $INSTALLED/hooks, set by something else, which holds a copy of Mentat'"'"'s git hooks" "$STUB/out" && grep -qxF "OK: the git hooks in $INSTALLED are installed and current" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
+reset; rc=$(nohooks GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$root/none/hooks")
+check "a core.hooksPath entry naming a missing folder is named as set by something else, not compared" '[ "$rc" = 0 ] && grep -qxF "$OFF the hooks path $root/none/hooks is set by something else" "$STUB/out" && ! grep -q "^PROBLEM" "$STUB/out"'
 # An installed folder still named git-templates is found the same way, and a line says it keeps its older name.
 mkdir "$root/older" && cp -Rp "$INSTALLED" "$root/older/git-templates"
 reset; rc=$(cd "$root/cwd" && env -u MENTAT_GIT_HOOKS_DIR GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$root/older/git-templates/hooks" "$mentat" check >"$STUB/out" 2>&1; echo $?)
@@ -347,10 +383,12 @@ unreadable "a scope that holds a project name" "[$(entry mentat@mentat user 1.0.
 # Outside reviewers: the switch, then each listed reviewer from the module's offline check.
 # A closed PATH holds the tools check needs, with no codex, or with a stub one. Origin's
 # main changes while the clone's origin/main stays as cloned (off), so each read is fresh.
+# The stub codex's exec help, which the offline check reads, lists --ignore-rules; any
+# other call is a tool run.
 mkdir "$root/noreviewers" "$root/reviewers"
 for t in git jq; do ln -s "$(command -v $t)" "$root/noreviewers/$t" && ln -s "$(command -v $t)" "$root/reviewers/$t"; done
 ln -s "$root/bin/gh" "$root/bin/claude" "$root/bin/gitleaks" "$root/noreviewers/" && ln -s "$root/bin/gh" "$root/bin/claude" "$root/bin/gitleaks" "$root/reviewers/"
-printf '#!/bin/sh\necho "$0 $*" >>"$STUB/tool_calls"\nexit 0\n' >"$root/reviewers/codex" && chmod +x "$root/reviewers/codex"
+printf '#!/bin/sh\nif [ "$*" = "exec --help" ]; then [ -f "$STUB/no_ignore_rules" ] || echo "      --ignore-rules"; exit 0; fi\necho "$0 $*" >>"$STUB/tool_calls"\nexit 0\n' >"$root/reviewers/codex" && chmod +x "$root/reviewers/codex"
 unset MENTAT_REVIEWERS
 tools_run() { (cd "$root/cwd" && PATH="$1:/usr/bin:/bin" "$mentat" check >"$STUB/out" 2>&1); echo $?; }
 no_tools() { (PATH="$root/noreviewers:/usr/bin:/bin"; ! command -v codex >/dev/null); }
@@ -362,6 +400,8 @@ check "off, with codex not installed: no reviewer line and no warning" 'no_tools
 origin_has "$LISTED" || exit 1
 reset; rc=$(tools_run "$root/reviewers")
 check "on in main on origin, though the clone's origin/main says off, listing codex, available: an OK line, no warning, no tool run" '[ "$rc" = 0 ] && grep -qxF "$REVIEWERS_ON_LINE" "$STUB/out" && grep -qx "OK: outside reviewer codex is listed and available" "$STUB/out" && [ ! -f "$STUB/tool_calls" ] && [ "$(last)" = "Check OK (0 warning(s))" ] && [ "$(git -C "$root/cwd" cat-file blob refs/remotes/origin/main:.claude/settings.json)" = "$REVIEWERS_OFF" ]'
+reset; touch "$STUB/no_ignore_rules"; rc=$(tools_run "$root/reviewers")
+check "on, listing a codex whose codex exec lacks --ignore-rules: one warning, naming why, and no tool run" '[ "$rc" = 0 ] && grep -qx "WARN: outside reviewer codex is listed but not available: codex exec does not accept --ignore-rules, which every Codex run passes: upgrade Codex; it will not finish here" "$STUB/out" && [ ! -f "$STUB/tool_calls" ] && [ "$(last)" = "Check OK (1 warning(s))" ]'
 reset; rc=$(tools_run "$root/noreviewers")
 check "on, listing codex, not installed: one warning, naming why, still exit 0" '[ "$rc" = 0 ] && grep -qxF "$REVIEWERS_ON_LINE" "$STUB/out" && grep -qx "WARN: outside reviewer codex is listed but not available: codex is not installed; it will not finish here" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 reset; touch "$STUB/signed_out"; rc=$(run)

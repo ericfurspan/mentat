@@ -25,12 +25,24 @@ printf '%s\n' "$*" >>"$STUB/gh_calls"
 exit 99
 STUBEOF
 chmod +x "$root/bin/gh"
-# The shipped reviewer's tool: a codex that is installed, so the list reads the same on any
-# machine. It may not run.
-printf '#!/bin/sh\necho "codex $*" >>"$STUB/tool_calls"\nexit 99\n' >"$root/bin/codex"
-chmod +x "$root/bin/codex"
+# The shipped reviewer's tool: a codex that is installed outside the home folder, so the
+# list reads the same on any machine. Its offline check may read its help, which lists
+# --ignore-rules unless $STUB/no_ignore_rules exists; nothing else may run.
+mkdir -p "$root/tools/bin"
+cat >"$root/tools/bin/codex" <<'STUBEOF'
+#!/bin/sh
+if [ "$*" = "exec --help" ]; then
+  printf '%s\n' "Usage: codex exec [OPTIONS] [PROMPT]" "" "Options:"
+  [ -f "$STUB/no_ignore_rules" ] || printf '%s\n' "      --ignore-rules" "          Do not load user or project execpolicy .rules files"
+  printf '%s\n' "      --ignore-rules-files" "          Not the option the check looks for"
+  exit 0
+fi
+echo "codex $*" >>"$STUB/tool_calls"
+exit 99
+STUBEOF
+chmod +x "$root/tools/bin/codex"
 unset MENTAT_REVIEWERS
-export PATH="$root/bin:$PATH"
+export PATH="$root/bin:$root/tools/bin:$PATH"
 
 ON='{"enabledPlugins":{"mentat-reviewers@mentat":true}}'
 OFF='{"enabledPlugins":{"mentat-reviewers@mentat":false}}'
@@ -191,6 +203,41 @@ other-9: skipped (the mentat-reviewers module has no such reviewer)"
 listing "a name the module does not ship is skipped and named; the rest are listed" "$(on_with '{"MENTAT_REVIEWERS":"codex,other-9"}')" "reviewers: on
 codex: available
 other-9: skipped (the mentat-reviewers module has no such reviewer)"
+# Codex's offline check reports, with the reason, a Codex whose codex exec lacks
+# --ignore-rules, and a Codex or the node running it installed in or above the home folder.
+touch "$STUB/no_ignore_rules"
+listing "a codex exec without --ignore-rules: codex is not available, saying why" "$(on_with '{"MENTAT_REVIEWERS":"codex"}')" "reviewers: on
+codex: not available (codex exec does not accept --ignore-rules, which every Codex run passes: upgrade Codex)"
+rm -f "$STUB/no_ignore_rules"
+# It records any run: the location check comes before anything runs it.
+mkdir -p "$HOME/.local/bin" && { printf '#!/bin/sh\n: >"$STUB/home_codex_ran"\n'; tail -n +2 "$root/tools/bin/codex"; } >"$HOME/.local/bin/codex" && chmod +x "$HOME/.local/bin/codex"
+rm -f "$STUB/home_codex_ran"
+main_has "$(on_with '{"MENTAT_REVIEWERS":"codex"}')"; rc=$(PATH="$HOME/.local/bin:$PATH" run)
+rm -rf "$HOME/.local"
+check "a codex installed inside the home folder is not available, saying why, and is never run" 'said_lines "reviewers: on
+codex: not available (Codex is installed in or above the home folder, which the Codex profile never grants)" && [ ! -e "$STUB/home_codex_ran" ]'
+mkdir -p "$root/node home/bin" "$HOME/.nvm/bin"
+{ echo '#!/usr/bin/env node'; tail -n +2 "$root/tools/bin/codex"; } >"$root/node home/bin/codex"
+printf '#!/bin/sh\nexec sh "$@"\n' >"$HOME/.nvm/bin/node"
+chmod +x "$root/node home/bin/codex" "$HOME/.nvm/bin/node"
+rc=$(PATH="$root/node home/bin:$HOME/.nvm/bin:$PATH" run)
+rm -rf "$root/node home" "$HOME/.nvm"
+check "a codex run by a node installed inside the home folder is not available, saying why" 'said_lines "reviewers: on
+codex: not available (node, which runs Codex, is installed in or above the home folder, which the Codex profile never grants)"'
+# Unpacked in the home folder, outside any bin folder, so no install prefix is inferred.
+mkdir -p "$HOME/Downloads" && cp -p "$root/tools/bin/codex" "$HOME/Downloads/codex"
+rc=$(PATH="$HOME/Downloads:$PATH" run)
+rm -rf "$HOME/Downloads"
+check "a codex unpacked in the home folder, outside a bin folder, is not available, saying why" 'said_lines "reviewers: on
+codex: not available (Codex is installed in or above the home folder, which the Codex profile never grants)"'
+mkdir -p "$root/node home/bin" "$HOME/Downloads"
+{ echo '#!/usr/bin/env node'; tail -n +2 "$root/tools/bin/codex"; } >"$root/node home/bin/codex"
+printf '#!/bin/sh\nexec sh "$@"\n' >"$HOME/Downloads/node"
+chmod +x "$root/node home/bin/codex" "$HOME/Downloads/node"
+rc=$(PATH="$root/node home/bin:$HOME/Downloads:$PATH" run)
+rm -rf "$root/node home" "$HOME/Downloads"
+check "a codex run by a node unpacked in the home folder, outside a bin folder, is not available, saying why" 'said_lines "reviewers: on
+codex: not available (node, which runs Codex, is installed in or above the home folder, which the Codex profile never grants)"'
 listing "the env object with no MENTAT_REVIEWERS: on, none listed" "$(on_with '{"OTHER":"codex"}')" "reviewers: on, none listed"
 listing "an empty list: on, none listed" "$(on_with '{"MENTAT_REVIEWERS":""}')" "reviewers: on, none listed"
 listing "a list of only commas and whitespace: on, none listed" "$(on_with '{"MENTAT_REVIEWERS":" ,, \t,"}')" "reviewers: on, none listed"
