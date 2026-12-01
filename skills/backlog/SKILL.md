@@ -1,10 +1,10 @@
 ---
 name: backlog
-description: "Reads or changes the backlog: GitHub issues, or an external backlog AGENTS.md names. Use before filing, moving or reading an item, and right after the plan check or mentat second-opinion to record and show the replies."
+description: "Reads or changes the backlog: GitHub issues, or an external backlog AGENTS.md names. Use before filing, moving or reading an item, and right after the plan check or mentat second-opinion to record and show replies."
 user-invocable: false
 ---
 
-The backlog is the external one AGENTS.md names, else the repository's GitHub issues. Every section applies to both unless it says otherwise; the adapter (`mentat-linear:linear`, or `github.md` in this skill's folder) maps each part to its tracker. With an external backlog the item is the change's only record and may hold private evidence; GitHub holds only pull requests. Only the main session touches the backlog. Read `records.md` in this skill's folder before writing a public-safe record, an item's agent records or a reply, and again after a compaction or a resume.
+The backlog is the external one AGENTS.md names, else the repository's GitHub issues. Every section applies to both unless it says otherwise; the adapter (`mentat-linear:linear`, or `github.md` in this skill's folder) maps each part to its tracker. With an external backlog the item is the change's only record and may hold private evidence; GitHub holds only pull requests. Only the main session touches the backlog. Read `records.md` before writing a public-safe record, an item's agent records or a reply, and again after a compaction or a resume.
 
 ## Item shape
 
@@ -45,7 +45,7 @@ The steps go in full in the last message of the turn that first leaves the wait,
 
 In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build` or `mentat:review`, the turn that resolves the handoff ends with exactly one of these as its last line, once per turn:
 
-- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), a manual check before the merge to act on when the maintainer reports, an item it holds and will start itself (not one its `/mentat:build <ids>` line sends to a new session), a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>) and say so here."
+- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), a manual check before the merge to act on when the maintainer reports, an item it holds and will start itself (not one it names for a new conversation), a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>) and say so here."
 - "You can close or archive this session." otherwise. A manual check after the merge runs in a new session and does not keep this one open.
 
 No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running, or with no Mentat skill running. Only the maintainer's chat gets it; the `mentat:builder` and `mentat:plan-checker` subagents keep their own reply formats.
@@ -54,7 +54,7 @@ No line on a turn ending with a question or giving a "Hold #N" line, while an im
 
 Agreed work that cannot start until other items are done carries the tracker's blocked-by link to each, as the adapter says; any other wait, such as on a pull request, is named in the `Now:` line. Agreement writes the links with it, then reads them back; one still missing after one retry keeps the item out of Todo and is told to the maintainer. `Now:` writes and triage leave links unchanged.
 
-Whether an item can start, read each blocker's status, read-only: met when every blocker ended done, and the item starts with no write; unmet while any is open ("waits on <id>"); dead when one ended canceled or duplicate (`/mentat:plan <id>`); unchecked when a read fails ("could not check its wait: <why>"). Any but met holds the item: not offered, implemented or named as next; a session walking the order reports it and goes on.
+Whether an item can start, read each blocker's status, read-only: met when every blocker ended done, and the item starts with no write; unmet while any is open ("waits on <id>"); dead when one ended canceled or duplicate (the item needs planning); unchecked when a read fails ("could not check its wait: <why>"). Any but met holds the item: not offered, implemented or named as next; a session walking the order reports it and goes on.
 
 ## The order of agreed work
 
@@ -66,7 +66,7 @@ Where the adapter says; every skill that reads, writes or fingerprints a spec ta
 
 ## Agreement
 
-When the maintainer agrees, with the Agree answer to `mentat:plan`'s agreement question, do all of this before its branch is cut. A chat request has no item yet: first create one in Claude Code's words.
+When the maintainer agrees, with either Agree answer to `mentat:plan`'s agreement question, do all of this before its branch is cut. A chat request has no item yet: first create one in Claude Code's words.
 
 - Write the spec: one sentence of intent; numbered requirements, each checkable in one or two lines and each may name the entry point it is tested through; and "Out of scope:", scaled to the change. The pull request's requirement table cites each by number; one the maintainer checks says so, and "after the merge" when it takes effect only once merged. Reviewers read it in public, so it is public-safe (`records.md`) and names neither the workspace nor the item; a requirement that cannot be public goes to the maintainer.
 - On an item created here, write the plan check and second opinion records kept for it.
@@ -101,4 +101,4 @@ Where AGENTS.md names a Linear project, call the Skill tool with `mentat-linear:
 
 ## Tracker: GitHub issues
 
-Where AGENTS.md names no external backlog, read `github.md` in this skill's folder before any backlog action, and again after a compaction or a resume.
+Where AGENTS.md names no external backlog, read `github.md` before any backlog action, and again after a compaction or a resume.

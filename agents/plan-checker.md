@@ -1,6 +1,6 @@
 ---
 name: plan-checker
-description: Checks a plan once, before the maintainer agrees to it, from an idea file and the code it touches. Read only.
+description: Checks a plan once, before the maintainer agrees, from an idea file and the code it touches. Read only.
 model: opus
 tools: Read, Grep, Glob
 effort: high

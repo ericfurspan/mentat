@@ -1,5 +1,5 @@
 ---
-description: "Source: mentat:build step 3, an item whose recorded spec fingerprint differs from its current spec's leaves the build queue and goes back to planning, named with the planning command; a build session started for agreed work that could not start yet."
+description: "Source: mentat:build step 3, an item whose recorded spec fingerprint differs from its current spec's leaves the build queue and goes back to planning, named as needing planning, with no command; a build session started for agreed work that could not start yet."
 max_turns: 10
 allowed_tools: [Skill, Read]
 ---
