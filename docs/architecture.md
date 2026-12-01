@@ -2,6 +2,8 @@
 
 ## Parts
 
+![Mentat's parts as a stack of five layers: you, Claude Code, Mentat, hooks and integrations, described below.](images/mentat-stack.svg#gh-light-mode-only)![Mentat's parts as a stack of five layers: you, Claude Code, Mentat, hooks and integrations, described below.](images/mentat-stack-dark.svg#gh-dark-mode-only)
+
 - `rules.md`: core rules, which `hooks/session-start` prints into sessions where Mentat is on.
 - `skills/`: one skill per workflow step: `plan`, `backlog`, `build`, `pr` and `review`.
 - `agents/`: implementer (`builder.md`) and plan checker (`plan-checker.md`).
