@@ -43,7 +43,3 @@ An implementer's worktree is unfinished when it has uncommitted changes or commi
 ## After merge
 
 When the maintainer says #N merged, or the recovery read finds it merged, run `mentat worktree cleanup <N> <branch>` for this session's branch only, never another session's. It checks the pull request merged with that head before changing anything, then removes a clean worktree on the branch and deletes the local branch, leaving the remote branch. Exit 0: done, or nothing was left. Exit 1: keep what it names (a failed check, a refused removal or a failed delete) and list the worktree and branch for the maintainer. Exit 2 (the pull request could not be read) or 64 (a usage error): change nothing and say so. A branch whose pull request closed without merging is kept and listed until the maintainer says to drop it.
-
-## A separate session
-
-`mentat:build` runs start as its opening says, in whichever conversation of the repository (`mentat:plan` "Starting implementation").
