@@ -60,7 +60,12 @@
 #     reviews nothing. 0 CI passed (or there is none), 1 could not read, 3 the head
 #     moved, 4 CI did not pass (failing or unfinished checks printed; a check GitHub never
 #     started, for want of a runner, is labeled so, with its run, its job and that job's own
-#     attempt, and is waited on for the first minute in case a rerun has yet to show).
+#     attempt).
+#   mentat ci --rerun <job id> <PR>  Reruns that job alone, only when its own read of the
+#     head's CI labels that job never started at its attempt 3 or less, then waits as mentat
+#     ci does, with its exits, taking no result for that check while it still points to the
+#     old job. 10 refused, nothing rerun (the job is not labeled so, or its read failed, or
+#     its attempt is 4 or more), 11 GitHub did not take the rerun request.
 #   mentat status <PR> [--request <file>]  Prints, read-only, one line of the pull request's
 #     review state from the comments the review commands posted as this gh account: the head
 #     commit, the local rounds (completed Local Claude reviews; an outside review is not a
@@ -191,12 +196,12 @@ case "${1:-}" in
     round_limit
     # shellcheck disable=SC2154 # pr is set by review_args
     review_local claude "$pr" ;;
-  ci) shift; [ $# -eq 1 ] || die "usage: mentat ci <pull request number>" 64; ci "$@" ;;
+  ci) shift; ci "$@" ;;
   status) shift; status "$@" ;;
   reviewers) shift; reviewers_command "$@" ;;
   second-opinion) shift; handover second-opinion "$@" ;;
   check) shift; check "$@" ;;
   fingerprint) shift; fingerprint_command "$@" ;;
   worktree) shift; worktree_command "$@" ;;
-  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci <pull request number> | mentat status <pull request number> [--request <file>] | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch>" 64 ;;
+  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] <pull request number> | mentat status <pull request number> [--request <file>] | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch>" 64 ;;
 esac
