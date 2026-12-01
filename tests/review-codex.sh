@@ -155,9 +155,14 @@ esac
 STUBEOF
 # codex: records where it ran and what it read, and its run in the calls gh records, then replies with $STUB/reply.
 # Its output (the log mentat keeps) starts with $STUB/header, the run header Codex writes, when present.
+# Its exec help, which the offline check reads, lists --ignore-rules unless $STUB/no_ignore_rules exists.
 cat >"$root/tools/bin/codex" <<'STUBEOF'
 #!/usr/bin/env bash
 [ "${1:-}" = --version ] && { echo codex-stub; exit 0; }
+if [ "$*" = "exec --help" ]; then
+  [ -f "$STUB/no_ignore_rules" ] || printf '%s\n' "      --ignore-rules" "          Do not load user or project execpolicy .rules files"
+  exit 0
+fi
 echo codex >>"$STUB/calls"
 printf '%s\n' "$@" >"$STUB/args"
 [ ! -f "$STUB/header" ] || cat "$STUB/header"
@@ -388,6 +393,10 @@ refuse_at() { # $1 the folder to hold bin/codex, $2 where that is
 refuse_at "$HOME" "in the home folder"
 refuse_at "$HOME/.local" "inside the home folder"
 refuse_at "$root" "in a folder holding the home folder"
+# A Codex whose codex exec does not accept --ignore-rules, which every run passes, is
+# refused before it starts.
+reset; touch "$STUB/no_ignore_rules"; rc=$(run)
+check "a codex exec without --ignore-rules does not run, and says why" '[ "$rc" = 0 ] && grep -qxF "codex: did not finish (codex exec does not accept --ignore-rules, which every Codex run passes: upgrade Codex)" "$STUB/out" && [ ! -e "$STUB/args" ] && ! grep -qx codex "$STUB/calls"'
 nvm="$HOME/.nvm/versions/node/v1"
 mkdir -p "$nvm/bin" && cp "$nodep/bin/node" "$nvm/bin/node"
 reset; rc=$(PATH="$npm/bin:$nvm/bin:$PATH" run)
