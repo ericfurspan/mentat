@@ -48,7 +48,7 @@ SOFTWARE.
 
         <!-- Phase eyebrows -->
         <text x="116" y="48" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">01 · PLAN</text>
-        <text x="436" y="48" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">02 · BUILD &amp; REVIEW</text>
+        <text x="436" y="48" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">02 · IMPLEMENT &amp; REVIEW</text>
         <text x="756" y="48" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">03 · SHIP</text>
 
         <!-- Lane dividers -->

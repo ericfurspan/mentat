@@ -186,10 +186,10 @@ skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree and start\`)
 skills/plan/SKILL.md|Steps|Ask only the maintainer's decisions, as "Decisions" says, and record each answer as a decisions line on the item (\`mentat:backlog\` "Item shape"), at step 8 when the request has none yet, and post the answer reply to the open maintainer comments it answered (\`mentat:backlog\` "Reading an item").
 skills/plan/SKILL.md|Steps|as \`mentat:backlog\` "Agreement" says, posting the answer reply (step 4) to the open maintainer comments the agreement question answered, adding a decisions line for each answer and objection not yet on the item,
 skills/plan/SKILL.md|Steps|Settle each point (\`mentat:backlog\` "Replies in chat"); for a situation list, a situation the check names as missing or conflicting, and each situation an adopted change adds, is decided and listed before agreement, with no second check.
-skills/plan/SKILL.md|Steps|only for what neither the session nor the implementer can run and judge with its own tools before the merge, such as taste, the maintainer's own accounts or devices, an outside service a session cannot reach, or a change that works only once merged, and that the maintainer can do in one sitting
-skills/plan/SKILL.md|Steps|A check the session or implementer runs instead goes in the requirement it checks, naming who runs it by hand and what passing looks like.
-skills/plan/SKILL.md|Steps|A step outside the repository that the maintainer does or approves, such as a change in an app's settings, is not itself a manual check: the requirement states the end state, which the main session checks with its own tools where they reach it, else it is a manual check; the step is done after agreement by the main session, or, where \`rules.md\` "What agents never do" keeps it from agents or no session tool can do it, as a manual step of the maintainer's wait.
-skills/plan/SKILL.md|Steps|A check over a list of items that commands can check, such as what a command would delete, names the condition each item must meet, or the requirements that state it.
+skills/plan/manual-check.md||only for what neither the session nor the implementer can run and judge with its own tools before the merge, such as taste, the maintainer's own accounts or devices, an outside service a session cannot reach, or a change that works only once merged, and that the maintainer can do in one sitting
+skills/plan/manual-check.md||A check the session or implementer runs instead goes in the requirement it checks, naming who runs it by hand and what passing looks like.
+skills/plan/manual-check.md||A step outside the repository that the maintainer does or approves, such as a change in an app's settings, is not itself a manual check: the requirement states the end state, which the main session checks with its own tools where they reach it, else it is a manual check; the step is done after agreement by the main session, or, where \`rules.md\` "What agents never do" keeps it from agents or no session tool can do it, as a manual step of the maintainer's wait.
+skills/plan/manual-check.md||A check over a list of items that commands can check, such as what a command would delete, names the condition each item must meet, or the requirements that state it.
 skills/plan/session.md||Write to the backlog only what \`SKILL.md\` records for answers and agreements given here
 skills/plan/session.md||each call the session settles, logged on its item (\`SKILL.md\` "Decisions"), a fold's lines
 skills/plan/SKILL.md|Decisions|and any recommendation against the maintainer's earlier answers, goals and recorded objections, adopted plan-check points and the plan's answers to objections; correct a conflict or ask it as revisiting, never override it silently.
@@ -818,6 +818,14 @@ if [ "$size" -lt 15000 ]; then
 else
   fail "$f is $size characters (limit 15000)"
 fi
+# The manual-check text moved out of the planning steps, which point to it, so it keeps a skill's limit.
+f=skills/plan/manual-check.md
+size=$(wc -c < "$f" | tr -d ' ')
+if [ "$size" -lt 15000 ]; then
+  pass "$f is $size characters (limit 15000)"
+else
+  fail "$f is $size characters (limit 15000)"
+fi
 
 # No file names the old planning skill, its folder or the next-work file, nor the removed
 # orchestrator command, state command or ready limit setting, and every file a skill
@@ -876,12 +884,13 @@ if out=$(tests/settings.sh 2>&1); then printf '%s\n' "$out"; else printf '%s\n' 
 # Each behavior eval case under evals/ has a prompt and at least one grader (tests/evals.sh; no model calls).
 if out=$(tests/evals.sh 2>&1); then printf '%s\n' "$out"; else printf '%s\n' "$out"; fail tests/evals.sh; fi
 
-# GLOSSARY.md parses, and every tracked rule, skill (module skills included) and agent file
-# uses no word an entry's Avoid line names (tests/glossary-check.sh says the format and what is
+# GLOSSARY.md parses, and every tracked rule, skill (module skills included) and agent file,
+# README.md and the top-level docs pages (docs/*.md; decision records in docs/adr/ stay out)
+# use no word an entry's Avoid line names (tests/glossary-check.sh says the format and what is
 # skipped). Its PASS lines count flagged ambiguous words and sentences over 20 words. Every file
 # is rewritten to the glossary, so the check's list of files not yet rewritten is empty.
 lists=$(mktemp -d) || exit 1
-if git ls-files -- rules.md agents skills 'plugins/*/skills/*' >"$lists/covered" \
+if git ls-files -- rules.md agents skills 'plugins/*/skills/*' README.md ':(glob)docs/*.md' >"$lists/covered" \
   && : >"$lists/listed"; then
   if out=$(tests/glossary-check.sh GLOSSARY.md "$lists/covered" "$lists/listed" 2>&1); then
     printf '%s\n' "$out"
