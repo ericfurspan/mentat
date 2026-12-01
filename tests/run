@@ -182,6 +182,7 @@ skills/plan/SKILL.md|Steps|each maintainer objection and how the plan meets it o
 skills/plan/SKILL.md|Steps|opening with what the maintainer is choosing
 skills/plan/SKILL.md|Steps|when it bears on the choice, where the work came from and what the plan takes from that source and leaves
 skills/plan/SKILL.md|Steps|\`Not now\`: commits nothing and opens a talk
+skills/plan/SKILL.md|Steps|once the maintainer says to leave the item, it is not asked again until next planned.
 skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree and start\`)
 skills/plan/SKILL.md|Steps|Ask only the maintainer's decisions, as "Decisions" says, and record each answer as a decisions line on the item (\`mentat:backlog\` "Item shape"), at step 8 when the request has none yet, and post the answer reply to the open maintainer comments it answered (\`mentat:backlog\` "Reading an item").
 skills/plan/SKILL.md|Steps|as \`mentat:backlog\` "Agreement" says, posting the answer reply (step 4) to the open maintainer comments the agreement question answered, adding a decisions line for each answer and objection not yet on the item,
