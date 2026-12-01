@@ -34,23 +34,20 @@ git_hooks_dir() {
 git_hooks_copy() { [ -f "$1/own-hook.sh" ]; }
 
 # git_hooks_scan <Mentat folder> <installed folder>: compares, read-only, the installed
-# copy with <Mentat folder>/git-hooks and sets t_nofolder (1 when the folder is
-# missing), t_missing and t_differs (the files missing or not executable where the
-# source is, and those that differ, each with a leading space) and t_tools (gitleaks
-# and jq, which the scan needs, when not installed). 0 no problem, 1 some.
+# copy with <Mentat folder>/git-hooks and sets t_missing and t_differs (the files
+# missing or not executable where the source is, and those that differ, each with a
+# leading space) and t_tools (gitleaks and jq, which the scan needs, when not
+# installed). Callers pass only a folder that exists. 0 no problem, 1 some.
 git_hooks_scan() {
   local src=$1/git-hooks dir=$2 f p
-  t_nofolder="" t_missing="" t_differs="" t_tools=""
-  if [ ! -d "$dir" ]; then t_nofolder=1
-  else
-    for p in "$src/scan" "$src/own-hook.sh" "$src"/hooks/*; do
-      f=${p#"$src"/}
-      if [ ! -f "$dir/$f" ] || { [ -x "$p" ] && [ ! -x "$dir/$f" ]; }; then t_missing+=" $f"
-      elif ! cmp -s "$p" "$dir/$f"; then t_differs+=" $f"; fi
-    done
-  fi
+  t_missing="" t_differs="" t_tools=""
+  for p in "$src/scan" "$src/own-hook.sh" "$src"/hooks/*; do
+    f=${p#"$src"/}
+    if [ ! -f "$dir/$f" ] || { [ -x "$p" ] && [ ! -x "$dir/$f" ]; }; then t_missing+=" $f"
+    elif ! cmp -s "$p" "$dir/$f"; then t_differs+=" $f"; fi
+  done
   for f in gitleaks jq; do command -v "$f" >/dev/null 2>&1 || t_tools+=" $f"; done
-  [ -z "$t_nofolder$t_missing$t_differs$t_tools" ]
+  [ -z "$t_missing$t_differs$t_tools" ]
 }
 
 # git_hooks_problems <Mentat folder> <installed folder>: prints one line per problem,
@@ -58,7 +55,6 @@ git_hooks_scan() {
 git_hooks_problems() {
   local dir=$2 f IFS=$' \t\n'
   git_hooks_scan "$1" "$dir" && return 0
-  [ -z "$t_nofolder" ] || printf 'the git hooks folder %s is missing, so agents'"'"' git runs no hooks\n' "$dir"
   [ -z "$t_missing" ] || printf 'the git hooks in %s are missing or not executable (%s), so agents'"'"' git may skip checks or the repository'"'"'s own hooks\n' "$dir" "${t_missing# }"
   [ -z "$t_differs" ] || printf 'the git hooks in %s differ from this copy of Mentat (%s), so agents'"'"' git runs other checks\n' "$dir" "${t_differs# }"
   for f in $t_tools; do
@@ -73,7 +69,6 @@ git_hooks_problems() {
 git_hooks_summary() {
   local parts="" n IFS=$' \t\n'
   git_hooks_scan "$1" "$2" && return 0
-  [ -z "$t_nofolder" ] || parts+=", the folder is missing"
   # shellcheck disable=SC2086 # counts the words of each list.
   n=$(set -- $t_missing; echo $#); [ "$n" = 0 ] || parts+=", $n missing or not executable"
   # shellcheck disable=SC2086
