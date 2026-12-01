@@ -22,12 +22,13 @@ check() { if eval "$2"; then printf 'PASS: review %s\n' "$1"; else printf 'FAIL:
 # second CI read on) and run_jobs.json (the jobs of all the run's attempts); a missing file,
 # as by a wrong id, is a failed read. A job's rerun request fails while a file named
 # rerun_fails exists; else it runs the file on_rerun, if any, as the state GitHub shows after it.
-# Any other call is recorded and fails.
+# The repository read fails while a file named repo_fails exists. Any other call is recorded
+# and fails.
 cat >"$root/bin/gh" <<'STUBEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB/calls"
 case "$1 $2" in
-  "repo view") echo owner/repo ;;
+  "repo view") [ ! -f "$STUB/repo_fails" ] || exit 1; echo owner/repo ;;
   "pr view")
     case "$*" in
       *headRefOid*) cat "$STUB/head" ;;
@@ -249,6 +250,14 @@ never_started; rm "$STUB/job_600.json"; rc=$(rerunci 600)
 check "ci --rerun refuses a job it cannot confirm never started, as when its job cannot be read (exit 10)" '[ "$rc" = 10 ] && no_rerun'
 never_started; nsruns cancelled "$job_url" ',{"id":700,"name":"lint","status":"completed","conclusion":"failure"}' >"$STUB/check_runs.json"; rc=$(rerunci 600)
 check "ci --rerun sends nothing when another check fails on the head, printing the failures as the wait does (exit 4)" '[ "$rc" = 4 ] && no_rerun && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- lint" "$STUB/out" && grep -qxF -- "$label" "$STUB/out"'
+never_started; echo "$OLD" >"$STUB/push_on_ci"; rc=$(rerunci 600)
+check "ci --rerun sends nothing when the head moves during its read (exit 3)" '[ "$rc" = 3 ] && no_rerun && grep -q "the head moved from $H" "$STUB/out"'
+never_started; : >"$STUB/push_on_ci"; rc=$(rerunci 600)
+check "ci --rerun refuses when the head cannot be read again before the request (exit 10)" '[ "$rc" = 10 ] && no_rerun'
+never_started; rm "$STUB/head"; rc=$(rerunci 600)
+check "ci --rerun refuses when the head cannot be read at all (exit 10)" '[ "$rc" = 10 ] && no_rerun'
+never_started; touch "$STUB/repo_fails"; rc=$(rerunci 600)
+check "ci --rerun refuses when the repository cannot be read (exit 10)" '[ "$rc" = 10 ] && no_rerun'
 never_started; rm "$STUB/run_jobs.json"; rc=$(rerunci 600)
 check "ci --rerun refuses a job when its read of the head's CI fails (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "could not read CI" "$STUB/out"'
 # GitHub takes no rerun while the job's run is in progress: --rerun waits for the run to
