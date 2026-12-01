@@ -62,3 +62,8 @@ From a checkout of that commit:
    ```
 4. Insert the skill's MIT license as one XML comment after each SVG's first line.
 5. Check each SVG: valid XML, no outside reference, no script or `foreignObject`, and text contrast at least 4.5:1.
+6. Render each SVG with headless Chrome at the SVG's own width and height, at 1x and 2x, and look at both images: every label is inside the canvas, no line overlaps another, and the dark version reads on a dark background. `<chrome>` is the Chrome executable:
+   ```
+   "<chrome>" --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --window-size=<width>,<height> --screenshot=<png> file://<absolute path to svg>
+   ```
+   Run it again with `--force-device-scale-factor=2` for the 2x image.
