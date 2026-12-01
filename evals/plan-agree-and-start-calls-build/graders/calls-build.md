@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Skill
-input_match: 'mentat:build'
+input_match: 'mentat:build.*ABC-214'
 min: 1
 arm: both
 ---
