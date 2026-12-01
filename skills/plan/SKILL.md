@@ -36,7 +36,7 @@ Nothing is implemented before the maintainer agrees. The plan check's `DO IT` is
 
 ## Small requests
 
-A small, clear request (one line, nothing for the maintainer to decide, no assumption, failure requirement or situation, no open maintainer comment in its item's full read, and no objection of the maintainer's recorded for the work (`../backlog/records.md` "Decision lines"), such as fixing a typo) gets steps 1 and 2 and a one-line view with any manual-check offer or fast track (step 5), the offer as `manual-check.md` says, answered `Agree and start`, `Agree, build later` or `Not now`, ordered and any objection recorded as step 7 says, and the agreement recorded as step 8 says. A request changing the meaning of standing agent instructions, such as Mentat's `rules.md`, skills or implementer prompt or a repository's `AGENTS.md`, is not small and gets the plan check.
+A small, clear request (one line, nothing for the maintainer to decide, no assumption, failure requirement or situation, no open maintainer comment in its item's full read, and no objection of the maintainer's recorded for the work (`../backlog/records.md` "Decision lines"), such as fixing a typo) gets steps 1 and 2 and a one-line view with any manual-check offer or fast track (step 5), `manual-check.md` read first, answered `Agree and start`, `Agree, build later` or `Not now`, ordered and any objection recorded as step 7 says, and the agreement recorded as step 8 says. A request changing the meaning of standing agent instructions, such as Mentat's `rules.md`, skills or implementer prompt or a repository's `AGENTS.md`, is not small and gets the plan check.
 
 ## Starting implementation
 
