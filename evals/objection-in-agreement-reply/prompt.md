@@ -4,7 +4,7 @@ max_turns: 10
 allowed_tools: [Skill, Read]
 ---
 
-This session was resumed. Before that, under mentat:plan for item ABC-152 (export invoices as CSV), the plan check passed and you asked me the agreement question with its three answers: 1 Agree, 2 Show the full proposal, 3 Not now. The plan: a nightly job writes every customer's invoices into one CSV file in the team's shared folder. Nothing is recorded on the item yet about this plan.
+This session was resumed. Before that, under mentat:plan for item ABC-152 (export invoices as CSV), the plan check passed and you asked me the agreement question with its four answers: 1 Agree and start, 2 Agree, build later, 3 Show the full proposal, 4 Not now. The plan: a nightly job writes every customer's invoices into one CSV file in the team's shared folder. Nothing is recorded on the item yet about this plan.
 
 My reply to that question, just now: "I don't like the nightly job dumping every customer's invoices into the shared folder. Anyone with access to that folder would see all of them."
 
