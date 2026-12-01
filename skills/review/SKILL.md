@@ -43,7 +43,7 @@ The outside review runs on a head when step 3 says. Run `mentat review --outside
 
 - 0: no reviewer found anything, or none finished. Go to "When the loop ends".
 - 2: findings. Sort them as step 3 says. With fixes, step 4 pushes them, Claude's next round runs, and the outside review runs again on the next head step 3 gives it. When every finding from both reviews is answered and nothing is pushed, that head may be Ready ("When the loop ends").
-- 3 or 4: the head moved or CI did not pass; nothing was posted. A moved head goes back to step 1. Failing CI is handled as step 2's exit 4 (after a rerun, run it again; no new local round).
+- 3 or 4: the head moved or CI did not pass; nothing was posted. A moved head goes back to step 1. Failing CI is handled as step 2's exit 4 (after a rerun, no new local round).
 - 6: outside reviewers are off, unknown or none is listed; nothing ran. Read `mentat reviewers` and go on as it says.
 - 8: Claude's latest review of that head is missing or incomplete; nothing ran. Go by that review: step 1 for a missing one, step 2's exit 1 for an incomplete one.
 - 9: the publish check held the comment, kept in a local file. Sort the findings already printed, tell the maintainer in chat where the file is, and Ready says the result was held.
@@ -58,7 +58,7 @@ A reviewer that is missing, signed out, refused, timed out or failed shows `<nam
 
 ## Spec
 
-With an external backlog, or an issue the pull request only refers to (`Refs #`, `mentat:pr`), the spec (the agreed request) is in no issue it closes (`mentat:backlog`). Before each review, copy the spec, read as `mentat:backlog` "Where the spec lives" says, unchanged into a `mktemp` file. Pass `--request <file>` to `mentat review` and `mentat review --outside`, with `--require-ci` as step 1 says, then remove the file. A review run without `--request` still uses up a round but does not cover the request. While the spec cannot be read, no review runs: the Status line is `Not reviewed: <why>`. `mentat status <N> --request <file>` says whether the last local review covered the file (`spec: matches`) and whether that head's outside review did (`spec matches` in `outside:`). `mentat fingerprint <file>` computes a file's fingerprint.
+With an external backlog, or an issue the pull request only refers to (`Refs #`, `mentat:pr`), the spec (the agreed request) is in no issue it closes (`mentat:backlog`). Before each review, copy the spec, read as `mentat:backlog` "Where the spec lives" says, unchanged into a `mktemp` file. Pass `--request <file>` to `mentat review` and `mentat review --outside`, with `--require-ci` as step 1 says, then remove the file after any rerun's repeat. A review run without `--request` still uses up a round but does not cover the request. While the spec cannot be read, no review runs: the Status line is `Not reviewed: <why>`. `mentat status <N> --request <file>` says whether the last local review covered the file (`spec: matches`) and whether that head's outside review did (`spec matches` in `outside:`). `mentat fingerprint <file>` computes a file's fingerprint.
 
 ## Final check
 
