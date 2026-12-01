@@ -317,8 +317,8 @@ result_word() {
 # finished. A failed read is a missed poll; still failing at the timeout, it is
 # not reviewed. The wait (ci_lines with $3) prints a check GitHub never started
 # (ci_never_started) as "- <name> (never started: no runner, no steps; run <run id>,
-# attempt <n>)", and waits on it as running while its run is not completed or the run's
-# latest attempt holds a newer job for that check, so a rerun can be accepted when it
+# attempt <n>, job <job id>)", and waits on it as running while its run is not completed or
+# a later attempt of the run holds a job of its name, so a rerun can be accepted when it
 # shows and the old attempt's result right after a rerun is never taken for the new one's.
 ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> <epoch finished> <name>" per check
   local runs state epoch conclusion id url name ns
@@ -331,7 +331,7 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
     # So that no check's own name can pass for the label.
     [ -z "${3:-}" ] || name=${name//never started/never-started}
     if [ -n "${3:-}" ] && [ "$conclusion" = cancelled ]; then
-      ns=$(ci_never_started "$1" "$id" "$url" "$name") || return 1
+      ns=$(ci_never_started "$1" "$id" "$url") || return 1
       case "$ns" in
         stale) state=pending ;;
         ?*) name="$name ($ns)" ;;
@@ -340,15 +340,17 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
     printf '%s %s %s\n' "$state" "$epoch" "$name"
   done <<<"$runs"
 }
-# For cancelled check run $2 of repository $1, with details_url $3 and name $4: prints "never
-# started: no runner, no steps; run <run id>, attempt <n>" when its Actions job, found from $3
-# and confirmed by the job's check_run_url, had no runner and no steps, and the check run
-# carries GitHub's annotation that no runner acquired the job; then "stale" instead while the
-# run is not completed (GitHub refuses a rerun then) or when its latest attempt holds a newer
-# job named $4, and returns 1 when the run, its status or that attempt's jobs cannot be read.
-# Prints nothing for any other check, or when the job or annotations cannot be read.
+# For cancelled check run $2 of repository $1, with details_url $3: prints "never started: no
+# runner, no steps; run <run id>, attempt <n>, job <job id>" when its Actions job, found from
+# $3 and confirmed by the job's check_run_url, had no runner and no steps, and the check run
+# carries GitHub's annotation that no runner acquired the job. It prints "stale" instead while
+# the run is not completed (GitHub refuses a rerun then) or when a later attempt of the run
+# holds a job of the same name, and returns 1 when the run, its status or its jobs cannot be
+# read. Prints nothing for any other check, when the job or annotations cannot be read, or
+# when the run's jobs show another job of that name in one attempt, so no label can mean the
+# wrong job.
 ci_never_started() {
-  local job found run_id attempt now status newer
+  local job found run_id attempt status seen
   job=$(sed -nE 's,^https://[^/]+/[^/]+/[^/]+/actions/runs/[0-9]+/job/([0-9]+)([?#].*)?$,\1,p' <<<"$3")
   [ -n "$job" ] || return 0
   found=$(gh api "repos/$1/actions/jobs/$job" | jq -r --arg id "$2" 'select(((.check_run_url // "") | endswith("/check-runs/" + $id))
@@ -357,20 +359,26 @@ ci_never_started() {
   gh api "repos/$1/check-runs/$2/annotations" | jq -e 'any(.[]; (.message // "") | contains("was not acquired by"))' >/dev/null || return 0
   run_id=${found% *} attempt=${found#* }
   case "$run_id $attempt" in *[!0-9\ ]*) return 0 ;; esac
-  now=$(gh api "repos/$1/actions/runs/$run_id" | jq -r '"\(.run_attempt) \(.status)"') || return 1
-  status=${now#* } now=${now%% *}
-  case "$now" in '' | *[!0-9]*) return 1 ;; esac
+  status=$(gh api "repos/$1/actions/runs/$run_id" | jq -r '.status // ""') || return 1
   case "$status" in
     completed) ;;
     queued | in_progress | waiting | requested | pending | action_required) echo stale; return 0 ;;
     *) return 1 ;;
   esac
-  if [ "$now" -gt "$attempt" ]; then
-    newer=$(gh api --paginate "repos/$1/actions/runs/$run_id/attempts/$now/jobs" | jq -rs --arg name "$4" --argjson a "$attempt" \
-      'any(.[].jobs[]; .name == $name and (.run_attempt // 0) > $a)') || return 1
-    case "$newer" in true) echo stale; return 0 ;; false) ;; *) return 1 ;; esac
-  fi
-  printf 'never started: no runner, no steps; run %s, attempt %s\n' "$run_id" "$attempt"
+  # Every attempt's jobs, each once (an attempt's list may also carry jobs it did not rerun).
+  seen=$(gh api --paginate "repos/$1/actions/runs/$run_id/jobs?filter=all" | jq -rs --argjson id "$job" '
+    [.[].jobs[]] | unique_by(.id) | (map(select(.id == $id)) | first) as $me
+    | if $me == null then "other" else map(select(.name == $me.name)) as $same
+      | if ($same | group_by(.run_attempt) | any(length > 1)) then "other"
+        elif any($same[]; (.run_attempt // 0) > $me.run_attempt) then "stale"
+        else "label" end end') || return 1
+  case "$seen" in
+    label) ;;
+    stale) echo stale; return 0 ;;
+    other) return 0 ;;
+    *) return 1 ;;
+  esac
+  printf 'never started: no runner, no steps; run %s, attempt %s, job %s\n' "$run_id" "$attempt" "$job"
 }
 # Exits 3 when pull request $2 has a head other than commit $1; $3 is the command to run again.
 ci_moved() {
