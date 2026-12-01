@@ -35,9 +35,14 @@ _mentat_git_env() {
     return 0
   fi
   if [ "$mode" != on ]; then
-    # Set, even to an empty value, is git config finding the key.
-    git config --global --includes --get core.hooksPath >/dev/null 2>&1 && return 0
-    git config --system --includes --get core.hooksPath >/dev/null 2>&1 && return 0
+    # Set, even to an empty value, is git listing the key from that scope. Not read with
+    # --system, which ignores GIT_CONFIG_NOSYSTEM: git applies it here.
+    k=$(git config --show-scope --includes --get-all core.hooksPath 2>/dev/null) || k=""
+    v=$(printf '\t')
+    case "
+$k" in *"
+global$v"* | *"
+system$v"*) return 0 ;; esac
   fi
   eval "export GIT_CONFIG_KEY_$n=core.hooksPath GIT_CONFIG_VALUE_$n=\"\$hooks\""
   export GIT_CONFIG_COUNT=$((n + 1))

@@ -105,14 +105,18 @@ c_modules() {
 # in its order, else that the entry is not set in this shell, as outside a Claude Code
 # session.
 c_git_hooks_off() {
-  local t missing="" p scope
+  local t missing="" p scope all
   if [ "${MENTAT_GIT_HOOKS:-}" = off ]; then printf 'MENTAT_GIT_HOOKS is off\n'; return 0; fi
   for t in gitleaks jq; do command -v "$t" >/dev/null 2>&1 || missing+=" $t"; done
   if [ -n "$missing" ]; then printf 'not installed:%s (brew install gitleaks jq turns them on from the next session)\n' "$missing"; return 0; fi
   if [ "${MENTAT_GIT_HOOKS:-}" != on ]; then
+    # Set, even to an empty value, is git listing the key from that scope, as
+    # hooks/lib/git-env.sh reads it; git applies GIT_CONFIG_NOSYSTEM, which --system ignores.
+    all=$(git config --show-scope --includes --get-all core.hooksPath 2>/dev/null) || all=""
     for scope in global system; do
-      # Set, even to an empty value, is git config finding the key, as hooks/lib/git-env.sh reads it.
-      p=$(git config "--$scope" --includes --get core.hooksPath 2>/dev/null) || continue
+      p=$(printf '%s\n' "$all" | grep "^$scope"$'\t' | tail -n 1) || true
+      [ -n "$p" ] || continue
+      p=${p#*$'\t'}
       if [ -n "$p" ]; then p="the hooks path $p"; else p="an empty hooks path"; fi
       printf '%s is set by something else (%s git config); MENTAT_GIT_HOOKS=on uses Mentat'"'"'s in its place\n' "$p" "$scope"
       return 0

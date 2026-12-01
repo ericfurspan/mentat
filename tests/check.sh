@@ -147,6 +147,13 @@ for scope in global system; do
   check "an empty $scope core.hooksPath is named as set by something else" '[ "$rc" = 0 ] && grep -qxF "$OFF an empty hooks path is set by something else ($scope git config); MENTAT_GIT_HOOKS=on uses Mentat'"'"'s in its place" "$STUB/out"'
   : >"$f"
 done
+# GIT_CONFIG_NOSYSTEM, a boolean as git reads one, makes git ignore the system config.
+printf '[core]\n\thooksPath = %s\n' "$root/system hooks" >"$GIT_CONFIG_SYSTEM"
+reset; rc=$(nohooks GIT_CONFIG_NOSYSTEM=true)
+check "a system core.hooksPath git ignores (GIT_CONFIG_NOSYSTEM=true) is not the reason given" '[ "$rc" = 0 ] && grep -qxF "$NOT_SET" "$STUB/out" && ! grep -q "system git config" "$STUB/out"'
+reset; rc=$(nohooks GIT_CONFIG_NOSYSTEM=false)
+check "a system core.hooksPath git reads (GIT_CONFIG_NOSYSTEM=false) is named as set by something else" '[ "$rc" = 0 ] && grep -qxF "$OFF the hooks path $root/system hooks is set by something else (system git config); MENTAT_GIT_HOOKS=on uses Mentat'"'"'s in its place" "$STUB/out"'
+: >"$GIT_CONFIG_SYSTEM"
 mkdir -p "$root/other tool/hooks"
 reset; rc=$(nohooks GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$root/other tool/hooks")
 check "a core.hooksPath entry naming a folder without own-hook.sh is named as set by something else, and not compared" '[ "$rc" = 0 ] && grep -qxF "$OFF the hooks path $root/other tool/hooks is set by something else" "$STUB/out" && ! grep -q "^PROBLEM" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'

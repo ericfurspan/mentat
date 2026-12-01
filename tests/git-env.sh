@@ -135,6 +135,17 @@ for sh in "${shells[@]}"; do
     check "$n: an empty $scope core.hooksPath with MENTAT_GIT_HOOKS=on gets Mentat's entry" 'added 0 ""'
     : >"$f"
   done
+  # GIT_CONFIG_NOSYSTEM, a boolean as git reads one, makes git ignore the system config.
+  printf '[core]\n\thooksPath = /system/hooks\n' >"$system"
+  for v in true 1 yes; do
+    agent "$sh" all "$env_file" GIT_CONFIG_NOSYSTEM=$v
+    check "$n: a system core.hooksPath git ignores (GIT_CONFIG_NOSYSTEM=$v) does not stop Mentat's entry" 'added 0 ""'
+  done
+  for v in false 0 ""; do
+    agent "$sh" all "$env_file" GIT_CONFIG_NOSYSTEM=$v
+    check "$n: a system core.hooksPath git reads (GIT_CONFIG_NOSYSTEM=$v) is left alone" 'unchanged count=unset /system/hooks'
+  done
+  : >"$system"
   printf '[include]\n\tpath = %s\n' "$tmp/included" >"$global"
   printf '[core]\n\thooksPath = /included/hooks\n' >"$tmp/included"
   agent "$sh" all "$env_file"
