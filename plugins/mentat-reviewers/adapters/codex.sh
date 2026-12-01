@@ -131,8 +131,9 @@ install_prefix() {
 
 # Sets the caller's prefixes to the install prefixes Codex needs, one per line:
 # codex's and, for a script run by node, node's. One that cannot be resolved is left
-# out. Returns 1, setting adapter_why, when one is /, the home folder, in it or holds
-# it, or the home folder cannot be resolved; a run then refuses (codex_refused).
+# out. Returns 1, setting adapter_why, when codex or that node is in the home folder,
+# when a prefix is /, the home folder, in it or holds it, or when the home folder cannot
+# be resolved; a run then refuses (codex_refused).
 codex_refused() { adapter_fail "$1" "" none; }
 codex_prefixes() {
   local home f p first prog who
@@ -150,8 +151,10 @@ codex_prefixes() {
       case "$first" in '#!'*node*) who="node, which runs Codex, is" ;; *) return 0 ;; esac
     fi
     f=$(command -v "$prog") && f=$(real_file "$f") || return 0
-    p=$(install_prefix "$f") || continue
     who="$who installed in or above the home folder, which the Codex profile never grants"
+    # The program itself in the home folder, whether or not a prefix can be inferred.
+    case "$f" in "$home"/*) adapter_why=$who; return 1 ;; esac
+    p=$(install_prefix "$f") || continue
     # Inside the home folder, then the home folder or one holding it, / included.
     case "$p/" in "$home"/*) adapter_why=$who; return 1 ;; esac
     case "$home/" in "${p%/}"/*) adapter_why=$who; return 1 ;; esac

@@ -393,6 +393,11 @@ refuse_at() { # $1 the folder to hold bin/codex, $2 where that is
 refuse_at "$HOME" "in the home folder"
 refuse_at "$HOME/.local" "inside the home folder"
 refuse_at "$root" "in a folder holding the home folder"
+# Unpacked in the home folder, outside any bin folder, so no install prefix is inferred.
+mkdir -p "$HOME/Downloads" && cp "$root/tools/bin/codex" "$HOME/Downloads/codex"
+reset; rc=$(PATH="$HOME/Downloads:$PATH" run)
+rm -rf "$HOME/Downloads"
+check "a codex unpacked in the home folder, outside a bin folder, does not run, and says why" 'refused "Codex is"'
 # A Codex whose codex exec does not accept --ignore-rules, which every run passes, is
 # refused before it starts.
 reset; touch "$STUB/no_ignore_rules"; rc=$(run)

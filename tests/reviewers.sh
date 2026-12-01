@@ -222,6 +222,20 @@ rc=$(PATH="$root/node home/bin:$HOME/.nvm/bin:$PATH" run)
 rm -rf "$root/node home" "$HOME/.nvm"
 check "a codex run by a node installed inside the home folder is not available, saying why" 'said_lines "reviewers: on
 codex: not available (node, which runs Codex, is installed in or above the home folder, which the Codex profile never grants)"'
+# Unpacked in the home folder, outside any bin folder, so no install prefix is inferred.
+mkdir -p "$HOME/Downloads" && cp -p "$root/tools/bin/codex" "$HOME/Downloads/codex"
+rc=$(PATH="$HOME/Downloads:$PATH" run)
+rm -rf "$HOME/Downloads"
+check "a codex unpacked in the home folder, outside a bin folder, is not available, saying why" 'said_lines "reviewers: on
+codex: not available (Codex is installed in or above the home folder, which the Codex profile never grants)"'
+mkdir -p "$root/node home/bin" "$HOME/Downloads"
+{ echo '#!/usr/bin/env node'; tail -n +2 "$root/tools/bin/codex"; } >"$root/node home/bin/codex"
+printf '#!/bin/sh\nexec sh "$@"\n' >"$HOME/Downloads/node"
+chmod +x "$root/node home/bin/codex" "$HOME/Downloads/node"
+rc=$(PATH="$root/node home/bin:$HOME/Downloads:$PATH" run)
+rm -rf "$root/node home" "$HOME/Downloads"
+check "a codex run by a node unpacked in the home folder, outside a bin folder, is not available, saying why" 'said_lines "reviewers: on
+codex: not available (node, which runs Codex, is installed in or above the home folder, which the Codex profile never grants)"'
 listing "the env object with no MENTAT_REVIEWERS: on, none listed" "$(on_with '{"OTHER":"codex"}')" "reviewers: on, none listed"
 listing "an empty list: on, none listed" "$(on_with '{"MENTAT_REVIEWERS":""}')" "reviewers: on, none listed"
 listing "a list of only commas and whitespace: on, none listed" "$(on_with '{"MENTAT_REVIEWERS":" ,, \t,"}')" "reviewers: on, none listed"
