@@ -50,12 +50,14 @@ codex login
 
 Mentat's git hooks refuse likely secrets in agents' commits and pushes, and agents' pushes that update a remote's default branch or give a remote with no branches its first branch (a local path or `file://` URL is exempt), then run the repository's own hooks, except `reference-transaction` and `post-index-change`. They apply to agents' `git` only; your own `git` is unchanged.
 
-Install their tools, and they are on from your next session:
+Install `gitleaks`, which they use to find likely secrets, and they are on from your next session:
 
 ```bash
-brew install gitleaks jq
+brew install gitleaks
 ```
+
+They also need `jq`, a JSON tool in macOS 15 and later ([earlier versions](../README.md#requirements)).
 
 To see whether they are on, and why not, run `mentat check` in a Claude Code session.
 
-To stop Mentat turning them on, set `MENTAT_GIT_HOOKS` to `off` in the `env` block of your settings; a `GIT_CONFIG_*` entry already there still applies. Set it to `on` to use them in place of a global `core.hooksPath`. A hooks path something else already set for agents' `git`, such as managed settings, is left alone.
+To stop Mentat turning them on, set `MENTAT_GIT_HOOKS` to `off` in the `env` block of your settings; a `GIT_CONFIG_*` entry already there still applies. Set it to `on` to use them in place of a global `core.hooksPath`. A hooks path something else set, such as managed settings, is left alone.

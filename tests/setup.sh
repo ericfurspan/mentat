@@ -41,7 +41,7 @@ claude plugin update mentat@mentat --scope <scope>"
 expect_blocks "Outside reviews" "claude plugin install mentat-reviewers@mentat --scope project
 brew install --cask codex
 codex login"
-expect_blocks "Git hooks" "brew install gitleaks jq"
+expect_blocks "Git hooks" "brew install gitleaks"
 
 # says <heading> <text> <what>: the section holds the text.
 says() {
@@ -58,6 +58,8 @@ says "Outside reviews" '`mentat reviewers` says whether Codex is available' "poi
 says "Git hooks" "agents' \`git\` only" "says they apply to agents' git only"
 says "Git hooks" "run \`mentat check\` in a Claude Code session" "says where to run mentat check"
 says "Git hooks" "is left alone" "says an existing hooks path is left alone"
+says "Git hooks" '`gitleaks`, which they use to find likely secrets' "says what gitleaks is"
+says "Git hooks" '`jq`, a JSON tool in macOS 15 and later' "says the hooks also need jq, which macOS includes from macOS 15"
 if [ "$(section "Approving reviews" | grep -v '^$' | tr -cd '.' | wc -c | tr -d ' ')" = 1 ]; then
   pass "\"Approving reviews\" is one sentence"
 else
@@ -72,12 +74,12 @@ else
   fail "README.md's install command differs from the guide's at local scope: $readme"
 fi
 
-# The tools the guide installs are the ones hooks/lib/git-env.sh needs, and the values of
-# MENTAT_GIT_HOOKS it names are the ones the script reads.
+# The tools hooks/lib/git-env.sh needs are the guide's install plus jq, which macOS
+# includes, and the values of MENTAT_GIT_HOOKS it names are the ones the script reads.
 env_script=hooks/lib/git-env.sh
 need=$(grep -oE 'command -v [a-z]+' "$env_script" | awk '{ print $3 }' | sort -u | tr '\n' ' ')
-give=$(blocks "Git hooks" | sed 's/^brew install //' | tr ' ' '\n' | sort -u | tr '\n' ' ')
-if [ -n "$need" ] && [ "$need" = "$give" ]; then pass "the guide installs the tools $env_script needs ($need)"; else fail "the guide installs \"$give\", but $env_script needs \"$need\""; fi
+give=$( { blocks "Git hooks" | sed 's/^brew install //' | tr ' ' '\n'; echo jq; } | sort -u | tr '\n' ' ')
+if [ -n "$need" ] && [ "$need" = "$give" ]; then pass "the guide's install plus jq are the tools $env_script needs ($need)"; else fail "the guide installs \"$give\" with jq, but $env_script needs \"$need\""; fi
 for v in off on; do
   if section "Git hooks" | grep -qF "to \`$v\`" && grep -qF "\"\$mode\" != $v" "$env_script"; then
     pass "MENTAT_GIT_HOOKS=$v is named by the guide and read by $env_script"
