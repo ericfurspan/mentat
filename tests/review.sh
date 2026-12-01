@@ -247,6 +247,8 @@ reset; echo '{"check_runs":[{"id":700,"name":"lint (never started: no runner, no
 check "ci --rerun refuses a job named only in a failing check's own name (exit 10)" '[ "$rc" = 10 ] && no_rerun'
 never_started; rm "$STUB/job_600.json"; rc=$(rerunci 600)
 check "ci --rerun refuses a job it cannot confirm never started, as when its job cannot be read (exit 10)" '[ "$rc" = 10 ] && no_rerun'
+never_started; nsruns cancelled "$job_url" ',{"id":700,"name":"lint","status":"completed","conclusion":"failure"}' >"$STUB/check_runs.json"; rc=$(rerunci 600)
+check "ci --rerun sends nothing when another check fails on the head, printing the failures as the wait does (exit 4)" '[ "$rc" = 4 ] && no_rerun && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- lint" "$STUB/out" && grep -qxF -- "$label" "$STUB/out"'
 never_started; rm "$STUB/run_jobs.json"; rc=$(rerunci 600)
 check "ci --rerun refuses a job when its read of the head's CI fails (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "could not read CI" "$STUB/out"'
 # GitHub takes no rerun while the job's run is in progress: --rerun waits for the run to

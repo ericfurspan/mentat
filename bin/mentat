@@ -65,7 +65,8 @@
 #     head's CI labels that job never started at its attempt 3 or less, then waits as mentat
 #     ci does, with its exits, counting that job as running until a check of its new
 #     attempt shows, and taking only that check's result for it. While the job's run is in
-#     progress, it first waits for the run to complete.
+#     progress, it first waits for the run to complete. Another failing check on the head
+#     exits 4, printed as the wait prints it, rerunning nothing.
 #     10 refused, nothing rerun (the job is not labeled so, or its read failed, or its
 #     attempt is 4 or more, or its run's status cannot be read), 11 GitHub did not take the
 #     rerun request, or its new job did not show before the timeout (or the run did not

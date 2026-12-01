@@ -489,7 +489,8 @@ ci_pause() {
 CI_USAGE="usage: mentat ci [--rerun <job id>] <pull request number>"
 # mentat ci [--rerun <job id>] <PR>. With --rerun, the job is rerun only when this command's
 # own read of the head's CI labels that job never started at its attempt 3 or less; else it
-# exits 10, rerunning nothing, and a failed rerun request exits 11. GitHub takes no rerun while
+# exits 10, rerunning nothing, and a failed rerun request exits 11. When that read also holds a
+# failing check not labeled so, it exits 4 as the wait does, rerunning nothing. GitHub takes no rerun while
 # the job's run is in progress, so it first waits for the run to complete, reading the head's
 # CI again each time, and exits 11, rerunning nothing, when the run is still in progress
 # CI_TIMEOUT_SECONDS after the wait began.
@@ -515,6 +516,13 @@ ci() {
       [ -n "$label" ] || die "job $job is not labeled never started on $head; nothing rerun" 10
       run=${label%%:*} attempt=${label#*:} attempt=${attempt%%:*}
       [ "$attempt" -lt 4 ] || die "job $job never started at attempt $attempt, after three reruns; nothing rerun" 10
+      # Another failing check, not labeled never started, needs a fix, not a rerun.
+      if grep -q '^fail [0-9]* - ' <<<"$lines"; then
+        ci_moved "$head" "$pr" "mentat ci"
+        printf 'CI did not pass on %s. Failing checks:\n' "$head"
+        ci_failing "$lines"
+        ci_stop "$head" ""
+      fi
       [ "$finished" = no ] || break
       status=$(gh api "repos/$repo/actions/runs/$run" | jq -r '.status // ""') || status=""
       case "$status" in
