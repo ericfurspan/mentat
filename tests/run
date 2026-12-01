@@ -820,7 +820,7 @@ if [ "$size" -lt 15000 ]; then
 else
   fail "$f is $size characters (limit 15000)"
 fi
-# The manual-check text moved out of the planning steps, which point to it, so it keeps a skill's limit.
+# The manual-check text the planning steps point to keeps a skill's limit.
 f=skills/plan/manual-check.md
 size=$(wc -c < "$f" | tr -d ' ')
 if [ "$size" -lt 15000 ]; then
