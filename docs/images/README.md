@@ -31,7 +31,7 @@ Parts, top to bottom, with each line exactly as drawn:
    - • merge hook denies agents' merges -- docs/architecture.md:21
    - • opt-in git hooks refuse likely secrets -- docs/architecture.md:9, :22
    - • git hooks block default-branch pushes -- docs/architecture.md:22
-   - • public-text hook stops private words -- docs/architecture.md:23
+   - • optional public-text hook stops private words -- docs/architecture.md:23, :11, README.md:50
    - • nets for mistakes, not walls -- docs/architecture.md:29
 5. Integrations -- README.md:20, README.md:47, README.md:49
    - • git: branches and pushes -- README.md:21, README.md:39
