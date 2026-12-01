@@ -124,6 +124,8 @@ never_started() {
   while [ "$k" -lt "${1:-1}" ]; do hist="$hist $((590 + k)):tests:$k"; k=$((k + 1)); done
   # shellcheck disable=SC2086
   nsjobs $hist "600:tests:${1:-1}"
+  # Its rerun's job, which no check run shows until a fixture says so.
+  printf '{"id":601,"run_id":500,"run_attempt":%s,"name":"tests"}\n' "$((${1:-1} + 1))" >"$STUB/job_601.json"
 }
 label="- tests (never started: no runner, no steps; run 500, attempt 1, job 600)"
 never_started; rc=$(runci)
@@ -225,6 +227,18 @@ for gone in job_600.json annotations_900.json; do
   rc=$(MENTAT_CI_TIMEOUT_SECONDS=5 rerunci 600)
   check "ci --rerun, with the old job's $gone unreadable right after the rerun, reports no old cancellation and waits for the new job (exit 0)" '[ "$rc" = 0 ] && reran && grep -q "CI passed on $H" "$STUB/out" && ! grep -q "CI did not pass" "$STUB/out"'
 done
+# The rerun job counts as running until a check run of its new attempt shows; a poll that
+# shows neither the old job nor its new one, or a new one that cannot be confirmed, passes
+# nothing, and at the timeout the rerun exits 11.
+never_started; echo 'rm -f "$STUB/ci_reads"; cp "$STUB/after_rerun.json" "$STUB/check_runs_later.json"' >"$STUB/on_rerun"
+echo '{"check_runs":[{"id":700,"name":"lint","status":"completed","conclusion":"success"}]}' >"$STUB/after_rerun.json"
+rc=$(rerunci 600)
+check "ci --rerun takes no pass from other checks while a poll omits the rerun job's check (exit 11)" '[ "$rc" = 11 ] && reran && ! grep -q "CI passed" "$STUB/out" && grep -q "did not show" "$STUB/out"'
+never_started; echo 'rm -f "$STUB/ci_reads" "$STUB/job_601.json"; cp "$STUB/after_rerun.json" "$STUB/check_runs_later.json"' >"$STUB/on_rerun"; new_job >"$STUB/after_rerun.json"
+rc=$(rerunci 600)
+check "ci --rerun takes no pass from a check of the job's name whose job is not confirmed its new attempt (exit 11)" '[ "$rc" = 11 ] && reran && ! grep -q "CI passed" "$STUB/out"'
+never_started; echo 'rm -f "$STUB/ci_reads"' >"$STUB/on_rerun"; rc=$(rerunci 600)
+check "ci --rerun exits 11 when the job's new attempt has not shown at the timeout, not as unfinished CI" '[ "$rc" = 11 ] && reran && grep -q "did not show" "$STUB/out" && ! grep -q "CI did not finish" "$STUB/out"'
 never_started; rc=$(rerunci 601)
 check "ci --rerun refuses a job its read of the head does not label never started, rerunning nothing (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "not labeled never started" "$STUB/out"'
 never_started; rc=$(rerunci 900)
