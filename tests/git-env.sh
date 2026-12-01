@@ -43,9 +43,6 @@ env_file="$tmp/env"
 CLAUDE_ENV_FILE=$env_file "$plugin/hooks/session-start" >"$tmp/start" 2>"$tmp/start.err"; rc=$?
 check "session start prints rules.md alone with an env file, exit 0, nothing on stderr" '[ "$rc" = 0 ] && cmp -s "$tmp/start" "$root/rules.md" && [ ! -s "$tmp/start.err" ]'
 check "session start appends one line to the env file, holding no git setting's value" '[ "$(wc -l <"$env_file" | tr -d " ")" = 1 ] && ! grep -q GIT_CONFIG "$env_file" && grep -qF "/hooks/lib/git-env.sh" "$env_file"'
-# git outside Claude Code: a shell that never sources the env file.
-env -i HOME="$HOME" PATH="$tmp/all" GIT_CONFIG_GLOBAL="$global" GIT_CONFIG_SYSTEM="$system" git config core.hooksPath >"$tmp/out" 2>&1; rc=$?
-check "git outside Claude Code is unchanged: no hooks path, and the git config files still empty" '[ "$rc" = 1 ] && [ ! -s "$tmp/out" ] && [ ! -s "$global" ] && [ ! -s "$system" ] && [ -z "$(ls -A "$HOME")" ]'
 CLAUDE_ENV_FILE="$tmp/no folder/env" "$plugin/hooks/session-start" >"$tmp/start" 2>"$tmp/start.err"; rc=$?
 check "session start with an env file it cannot write prints rules.md alone, exit 0, nothing on stderr" '[ "$rc" = 0 ] && cmp -s "$tmp/start" "$root/rules.md" && [ ! -s "$tmp/start.err" ]'
 "$plugin/hooks/session-start" >"$tmp/start" 2>"$tmp/start.err"; rc=$?
@@ -107,6 +104,9 @@ for sh in "${shells[@]}"; do
   n=${sh##*/}
   agent "$sh" all "$env_file"
   check "$n: with gitleaks and jq, no hooks path and MENTAT_GIT_HOOKS unset, Mentat's entry is added" 'added 0 ""'
+  # git outside Claude Code, after that shell sourced the env file: a shell that never does.
+  env -i HOME="$HOME" PATH="$tmp/all" GIT_CONFIG_GLOBAL="$global" GIT_CONFIG_SYSTEM="$system" git config core.hooksPath >"$tmp/out" 2>&1; rc=$?
+  check "$n: after sourcing, git outside Claude Code is unchanged: no hooks path, and the git config files still empty" '[ "$rc" = 1 ] && [ ! -s "$tmp/out" ] && [ ! -s "$global" ] && [ ! -s "$system" ] && [ -z "$(ls -A "$HOME")" ]'
   agent "$sh" nogitleaks "$env_file"
   check "$n: without gitleaks nothing is added" 'unchanged count=unset ""'
   agent "$sh" nojq "$env_file"
