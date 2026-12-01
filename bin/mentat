@@ -64,8 +64,10 @@
 #   mentat ci --rerun <job id> <PR>  Reruns that job alone, only when its own read of the
 #     head's CI labels that job never started at its attempt 3 or less, then waits as mentat
 #     ci does, with its exits, taking no result for that check while it still points to the
-#     old job. 10 refused, nothing rerun (the job is not labeled so, or its read failed, or
-#     its attempt is 4 or more), 11 GitHub did not take the rerun request.
+#     old job. While the job's run is in progress, it first waits for the run to complete.
+#     10 refused, nothing rerun (the job is not labeled so, or its read failed, or its
+#     attempt is 4 or more, or its run's status cannot be read), 11 GitHub did not take the
+#     rerun request, or the run did not complete before the timeout.
 #   mentat status <PR> [--request <file>]  Prints, read-only, one line of the pull request's
 #     review state from the comments the review commands posted as this gh account: the head
 #     commit, the local rounds (completed Local Claude reviews; an outside review is not a

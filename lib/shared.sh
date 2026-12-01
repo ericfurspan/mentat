@@ -317,8 +317,8 @@ result_word() {
 # finished. A failed read is a missed poll; still failing at the timeout, it is
 # not reviewed. The wait labels a check GitHub never started (ci_lines with $3, from
 # ci_never_started), printing it as "- <name> (never started: no runner, no steps; run <run
-# id>, attempt <n>, job <job id>)", and waits on it as running while its run is not completed or
-# a later attempt of the run holds a job of its name. After mentat ci --rerun, a check run
+# id>, attempt <n>, job <job id>)", whether or not its run is still in progress, and waits on
+# it as running while a later attempt of the run holds a job of its name. After mentat ci --rerun, a check run
 # whose details_url still points to the rerun job (ci_old_job) counts as running, read no
 # further, so that job's old result is never taken for the new attempt's.
 ci_old_job=""
@@ -359,26 +359,20 @@ ci_failing() {
 # runner and no steps, and the check run carries GitHub's annotation that no runner acquired
 # the job. <n> is that job's own attempt:
 # how many of the run's attempts hold a job of its name, so reruns of other jobs leave it as
-# it is, and it holds after a resume. It prints "stale" instead while
-# the run is not completed (GitHub refuses a rerun then) or when a later attempt of the run
-# holds a job of the same name, and returns 1 when the run, its status or its jobs cannot be
+# it is, and it holds after a resume. The label does not depend on whether the run is still
+# in progress (mentat ci --rerun waits for that). It prints "stale" instead when a later
+# attempt of the run holds a job of the same name, and returns 1 when the run's jobs cannot be
 # read. Prints nothing for any other check, when the job or annotations cannot be read, or
 # when the run's jobs show another job of that name in one attempt, so no label can mean the
 # wrong job.
 ci_never_started() {
-  local job run_id status seen
+  local job run_id seen
   job=$(ci_job_of "$3")
   [ -n "$job" ] || return 0
   run_id=$(gh api "repos/$1/actions/jobs/$job" | jq -r --arg id "$2" 'select(((.check_run_url // "") | endswith("/check-runs/" + $id))
     and (.runner_name // "") == "" and ((.steps // []) | length) == 0) | .run_id') || return 0
   case "$run_id" in '' | *[!0-9]*) return 0 ;; esac
   gh api "repos/$1/check-runs/$2/annotations" | jq -e 'any(.[]; (.message // "") | contains("was not acquired by"))' >/dev/null || return 0
-  status=$(gh api "repos/$1/actions/runs/$run_id" | jq -r '.status // ""') || return 1
-  case "$status" in
-    completed) ;;
-    queued | in_progress | waiting | requested | pending | action_required) echo stale; return 0 ;;
-    *) return 1 ;;
-  esac
   # Every attempt's jobs, each once (an attempt's list may also carry jobs it did not rerun).
   seen=$(gh api --paginate "repos/$1/actions/runs/$run_id/jobs?filter=all" | jq -rs --argjson id "$job" '
     [.[].jobs[]] | unique_by(.id) | (map(select(.id == $id)) | first) as $me
@@ -464,20 +458,27 @@ wait_for_ci() { # $1 repo, $2 commit, $3 reply file or empty, $4 pull request, $
       ci_stop "$commit" "$reply"
     fi
     [ "$said" = yes ] || { printf 'Waiting for CI on %s\n' "$commit" >&2; said=yes; }
-    # In the background, so that a signal's trap runs at once rather than after the pause.
-    sleep "$REVIEW_INTERVAL_SECONDS" &
-    review_child=$!
-    wait "$review_child"
-    review_child=""
+    ci_pause
     secs=$((secs + REVIEW_INTERVAL_SECONDS))
   done
+}
+# Waits REVIEW_INTERVAL_SECONDS, in the background, so that a signal's trap runs at once
+# rather than after the pause.
+ci_pause() {
+  sleep "$REVIEW_INTERVAL_SECONDS" &
+  review_child=$!
+  wait "$review_child"
+  review_child=""
 }
 CI_USAGE="usage: mentat ci [--rerun <job id>] <pull request number>"
 # mentat ci [--rerun <job id>] <PR>. With --rerun, the job is rerun only when this command's
 # own read of the head's CI labels that job never started at its attempt 3 or less; else it
-# exits 10, rerunning nothing, and a failed rerun request exits 11.
+# exits 10, rerunning nothing, and a failed rerun request exits 11. GitHub takes no rerun while
+# the job's run is in progress, so it first waits for the run to complete, reading the head's
+# CI again each time, and exits 11, rerunning nothing, when the run is still in progress
+# CI_TIMEOUT_SECONDS after the wait began.
 ci() {
-  local pr job="" repo head now lines attempt
+  local pr job="" repo head now lines label run attempt status secs=0 finished=no
   if [ "${1:-}" = --rerun ] && [ $# -eq 3 ]; then
     job=$2 pr=$3
     case "$job" in '' | *[!0-9]*) die "$CI_USAGE" 64 ;; esac
@@ -492,10 +493,24 @@ ci() {
   fi
   if ! head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$head" ]; then die "could not read pull request #$pr"; fi
   if [ -n "$job" ]; then
-    lines=$(ci_lines "$repo" "$head" label) || die "could not read CI on $head, so job $job is not confirmed never started; nothing rerun" 10
-    attempt=$(awk -v j="$job" '$1 == "fail" && split($3, f, ":") == 3 && f[3] == j { print f[2]; exit }' <<<"$lines")
-    [ -n "$attempt" ] || die "job $job is not labeled never started on $head; nothing rerun" 10
-    [ "$attempt" -lt 4 ] || die "job $job never started at attempt $attempt, after three reruns; nothing rerun" 10
+    while :; do
+      lines=$(ci_lines "$repo" "$head" label) || die "could not read CI on $head, so job $job is not confirmed never started; nothing rerun" 10
+      label=$(awk -v j="$job" '$1 == "fail" && split($3, f, ":") == 3 && f[3] == j { print $3; exit }' <<<"$lines")
+      [ -n "$label" ] || die "job $job is not labeled never started on $head; nothing rerun" 10
+      run=${label%%:*} attempt=${label#*:} attempt=${attempt%%:*}
+      [ "$attempt" -lt 4 ] || die "job $job never started at attempt $attempt, after three reruns; nothing rerun" 10
+      [ "$finished" = no ] || break
+      status=$(gh api "repos/$repo/actions/runs/$run" | jq -r '.status // ""') || status=""
+      case "$status" in
+        completed) finished=yes; continue ;;
+        queued | in_progress | waiting | requested | pending | action_required) ;;
+        *) die "could not read the status of run $run; nothing rerun" 10 ;;
+      esac
+      [ "$secs" -lt "$CI_TIMEOUT_SECONDS" ] || die "run $run did not complete within $CI_TIMEOUT_SECONDS seconds, and GitHub takes no rerun while it runs; nothing rerun" 11
+      [ "$secs" -gt 0 ] || printf 'Waiting for run %s to complete before rerunning job %s\n' "$run" "$job" >&2
+      ci_pause
+      secs=$((secs + REVIEW_INTERVAL_SECONDS))
+    done
     gh api -X POST "repos/$repo/actions/jobs/$job/rerun" >/dev/null || die "GitHub did not rerun job $job" 11
     printf 'Rerunning job %s, which never started at attempt %s\n' "$job" "$attempt"
     ci_old_job=$job
