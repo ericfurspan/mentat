@@ -118,7 +118,7 @@ skills/plan/session.md||and again after a compaction or a resume, then go on wit
 skills/plan/session.md||An item not yet agreed, an agreed one whose recorded fingerprint is missing or differs from its current spec's, or one taking in scope that still needs agreement, such as an item another is folded into, goes through \`SKILL.md\` steps 2 to 8; any other agreed item gets only steps 2 and 4, the skeptic's pass and its open maintainer decisions asked and recorded, with no plan check, agreement question or spec.
 skills/plan/session.md||on an item left with an open decision, and its removal once none is open.
 skills/plan/session.md||none already answered except one with new evidence that changes its outcome, premise or likelihood, such as a skeptic's-pass finding (\`SKILL.md\` step 2) or a changed answer it rests on, asked once as revisiting,
-skills/plan/session.md||call the Skill tool with \`mentat:build\` and the ready \`Agree and start\` items not withdrawn, in the order step 3 followed,
+skills/plan/session.md||Then, when at least one ready item was answered \`Agree and start\` in this session and not withdrawn, unless step 6 ended the session or a compaction or resume came after an Agree answer, call the Skill tool with \`mentat:build\` and those items, in the order step 3 followed,
 rules.md|What goes to the maintainer|After agreement, stop for the maintainer only when:
 rules.md|What goes to the maintainer|Name an item's next step, never a command or line to paste; do it here when asked in plain words.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|answered "Plan them in this order" (recommended) or "Not now"
