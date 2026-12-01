@@ -209,11 +209,13 @@ touch "$STUB/no_ignore_rules"
 listing "a codex exec without --ignore-rules: codex is not available, saying why" "$(on_with '{"MENTAT_REVIEWERS":"codex"}')" "reviewers: on
 codex: not available (codex exec does not accept --ignore-rules, which every Codex run passes: upgrade Codex)"
 rm -f "$STUB/no_ignore_rules"
-mkdir -p "$HOME/.local/bin" && cp -p "$root/tools/bin/codex" "$HOME/.local/bin/codex"
+# It records any run: the location check comes before anything runs it.
+mkdir -p "$HOME/.local/bin" && { printf '#!/bin/sh\n: >"$STUB/home_codex_ran"\n'; tail -n +2 "$root/tools/bin/codex"; } >"$HOME/.local/bin/codex" && chmod +x "$HOME/.local/bin/codex"
+rm -f "$STUB/home_codex_ran"
 main_has "$(on_with '{"MENTAT_REVIEWERS":"codex"}')"; rc=$(PATH="$HOME/.local/bin:$PATH" run)
 rm -rf "$HOME/.local"
-check "a codex installed inside the home folder is not available, saying why" 'said_lines "reviewers: on
-codex: not available (Codex is installed in or above the home folder, which the Codex profile never grants)"'
+check "a codex installed inside the home folder is not available, saying why, and is never run" 'said_lines "reviewers: on
+codex: not available (Codex is installed in or above the home folder, which the Codex profile never grants)" && [ ! -e "$STUB/home_codex_ran" ]'
 mkdir -p "$root/node home/bin" "$HOME/.nvm/bin"
 { echo '#!/usr/bin/env node'; tail -n +2 "$root/tools/bin/codex"; } >"$root/node home/bin/codex"
 printf '#!/bin/sh\nexec sh "$@"\n' >"$HOME/.nvm/bin/node"

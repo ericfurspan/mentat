@@ -11,16 +11,17 @@ adapter_display=Codex
 CODEX_EFFORT="high"
 codex_asked=${MENTAT_CODEX_MODEL:-}
 
-# Codex is available when it is installed, its codex exec accepts --ignore-rules, and
-# neither it nor the node running it is installed in or above the home folder
-# (codex_prefixes), so mentat reviewers and mentat check report what a run would refuse.
+# Codex is available when it is installed, neither it nor the node running it is
+# installed in or above the home folder (codex_prefixes), and its codex exec accepts
+# --ignore-rules, so mentat reviewers and mentat check report what a run would refuse.
+# The location is checked first, so a Codex refused for it is never run.
 adapter_available() {
   if ! command -v codex >/dev/null 2>&1; then adapter_why="codex is not installed"; return 1; fi
+  codex_prefixes || return 1
   if ! codex_ignores_rules; then
     adapter_why="codex exec does not accept --ignore-rules, which every Codex run passes: upgrade Codex"
     return 1
   fi
-  codex_prefixes
 }
 
 # Whether codex exec's help lists --ignore-rules by its exact name, as an option line's
