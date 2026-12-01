@@ -58,4 +58,4 @@ brew install gitleaks jq
 
 To see whether they are on, and why not, run `mentat check` in a Claude Code session.
 
-To turn them off, set `MENTAT_GIT_HOOKS` to `off` in the `env` block of your settings. Set it to `on` to use them in place of a global `core.hooksPath`. A hooks path something else already set for agents' `git`, such as managed settings, is left alone.
+To stop Mentat turning them on, set `MENTAT_GIT_HOOKS` to `off` in the `env` block of your settings; a `GIT_CONFIG_*` entry already there still applies. Set it to `on` to use them in place of a global `core.hooksPath`. A hooks path something else already set for agents' `git`, such as managed settings, is left alone.
