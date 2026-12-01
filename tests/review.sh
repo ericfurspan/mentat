@@ -16,7 +16,7 @@ failures=0
 check() { if eval "$2"; then printf 'PASS: review %s\n' "$1"; else printf 'FAIL: review %s\n' "$1"; failures=$((failures + 1)); fi; }
 
 # State lives in $STUB: head, and check_runs.json (check_runs_later.json from the
-# second read on). A file named push_on_ci holds a head to switch to when CI is read.
+# second read on, check_runs_last.json from the third). A file named push_on_ci holds a head to switch to when CI is read.
 # An Actions job, a check run's annotations, a workflow run and its latest attempt's jobs
 # read job_<job id>.json, annotations_<check run id>.json, run.json (run_later.json from the
 # second CI read on) and run_jobs.json (the jobs of all the run's attempts); a missing file,
@@ -37,7 +37,8 @@ case "$1 $2" in
       */check-runs)
         n=$(($(cat "$STUB/ci_reads" 2>/dev/null || echo 0) + 1)); echo "$n" >"$STUB/ci_reads"
         [ -f "$STUB/push_on_ci" ] && cp "$STUB/push_on_ci" "$STUB/head"
-        if [ "$n" -ge 2 ] && [ -f "$STUB/check_runs_later.json" ]; then cat "$STUB/check_runs_later.json"; else cat "$STUB/check_runs.json"; fi ;;
+        if [ "$n" -ge 3 ] && [ -f "$STUB/check_runs_last.json" ]; then cat "$STUB/check_runs_last.json"
+        elif [ "$n" -ge 2 ] && [ -f "$STUB/check_runs_later.json" ]; then cat "$STUB/check_runs_later.json"; else cat "$STUB/check_runs.json"; fi ;;
       "repos/owner/repo/actions/runs/"*"/jobs?filter=all") cat "$STUB/run_jobs.json" 2>/dev/null || exit 99 ;;
       *) exit 99 ;;
     esac ;;
@@ -117,7 +118,7 @@ never_started() {
 }
 label="- tests (never started: no runner, no steps; run 500, attempt 1, job 600)"
 never_started; rc=$(runci)
-check "ci labels a check GitHub never started, with its run and attempt (exit 4)" '[ "$rc" = 4 ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qxF -- "$label" "$STUB/out"'
+check "ci labels a check GitHub never started, with its run and attempt, once the grace has passed (exit 4)" '[ "$rc" = 4 ] && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qxF -- "$label" "$STUB/out"'
 check "ci finds the never-started check's job from its details_url" 'grep -qx "api repos/owner/repo/actions/jobs/600" "$STUB/calls" && grep -qx "api repos/owner/repo/check-runs/900/annotations" "$STUB/calls"'
 never_started; nsruns cancelled "$job_url" | sed 's/"id":900/"id":600/' >"$STUB/check_runs.json"
 nsjob 1 "" "[]" 600 >"$STUB/job_600.json"; mv "$STUB/annotations_900.json" "$STUB/annotations_600.json"; rc=$(runci)
@@ -157,6 +158,14 @@ never_started; nsrun 2 >"$STUB/run.json"; newer
 echo '{"check_runs":[{"id":601,"name":"tests","status":"completed","conclusion":"success","details_url":"https://github.com/owner/repo/actions/runs/500/job/601"}]}' >"$STUB/check_runs_later.json"
 rc=$(runci)
 check "ci after a rerun waits past the old attempt's cancelled result for the new one (exit 0)" '[ "$rc" = 0 ] && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -q "CI passed on $H" "$STUB/out" && ! grep -q "CI did not pass" "$STUB/out"'
+# GitHub accepted the rerun, but the first read still shows the old attempt, completed, with
+# no newer one: the wait holds it as running for the grace; the next read shows the rerun
+# queued, and the one after it passing.
+never_started
+printf '{"check_runs":[{"id":901,"name":"tests","status":"%s","conclusion":%s,"details_url":"https://github.com/owner/repo/actions/runs/500/job/601"}]}\n' queued null >"$STUB/check_runs_later.json"
+printf '{"check_runs":[{"id":901,"name":"tests","status":"%s","conclusion":%s,"details_url":"https://github.com/owner/repo/actions/runs/500/job/601"}]}\n' completed '"success"' >"$STUB/check_runs_last.json"
+rc=$(MENTAT_CI_TIMEOUT_SECONDS=5 runci)
+check "ci right after a rerun request, still showing only the old attempt, waits for the new one (exit 0)" '[ "$rc" = 0 ] && [ "$(cat "$STUB/ci_reads")" -ge 3 ] && grep -q "CI passed on $H" "$STUB/out" && ! grep -q "CI did not pass" "$STUB/out"'
 never_started; nsrun 2 >"$STUB/run.json"; newer; rc=$(runci)
 check "ci never reports the old attempt's result while the run's newer attempt holds the check's job (exit 4, still running)" '[ "$rc" = 4 ] && grep -q "CI did not finish on $H" "$STUB/out" && grep -qx -- "- tests" "$STUB/out" && ! grep -q "CI did not pass\|never started" "$STUB/out"'
 never_started; nsrun 2 >"$STUB/run.json"; nsjobs 600:tests:1 601:build:2; rc=$(runci)

@@ -59,7 +59,8 @@
 #   mentat ci <PR>  Waits for CI on the pull request's head the same way, and
 #     reviews nothing. 0 CI passed (or there is none), 1 could not read, 3 the head
 #     moved, 4 CI did not pass (failing or unfinished checks printed; a check GitHub never
-#     started, for want of a runner, is labeled so, with its run, its job and that job's own attempt).
+#     started, for want of a runner, is labeled so, with its run, its job and that job's own
+#     attempt, and is waited on for the first minute in case a rerun has yet to show).
 #   mentat status <PR> [--request <file>]  Prints, read-only, one line of the pull request's
 #     review state from the comments the review commands posted as this gh account: the head
 #     commit, the local rounds (completed Local Claude reviews; an outside review is not a

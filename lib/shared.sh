@@ -318,8 +318,10 @@ result_word() {
 # not reviewed. The wait (ci_lines with $3) prints a check GitHub never started
 # (ci_never_started) as "- <name> (never started: no runner, no steps; run <run id>,
 # attempt <n>, job <job id>)", and waits on it as running while its run is not completed or
-# a later attempt of the run holds a job of its name, so a rerun can be accepted when it
-# shows and the old attempt's result right after a rerun is never taken for the new one's.
+# a later attempt of the run holds a job of its name; wait_for_ci also holds back any failure
+# report with a label until CI_GRACE_SECONDS have passed since the wait began. So a rerun can
+# be accepted when it shows, and the old attempt's result, even before a rerun accepted just
+# before the wait shows, is never taken for the new one's.
 ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> <epoch finished> <name>" per check
   local runs state epoch conclusion id url name ns
   runs=$(gh api --paginate "repos/$1/commits/$2/check-runs" | jq -rs '.[].check_runs[] |
@@ -423,6 +425,9 @@ wait_for_ci() { # $1 repo, $2 commit, $3 reply file or empty, $4 pull request, $
           fi
           merge_wait=yes
         fi
+      elif [ "$secs" -lt "$CI_GRACE_SECONDS" ] &&
+        grep -qE '^fail .* \(never started: no runner, no steps; run [0-9]+, attempt [0-9]+, job [0-9]+\)$' <<<"$lines"; then
+        : # A rerun GitHub accepted just before the wait began may not show yet.
       elif grep -q '^fail ' <<<"$lines"; then
         ci_moved "$commit" "$pr" "$again"
         printf 'CI did not pass on %s. Failing checks:\n' "$commit"
