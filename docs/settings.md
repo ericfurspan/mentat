@@ -14,7 +14,7 @@ The review model settings, `MENTAT_REVIEW_MODEL` and `MENTAT_FIRST_REVIEW_MODEL`
 | `MENTAT_CODEX_MODEL` | The model Codex runs, in reviews (`mentat review --outside`) and second opinions: a model on [Codex's model list](https://learn.chatgpt.com/docs/models). Not checked and with no fallback: a failed Codex run names the model asked for, and a review record whose Codex ran another model adds `(asked for <model>)`. | Off: Codex runs its own default model. | Off. |
 | `MENTAT_PLAN_CHECK_MODEL` | The model of the plan check: a short Claude Code model name, such as `opus`. | The `plan-checker.md` definition's own model. | The default. |
 | `MENTAT_GIT_HOOKS` | Whether agents' `git` runs Mentat's [git hooks](setup.md#git-hooks), which Mentat turns on from each session's start. Unset, they are on when `gitleaks` and `jq` are installed and no hooks path is set. `off`: Mentat does not turn them on; a `GIT_CONFIG_*` entry already in your settings still applies. `on`: also in place of a global or system `core.hooksPath`. A hooks path in `GIT_CONFIG_*` entries is always left alone. Any other value is the default. | `auto` | The default. |
-| `MENTAT_BUILDER_MODEL` | The model of every builder run: a build, a CI fix and a review fix. A short Claude Code model name, such as `opus`. | The `builder.md` definition's own model. | The default. |
+| `MENTAT_BUILDER_MODEL` | The model of every implementer run: an implementation, a CI fix and a review fix. A short Claude Code model name, such as `opus`. | The `builder.md` definition's own model. | The default. |
 
 `mentat second-opinion` runs every listed, available reviewer on an idea.
 
@@ -41,7 +41,7 @@ Moving a backlog to Linear: [steps](../plugins/mentat-linear/skills/linear/SKILL
 
 ## Breaking changes
 
-- `/mentat-lead:orchestrate`, `mentat state` and `MENTAT_READY_LIMIT` are removed: each session is one you started and talk to directly. Let running orchestrated work (an orchestrator, a build session it started, or a session that owns an open pull request's review or after-merge steps) finish before updating. A leftover state store (`mentat/state.json` in the git common directory) and orchestrate-notes.md are not read: move their live entries into the tracker, then delete them.
+- `/mentat-lead:orchestrate`, `mentat state` and `MENTAT_READY_LIMIT` are removed: each session is one you started and talk to directly. Let running orchestrated work (an orchestrator, an implementation session it started, or a session that owns an open pull request's review or after-merge steps) finish before updating. A leftover state store (`mentat/state.json` in the git common directory) and orchestrate-notes.md are not read: move their live entries into the tracker, then delete them.
 - retro is removed.
 - Mentat turns its git hooks on for agents' `git` itself. To switch from a hand-made setup, remove its Mentat `GIT_CONFIG_*` entries from your settings, renumber the remaining `GIT_CONFIG_KEY_`/`VALUE_` pairs from 0 with no gaps, set `GIT_CONFIG_COUNT` to their number, and delete the copy of `git-hooks/` only once every session started before that has ended.
 - `mentat-reviewers` needs a list: `"env": {"MENTAT_REVIEWERS": "codex"}`, read only from the default branch's `.claude/settings.json`, which must also turn the module on: `"enabledPlugins": {"mentat-reviewers@mentat": true}`, as a `--scope project` install writes; a user-scope install does not count.
