@@ -60,4 +60,4 @@ They also need `jq`, a JSON tool in macOS 15 and later ([earlier versions](../RE
 
 To see whether they are on, and why not, run `mentat check` in a Claude Code session.
 
-To stop Mentat turning them on, set `MENTAT_GIT_HOOKS` to `off` in the `env` block of your settings; a `GIT_CONFIG_*` entry already there still applies. Set it to `on` to use them in place of a global `core.hooksPath`. A hooks path something else set, such as managed settings, is left alone.
+To stop Mentat turning them on, set `MENTAT_GIT_HOOKS` to `off` in the `env` block of your settings. Set it to `on` to use them in place of a global or system `core.hooksPath`. A hooks path in a `GIT_CONFIG_*` entry, such as from managed settings, applies either way.

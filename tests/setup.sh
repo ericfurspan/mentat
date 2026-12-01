@@ -57,7 +57,8 @@ says "Outside reviews" "commit that file on the default branch" "says the list i
 says "Outside reviews" '`mentat reviewers` says whether Codex is available' "points to mentat reviewers"
 says "Git hooks" "agents' \`git\` only" "says they apply to agents' git only"
 says "Git hooks" "run \`mentat check\` in a Claude Code session" "says where to run mentat check"
-says "Git hooks" "is left alone" "says an existing hooks path is left alone"
+says "Git hooks" 'in place of a global or system `core.hooksPath`' "says on replaces a global or system hooks path"
+says "Git hooks" 'A hooks path in a `GIT_CONFIG_*` entry, such as from managed settings, applies either way' "says a hooks path in GIT_CONFIG_* applies either way"
 says "Git hooks" '`gitleaks`, which they use to find likely secrets' "says what gitleaks is"
 says "Git hooks" '`jq`, a JSON tool in macOS 15 and later' "says the hooks also need jq, which macOS includes from macOS 15"
 if [ "$(section "Approving reviews" | grep -v '^$' | tr -cd '.' | wc -c | tr -d ' ')" = 1 ]; then
