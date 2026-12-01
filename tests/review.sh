@@ -226,6 +226,8 @@ reset; echo '{"check_runs":[{"id":700,"name":"lint (never started: no runner, no
 check "ci --rerun refuses a job named only in a failing check's own name (exit 10)" '[ "$rc" = 10 ] && no_rerun'
 never_started; rm "$STUB/job_600.json"; rc=$(rerunci 600)
 check "ci --rerun refuses a job it cannot confirm never started, as when its job cannot be read (exit 10)" '[ "$rc" = 10 ] && no_rerun'
+never_started; rm "$STUB/run.json"; rc=$(rerunci 600)
+check "ci --rerun refuses a job when its read of the head's CI fails (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "could not read CI" "$STUB/out"'
 never_started 4; rc=$(rerunci 600)
 check "ci --rerun refuses a job at its attempt 4, after three reruns (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "attempt 4" "$STUB/out"'
 never_started; touch "$STUB/rerun_fails"; rc=$(rerunci 600)
