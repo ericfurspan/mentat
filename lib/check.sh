@@ -111,8 +111,11 @@ c_git_hooks_off() {
   if [ -n "$missing" ]; then printf 'not installed:%s (brew install gitleaks jq turns them on from the next session)\n' "$missing"; return 0; fi
   if [ "${MENTAT_GIT_HOOKS:-}" != on ]; then
     for scope in global system; do
-      p=$(git config "--$scope" --includes --get core.hooksPath 2>/dev/null) || p=""
-      if [ -n "$p" ]; then printf 'the hooks path %s is set by something else (%s git config); MENTAT_GIT_HOOKS=on uses Mentat'"'"'s in its place\n' "$p" "$scope"; return 0; fi
+      # Set, even to an empty value, is git config finding the key, as hooks/lib/git-env.sh reads it.
+      p=$(git config "--$scope" --includes --get core.hooksPath 2>/dev/null) || continue
+      if [ -n "$p" ]; then p="the hooks path $p"; else p="an empty hooks path"; fi
+      printf '%s is set by something else (%s git config); MENTAT_GIT_HOOKS=on uses Mentat'"'"'s in its place\n' "$p" "$scope"
+      return 0
     done
   fi
   printf 'it is not set in this shell; run mentat check in a Claude Code session started with Mentat on\n'

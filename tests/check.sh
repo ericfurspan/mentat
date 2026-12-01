@@ -142,6 +142,9 @@ for scope in global system; do
   check "a $scope core.hooksPath is named as set by something else" '[ "$rc" = 0 ] && grep -qxF "$OFF the hooks path $root/$scope hooks is set by something else ($scope git config); MENTAT_GIT_HOOKS=on uses Mentat'"'"'s in its place" "$STUB/out"'
   reset; rc=$(nohooks MENTAT_GIT_HOOKS=on)
   check "a $scope core.hooksPath with MENTAT_GIT_HOOKS=on: the reason is that none is set in this shell" '[ "$rc" = 0 ] && grep -qxF "$NOT_SET" "$STUB/out"'
+  printf '[core]\n\thooksPath =\n' >"$f"
+  reset; rc=$(nohooks)
+  check "an empty $scope core.hooksPath is named as set by something else" '[ "$rc" = 0 ] && grep -qxF "$OFF an empty hooks path is set by something else ($scope git config); MENTAT_GIT_HOOKS=on uses Mentat'"'"'s in its place" "$STUB/out"'
   : >"$f"
 done
 mkdir -p "$root/other tool/hooks"

@@ -123,6 +123,11 @@ for sh in "${shells[@]}"; do
     check "$n: a $scope core.hooksPath is left alone and nothing is added" 'unchanged count=unset "/$scope/hooks"'
     agent "$sh" all "$env_file" MENTAT_GIT_HOOKS=on
     check "$n: a $scope core.hooksPath with MENTAT_GIT_HOOKS=on gets Mentat's entry" 'added 0 ""'
+    printf '[core]\n\thooksPath =\n' >"$f"
+    agent "$sh" all "$env_file"
+    check "$n: an empty $scope core.hooksPath is left alone and nothing is added" 'unchanged count=unset ""'
+    agent "$sh" all "$env_file" MENTAT_GIT_HOOKS=on
+    check "$n: an empty $scope core.hooksPath with MENTAT_GIT_HOOKS=on gets Mentat's entry" 'added 0 ""'
     : >"$f"
   done
   printf '[include]\n\tpath = %s\n' "$tmp/included" >"$global"

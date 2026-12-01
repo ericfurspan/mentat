@@ -35,8 +35,9 @@ _mentat_git_env() {
     return 0
   fi
   if [ "$mode" != on ]; then
-    [ -z "$(git config --global --includes --get core.hooksPath 2>/dev/null)" ] &&
-      [ -z "$(git config --system --includes --get core.hooksPath 2>/dev/null)" ] || return 0
+    # Set, even to an empty value, is git config finding the key.
+    git config --global --includes --get core.hooksPath >/dev/null 2>&1 && return 0
+    git config --system --includes --get core.hooksPath >/dev/null 2>&1 && return 0
   fi
   eval "export GIT_CONFIG_KEY_$n=core.hooksPath GIT_CONFIG_VALUE_$n=\"\$hooks\""
   export GIT_CONFIG_COUNT=$((n + 1))
