@@ -8,8 +8,20 @@
 # be checked; tests/run holds that worst case under the cap.
 # Finds its files relative to this script, never the working directory, so it
 # also runs outside a plugin.
+# Before that, it appends one line to Claude Code's session env file (CLAUDE_ENV_FILE),
+# which Claude Code sources before each Bash tool command: it sources
+# hooks/lib/git-env.sh, by its quoted absolute path, when that file still exists, and that
+# file turns Mentat's git hooks on for agents' git. This step prints nothing, and when it
+# cannot write the file, or the folder's path holds a newline, it is skipped.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+case "$root" in *$'\n'*) ;; *)
+  if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+    sq="'\\''" env_script="$root/hooks/lib/git-env.sh" env_hooks="$root/git-hooks/hooks"
+    env_script="'${env_script//\'/$sq}'" env_hooks="'${env_hooks//\'/$sq}'"
+    { printf 'if [ -f %s ]; then . %s %s; fi\n' "$env_script" "$env_script" "$env_hooks" >>"$CLAUDE_ENV_FILE"; } 2>/dev/null || true
+  fi ;;
+esac
 problem=""
 # Bash 3.2 exits when . finds no file, so the file is looked for first.
 # shellcheck source=/dev/null

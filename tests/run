@@ -625,26 +625,32 @@ fi
 # included, stays under a fixed limit, set so that the hook's worst case below, its problem
 # line included, stays under Claude Code's 10,000-character cap on a hook's output. It counts
 # bytes, never fewer than characters, so it is never looser than the cap. These runs see an
-# installed and current copy of the git hooks and a stub gitleaks;
-# tests/git-hooks.sh covers the problem lines.
+# installed and current copy of the git hooks and a stub gitleaks, once with no session env
+# file and once with one it cannot write; tests/git-hooks.sh covers the problem lines and
+# tests/git-env.sh the env file.
 hook_file=$(mktemp) || exit 1
 hooks_copy=$(mktemp -d) || exit 1
 cp -Rp git-hooks "$hooks_copy/" || exit 1
 mkdir "$hooks_copy/bin" && printf '#!/bin/sh\nexit 0\n' >"$hooks_copy/bin/gitleaks" && chmod +x "$hooks_copy/bin/gitleaks" || exit 1
 path_before=$PATH
 export PATH="$hooks_copy/bin:$PATH" MENTAT_GIT_HOOKS_DIR="$hooks_copy/git-hooks"
-if hooks/session-start >"$hook_file"; then
-  hook_size=$(wc -c <"$hook_file" | tr -d ' ')
-  if ! cmp -s "$hook_file" rules.md; then
-    fail "hooks/session-start output differs from rules.md"
-  elif [ "$hook_size" -ge 8900 ]; then
-    fail "hooks/session-start prints $hook_size bytes, trailing newline included (limit 8900)"
+unset CLAUDE_ENV_FILE
+for env_file in "" "$hooks_copy/no folder/env"; do
+  how="with no env file"
+  [ -z "$env_file" ] || how="with an env file it cannot write"
+  if (if [ -n "$env_file" ]; then export CLAUDE_ENV_FILE=$env_file; fi; hooks/session-start >"$hook_file"); then
+    hook_size=$(wc -c <"$hook_file" | tr -d ' ')
+    if ! cmp -s "$hook_file" rules.md; then
+      fail "hooks/session-start $how: output differs from rules.md"
+    elif [ "$hook_size" -ge 8900 ]; then
+      fail "hooks/session-start $how prints $hook_size bytes, trailing newline included (limit 8900)"
+    else
+      pass "hooks/session-start $how prints rules.md, $hook_size bytes, trailing newline included (limit 8900)"
+    fi
   else
-    pass "hooks/session-start prints rules.md, $hook_size bytes, trailing newline included (limit 8900)"
+    fail "hooks/session-start $how exited non-zero"
   fi
-else
-  fail "hooks/session-start exited non-zero"
-fi
+done
 rm -f "$hook_file"
 # The file is found relative to the plugin root, not the working directory.
 hook_script=$PWD/hooks/session-start
@@ -792,7 +798,7 @@ if out=$(tests/references-cases.sh 2>&1); then printf '%s\n' "$out"; else printf
 # the ones used here.
 # They run at once, each into its own file, and print whole in this order.
 if command -v jq >/dev/null 2>&1; then
-  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/publish.sh tests/git-hooks.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh)
+  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/publish.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh)
   outs=$(mktemp -d) || exit 1
   pids=()
   # Background jobs ignore Ctrl-C, and so does all they start. Each script runs in its own
@@ -921,7 +927,7 @@ fi
 
 # Shell scripts pass shellcheck.
 if command -v shellcheck >/dev/null 2>&1; then
-  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/publish.sh tests/git-hooks.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/evals.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh)
+  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/publish.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/evals.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh)
   if shellcheck "${checked[@]}"; then
     pass "shellcheck ${checked[*]}"
   else
