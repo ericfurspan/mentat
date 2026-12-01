@@ -175,6 +175,8 @@ skills/backlog/records.md|Decision lines|An option the maintainer did not choose
 skills/plan/SKILL.md||and no objection of the maintainer's recorded for the work (\`../backlog/records.md\` "Decision lines"), such as fixing a typo)
 skills/plan/SKILL.md|Small requests|gets steps 1 and 2 and a one-line view
 skills/plan/SKILL.md|Small requests|a one-line view with any manual-check offer or fast track (step 5)
+skills/plan/SKILL.md|Small requests|\`manual-check.md\` read first
+skills/plan/SKILL.md|Steps|Manual check: as \`manual-check.md\` says.
 skills/plan/SKILL.md|Small requests|answered \`Agree and start\`, \`Agree, build later\` or \`Not now\`, ordered and any objection recorded as step 7 says, and the agreement recorded as step 8 says.
 skills/plan/SKILL.md|Steps|or on an item its work moved from (\`../backlog/records.md\` "Decision lines"), with how the plan meets it or why not.
 skills/plan/SKILL.md|Steps|each maintainer objection and how the plan meets it or why not, crediting them throughout only with what their words, in the session or on the item, or their recorded answers and objections hold;
@@ -186,10 +188,10 @@ skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree and start\`)
 skills/plan/SKILL.md|Steps|Ask only the maintainer's decisions, as "Decisions" says, and record each answer as a decisions line on the item (\`mentat:backlog\` "Item shape"), at step 8 when the request has none yet, and post the answer reply to the open maintainer comments it answered (\`mentat:backlog\` "Reading an item").
 skills/plan/SKILL.md|Steps|as \`mentat:backlog\` "Agreement" says, posting the answer reply (step 4) to the open maintainer comments the agreement question answered, adding a decisions line for each answer and objection not yet on the item,
 skills/plan/SKILL.md|Steps|Settle each point (\`mentat:backlog\` "Replies in chat"); for a situation list, a situation the check names as missing or conflicting, and each situation an adopted change adds, is decided and listed before agreement, with no second check.
-skills/plan/SKILL.md|Steps|only for what neither the session nor the implementer can run and judge with its own tools before the merge, such as taste, the maintainer's own accounts or devices, an outside service a session cannot reach, or a change that works only once merged, and that the maintainer can do in one sitting
-skills/plan/SKILL.md|Steps|A check the session or implementer runs instead goes in the requirement it checks, naming who runs it by hand and what passing looks like.
-skills/plan/SKILL.md|Steps|A step outside the repository that the maintainer does or approves, such as a change in an app's settings, is not itself a manual check: the requirement states the end state, which the main session checks with its own tools where they reach it, else it is a manual check; the step is done after agreement by the main session, or, where \`rules.md\` "What agents never do" keeps it from agents or no session tool can do it, as a manual step of the maintainer's wait.
-skills/plan/SKILL.md|Steps|A check over a list of items that commands can check, such as what a command would delete, names the condition each item must meet, or the requirements that state it.
+skills/plan/manual-check.md||only for what neither the session nor the implementer can run and judge with its own tools before the merge, such as taste, the maintainer's own accounts or devices, an outside service a session cannot reach, or a change that works only once merged, and that the maintainer can do in one sitting
+skills/plan/manual-check.md||A check the session or implementer runs instead goes in the requirement it checks, naming who runs it by hand and what passing looks like.
+skills/plan/manual-check.md||A step outside the repository that the maintainer does or approves, such as a change in an app's settings, is not itself a manual check: the requirement states the end state, which the main session checks with its own tools where they reach it, else it is a manual check; the step is done after agreement by the main session, or, where \`rules.md\` "What agents never do" keeps it from agents or no session tool can do it, as a manual step of the maintainer's wait.
+skills/plan/manual-check.md||A check over a list of items that commands can check, such as what a command would delete, names the condition each item must meet, or the requirements that state it.
 skills/plan/session.md||Write to the backlog only what \`SKILL.md\` records for answers and agreements given here
 skills/plan/session.md||each call the session settles, logged on its item (\`SKILL.md\` "Decisions"), a fold's lines
 skills/plan/SKILL.md|Decisions|and any recommendation against the maintainer's earlier answers, goals and recorded objections, adopted plan-check points and the plan's answers to objections; correct a conflict or ask it as revisiting, never override it silently.
@@ -812,6 +814,14 @@ for f in skills/*/SKILL.md plugins/*/skills/*/SKILL.md; do
 done
 # The planning session is the text of a former skill, read in place of the planning steps, so it keeps a skill's limit.
 f=skills/plan/session.md
+size=$(wc -c < "$f" | tr -d ' ')
+if [ "$size" -lt 15000 ]; then
+  pass "$f is $size characters (limit 15000)"
+else
+  fail "$f is $size characters (limit 15000)"
+fi
+# The manual-check text the planning steps point to keeps a skill's limit.
+f=skills/plan/manual-check.md
 size=$(wc -c < "$f" | tr -d ' ')
 if [ "$size" -lt 15000 ]; then
   pass "$f is $size characters (limit 15000)"

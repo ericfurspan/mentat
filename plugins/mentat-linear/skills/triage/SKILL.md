@@ -49,7 +49,7 @@ Record each answer before asking the next, as `mentat:backlog`, the tracker's ad
 
 ## Report
 
-Report once, after the asking, with only these parts, in this order, one line per entry:
+Report once (`mentat:plan` "Decisions"), after the asking, with only these parts, in this order, one line per entry:
 
 1. How many questions were decided and how many were left for a later sitting, undecided not-ready ones included, by project only when the sitting covered several; in item mode, naming the ids left.
 2. Except in item mode, each covered project's item "The Inbox" left out for its Later note: its id, the note's date and what it says would bring it back, or that it names nothing, and any failed read of its named item, with why. Such an item is neither a question left nor an item to settle.
