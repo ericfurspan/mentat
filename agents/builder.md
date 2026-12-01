@@ -1,6 +1,6 @@
 ---
 name: builder
-description: Implements one change the main session planned, in its own worktree on the branch its brief names, then runs the test command and reports.
+description: Implements one change the main session planned, in its own worktree on its brief's branch, then runs the test command and reports.
 model: opus
 tools: Read, Edit, Write, Bash, Grep, Glob
 effort: medium

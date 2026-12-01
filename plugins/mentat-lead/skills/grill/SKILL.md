@@ -1,6 +1,6 @@
 ---
 name: grill
-description: "Interviews the maintainer on a plan, decision or idea, one question at a time, when they ask to be grilled (\"grill me\"); never unasked."
+description: "Interviews the maintainer on a plan, decision or idea, one question at a time, only when they ask (\"grill me\")."
 user-invocable: false
 ---
 

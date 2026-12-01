@@ -1,6 +1,6 @@
 ---
 name: pr
-description: "Writing a pull request body. Use when opening a pull request, or when its diff changes and the description needs updating."
+description: "Writes a pull request body. Use when opening one, or when its diff changes and the description needs updating."
 user-invocable: false
 ---
 

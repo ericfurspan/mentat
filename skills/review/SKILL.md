@@ -1,6 +1,6 @@
 ---
 name: review
-description: "Runs the review loop for a pull request: starts mentat review, acts on its result, and does the final check. Use when a pull request is implemented, its tests pass and it is pushed, and after every push of review fixes."
+description: "Runs a pull request's review loop: starts mentat review, acts on its result and does the final check. Use once it is implemented, passes its tests and is pushed, and after every push of review fixes."
 user-invocable: false
 ---
 
