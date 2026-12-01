@@ -18,6 +18,7 @@
 - macOS
 - Claude Code 2.1.295 or later
 - The GitHub CLI (`gh`), signed in
+- `jq`, which macOS includes from macOS 15 (`brew install jq` on earlier versions)
 - A GitHub repository with issues turned on, and permission to push branches and merge pull requests
 
 ## Quick start
