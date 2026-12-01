@@ -144,7 +144,7 @@ skills/review/ready-gate.md||and tell the maintainer which and why instead, its 
 skills/review/SKILL.md|When the loop ends|Then tell the maintainer, ending with the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's).
 skills/review/stop.md|The question|The turn that carries out a close says its branch is kept until the maintainer says to drop it and ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/SKILL.md|Steps|A chat request's turn that records \`Agree, build later\`, or leaves the item after \`Not now\`, ends with the last line \`mentat:backlog\` "Ending a session" gives.
-skills/plan/SKILL.md|Starting implementation|A chat request's \`Agree and start\` calls the Skill tool with \`mentat:build\` and its id once agreement is recorded, in a turn with no "Ending a session" line;
+skills/plan/SKILL.md|Starting implementation|A chat request's \`Agree and start\` calls the Skill tool with \`mentat:build\` and its id once agreement is recorded, for an item in Todo and not held by its blocked-by link, in a turn with no "Ending a session" line;
 skills/plan/session.md||either is skipped, and with no other item, the session ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/session.md||committed, with its Agree answer and, unless it starts below, as waiting in Todo, implemented when the maintainer asks;
 skills/plan/session.md||Otherwise, call nothing and end with the last line \`mentat:backlog\` "Ending a session" gives.
