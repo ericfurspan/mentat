@@ -486,19 +486,19 @@ fi
 # do manual-check commands such as mentat, claude or gh ones.
 # handed_commands <file>...: prints file:line for each such command or paste line.
 handed_commands() {
-  grep -H -n -E -e '/mentat(-[a-z-]+)?:[a-z-]+ +(<[^>]*ids?>|[A-Z][A-Z0-9]*-[0-9]+|#[0-9]+)' \
-    -e '(^|[^A-Za-z])(Plan|Build) +(<[^>]*ids?>|[A-Z][A-Z0-9]*-[0-9]+|#[0-9]+)' -- "$@" | cut -d: -f1,2
+  grep -H -n -E -e '/mentat(-[a-z-]+)?:[a-z-]+[[:blank:]]+(<[^>]*ids?>|[A-Z][A-Z0-9]*-[0-9]+|#[0-9]+)' \
+    -e '(^|[^A-Za-z])(Plan|Build)[[:blank:]]+(<[^>]*ids?>|[A-Z][A-Z0-9]*-[0-9]+|#[0-9]+)' -- "$@" | cut -d: -f1,2
 }
 handed_fixture=$(mktemp -d) || exit 1
 # shellcheck disable=SC2016
 printf '%s\n' 'Give `/mentat:build <ids>` in a new session.' 'Name `/mentat:plan ABC-12` for it.' \
   'Type `/mentat-linear:triage <id>` there.' 'Give one fenced line, `Plan <ids>`, to paste.' \
-  '```' 'Build #12' '```' 'Name `/mentat:plan <item id>` for it.' >"$handed_fixture/handed.md"
+  '```' 'Build #12' '```' 'Name `/mentat:plan <item id>` for it.' "Give \`/mentat:build$(printf '\t')#12\` there." >"$handed_fixture/handed.md"
 # shellcheck disable=SC2016
 printf '%s\n' 'A typed `/mentat:build` starts a run.' 'Typed `/mentat:plan` with no argument or one item id, such as `ABC-12`.' \
   'Answered "Plan them in this order" or "Not now".' 'Run `mentat fingerprint <file> <recorded>`.' \
   'Run `claude plugin update mentat@mentat --scope user`.' >"$handed_fixture/allowed.md"
-if [ "$(handed_commands "$handed_fixture/handed.md" "$handed_fixture/allowed.md" | sed "s|^$handed_fixture/||" | tr '\n' ' ')" = "handed.md:1 handed.md:2 handed.md:3 handed.md:4 handed.md:6 handed.md:8 " ]; then
+if [ "$(handed_commands "$handed_fixture/handed.md" "$handed_fixture/allowed.md" | sed "s|^$handed_fixture/||" | tr '\n' ' ')" = "handed.md:1 handed.md:2 handed.md:3 handed.md:4 handed.md:6 handed.md:8 handed.md:9 " ]; then
   pass "the handed-command check finds a command with an item argument and a paste line, fenced or inline, and passes a bare command name and manual-check commands"
 else
   fail "the handed-command check must find each command with an item argument and each paste line, and pass a bare command name and manual-check commands"
