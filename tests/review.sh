@@ -123,6 +123,8 @@ never_started; rm "$STUB/annotations.json"; rc=$(runci)
 check "ci gives the plain line when the annotations cannot be read (exit 4)" 'plain'
 never_started; nsruns cancelled "$job_url" ',{"id":700,"name":"lint","status":"completed","conclusion":"failure"}' >"$STUB/check_runs.json"; rc=$(runci)
 check "ci labels the never-started check and gives another failing check the plain line (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "$label" "$STUB/out" && grep -qx -- "- lint" "$STUB/out"'
+reset; echo '{"check_runs":[{"name":"lint (never started: no runner, no steps; run 500, attempt 1)","status":"completed","conclusion":"failure"}]}' >"$STUB/check_runs.json"; rc=$(runci)
+check "ci gives a failing check whose name ends in the label's text a line that never matches the label (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "- lint (never-started: no runner, no steps; run 500, attempt 1)" "$STUB/out" && ! grep -q "never started" "$STUB/out"'
 # Right after a rerun request the check still shows the old attempt's result while the run's
 # attempt 2 holds the check's new job: the wait goes on until the new attempt's result shows.
 newer() { echo '{"jobs":[{"id":601,"name":"tests","run_attempt":2}]}' >"$STUB/attempt_jobs.json"; }

@@ -328,6 +328,8 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
      (.conclusion // "-"), (.id // "-" | tostring), (.details_url // "-"), .name] | join("\t")') || return 1
   while IFS=$'\t' read -r state epoch conclusion id url name; do
     [ -n "$state" ] || continue
+    # So that no check's own name can pass for the label.
+    [ -z "${3:-}" ] || name=${name//never started/never-started}
     if [ -n "${3:-}" ] && [ "$conclusion" = cancelled ]; then
       ns=$(ci_never_started "$1" "$id" "$url" "$name") || return 1
       case "$ns" in
