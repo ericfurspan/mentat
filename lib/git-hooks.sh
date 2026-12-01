@@ -1,14 +1,14 @@
 # shellcheck shell=bash
 # The installed git hooks. Sourced by bin/mentat and hooks/session-start.
 
-# git_hooks_dir: prints the folder agents' git takes its git hooks from:
-# MENTAT_GIT_HOOKS_DIR, else the parent of the hooks folder that the last
-# core.hooksPath entry among GIT_CONFIG_COUNT, GIT_CONFIG_KEY_<n> and GIT_CONFIG_VALUE_<n>
-# names (keys match ignoring case, as git's do). Returns 1, printing nothing, when
-# neither names one: the git hooks are not in use.
-git_hooks_dir() {
+# git_hooks_path: prints the hooks path agents' git uses from its GIT_CONFIG_* entries:
+# MENTAT_GIT_HOOKS_DIR/hooks, else the value of the last core.hooksPath entry among
+# GIT_CONFIG_COUNT, GIT_CONFIG_KEY_<n> and GIT_CONFIG_VALUE_<n> (keys match ignoring
+# case, as git's do), with no trailing slash. Returns 1, printing nothing, when neither
+# names one.
+git_hooks_path() {
   local i=0 n=${GIT_CONFIG_COUNT:-0} k v hooks=""
-  if [ -n "${MENTAT_GIT_HOOKS_DIR:-}" ]; then printf '%s\n' "$MENTAT_GIT_HOOKS_DIR"; return 0; fi
+  if [ -n "${MENTAT_GIT_HOOKS_DIR:-}" ]; then printf '%s/hooks\n' "${MENTAT_GIT_HOOKS_DIR%/}"; return 0; fi
   case "$n" in '' | *[!0-9]*) return 1 ;; esac
   while [ "$i" -lt "$n" ]; do
     k=GIT_CONFIG_KEY_$i v=GIT_CONFIG_VALUE_$i
@@ -17,8 +17,21 @@ git_hooks_dir() {
   done
   hooks=${hooks%/}
   [ -n "$hooks" ] || return 1
+  printf '%s\n' "$hooks"
+}
+
+# git_hooks_dir: prints the folder agents' git takes its git hooks from: the parent of
+# the hooks folder git_hooks_path names. Returns 1, printing nothing, when it names none.
+git_hooks_dir() {
+  local hooks
+  hooks=$(git_hooks_path) || return 1
   case "$hooks" in */*) printf '%s\n' "${hooks%/*}" ;; *) printf '.\n' ;; esac
 }
+
+# git_hooks_copy <folder>: whether <folder> holds Mentat's own-hook.sh, so it is a copy
+# of Mentat's git hooks to compare with Mentat's files. A folder without it, or missing,
+# is something else's.
+git_hooks_copy() { [ -f "$1/own-hook.sh" ]; }
 
 # git_hooks_scan <Mentat folder> <installed folder>: compares, read-only, the installed
 # copy with <Mentat folder>/git-hooks and sets t_nofolder (1 when the folder is
