@@ -59,7 +59,7 @@ A reply answering open maintainer comments (`SKILL.md` "Reading an item") opens 
 
 ## Reply block
 
-After the plan check and after each `mentat second-opinion` round, the replies go in chat in this block:
+After the plan check and after each `mentat second-opinion` round, the replies go in chat in this block (`mentat:plan` "Decisions"):
 
 ```
 Plan check: <label> - <reason>
