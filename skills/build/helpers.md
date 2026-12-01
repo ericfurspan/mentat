@@ -1,6 +1,6 @@
 # Implementers
 
-Read this before briefing an implementer and before each push, and again after a compaction or a resume. It covers every implementer run: an item's first round, CI fixes, review fixes and work after a hold alike.
+Read this before briefing an implementer and before each push, and again after a compaction or a resume. It covers every implementer run: an item's first round, CI fixes, review fixes and work after a hold.
 
 ## Briefs
 
@@ -18,7 +18,7 @@ The main session never changes its own directory into a worktree: it runs `git -
 
 ## One implementer per branch
 
-A pull request has one implementer at a time, as `rules.md` asks of each pull request: each round is a fresh `mentat:builder`, started in the background, so the session stays free. The main checkout is the parent of `git rev-parse --path-format=absolute --git-common-dir`. While the implementer runs, the host's lock on its worktree is the lock; the session adds none. When its completion notice arrives, done, stopped or failed, run the main-checkout check.
+A pull request has one implementer at a time, as `rules.md` asks: each round is a fresh `mentat:builder`, started in the background, so the session stays free. The main checkout is the parent of `git rev-parse --path-format=absolute --git-common-dir`. While the implementer runs, the host's lock on its worktree is the lock; the session adds none. When its completion notice arrives, done, stopped or failed, run the main-checkout check.
 
 A round is finished only when its report says the brief's work is done and committed. Any other report finishes nothing: nothing of that round is tested, pushed or reviewed, and the round goes on as "Unfinished" says, or, with no worktree on the branch, with a fresh implementer as "Recovery" says, told what stopped the round. Only a stop the session cannot resolve without the maintainer (a failed start-up check, a permission block) goes to them first, its worktree kept as it is until they answer. An implementer that ends with no report leaves its round unfinished, handled as "Recovery" says.
 
@@ -38,11 +38,11 @@ An implementer is running only while the host's list of this session's subagents
 
 ## Unfinished
 
-An implementer's worktree is unfinished when it has uncommitted changes or commits not pushed, or its round is not finished. It is never reset, stashed, cleaned or force-removed. When its round is finished and `git -C <path> status --porcelain` prints nothing, start no implementer and go on with the step it waited for (test, push, removal). While its round waits on the maintainer's answer to a stop, keep it as it is. Otherwise continue that same implementer where the host still knows it. Where it does not, commit any uncommitted work as it stands with `git -C <path> add -A` and `git -C <path> commit`, a subject saying an earlier implementer stopped; then remove the worktree with `git worktree remove <path>` once `git -C <path> status --porcelain --ignored` prints nothing, and start a fresh implementer, told that an earlier one stopped and that its work stays where it fits the brief. Ignored files left there may be the stopped one's unreported work: keep the worktree, list it with those paths, and go on once the maintainer says to drop them. When a step is refused, keep the worktree and list it (path, branch, what is unfinished) in the recovery message and in the run's final message.
+An implementer's worktree is unfinished when it has uncommitted changes or commits not pushed, or its round is not finished. It is never reset, stashed, cleaned or force-removed. When its round is finished and `git -C <path> status --porcelain` prints nothing, start no implementer and go on with the step it waited for (test, push, removal). While its round waits on the maintainer's answer to a stop, keep it as it is. Otherwise continue that implementer where the host still knows it. Where it does not, commit any uncommitted work as it stands with `git -C <path> add -A` and `git -C <path> commit`, a subject saying an earlier implementer stopped; then remove the worktree with `git worktree remove <path>` once `git -C <path> status --porcelain --ignored` prints nothing, and start a fresh implementer, told that an earlier one stopped and that its work stays where it fits the brief. Ignored files left there may be the stopped one's unreported work: keep the worktree, list it with those paths, and go on once the maintainer says to drop them. When a step is refused, keep the worktree and list it (path, branch, what is unfinished) in the recovery message and in the run's final message.
 
 ## After merge
 
-When the maintainer says #N merged, or the recovery read finds it merged, run `mentat worktree cleanup <N> <branch>` for this session's branch only, never another session's. It checks the pull request merged with that head before changing anything, then removes a clean worktree on the branch and deletes the local branch, leaving the remote branch. Exit 0: done, or nothing was left. Exit 1: keep what it names (a failed check, a refused removal or a failed delete) and list the worktree and branch for the maintainer. Exit 2 (the pull request could not be read) or 64 (a usage error): change nothing and say so. A branch whose pull request closed without merging is kept and listed until the maintainer says to drop it.
+When the maintainer says #N merged, or the recovery read finds it merged, run `mentat worktree cleanup <N> <branch>` for this session's branch, never another session's. It checks the pull request merged with that head before changing anything, then removes a clean worktree on the branch and deletes the local branch, leaving the remote branch. Exit 0: done, or nothing was left. Exit 1: keep what it names (a failed check, a refused removal or a failed delete) and list the worktree and branch for the maintainer. Exit 2 (the pull request could not be read) or 64 (a usage error): change nothing and say so. A branch whose pull request closed without merging is kept and listed until the maintainer says to drop it.
 
 ## A separate session
 
