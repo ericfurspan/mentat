@@ -321,16 +321,19 @@ result_word() {
 # it as running while a later attempt of the run holds a job of its name. After mentat ci
 # --rerun of job ci_old_job, a check run whose details_url still points to that job is left
 # out, and until a check run of ci_old_check's name shows whose job is a later attempt of that
-# job (same run and job name, its check_run_url naming that check run, ci_replaces), the job counts as running, as the line "pending 0
-# rerun <name>", and so does every check of that name, whatever its result; so neither the
-# old result nor other checks' results are taken for the new attempt's. Another check's
+# job (same run and job name, its check_run_url naming that check run, ci_replaces), the job
+# counts as running, as the line "pending 0 rerun <name>", and so does every check of that
+# name whose details_url points to a job of the job's run, whatever its result, unless that
+# job's check_run_url names another check run; so neither the old result nor other checks'
+# results are taken for the new attempt's. Any other check of that name keeps its result.
+# Another check's
 # never-started label ends that wait only once no check of that name is pending
 # (ci_unsettled); a failing check with no label ends it at once. When no read has shown
 # that check by the timeout, even when the last read failed, the wait exits 11 (after exit 3
 # for a moved head).
 ci_old_job="" ci_old_run="" ci_old_attempt="" ci_old_name="" ci_old_check=""
 ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> <epoch finished> <label> <name>" per check, <label> being "<run id>:<attempt>:<job id>" for a check labeled never started, else "-"
-  local runs state epoch conclusion id url name ns job replaced=no hold out=""
+  local runs state epoch conclusion id url name ns job rel replaced=no hold out=""
   runs=$(gh api --paginate "repos/$1/commits/$2/check-runs" | jq -rs '.[].check_runs[] |
     [(if .status != "completed" then "pending" elif (.conclusion | IN("success", "neutral", "skipped")) then "pass" else "fail" end),
      ((.completed_at // "1970-01-01T00:00:00Z") | fromdateiso8601 | tostring),
@@ -341,8 +344,13 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
     if [ -n "$ci_old_job" ]; then
       job=$(ci_job_of "$url")
       [ "$job" != "$ci_old_job" ] || continue
-      if [ "$name" = "$ci_old_check" ]; then
-        if [ "$replaced" = no ] && [ -n "$job" ] && ci_replaces "$1" "$job" "$id"; then replaced=yes; else hold=yes; fi
+      if [ "$name" = "$ci_old_check" ] && [ "$(ci_run_of "$url")" = "$ci_old_run" ]; then
+        rel=$(ci_replaces "$1" "$job" "$id") || rel=hold
+        case "$rel" in
+          new) if [ "$replaced" = no ]; then replaced=yes; else hold=yes; fi ;;
+          other) ;;
+          *) hold=yes ;;
+        esac
       fi
     fi
     if [ -n "${3:-}" ] && [ "$conclusion" = cancelled ]; then
@@ -365,16 +373,22 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
 ci_unsettled() {
   [ -n "$ci_old_job" ] && awk -v n="$ci_old_check" '$1 == "pending" { sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); if ($0 == n) f = 1 } END { exit !f }' <<<"$1"
 }
-# Returns 0 when Actions job $2 of repository $1 is a later attempt of the rerun job and check
-# run $3 is its own: in run ci_old_run, named ci_old_name, at a run attempt after
-# ci_old_attempt, its check_run_url naming $3. A failed read is 1.
+# For check run $3 of repository $1, linking to Actions job $2 of the rerun job's run: prints
+# "other" when the job's check_run_url does not name $3 (not the job's own check run), "new"
+# when the job is a later attempt of the rerun job (in run ci_old_run, named ci_old_name, at a
+# run attempt after ci_old_attempt), else "hold". A failed read is 1.
 ci_replaces() {
-  gh api "repos/$1/actions/jobs/$2" | jq -e --argjson run "$ci_old_run" --argjson a "$ci_old_attempt" --arg n "$ci_old_name" --arg id "$3" \
-    '.run_id == $run and .name == $n and (.run_attempt // 0) > $a and ((.check_run_url // "") | endswith("/check-runs/" + $id))' >/dev/null
+  gh api "repos/$1/actions/jobs/$2" | jq -r --argjson run "$ci_old_run" --argjson a "$ci_old_attempt" --arg n "$ci_old_name" --arg id "$3" '
+    if ((.check_run_url // "") | endswith("/check-runs/" + $id) | not) then "other"
+    elif .run_id == $run and .name == $n and (.run_attempt // 0) > $a then "new" else "hold" end'
 }
 # The Actions job id in check run details_url $1, or nothing for any other URL.
 ci_job_of() {
   sed -nE 's,^https://[^/]+/[^/]+/[^/]+/actions/runs/[0-9]+/job/([0-9]+)([?#].*)?$,\1,p' <<<"$1"
+}
+# The Actions run id in check run details_url $1, or nothing for a URL that is no job's.
+ci_run_of() {
+  sed -nE 's,^https://[^/]+/[^/]+/[^/]+/actions/runs/([0-9]+)/job/[0-9]+([?#].*)?$,\1,p' <<<"$1"
 }
 # Prints the failing checks in ci_lines output $1, one "- <name>" line each, a never-started
 # one with its label.
