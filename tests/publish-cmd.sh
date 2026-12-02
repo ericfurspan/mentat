@@ -639,6 +639,22 @@ out=$("$mentat" publish push feat/StubSecretName-fix --worktree "$wt_fix" 2>&1);
 check "real push refuses a private word in the branch name for a public repository" \
   '[ "$rc" = 1 ] && grep -qi "branch name" <<<"$out" && ! grep -qi "StubSecretName" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/StubSecretName-fix'
 
+# 4. A long title or body is not read as empty (no pipe into grep -q under pipefail).
+reset_stubs
+body_long="$root/body-long.md"
+title_long="$root/title-long.txt"
+printf 'Long clean body.\n' >"$body_long"
+i=0
+while [ "$i" -lt 2000 ]; do
+  printf 'clean filler line number %s for a long comment body, well past a pipe buffer.\n' "$i"
+  i=$((i + 1))
+done >>"$body_long"
+cp "$body_long" "$title_long"
+out=$("$mentat" publish comment 42 --body-file "$body_long" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "comment accepts a long body" '[ "$rc" = 0 ] && ! grep -qi "empty" <<<"$out"'
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_long" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "pr refuses a long multi-line title as more than one line, not as empty" '[ "$rc" = 1 ] && grep -qi "single line" <<<"$out"'
+
 # Confirm no push or ls-remote went to a GitHub URL the wrapper does not route.
 check "no check reached an unrouted GitHub URL" '[ ! -f "$GIT_NETWORK_LOG" ]'
 

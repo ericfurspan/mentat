@@ -276,7 +276,8 @@ publish_read_title() {
       *) break ;;
     esac
   done
-  printf '%s' "$raw" | grep -q '[^[:space:]]' || die "title file is empty: $f" 1
+  # A pattern, not a pipe into grep -q, which under pipefail can stop early and fail.
+  case "$raw" in *[![:space:]]*) ;; *) die "title file is empty: $f" 1 ;; esac
   case "$raw" in
     *$'\n'* | *"$cr"*) die "title file must hold a single line: $f" 1 ;;
   esac
@@ -291,7 +292,7 @@ publish_read_body() {
   raw=$(cat "$f" && printf x) || die "could not read body file: $f" 1
   raw=${raw%x}
   if [ "$req" = nonblank ]; then
-    printf '%s' "$raw" | grep -q '[^[:space:]]' || die "body file is empty: $f" 1
+    case "$raw" in *[![:space:]]*) ;; *) die "body file is empty: $f" 1 ;; esac
   fi
   pub_body=$raw
 }
