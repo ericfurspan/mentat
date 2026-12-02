@@ -127,6 +127,8 @@ reset; claude_local "$OLD" "clean"; outside "$OLD" none alpha "alpha: clean"; cl
 check "an outside review of an older head than Claude's last review is not reported; CI failed" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 2 of 3, head reviewed: yes, outside: none, ci: failed, owner review: not requested, calls section: missing"'
 reset; claude_local "$OLD" blocking; claude_local "$H" incomplete; outside "$H" none alpha "alpha: did not finish (timed out)"; rc=$(run 7)
 check "an incomplete Local Claude review and an outside review with no finished reviewer do not count as a reviewed head" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: no (last reviewed 1111111), outside: none, ci: none, owner review: not requested, calls section: missing"'
+reset; claude_local "$OLD" blocking; claude_local "$H" incomplete; outside "$H" none alpha "alpha: clean"; rc=$(run 7)
+check "an incomplete Local Claude review and a finished outside review on the head: the head counts as reviewed only through the outside review, and the outside review is not reported" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 2 of 3, head reviewed: no (last reviewed 1111111), outside: none, ci: none, owner review: not requested, calls section: missing"'
 
 # Only this account's comments count, and an outside review with a finished reviewer counts as a reviewed head.
 reset; claude_local "$OLD" blocking; claude_local "$H" "clean"; outside "$H" none alpha "alpha: blocking"
