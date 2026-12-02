@@ -397,6 +397,7 @@ REVIEW RESULT: BLOCKING
 </details>"
 rc=$(run 8)
 check "mixed outside (situation m): alpha runs scoped verification ($H..$H2) with prior blocking data while beta (which failed on H) runs discovery ($BASE..$H2)" '[ "$rc" = 2 ] && posted && grep -q "^mode review, head $H2, scope scoped, from $H\$" "$STUB/alpha.prompt" && grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/alpha.prompt" && grep -q "prior alpha bug" "$STUB/alpha.prompt" && grep -q "Do not open new findings on unchanged lines" "$STUB/alpha.prompt" && [ "$(cat "$STUB/alpha.diff")" = "$(git -C "$root/seed" diff "$H" "$H2")" ] && grep -q "^mode review, head $H2, scope discovery, from $BASE\$" "$STUB/beta.prompt" && ! grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/beta.prompt" && [ "$(cat "$STUB/beta.diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ]'
+check "outside: the Scoped prompt lacks the Summary-disagreement instruction and the Discovery prompt keeps it" '! grep -q "your sentence and the description.s disagree" "$STUB/alpha.prompt" && grep -q "open no new finding on the description" "$STUB/alpha.prompt" && grep -q "your sentence and the description.s disagree" "$STUB/beta.prompt"'
 
 # Newly added outside reviewer (situation m): H had only alpha; H2 adds beta.
 listing "alpha,beta"

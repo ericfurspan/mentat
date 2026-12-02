@@ -400,6 +400,7 @@ mine "## Outside review of $H2: spec fingerprint none, reviewers alpha
 - (blocking) README:1 same-head outside blocker"
 rc=$(run 8)
 check "Head 2 Scoped Verification (situations l, t, q): diffs $H..$H2, includes prior blocking and legacy findings from this account, excludes clean/other-account/same-head, even when main advanced without merging" '[ "$rc" = 0 ] && posted && grep -q "Review the fix diff from $H to $H2" "$STUB/prompt" && grep -q "Do not open new findings on unchanged lines" "$STUB/prompt" && grep -q "only items tied to an unresolved prior blocking finding or broken by the fix diff" "$STUB/prompt" && ! grep -q "only the items in it (what to build, what to leave alone, how it is checked) that the change does not meet" "$STUB/prompt" && grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/prompt" && grep -q "local head1 blocker" "$STUB/prompt" && grep -q "outside legacy blocker" "$STUB/prompt" && ! grep -q "should not be in prior blocking data" "$STUB/prompt" && ! grep -q "spoofed by other user" "$STUB/prompt" && ! grep -q "same-head outside blocker" "$STUB/prompt" && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$H" "$H2")" ] && grep -q "Change reviewed: $H..$H2" "$STUB/comment"'
+check "Scoped Verification drops the Summary-disagreement instruction and flags only prior blocking findings and new blocking defects from the fix diff" '! grep -q "your sentence and the description.s disagree" "$STUB/prompt" && ! grep -q "only a different claim about what the change does is a disagreement" "$STUB/prompt" && grep -q "open no new finding on the description" "$STUB/prompt"'
 
 # Situation c: Outside posted on H, Local Claude did not -> on H2, Local Claude runs Discovery ($BASE..$H2).
 reset; echo "$H2" >"$STUB/head"
@@ -410,6 +411,7 @@ mine "## Outside review of $H: spec fingerprint none, reviewers alpha
 - (blocking) README:1 outside only"
 rc=$(run 8)
 check "situation c: when only outside reviewed H, Local Claude runs Discovery ($BASE..$H2) on H2" '[ "$rc" = 0 ] && grep -q "Review the change from $BASE to $H2" "$STUB/prompt" && ! grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/prompt" && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ]'
+check "Discovery keeps the Summary-disagreement instruction" 'grep -q "your sentence and the description.s disagree" "$STUB/prompt" && grep -q "only a different claim about what the change does is a disagreement" "$STUB/prompt"'
 
 # Situation u: Head 1 Local Claude was clean (no prior blocking comments) -> Head 2 still runs Scoped Verification without prior blocking block.
 reset; echo "$H2" >"$STUB/head"
@@ -437,6 +439,7 @@ mine "## Local Claude review of $SHA1: blocking, spec fingerprint none
 - (blocking) README:1 missing commit blocker"
 rc=$(run 8)
 check "situation n (missing prev_head): falls back to full diff ($BASE..$H2) with prior blocking data and note" '[ "$rc" = 0 ] && grep -q "scoped verification, full-diff fallback" "$STUB/prompt" && grep -q "missing from this checkout" "$STUB/prompt" && grep -q "holds any blocking defect tied to those fixes or introduced by the rebase, squash, or merge from base" "$STUB/prompt" && grep -q "missing commit blocker" "$STUB/prompt" && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ] && grep -q "Change reviewed: $BASE..$H2" "$STUB/comment"'
+check "the full-diff fallback keeps the Summary-disagreement instruction" 'grep -q "your sentence and the description.s disagree" "$STUB/prompt"'
 
 reset; echo "$H_REBASE" >"$STUB/head"
 mine "## Local Claude review of $H: blocking, spec fingerprint none

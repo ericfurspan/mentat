@@ -426,6 +426,7 @@ jq --arg h "$H" '[{user: {login: "agent-bot"}, body: ("## Outside review of " + 
 touch "$STUB/claude_clean"
 rc=$(run 8)
 check "Scoped Verification on Head 2: Codex runs git diff $H $H2 and git log $H..$H2 with prior blocking data and records Change reviewed: $H..$H2" '[ "$rc" = 0 ] && posted && grep -q "git diff $H $H2 and git log $H..$H2" "$STUB/prompt" && ! grep -q "git diff $BASE $H2" "$STUB/prompt" && grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/prompt" && grep -q "codex head1 blocker" "$STUB/prompt" && grep -q "Do not open new findings on unchanged lines" "$STUB/prompt" && grep -q "Change reviewed: $H..$H2" "$STUB/comment"'
+check "Codex: the Scoped prompt lacks the Summary-disagreement instruction" '! grep -q "your sentence and the description.s disagree" "$STUB/prompt" && grep -q "open no new finding on the description" "$STUB/prompt"'
 reset; echo "$H2" >"$STUB/head"
 jq '[{user: {login: "agent-bot"}, body: "## Outside review of 1111111111111111111111111111111111111111: spec fingerprint none, reviewers codex\n\n- codex: blocking\n\n- (blocking) README:1 missing prev codex blocker"}]' <<<'[]' >"$STUB/issue_comments.json"
 touch "$STUB/claude_clean"

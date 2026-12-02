@@ -716,8 +716,12 @@ review_criteria() {
       printf 'This pass reviews the full diff from the merge base.\n\n' ;;
   esac
   printf 'Start your reply with one sentence stating the pull request'"'"'s intent, written from the agreed request or the linked issue (when there is one) and the diff, not copied from the description. '
-  printf 'Flag it as a finding if you cannot state the intent in one sentence, or if your sentence and the description'"'"'s disagree: its intent is the opening sentence of its Summary (or of the equivalent section of the repository'"'"'s own template), and the second sentence of that Summary says why the change is needed, not what it does. '
-  printf 'A description sentence that leaves out detail yours has does not disagree with it; only a different claim about what the change does is a disagreement. '
+  if [ "${review_mode:-discovery}" = scoped ]; then
+    printf 'In this pass flag only unresolved prior blocking findings and blocking defects the fix diff introduced; open no new finding on the description. '
+  else
+    printf 'Flag it as a finding if you cannot state the intent in one sentence, or if your sentence and the description'"'"'s disagree: its intent is the opening sentence of its Summary (or of the equivalent section of the repository'"'"'s own template), and the second sentence of that Summary says why the change is needed, not what it does. '
+    printf 'A description sentence that leaves out detail yours has does not disagree with it; only a different claim about what the change does is a disagreement. '
+  fi
   case "${review_mode:-discovery}" in
     scoped | scoped-fallback)
       printf 'When an agreed request or a linked issue is given, list before the findings only items tied to an unresolved prior blocking finding or broken by the fix diff (do not open new findings on unchanged lines for previously missed items), one short line each with the reason, and report each as a finding too. ' ;;
