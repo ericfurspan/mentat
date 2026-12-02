@@ -10,37 +10,76 @@
 # tests/run fails when a comment heading these match changes where it is written.
 
 # One line per review comment by $3 on pull request $2 of repository $1, oldest
-# first: "local <sha> <no-findings|findings|incomplete> <fingerprint>" for a Local
-# Claude review, and "outside <sha> <fingerprint> <names> <results>" for an outside
-# review: the names joined by commas, the results as <name>=<findings|no-findings|
-# did-not-finish|skipped> joined by semicolons (none when it holds no result line). Any
-# other comment is not read, an outside reviewer's own comment from before the outside
+# first: "local <sha> <clean|non-blocking-only|blocking|no-findings|findings|incomplete> <fingerprint>"
+# for a Local Claude review, and "outside <sha> <fingerprint> <names> <results>" for an outside
+# review: the names joined by commas, the results as <name>=<clean|non-blocking-only|blocking|
+# findings|no-findings|did-not-finish|skipped> joined by semicolons (none when it holds no result
+# line). Legacy "no findings" and "findings" headings are kept for pull requests open across the
+# change. Any other comment is not read, an outside reviewer's own comment from before the outside
 # review included.
 status_comments() { # $1 repo, $2 pull request, $3 this account's login
   gh api --paginate "repos/$1/issues/$2/comments" | jq -rs --arg me "$3" '
-    def review($who): capture("^## Local " + $who + " review of (?<sha>[0-9a-f]{40}): (?<res>no findings|findings|incomplete), spec fingerprint (?<fp>[^ ]+)$");
+    def review($who): capture("^## Local " + $who + " review of (?<sha>[0-9a-f]{40}): (?<res>clean|non-blocking only|blocking|no findings|findings|incomplete), spec fingerprint (?<fp>[^ ]+)$");
     .[][] | select(.user.login == $me) | (.body | split("\n") | map(sub("\r$"; ""))) as $l | $l[0] as $h |
     if ($h | test("^## Local Claude review of ")) then
       $h | review("Claude") | "local \(.sha) \(.res | gsub(" "; "-")) \(.fp)"
     elif ($h | test("^## Outside review of [0-9a-f]{40}: spec fingerprint [^ ,]+, reviewers [a-z0-9-]+(, [a-z0-9-]+)*$")) then
       ($h | capture("^## Outside review of (?<sha>[0-9a-f]{40}): spec fingerprint (?<fp>[^ ,]+), reviewers (?<list>.*)$")) as $c |
       ($l[2:] | (index("") // length) as $e | .[:$e]) as $rows |
-      ([$rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>findings|no findings|did not finish|skipped)")? | "\(.n)=\(.r | gsub(" "; "-"))"] | join(";")) as $r |
+      ([$rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped)")? | "\(.n)=\(.r | gsub(" "; "-"))"] | join(";")) as $r |
       "outside \($c.sha) \($c.fp) \($c.list | gsub(", "; ",")) \(if $r == "" then "none" else $r end)"
     else empty end'
 }
 
-# The local rounds in status_comments lines $1: completed Local Claude reviews. An
-# incomplete local review is not a round (skills/review), and an outside review never is.
-# Sets the caller's rounds (the count), last (the head the last one reviewed) and
-# last_fp (its spec fingerprint). Also read by mentat review.
-status_rounds() {
-  local kind sha res lfp
-  rounds=0 last="" last_fp=""
-  while read -r kind sha res lfp; do
-    [ "$kind" = local ] && [ "$res" != incomplete ] || continue
-    rounds=$((rounds + 1)) last=$sha last_fp=$lfp
-  done <<<"$1"
+# Whether an outside review's results string $1 has at least one finished reviewer.
+outside_has_finished() {
+  case ";${1:-};" in
+    *"=clean;"* | *"=non-blocking-only;"* | *"=blocking;"* | *"=no-findings;"* | *"=findings;"*) return 0 ;;
+  esac
+  return 1
+}
+
+# Summarizes completed reviews in status_comments lines $1.
+# Optional arguments: $2 current head SHA, $3 current spec fingerprint, $4 outside reviewer list (comma-separated).
+# A reviewed head is a distinct commit SHA with at least one completed review by this account:
+# a Local Claude review other than incomplete, or an Outside review with at least one finished reviewer.
+# Sets the caller's reviewed_heads, prior_heads (distinct reviewed heads other than $2),
+# last, last_fp (the latest completed Local Claude review), local_on_head, local_same_fp,
+# outside_on_head and outside_same_match. Also read by mentat review and mentat review --outside.
+status_heads() {
+  local lines=$1 cur_head=${2:-} cur_fp=${3:-} cur_names=${4:-}
+  local kind sha a b c seen_heads=" " seen_prior=" "
+  reviewed_heads=0 prior_heads=0 last="" last_fp=""
+  local_on_head=0 local_same_fp=no outside_on_head=0 outside_same_match=no
+  while read -r kind sha a b c; do
+    [ -n "$kind" ] || continue
+    case "$kind" in
+      local)
+        [ "$a" != incomplete ] || continue
+        last=$sha last_fp=$b
+        if [ -n "$cur_head" ] && [ "$sha" = "$cur_head" ]; then
+          local_on_head=$((local_on_head + 1))
+          [ -n "$cur_fp" ] && [ "$b" = "$cur_fp" ] && local_same_fp=yes
+        fi ;;
+      outside)
+        outside_has_finished "$c" || continue
+        if [ -n "$cur_head" ] && [ "$sha" = "$cur_head" ]; then
+          outside_on_head=$((outside_on_head + 1))
+          [ -n "$cur_fp" ] && [ "$a" = "$cur_fp" ] && [ -n "$cur_names" ] && [ "$b" = "$cur_names" ] && outside_same_match=yes
+        fi ;;
+      *) continue ;;
+    esac
+    case "$seen_heads" in
+      *" $sha "*) ;;
+      *) seen_heads="$seen_heads$sha "; reviewed_heads=$((reviewed_heads + 1)) ;;
+    esac
+    if [ -z "$cur_head" ] || [ "$sha" != "$cur_head" ]; then
+      case "$seen_prior" in
+        *" $sha "*) ;;
+        *) seen_prior="$seen_prior$sha "; prior_heads=$((prior_heads + 1)) ;;
+      esac
+    fi
+  done <<<"$lines"
 }
 
 # The review of the owner of repository $1 on its pull request $2, whose head is $3,
@@ -107,7 +146,9 @@ status_calls_section() {
 
 status() {
   local pr="" request_file="" request fp repo me head lines ci kind sha ofp names results
-  local limit rounds last last_fp outside=none reviewed out
+  # shellcheck disable=SC2034 # set by status_heads
+  local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
+  local outside=none reviewed out
   [ $# -ge 1 ] && pr=$1
   case "$#:${2:-}" in
     1:) ;;
@@ -115,7 +156,6 @@ status() {
     *) pr="" ;;
   esac
   case "$pr" in '' | *[!0-9]*) die "usage: mentat status <pull request number> [--request <file>]" 64 ;; esac
-  round_limit
   if [ $# -eq 3 ]; then
     # Read and fingerprinted as mentat review --request does (read_request).
     if [ ! -f "$request_file" ] || [ ! -r "$request_file" ] || ! request=$(cat "$request_file"); then
@@ -130,7 +170,7 @@ status() {
   if ! me=$(gh api user --jq .login) || [ -z "$me" ]; then die "could not read which GitHub account gh is signed in as"; fi
   if ! head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$head" ]; then die "could not read pull request #$pr"; fi
   lines=$(status_comments "$repo" "$pr" "$me") || die "could not read the comments on #$pr"
-  status_rounds "$lines"
+  status_heads "$lines"
   # The outside review on the last head Claude reviewed: the latest outside comment on
   # that head, read once that head is known, so the order of the comments does not matter.
   # It gives each reviewer's result, the spec fingerprint (and with --request whether it
@@ -140,6 +180,7 @@ status() {
       [ "$kind" = outside ] && [ "$sha" = "$last" ] || continue
       results=${results//=did-not-finish/=did not finish}
       results=${results//=no-findings/=no findings}
+      results=${results//=non-blocking-only/=non-blocking only}
       results=${results//=/: }
       outside="posted on ${sha:0:7} (${results//;/, }; spec fingerprint $ofp"
       if [ -n "$request_file" ]; then
@@ -157,7 +198,7 @@ status() {
   elif grep -q '^fail ' <<<"$lines"; then ci=failed
   elif grep -q '^pending ' <<<"$lines"; then ci=running
   else ci=passed; fi
-  out="head ${head:0:7}, local rounds $rounds of $limit, head reviewed: $reviewed, outside: $outside, ci: $ci"
+  out="head ${head:0:7}, reviewed heads $reviewed_heads of $REVIEW_HEAD_LIMIT, head reviewed: $reviewed, outside: $outside, ci: $ci"
   if [ -n "$request_file" ]; then
     if [ -z "$last" ]; then out="$out, spec: no review yet"
     elif [ "$last_fp" = "$fp" ]; then out="$out, spec: matches"

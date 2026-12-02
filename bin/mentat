@@ -2,12 +2,12 @@
 # mentat: Mentat's command line. Usage errors exit 64. Its settings, the MENTAT_* names
 # below, with each one's default and what an empty value means: docs/settings.md.
 #   mentat review <PR>  Reviews the pull request's head with a headless Claude at once, then
-#     waits for CI on that head and posts the result only once CI passed. 0 no findings,
-#     2 findings posted (link printed), 1 not reviewed (error, incomplete review or no
-#     result in time), 3 the head moved, 4 CI did not pass on the head (failing or
-#     unfinished checks printed, then the review, which is not posted and not a round),
-#     7 the pull request already has the round limit's completed local rounds (as mentat
-#     status counts them): nothing ran or was posted; --outside is never refused for it.
+#     waits for CI on that head and posts the result only once CI passed. 0 clean or
+#     non-blocking only, 2 blocking findings posted (link printed), 1 not reviewed (error,
+#     incomplete review or no result in time), 3 the head moved, 4 CI did not pass on the
+#     head (failing or unfinished checks printed, then the review, which is not posted),
+#     7 the pull request already used its 3-head review budget or already has matching
+#     coverage on this head: nothing ran or was posted.
 #     When no CI check ran on the head, a line says so.
 #     A comment that holds a local path or a private name, in a public repository, is
 #     kept in a local file and not posted (exit 1).
@@ -18,31 +18,29 @@
 #     also prints one line starting "mentat: tell the maintainer now:" with the reviewer,
 #     the count, the pull requests and the reason.
 #     Claude runs in a fresh context, with read tools only, at --effort high, on
-#     MENTAT_REVIEW_MODEL, or, with MENTAT_FIRST_REVIEW_MODEL set, on that model while the pull request has no local round (as mentat status counts them), and,
-#     when Claude reports that no model ran, once more on the review default if that is
-#     another model, whatever MENTAT_REVIEW_MODEL names; the record names the model that
-#     ran, and MENTAT_FIRST_REVIEW_MODEL when it chose it. MENTAT_REVIEW_TIMEOUT_SECONDS is
+#     MENTAT_REVIEW_MODEL (default opus). MENTAT_REVIEW_TIMEOUT_SECONDS is
 #     the one time limit of every reviewer, Claude and each outside one (a whole number of
-#     1 or more; any other value exits 64). The round limit is MENTAT_REVIEW_ROUNDS (empty
-#     counts as unset; any other value but a whole number of 1 or more exits 64), which the
-#     record names.
+#     1 or more; any other value exits 64). The review budget is fixed at 3 distinct
+#     reviewed heads per pull request.
 #   mentat review --outside <PR>  Every outside reviewer this repository lists reviews the
 #     head at once, in parallel, each through its adapter in the mentat-reviewers module,
 #     read-only, on a checkout made with the head's git hooks off. The list is
 #     MENTAT_REVIEWERS, read only from the env of .claude/settings.json on origin's default
 #     branch, as mentat reviewers reads it; unless outside reviewers are on there with a
-#     name listed, it prints why, runs and posts nothing and exits 6. It runs only after
-#     Claude's latest review of that head completed, with findings or none: else, with
-#     that review missing or incomplete, it runs nothing and exits 8.
+#     name listed, it prints why, runs and posts nothing and exits 6. It enforces the same
+#     3-head review budget and same-head duplicate cap (exit 7), and runs only after
+#     Claude's latest review of that head completed: else, with that review missing or
+#     incomplete, it runs nothing and exits 8.
 #     It prints each reviewer's reply and one summary line per reviewer, then waits for CI
 #     and posts one comment naming the head, the spec fingerprint and the list, with each
-#     reviewer's result (findings, no findings, did not finish with a public-safe reason,
-#     or skipped for a name the module does not ship), only once CI passed and while the
-#     head has not moved. A reviewer that is missing, signed out, refused, timed out or
-#     failed did not finish and blocks nothing; what only the maintainer reads, such as a
-#     kept log's path, goes to stderr. 0 no reviewer found anything (or none finished),
-#     2 findings, 1 not reviewed (an error, such as a failed post), 3 the head moved, 4 CI
-#     did not pass, 6 outside reviewers are not on here or none is listed, 8 Claude's
+#     reviewer's result (clean, non-blocking only, blocking, did not finish with a
+#     public-safe reason, or skipped for a name the module does not ship), only once CI
+#     passed and while the head has not moved. A reviewer that is missing, signed out,
+#     refused, timed out or failed did not finish and blocks nothing; what only the
+#     maintainer reads, such as a kept log's path, goes to stderr. 0 no blocking findings
+#     (or none finished), 2 blocking findings, 1 not reviewed (an error, such as a failed
+#     post), 3 the head moved, 4 CI did not pass, 6 outside reviewers are not on here or
+#     none is listed, 7 review budget or same-head duplicate cap reached, 8 Claude's
 #     latest review of the head is missing or incomplete, 9 the comment held by the
 #     publish check (kept in a local file).
 #     Both review modes take `--request <file>` and `--require-ci`, after --outside if
@@ -77,8 +75,8 @@
 #     did not complete before it, nothing rerun).
 #   mentat status <PR> [--request <file>]  Prints, read-only, one line of the pull request's
 #     review state from the comments the review commands posted as this gh account: the head
-#     commit, the local rounds (completed Local Claude reviews; an outside review is not a
-#     round) against the limit in force (MENTAT_REVIEW_ROUNDS, as for review), whether the
+#     commit, the distinct reviewed heads (completed Local Claude reviews and Outside reviews
+#     with at least one finished reviewer) against the fixed 3-head budget, whether the
 #     head is the last commit Claude reviewed, the outside review on that commit (none, or
 #     posted, with each reviewer's result, its spec fingerprint and the list it ran for)
 #     and the CI state (none, running, passed or failed). With --request, also whether the
@@ -211,7 +209,6 @@ case "${1:-}" in
     # Any other option, a retired mode included, is a usage error here.
     review_args "" "$@"
     review_timeout
-    round_limit
     # shellcheck disable=SC2154 # pr is set by review_args
     review_local claude "$pr" ;;
   ci) shift; ci "$@" ;;

@@ -5,6 +5,8 @@
 REVIEW_INTERVAL_SECONDS="${MENTAT_REVIEW_INTERVAL_SECONDS:-15}"
 CI_TIMEOUT_SECONDS="${MENTAT_CI_TIMEOUT_SECONDS:-1800}"
 CI_GRACE_SECONDS="${MENTAT_CI_GRACE_SECONDS:-60}"
+# shellcheck disable=SC2034 # read by lib/review.sh, lib/status.sh and plugins/mentat-reviewers/lib/outside.sh
+REVIEW_HEAD_LIMIT=3
 
 die() { printf 'mentat: %s\n' "$1" >&2; exit "${2:-1}"; }
 # With review_raise set (reviewer_failed), the not-reviewed line is followed by one line
@@ -57,9 +59,14 @@ last_line() { grep -v '^[[:space:]]*$' "$1" | tail -n 1; }
 # Whether $1 is a final REVIEW RESULT line a review may end with.
 result_line() {
   case "$1" in
-    "REVIEW RESULT: NO FINDINGS" | "REVIEW RESULT: FINDINGS" | "REVIEW RESULT: INCOMPLETE - "*[![:space:]]*) return 0 ;;
+    "REVIEW RESULT: CLEAN" | "REVIEW RESULT: NON-BLOCKING ONLY" | "REVIEW RESULT: BLOCKING" | "REVIEW RESULT: INCOMPLETE - "*[![:space:]]*) return 0 ;;
   esac
   return 1
+}
+# Whether reply file $1 contains a finding line starting with (blocking)
+# (optional markdown bullet/number and bold markers).
+has_blocking_finding() {
+  grep -qE '^[[:space:]]*([-*+]|[0-9]+\.)?[[:space:]]*(\*\*)?\(blocking\)' "$1"
 }
 
 # The one background child a review command waits on (the model or the pause between
@@ -290,8 +297,9 @@ reviewers_gate() {
 # The word a posted review's heading gives for its checked REVIEW RESULT line $1.
 result_word() {
   case "$1" in
-    "REVIEW RESULT: NO FINDINGS") printf 'no findings' ;;
-    "REVIEW RESULT: FINDINGS") printf 'findings' ;;
+    "REVIEW RESULT: CLEAN") printf 'clean' ;;
+    "REVIEW RESULT: NON-BLOCKING ONLY") printf 'non-blocking only' ;;
+    "REVIEW RESULT: BLOCKING") printf 'blocking' ;;
     "REVIEW RESULT: INCOMPLETE - "*) printf 'incomplete' ;;
   esac
 }
@@ -887,5 +895,5 @@ review_result_line() {
   printf 'In the reason, name what was missing by repository-relative path or in general words, never a machine-local path or raw tool output.\n\n'
   printf 'Give no summary of the change beyond the intent sentence, and no account of how the review was done. State each limitation in one line. '
   printf 'With no findings, the reply holds only the lines asked for above (the intent sentence, the line on the request items, and the line on instruction text where it applies), one line per limitation, then the result line.\n\n'
-  printf 'End your reply with exactly one final line, one of:\nREVIEW RESULT: NO FINDINGS\nREVIEW RESULT: FINDINGS\nREVIEW RESULT: INCOMPLETE - <what could not be read>\n'
+  printf 'End your reply with exactly one final line, one of:\nREVIEW RESULT: CLEAN\nREVIEW RESULT: NON-BLOCKING ONLY\nREVIEW RESULT: BLOCKING\nREVIEW RESULT: INCOMPLETE - <what could not be read>\n'
 }
