@@ -275,6 +275,10 @@ printf '{"check_runs":[{"id":901,"name":"tests","status":"completed","conclusion
 echo 'rm -f "$STUB/ci_reads"; cp "$STUB/running.json" "$STUB/check_runs_later.json"; cp "$STUB/passed.json" "$STUB/check_runs_last.json"' >"$STUB/on_rerun"
 rc=$(MENTAT_CI_TIMEOUT_SECONDS=5 rerunci 600)
 check "ci --rerun with never-started jobs in two runs waits for its own job's new attempt before exiting 4 on the other's label" '[ "$rc" = 4 ] && reran && [ "$(grep -c -- "-X POST" "$STUB/calls")" = 1 ] && [ "$(cat "$STUB/ci_reads")" -ge 3 ] && grep -qxF -- "- lint (never started: no runner, no steps; run 510, attempt 1, job 610)" "$STUB/out" && ! grep -q "^- tests" "$STUB/out"'
+# A failing check with no label still ends that wait at once.
+never_started; nsruns cancelled "$job_url" ',{"id":700,"name":"lint","status":"completed","conclusion":"failure"}' >"$STUB/after_rerun.json"
+echo 'rm -f "$STUB/ci_reads"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json"' >"$STUB/on_rerun"; rc=$(rerunci 600)
+check "ci --rerun ends its wait at once on a failing check with no label, before the job's new attempt shows (exit 4)" '[ "$rc" = 4 ] && reran && [ "$(cat "$STUB/ci_reads")" = 1 ] && grep -qx -- "- lint" "$STUB/out" && ! grep -q "did not show\|^- tests" "$STUB/out"'
 never_started; echo 'rm -f "$STUB/ci_reads"' >"$STUB/on_rerun"; rc=$(rerunci 600)
 check "ci --rerun exits 11 when the job's new attempt has not shown at the timeout, not as unfinished CI" '[ "$rc" = 11 ] && reran && grep -q "did not show" "$STUB/out" && ! grep -q "CI did not finish" "$STUB/out"'
 never_started; echo 'rm -f "$STUB/ci_reads" "$STUB/check_runs.json"' >"$STUB/on_rerun"; rc=$(rerunci 600)
