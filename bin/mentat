@@ -71,7 +71,7 @@
 #     rerunning nothing, and a job of an older commit, or a head that moved before the
 #     request, exits 3, rerunning nothing.
 #     10 refused, nothing rerun (the job is not labeled so, or its read failed, or its
-#     attempt is 4 or more, or its run's attempt holds another job, or its run's status or
+#     attempt is 4 or more, or an attempt of its run held another job, or its run's status or
 #     jobs, the repository or the pull request's head cannot be read), 11 GitHub did not
 #     take the rerun request, or its new job did not finish before the timeout (or the run
 #     did not complete before it, nothing rerun).
