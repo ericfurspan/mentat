@@ -435,13 +435,15 @@ publish_push() {
   publish_check_text "$pub_repo" no "outgoing commit message(s)" "$msgs"
 
   # Push the pinned commit $lsha directly to the allowlisted GitHub URL (never to
-  # remote "origin", whose pushurl config may hold extra destinations), and no tags,
-  # which push.followTags would otherwise add.
+  # remote "origin", whose pushurl config may hold extra destinations), with no tags,
+  # which push.followTags would otherwise add, and no submodules, which
+  # push.recurseSubmodules would push to remotes the allowlist never checked (or, set
+  # to "only", push instead of the branch).
   if ! GIT_TERMINAL_PROMPT=0 git -C "$pub_wt" \
     -c credential.helper= \
     -c "credential.helper=!$(printf %q "$pub_tmp/cred-helper")" \
     -c "core.hooksPath=$pub_hooks_dir" \
-    push --no-follow-tags "https://github.com/$pub_repo.git" "$lsha:refs/heads/$branch"; then
+    push --no-follow-tags --recurse-submodules=no "https://github.com/$pub_repo.git" "$lsha:refs/heads/$branch"; then
     die "git push of $branch to $pub_repo failed" 1
   fi
   git -C "$pub_wt" update-ref "refs/remotes/origin/$branch" "$lsha" >/dev/null 2>&1 || :

@@ -628,6 +628,15 @@ git -C "$wt_fix" config --unset push.followTags
 check "real push with push.followTags publishes the branch but no tag" \
   '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/follow-tags && ! git --git-dir="$bare" show-ref --verify --quiet refs/tags/stub-tag-1'
 
+# push.recurseSubmodules=only does not replace the branch push with a submodule push.
+reset_stubs
+new_branch feat/recurse-only
+git -C "$wt_fix" config push.recurseSubmodules only
+out=$("$mentat" publish push feat/recurse-only --worktree "$wt_fix" 2>&1); rc=$?
+git -C "$wt_fix" config --unset push.recurseSubmodules
+check "real push with push.recurseSubmodules=only still publishes the branch" \
+  '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/recurse-only'
+
 # 3. The branch name gets the same public-text check as commit messages.
 reset_stubs
 new_branch feat/StubSecretName-fix
