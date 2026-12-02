@@ -20,6 +20,15 @@ printf '# stubcommentword\n\nStubPlainWord\nexact:StubExactWord\n' >"$HOME/.conf
 # shellcheck source=/dev/null
 . "$root_dir/lib/publish.sh"
 
+# Shared strict matcher: core's copy and the mentat-public-text plugin's copy stay identical.
+if [ -f "$root_dir/lib/public-text-match.sh" ] && [ -f "$root_dir/plugins/mentat-public-text/hooks/lib/match.sh" ] &&
+  cmp -s "$root_dir/lib/public-text-match.sh" "$root_dir/plugins/mentat-public-text/hooks/lib/match.sh"; then
+  printf 'PASS: private-match shared matcher copies are identical\n'
+else
+  printf 'FAIL: private-match shared matcher copies must exist and match\n'
+  failures=$((failures + 1))
+fi
+
 # outcome <category>: path, name or none, from a matcher's category text.
 outcome() {
   case "$1" in
@@ -76,14 +85,24 @@ hook_side() {
     *) echo "inconsistent: output '$out'" ;;
   esac
 }
+strict_side() {
+  local out status kind
+  out=$(public_text_match "$1")
+  status=$?
+  kind=$(outcome "$out")
+  case "$status:$kind" in
+    0:path | 0:name | [1-9]*:none) echo "$kind" ;;
+    *) echo "inconsistent: status $status, text '$out'" ;;
+  esac
+}
 # row <label> <publish expects> <hook expects> <text>
 row() {
-  local p h
-  p=$(publish_side "$4") h=$(hook_side "$4")
-  if [ "$p" = "$2" ] && [ "$h" = "$3" ]; then
+  local p s h
+  p=$(publish_side "$4") s=$(strict_side "$4") h=$(hook_side "$4")
+  if [ "$p" = "$2" ] && [ "$s" = "$3" ] && [ "$h" = "$3" ]; then
     printf 'PASS: private-match %s\n' "$1"
   else
-    printf 'FAIL: private-match %s: publish %s (expected %s), hook %s (expected %s)\n' "$1" "$p" "$2" "$h" "$3"
+    printf 'FAIL: private-match %s: publish %s (expected %s), strict %s (expected %s), hook %s (expected %s)\n' "$1" "$p" "$2" "$s" "$3" "$h" "$3"
     failures=$((failures + 1))
   fi
 }
