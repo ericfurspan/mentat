@@ -422,8 +422,8 @@ reset; printf -- '- (non-blocking) README:1 minor wording\n\nREVIEW RESULT: NON-
 check "NON-BLOCKING ONLY exits 0 and posts its findings inside the fold" '[ "$rc" = 0 ] && heading "non-blocking only" none && fold_shape "REVIEW RESULT: NON-BLOCKING ONLY" && grep -q "found no blocking findings on $H" "$STUB/out"'
 reset; printf -- '- (blocking) README:1 real bug\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; rc=$(run)
 check "fail-closed: NON-BLOCKING ONLY with a (blocking) line is promoted to blocking (exit 2)" '[ "$rc" = 2 ] && heading blocking none && folded | grep -qxF -- "- Note: promoted to blocking because the reply marked a (blocking) finding"'
-reset; printf 'REVIEW RESULT: CLEAN\n\n- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; rc=$(run)
-check "the result comes from the reply's final line only" '[ "$rc" = 2 ] && heading blocking none && fold_shape "REVIEW RESULT: BLOCKING"'
+reset; printf 'REVIEW RESULT: BLOCKING\n\n- (non-blocking) README:1 minor wording\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; rc=$(run)
+check "the result comes from the reply's final line only" '[ "$rc" = 0 ] && heading "non-blocking only" none && fold_shape "REVIEW RESULT: NON-BLOCKING ONLY"'
 reset; printf 'REVIEW RESULT: CLEAN\n\nBut actually there is a problem.\n' >"$STUB/reply"; rc=$(run)
 check "a result line followed by prose is no final result line: did not finish, posted" '[ "$rc" = 0 ] && grep -qxF "codex: $NO_RESULT_ROW" "$STUB/out" && heading "$NO_RESULT_ROW"'
 

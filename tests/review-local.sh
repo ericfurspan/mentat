@@ -361,8 +361,8 @@ reset; printf -- '1. **(blocking)** README:1 wrong text\n\nREVIEW RESULT: CLEAN\
 check "fail-closed promotion: CLEAN with a numbered bold (blocking) line promotes to blocking (exit 2)" '[ "$rc" = 2 ] && heading blocking none && folded | grep -qx -- "- Note: promoted to blocking because the reply marked a (blocking) finding"'
 reset; printf 'No (blocking) findings in this diff.\n\nREVIEW RESULT: CLEAN\n' >"$STUB/reply"; rc=$(run)
 check "prose mentioning (blocking) does not falsely promote CLEAN" '[ "$rc" = 0 ] && heading clean none && ! grep -q "promoted to blocking" "$STUB/comment"'
-reset; printf 'REVIEW RESULT: CLEAN\n\n- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; rc=$(run)
-check "the heading's result comes from the reply's final line only" '[ "$rc" = 2 ] && heading blocking none && fold_shape "REVIEW RESULT: BLOCKING"'
+reset; printf 'REVIEW RESULT: BLOCKING\n\n- (non-blocking) README:1 minor wording\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; rc=$(run)
+check "the heading's result comes from the reply's final line only" '[ "$rc" = 0 ] && heading "non-blocking only" none && fold_shape "REVIEW RESULT: NON-BLOCKING ONLY"'
 
 # Claude runs in a temporary checkout and may cite files by its absolute path, as created or
 # resolved, or the data folder's. The posted comment holds none, and links the file at the reviewed commit.
