@@ -55,8 +55,17 @@ outside_result() {
   else printf 'did not finish (%s)' "$(adapter_why_text "$1")"; fi
 }
 
+# Waits for CI on the head (exit 4 when it fails) and re-reads the head (exit 3 when it
+# moved), before anything is posted or refused.
+outside_ci_head() {
+  local now
+  wait_for_ci "$repo" "$head" "" "$pr" "mentat review --outside"
+  now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || not_reviewed "could not read pull request #$pr"
+  [ "$now" = "$head" ] || die "the head moved from $head; nothing was posted; run mentat review --outside again on the next head once Claude has reviewed it" 3
+}
+
 outside_review() {
-  local pr repo info head base title body top tmp mb issues request request_fp me lines n result url held now kind sha res_word clean="" any=no
+  local pr repo info head base title body top tmp mb issues request request_fp me lines n result url held kind sha res_word clean="" any=no refused=""
   # shellcheck disable=SC2034 # run_pids is read by adapters_cancel; status_heads sets the summary variables
   local tree data res="" run_pids="" names names_csv f finished=0 unfinished=0 reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   review_args "" "$@"
@@ -82,9 +91,12 @@ outside_review() {
     not_reviewed "could not read this account's comments on #$pr"
   fi
   status_heads "$lines" "$head" "$request_fp" "$names_csv"
-  [ "$prior_heads" -lt "$REVIEW_HEAD_LIMIT" ] || die "#$pr has used its $prior_heads of $REVIEW_HEAD_LIMIT reviewed heads" 7
-  [ "$outside_same_match" != yes ] || die "#$pr already has a completed outside review of $head for spec fingerprint $request_fp and reviewers $names_csv" 7
-  [ "$outside_on_head" -lt 2 ] || die "#$pr already has $outside_on_head completed outside reviews of $head" 7
+  if [ "$prior_heads" -ge "$REVIEW_HEAD_LIMIT" ]; then refused="#$pr has used its $prior_heads of $REVIEW_HEAD_LIMIT reviewed heads"
+  elif [ "$outside_same_match" = yes ]; then refused="#$pr already has a completed outside review of $head for spec fingerprint $request_fp and reviewers $names_csv"
+  elif [ "$outside_on_head" -ge 2 ]; then refused="#$pr already has $outside_on_head completed outside reviews of $head"
+  fi
+  # A refusal runs no reviewer, but failed CI (exit 4) and a moved head (exit 3) outrank it.
+  if [ -n "$refused" ]; then outside_ci_head; die "$refused" 7; fi
   # Outside reviewers run only on a head Claude's latest review completed on, with findings
   # or none: the review skill runs them once the sort of those findings leaves nothing to push.
   while read -r kind sha res_word _; do
@@ -138,9 +150,7 @@ outside_review() {
       done ;;
     esac
   done
-  wait_for_ci "$repo" "$head" "" "$pr" "mentat review --outside"
-  now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || not_reviewed "could not read pull request #$pr"
-  [ "$now" = "$head" ] || die "the head moved from $head; nothing was posted; run mentat review --outside again on the next head once Claude has reviewed it" 3
+  outside_ci_head
   {
     printf '## Outside review of %s: spec fingerprint %s, reviewers %s\n\n' "$head" "$request_fp" "$(printf '%s' "$names" | sed 's/ /, /g')"
     for n in $names; do printf -- '- %s: %s\n' "$n" "$(outside_result "$n")"; done

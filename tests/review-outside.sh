@@ -358,6 +358,13 @@ OLD3=3333333333333333333333333333333333333333
 listing "beta"
 reset; claude_said "$OLD" blocking; claude_said "$OLD2" blocking; claude_said "$OLD3" blocking; rc=$(run 7)
 check "3 distinct prior reviewed heads: refused (exit 7), nothing run or posted" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -q "used its 3 of 3 reviewed heads" "$STUB/err"'
+# A spent budget still waits for CI and re-reads the head first: CI failed (4) and a moved
+# head (3) outrank it.
+reset; claude_said "$OLD" blocking; claude_said "$OLD2" blocking; claude_said "$OLD3" blocking
+echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' >"$STUB/check_runs.json"; rc=$(run 7)
+check "3 distinct prior reviewed heads and failing CI: CI failed (exit 4), no reviewer run, nothing posted" '[ "$rc" = 4 ] && ! posted && no_tool_ran && grep -q "CI did not pass on $H" "$STUB/out"'
+reset; claude_said "$OLD" blocking; claude_said "$OLD2" blocking; claude_said "$OLD3" blocking; rc=$(run 7)
+check "3 distinct prior reviewed heads and passing CI: refused (exit 7) with the budget message, no reviewer run" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -qxF "mentat: #7 has used its 3 of 3 reviewed heads" "$STUB/err"'
 reset; rc=$(run 7); rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run 7)
 check "same head, same spec and same list after a completed outside review: refused (exit 7)" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -q "already has a completed outside review" "$STUB/err"'
 # A changed spec and a changed list on one head: allowed up to 2 completed outside reviews
