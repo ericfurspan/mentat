@@ -61,8 +61,8 @@
 #     moved, 4 CI did not pass (failing or unfinished checks printed; a check GitHub never
 #     started, for want of a runner, is labeled so, with its run, its job and that job's own
 #     attempt).
-#   mentat ci --rerun <job id> <PR>  Reruns that job alone, only when it is the only job of
-#     its run's attempt and its own read of the head's CI labels it never started at its
+#   mentat ci --rerun <job id> <PR>  Reruns that job alone, only when each attempt of its
+#     run held that one job and its own read of the head's CI labels it never started at its
 #     attempt 3 or less, then waits as mentat ci does, with its exits, counting that job as
 #     running until a check of its run's later attempt shows, and taking only that check's
 #     result for it; another check labeled never started is printed only once that check

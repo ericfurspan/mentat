@@ -17,11 +17,10 @@ check() { if eval "$2"; then printf 'PASS: review %s\n' "$1"; else printf 'FAIL:
 
 # State lives in $STUB: head, and check_runs.json (check_runs_later.json from the
 # second read on, check_runs_last.json from the third). A file named push_on_ci holds a head to switch to when CI is read.
-# An Actions job, a check run's annotations, a workflow run and its latest attempt's jobs
+# An Actions job, a check run's annotations, a workflow run and its jobs
 # read job_<job id>.json, annotations_<check run id>.json, run.json (run_later.json from the
-# second CI read on), run_jobs.json (the jobs of all the run's attempts; run_jobs_<run
-# id>.json first, for a run of its own) and
-# attempt_jobs_<n>.json (the jobs of the run's attempt n); a missing file,
+# second CI read on) and run_jobs.json (the jobs of all the run's attempts; run_jobs_<run
+# id>.json first, for a run of its own); a missing file,
 # as by a wrong id, is a failed read, as is a job's read before the CI read that
 # job_<job id>_from names. A job's rerun request fails while a file named
 # rerun_fails exists; else it runs the file on_rerun, if any, as the state GitHub shows after it.
@@ -47,7 +46,6 @@ case "$1 $2" in
       "repos/owner/repo/actions/runs/"*"/jobs?filter=all")
         r=${3#repos/owner/repo/actions/runs/}; r=${r%%/*}
         cat "$STUB/run_jobs_$r.json" 2>/dev/null || cat "$STUB/run_jobs.json" 2>/dev/null || exit 99 ;;
-      "repos/owner/repo/actions/runs/"*"/attempts/"*"/jobs") a=${3%/jobs}; cat "$STUB/attempt_jobs_${a##*/}.json" 2>/dev/null || exit 99 ;;
       *) exit 99 ;;
     esac ;;
   "api -X")
@@ -110,17 +108,6 @@ check "ci does not let a skipped check block (exit 0)" '[ "$rc" = 0 ] && grep -q
 job_url=https://github.com/owner/repo/actions/runs/500/job/600
 nsruns() { printf '{"check_runs":[{"id":900,"name":"tests","status":"completed","conclusion":"%s","details_url":"%s"}%s]}\n' "$1" "$2" "${3:-}"; }
 nsjob() { printf '{"id":600,"run_id":500,"head_sha":"%s","run_attempt":%s,"name":"tests","runner_name":"%s","steps":%s,"check_run_url":"https://api.github.com/repos/owner/repo/check-runs/%s","started_at":"2026-01-01T10:00:00Z","completed_at":"2026-01-01T10:15:00Z"}\n' "${5:-$H}" "$1" "$2" "$3" "$4"; }
-# The jobs of run 500's attempt $1, each further argument "<job id>:<name>:<started_at>"; job
-# 600 was cancelled at 10:15, as a job no runner acquired is after a wait.
-attempt_jobs() {
-  local n=$1 j id name t out=""
-  shift
-  for j in "$@"; do
-    id=${j%%:*} j=${j#*:} name=${j%%:*} t=${j#*:}
-    out="$out${out:+,}{\"id\":$id,\"name\":\"$name\",\"started_at\":$t}"
-  done
-  printf '{"jobs":[%s]}\n' "$out" >"$STUB/attempt_jobs_$n.json"
-}
 nsrun() { printf '{"id":500,"run_attempt":%s,"status":"%s"}\n' "$1" "${2:-completed}"; }
 no_runner='[{"annotation_level":"failure","message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]'
 # The run's jobs over all its attempts, each argument "<job id>:<name>:<run_attempt>".
@@ -146,9 +133,6 @@ never_started() {
   nsjobs $hist "600:tests:${1:-1}"
   # Its rerun's job, which no check run shows until a fixture says so.
   printf '{"id":601,"run_id":500,"head_sha":"%s","run_attempt":%s,"name":"tests","check_run_url":"https://api.github.com/repos/owner/repo/check-runs/901"}\n' "$H" "$((${1:-1} + 1))" >"$STUB/job_601.json"
-  # Its run is a single-job run: each attempt holds its one job.
-  attempt_jobs "${1:-1}" '600:tests:"2026-01-01T10:00:00Z"'
-  attempt_jobs "$((${1:-1} + 1))" '601:tests:"2026-01-01T10:20:00Z"'
 }
 label="- tests (never started: no runner, no steps; run 500, attempt 1, job 600)"
 never_started; rc=$(runci)
@@ -379,18 +363,20 @@ never_started; rm "$STUB/head"; rc=$(rerunci 600)
 check "ci --rerun refuses when the head cannot be read at all (exit 10)" '[ "$rc" = 10 ] && no_rerun'
 never_started; touch "$STUB/repo_fails"; rc=$(rerunci 600)
 check "ci --rerun refuses when the repository cannot be read (exit 10)" '[ "$rc" = 10 ] && no_rerun'
-# mentat ci --rerun reruns only a run's only job: a run whose attempt holds another job
-# (build) is refused, as is one whose attempt's jobs cannot be read.
+# mentat ci --rerun reruns only a single-job run's job: a run whose attempt holds another job
+# (build) is refused, as is one whose jobs cannot be read.
 never_started; rc=$(rerunci 600)
-check "ci --rerun reruns the only job of its run's attempt" 'reran && grep -qx "api --paginate repos/owner/repo/actions/runs/500/attempts/1/jobs" "$STUB/calls"'
-never_started; attempt_jobs 1 '600:tests:"2026-01-01T10:00:00Z"' '700:build:"2026-01-01T10:00:05Z"'; rc=$(rerunci 600)
+check "ci --rerun reruns the job of a single-job run" 'reran && grep -qx "api --paginate repos/owner/repo/actions/runs/500/jobs?filter=all" "$STUB/calls"'
+never_started; nsjobs 600:tests:1 700:build:1; rc=$(rerunci 600)
 check "ci --rerun refuses a job whose run's attempt holds another job, rerunning nothing (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "2 jobs" "$STUB/out"'
-never_started; rm "$STUB/attempt_jobs_1.json"; rc=$(rerunci 600)
-check "ci --rerun refuses a job when its attempt's jobs cannot be read (exit 10)" '[ "$rc" = 10 ] && no_rerun'
+# Attempt 1 held tests (591) and build (700); tests alone was retried by hand as attempt 2
+# (600), which never started either: the run is not a single-job run.
+never_started 2; nsjobs 591:tests:1 700:build:1 600:tests:2; rc=$(rerunci 600)
+check "ci --rerun refuses a job whose run held another job in an earlier attempt, rerunning nothing (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "2 jobs" "$STUB/out"'
+never_started; rm "$STUB/run_jobs.json"; rc=$(rerunci 600)
+check "ci --rerun refuses a job when its run's jobs cannot be read (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "could not read the jobs of run 500" "$STUB/out"'
 never_started; rm "$STUB/check_runs.json"; rc=$(rerunci 600)
 check "ci --rerun refuses a job when its read of the head's CI fails (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "could not read CI" "$STUB/out"'
-never_started; rm "$STUB/run_jobs.json"; rc=$(rerunci 600)
-check "ci --rerun refuses a job when its run's jobs cannot be read, as not labeled never started (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "not labeled never started" "$STUB/out"'
 # GitHub takes no rerun while the job's run is in progress: --rerun waits for the run to
 # complete first, within the timeout. Run 500 shows in progress at the first read of CI, then
 # completed; GitHub then shows the job's new attempt passing.

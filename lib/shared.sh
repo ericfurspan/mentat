@@ -531,8 +531,8 @@ CI_USAGE="usage: mentat ci [--rerun <job id>] <pull request number>"
 # failing check not labeled so, it exits 4 as the wait does, rerunning nothing. A failed read
 # of the repository, the job or the head before the request is a refusal (10), and a head
 # that moved by the request, or a job of another commit than the head, exits 3, rerunning
-# nothing. It also refuses when the job's run attempt holds another job, or its jobs cannot
-# be read. GitHub takes no rerun while
+# nothing. It also refuses when any attempt of the job's run held more than one job, or its
+# jobs cannot be read. GitHub takes no rerun while
 # the job's run is in progress, so it first waits for the run to complete, reading the head's
 # CI again each time, and exits 11, rerunning nothing, when the run is still in progress
 # CI_TIMEOUT_SECONDS after the wait began.
@@ -562,10 +562,11 @@ ci() {
     # A push since the job ran made its cancellation obsolete: the head's own CI decides.
     [ "$sha" = "$head" ] || die "the head moved from $sha, job $job's commit, to $head; nothing rerun; run mentat ci again" 3
     run=$ci_old_run
-    # Only a run's only job is rerun: GitHub's job rerun also reruns the jobs that need it.
-    count=$(gh api --paginate "repos/$repo/actions/runs/$run/attempts/$ci_old_attempt/jobs" | jq -s '[.[].jobs[].id] | unique | length') ||
-      die "could not read the jobs of run $run, attempt $ci_old_attempt; nothing rerun" 10
-    [ "$count" = 1 ] || die "run $run, attempt $ci_old_attempt, has $count jobs, and mentat ci --rerun reruns only a run's only job; nothing rerun" 10
+    # Only a single-job run's job is rerun (each attempt held one job): GitHub's job rerun
+    # also reruns the jobs that need it.
+    count=$(gh api --paginate "repos/$repo/actions/runs/$run/jobs?filter=all" | jq -s '[.[].jobs[]] | unique_by(.id) | group_by(.run_attempt) | map(length) | max') ||
+      die "could not read the jobs of run $run; nothing rerun" 10
+    [ "$count" = 1 ] || die "an attempt of run $run has $count jobs, and mentat ci --rerun reruns only a single-job run's job; nothing rerun" 10
     while :; do
       lines=$(ci_lines "$repo" "$head" label) || die "could not read CI on $head, so job $job is not confirmed never started; nothing rerun" 10
       label=$(awk -v j="$job" '$1 == "fail" && split($3, f, ":") == 3 && f[3] == j { print $3; exit }' <<<"$lines")
