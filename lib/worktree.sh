@@ -2,7 +2,7 @@
 # mentat worktree: the git checks a build makes on branches and worktrees, as
 # skills/build/helpers.md words them. Sourced by bin/mentat.
 
-worktree_usage="usage: mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch>"
+worktree_usage="usage: mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> <head commit>..."
 
 worktree_command() {
   local sub=${1:-}
@@ -12,6 +12,7 @@ worktree_command() {
     snapshot) worktree_snapshot "$@" ;;
     verify) worktree_verify "$@" ;;
     cleanup) worktree_cleanup "$@" ;;
+    merge) worktree_merge "$@" ;;
     *) die "$worktree_usage" 64 ;;
   esac
 }
@@ -214,4 +215,59 @@ $st
     die "could not delete branch $branch: ${err//$'\n'/ }; branch $branch is left" 1
   fi
   printf 'deleted branch %s (the remote branch is left alone)\n' "$branch"
+}
+
+# mentat worktree merge <base> <head>...: makes the combined commit that the combined test
+# in skills/build/helpers.md runs on: the base, then each head merged in the order given,
+# with git merge-tree --write-tree and git commit-tree, so no worktree, index, branch or
+# other ref changes (only new objects are written). A head that conflicts is left out,
+# said to conflict with the base alone, or only with the heads merged before it. Prints
+# one line per head, "merged <head>" or "left out <head>: conflicts with the base alone"
+# or "left out <head>: conflicts only with heads before it", then "combined <commit>",
+# the base itself when every head was left out. Commits are full hex ids. 0 every head
+# merged, 1 some left out, 2 a commit cannot be read here or git fails (git 2.38 or later
+# is needed; nothing printed on stdout), 64 usage.
+worktree_merge() {
+  local usage="usage: mentat worktree merge <base commit> <head commit>..." a base cur h out tree rc where report="" left=no
+  [ $# -ge 2 ] || die "$usage" 64
+  for a in "$@"; do wt_hex "$a" || die "$usage" 64; done
+  git rev-parse --git-dir >/dev/null 2>&1 || die "not inside a git repository; nothing combined" 2
+  for a in "$@"; do
+    git cat-file -e "$a^{commit}" 2>/dev/null || die "commit $a cannot be read here; nothing combined" 2
+  done
+  base=$1 cur=$1
+  shift
+  for h in "$@"; do
+    rc=0
+    out=$(git merge-tree --write-tree --no-messages "$cur" "$h" 2>/dev/null) || rc=$?
+    case $rc in
+      0)
+        tree=${out%%$'\n'*}
+        wt_hex "$tree" || die "git merge-tree gave no tree for $h; nothing combined" 2
+        if ! cur=$(GIT_AUTHOR_NAME=mentat GIT_AUTHOR_EMAIL=mentat@localhost.invalid \
+          GIT_COMMITTER_NAME=mentat GIT_COMMITTER_EMAIL=mentat@localhost.invalid \
+          git commit-tree "$tree" -p "$cur" -p "$h" -m "mentat combined test: merge $h" </dev/null) || ! wt_hex "$cur"; then
+          die "git commit-tree failed on $h; nothing combined" 2
+        fi
+        report="${report}merged $h"$'\n'
+        ;;
+      1)
+        left=yes
+        where="conflicts with the base alone"
+        if [ "$cur" != "$base" ]; then
+          rc=0
+          git merge-tree --write-tree --no-messages "$base" "$h" >/dev/null 2>&1 || rc=$?
+          case $rc in
+            0) where="conflicts only with heads before it" ;;
+            1) ;;
+            *) die "git merge-tree failed on $h against the base; nothing combined" 2 ;;
+          esac
+        fi
+        report="${report}left out $h: $where"$'\n'
+        ;;
+      *) die "git merge-tree failed on $h (it needs git 2.38 or later); nothing combined" 2 ;;
+    esac
+  done
+  printf '%scombined %s\n' "$report" "$cur"
+  [ "$left" = no ] || return 1
 }
