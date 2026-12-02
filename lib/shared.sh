@@ -322,22 +322,24 @@ result_word() {
 # --rerun of job ci_old_job, a check run whose details_url still points to that job is left
 # out, and until a check run of ci_old_check's name shows whose job is a later attempt of that
 # job (same run and job name, ci_replaces), the job counts as running, as the line "pending 0
-# rerun <name>"; so neither the old result nor other checks' results are taken for the new
-# attempt's. Still so at the timeout, the wait exits 11 (after exit 3 for a moved head).
+# rerun <name>", and so does every check of that name, whatever its result; so neither the
+# old result nor other checks' results are taken for the new attempt's. Still so at the timeout, the wait exits 11 (after exit 3 for a moved head).
 ci_old_job="" ci_old_run="" ci_old_attempt="" ci_old_name="" ci_old_check=""
 ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> <epoch finished> <label> <name>" per check, <label> being "<run id>:<attempt>:<job id>" for a check labeled never started, else "-"
-  local runs state epoch conclusion id url name ns job replaced=no
+  local runs state epoch conclusion id url name ns job replaced=no hold out=""
   runs=$(gh api --paginate "repos/$1/commits/$2/check-runs" | jq -rs '.[].check_runs[] |
     [(if .status != "completed" then "pending" elif (.conclusion | IN("success", "neutral", "skipped")) then "pass" else "fail" end),
      ((.completed_at // "1970-01-01T00:00:00Z") | fromdateiso8601 | tostring),
      (.conclusion // "-"), (.id // "-" | tostring), (.details_url // "-"), .name] | join("\t")') || return 1
   while IFS=$'\t' read -r state epoch conclusion id url name; do
     [ -n "$state" ] || continue
-    ns=-
+    ns=- hold=no
     if [ -n "$ci_old_job" ]; then
       job=$(ci_job_of "$url")
       [ "$job" != "$ci_old_job" ] || continue
-      if [ "$replaced" = no ] && [ -n "$job" ] && [ "$name" = "$ci_old_check" ] && ci_replaces "$1" "$job"; then replaced=yes; fi
+      if [ "$name" = "$ci_old_check" ]; then
+        if [ "$replaced" = no ] && [ -n "$job" ] && ci_replaces "$1" "$job"; then replaced=yes; else hold=yes; fi
+      fi
     fi
     if [ -n "${3:-}" ] && [ "$conclusion" = cancelled ]; then
       ns=$(ci_never_started "$1" "$id" "$url")
@@ -346,8 +348,11 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
         '') ns=- ;;
       esac
     fi
-    printf '%s %s %s %s\n' "$state" "$epoch" "$ns" "$name"
+    out="$out$hold $state $epoch $ns $name"$'\n'
   done <<<"$runs"
+  # Until the new attempt's check shows, a check of its name is pending, whatever its result.
+  [ -z "$out" ] || awk -v r="$replaced" '{ h = $1; sub(/^[^ ]+ /, "") }
+    h == "yes" && r == "no" { e = $2; sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); $0 = "pending " e " - " $0 } { print }' <<<"${out%$'\n'}"
   if [ -n "$ci_old_job" ] && [ "$replaced" = no ]; then printf 'pending 0 rerun %s\n' "$ci_old_check"; fi
 }
 # Returns 0 when Actions job $2 of repository $1 is a later attempt of the rerun job: in run
