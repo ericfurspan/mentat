@@ -479,7 +479,7 @@ check "an INCOMPLETE reply whose head moved is exit 3 and not posted" '[ "$rc" =
 reset; printf 'Could not finish.\n\nREVIEW RESULT: INCOMPLETE - the diff could not be read\n' >"$STUB/reply"; touch "$STUB/comment_fails"; rc=$(run)
 check "an INCOMPLETE reply that cannot be posted is not reviewed" '[ "$rc" = 1 ] && grep -q "could not post the review" "$STUB/out" && ! grep -q "Claude says the review is incomplete" "$STUB/out"'
 reset; rc=$(run)
-check "the prompt offers the four final lines" '[ "$rc" = 0 ] && grep -qx "REVIEW RESULT: CLEAN" "$STUB/prompt" && grep -qx "REVIEW RESULT: NON-BLOCKING ONLY" "$STUB/prompt" && grep -qx "REVIEW RESULT: BLOCKING" "$STUB/prompt" && grep -qx "REVIEW RESULT: INCOMPLETE - <what could not be read>" "$STUB/prompt"'
+check "the prompt offers the four final lines and defines line-leading severity marks" '[ "$rc" = 0 ] && grep -qx "REVIEW RESULT: CLEAN" "$STUB/prompt" && grep -qx "REVIEW RESULT: NON-BLOCKING ONLY" "$STUB/prompt" && grep -qx "REVIEW RESULT: BLOCKING" "$STUB/prompt" && grep -qx "REVIEW RESULT: INCOMPLETE - <what could not be read>" "$STUB/prompt" && grep -qF "Start each finding line with \"- (blocking)\" or \"- (non-blocking)\"" "$STUB/prompt" && grep -qF "Use CLEAN when there are no findings" "$STUB/prompt"'
 
 reset; echo 3333333333333333333333333333333333333333 >"$STUB/moved_head"; rc=$(run)
 check "a head that moves during the review is not posted (exit 3)" '[ "$rc" = 3 ] && ! posted'
