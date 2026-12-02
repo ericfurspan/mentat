@@ -107,71 +107,74 @@ line() { [ "$(cat "$STUB/out")" = "$1" ]; }
 read_only() { [ ! -f "$STUB/writes" ] && [ -z "$(find "$root/work dir" -newer "$STUB/head" -print -quit)" ]; }
 
 reset; rc=$(run 7)
-check "with no reviews prints one line: no rounds, no review yet, no outside review, no CI" '[ "$rc" = 0 ] && line "head 2222222, local rounds 0 of 5, head reviewed: no (no review yet), outside: none, ci: none, owner review: not requested, calls section: missing"'
+check "with no reviews prints one line: 0 of 3 reviewed heads, no review yet, no outside review, no CI" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 0 of 3, head reviewed: no (no review yet), outside: none, ci: none, owner review: not requested, calls section: missing"'
 check "reads only: posts, edits and pushes nothing" 'read_only && ! grep -qv -e "^repo view " -e "^api user " -e "^pr view 7 " -e "^api --paginate repos/owner/repo/" -e "^api repos/owner/repo --jq " "$STUB/calls"'
 
 # The outside field: the latest outside review on the last head Claude reviewed, each listed
 # reviewer's result, its spec fingerprint and the list it ran for.
-reset; claude_local "$H" "no findings"; outside "$H" none "alpha, beta-2, slow" "alpha: findings" "beta-2: no findings" "slow: did not finish (Slow did not finish within 1 seconds)"; checks completed success; rc=$(run 7)
-check "a reviewed head with an outside review: each reviewer's result, the fingerprint and the list" '[ "$rc" = 0 ] && line "head 2222222, local rounds 1 of 5, head reviewed: yes, outside: posted on 2222222 (alpha: findings, beta-2: no findings, slow: did not finish; spec fingerprint none; reviewers alpha, beta-2, slow), ci: passed, owner review: not requested, calls section: missing"'
-reset; claude_local "$H" "no findings"; outside "$H" none "alpha, other-9" "alpha: no findings" "other-9: skipped (the mentat-reviewers module has no such reviewer)"; rc=$(run 7)
-check "a skipped name is reported as skipped" '[ "$rc" = 0 ] && line "head 2222222, local rounds 1 of 5, head reviewed: yes, outside: posted on 2222222 (alpha: no findings, other-9: skipped; spec fingerprint none; reviewers alpha, other-9), ci: none, owner review: not requested, calls section: missing"'
+reset; claude_local "$H" "clean"; outside "$H" none "alpha, beta-2, slow" "alpha: blocking" "beta-2: non-blocking only" "slow: did not finish (Slow did not finish within 1 seconds)"; checks completed success; rc=$(run 7)
+check "a reviewed head with an outside review: each reviewer's result, the fingerprint and the list" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: posted on 2222222 (alpha: blocking, beta-2: non-blocking only, slow: did not finish; spec fingerprint none; reviewers alpha, beta-2, slow), ci: passed, owner review: not requested, calls section: missing"'
+reset; claude_local "$H" "non-blocking only"; outside "$H" none "alpha, other-9" "alpha: clean" "other-9: skipped (the mentat-reviewers module has no such reviewer)"; rc=$(run 7)
+check "a skipped name is reported as skipped" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: posted on 2222222 (alpha: clean, other-9: skipped; spec fingerprint none; reviewers alpha, other-9), ci: none, owner review: not requested, calls section: missing"'
+
+# Legacy headings on already-open pull requests are still parsed.
+reset; claude_local "$H" "no findings"; outside "$H" none "alpha, beta-2" "alpha: findings" "beta-2: no findings"; rc=$(run 7)
+check "legacy no findings and findings headings are still parsed" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: posted on 2222222 (alpha: findings, beta-2: no findings; spec fingerprint none; reviewers alpha, beta-2), ci: none, owner review: not requested, calls section: missing"'
 
 # The head moved after the last reviews: the reviews posted stay the old head's record.
-reset; claude_local "$OLD" "no findings"; outside "$OLD" none alpha "alpha: findings"; checks completed success in_progress -; rc=$(run 7)
-check "the head moved after the last review: names the last reviewed commit, the outside review is still reported on it; CI running" '[ "$rc" = 0 ] && line "head 2222222, local rounds 1 of 5, head reviewed: no (last reviewed 1111111), outside: posted on 1111111 (alpha: findings; spec fingerprint none; reviewers alpha), ci: running, owner review: not requested, calls section: missing"'
-reset; claude_local "$OLD" "no findings"; outside "$OLD" none alpha "alpha: no findings"; claude_local "$H" findings; checks completed success completed failure; rc=$(run 7)
-check "an outside review of an older head than Claude's last review is not reported; CI failed" '[ "$rc" = 0 ] && line "head 2222222, local rounds 2 of 5, head reviewed: yes, outside: none, ci: failed, owner review: not requested, calls section: missing"'
-reset; claude_local "$OLD" findings; claude_local "$H" incomplete; outside "$H" none alpha "alpha: no findings"; rc=$(run 7)
-check "an incomplete Local Claude review is not a round and not a reviewed head, and an outside review there is not reported" '[ "$rc" = 0 ] && line "head 2222222, local rounds 1 of 5, head reviewed: no (last reviewed 1111111), outside: none, ci: none, owner review: not requested, calls section: missing"'
+reset; claude_local "$OLD" "clean"; outside "$OLD" none alpha "alpha: blocking"; checks completed success in_progress -; rc=$(run 7)
+check "the head moved after the last review: names the last reviewed commit, the outside review is still reported on it; CI running" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: no (last reviewed 1111111), outside: posted on 1111111 (alpha: blocking; spec fingerprint none; reviewers alpha), ci: running, owner review: not requested, calls section: missing"'
+reset; claude_local "$OLD" "clean"; outside "$OLD" none alpha "alpha: clean"; claude_local "$H" blocking; checks completed success completed failure; rc=$(run 7)
+check "an outside review of an older head than Claude's last review is not reported; CI failed" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 2 of 3, head reviewed: yes, outside: none, ci: failed, owner review: not requested, calls section: missing"'
+reset; claude_local "$OLD" blocking; claude_local "$H" incomplete; outside "$H" none alpha "alpha: did not finish (timed out)"; rc=$(run 7)
+check "an incomplete Local Claude review and an outside review with no finished reviewer do not count as a reviewed head" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: no (last reviewed 1111111), outside: none, ci: none, owner review: not requested, calls section: missing"'
 
-# Only this account's comments count, and an outside review is never a round.
-reset; claude_local "$OLD" findings; claude_local "$H" "no findings"; outside "$H" none alpha "alpha: findings"
-OUTSIDE_BY=someone-else outside "$H" none alpha "alpha: no findings"
-comment someone-else "## Local Claude review of $OLD: findings, spec fingerprint none"; rc=$(run 7)
-check "counts only comments by the account gh is signed in as" '[ "$rc" = 0 ] && line "head 2222222, local rounds 2 of 5, head reviewed: yes, outside: posted on 2222222 (alpha: findings; spec fingerprint none; reviewers alpha), ci: none, owner review: not requested, calls section: missing"'
-reset; outside "$H" "$REQ_FP" alpha "alpha: findings"; rc=$(run 7 --request "$root/work dir/agreed request.md")
-check "an outside review alone is no round and marks nothing reviewed; with no Claude review the outside field is none" '[ "$rc" = 0 ] && line "head 2222222, local rounds 0 of 5, head reviewed: no (no review yet), outside: none, ci: none, spec: no review yet, owner review: not requested, calls section: missing"'
+# Only this account's comments count, and an outside review with a finished reviewer counts as a reviewed head.
+reset; claude_local "$OLD" blocking; claude_local "$H" "clean"; outside "$H" none alpha "alpha: blocking"
+OUTSIDE_BY=someone-else outside "$H" none alpha "alpha: clean"
+comment someone-else "## Local Claude review of $OLD: blocking, spec fingerprint none"; rc=$(run 7)
+check "counts only comments by the account gh is signed in as" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 2 of 3, head reviewed: yes, outside: posted on 2222222 (alpha: blocking; spec fingerprint none; reviewers alpha), ci: none, owner review: not requested, calls section: missing"'
+reset; outside "$H" "$REQ_FP" alpha "alpha: blocking"; rc=$(run 7 --request "$root/work dir/agreed request.md")
+check "an outside review with a finished reviewer counts as a reviewed head; with no Claude review head reviewed is no and outside is none" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: no (no review yet), outside: none, ci: none, spec: no review yet, owner review: not requested, calls section: missing"'
 
-# Local Claude reviews are the local rounds, with the last one's head and fingerprint.
-reset; claude_local "$OLD" findings; claude_local "$H" "no findings" "$REQ_FP"; rc=$(run 7 --request "$root/work dir/agreed request.md")
-check "Local Claude reviews count as rounds, with the last one's head and spec fingerprint" '[ "$rc" = 0 ] && line "head 2222222, local rounds 2 of 5, head reviewed: yes, outside: none, ci: none, spec: matches, owner review: not requested, calls section: missing"'
-reset; claude_local "$OLD" findings; claude_local "$H" findings none someone-else; rc=$(run 7)
-check "a Local Claude review by another account does not count" '[ "$rc" = 0 ] && line "head 2222222, local rounds 1 of 5, head reviewed: no (last reviewed 1111111), outside: none, ci: none, owner review: not requested, calls section: missing"'
+# Local Claude reviews count distinct reviewed heads, with the last one's head and fingerprint.
+reset; claude_local "$OLD" blocking; claude_local "$H" "clean" "$REQ_FP"; rc=$(run 7 --request "$root/work dir/agreed request.md")
+check "Local Claude reviews on distinct heads count each head once, with the last one's head and spec fingerprint" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 2 of 3, head reviewed: yes, outside: none, ci: none, spec: matches, owner review: not requested, calls section: missing"'
+reset; claude_local "$OLD" blocking; claude_local "$H" blocking none someone-else; rc=$(run 7)
+check "a Local Claude review by another account does not count" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: no (last reviewed 1111111), outside: none, ci: none, owner review: not requested, calls section: missing"'
 
-# A changed spec or a changed list on one head: the latest outside comment there is read,
-# and its fingerprint and list are printed for the review to compare.
+# A changed spec or a changed list on one head: distinct head count stays 1, and the latest outside comment is read.
 OTHER_FP=000000000000
-BOTH="head 2222222, local rounds 1 of 5, head reviewed: yes, outside: posted on 2222222 (alpha: findings; spec fingerprint $REQ_FP, spec matches; reviewers alpha), ci: none, spec: matches, owner review: not requested, calls section: missing"
-reset; outside "$H" "$REQ_FP" alpha "alpha: findings"; claude_local "$H" "no findings" "$REQ_FP"; rc=$(run 7 --request "$root/work dir/agreed request.md")
-check "the outside comment before Claude's on the same head: posted, spec matches" '[ "$rc" = 0 ] && line "$BOTH"'
-reset; claude_local "$H" "no findings" "$REQ_FP"; outside "$H" "$REQ_FP" alpha "alpha: findings"; rc=$(run 7 --request "$root/work dir/agreed request.md")
+BOTH="head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: posted on 2222222 (alpha: blocking; spec fingerprint $REQ_FP, spec matches; reviewers alpha), ci: none, spec: matches, owner review: not requested, calls section: missing"
+reset; outside "$H" "$REQ_FP" alpha "alpha: blocking"; claude_local "$H" "clean" "$REQ_FP"; rc=$(run 7 --request "$root/work dir/agreed request.md")
+check "the outside comment before Claude's on the same head: posted, spec matches, 1 reviewed head" '[ "$rc" = 0 ] && line "$BOTH"'
+reset; claude_local "$H" "clean" "$REQ_FP"; outside "$H" "$REQ_FP" alpha "alpha: blocking"; rc=$(run 7 --request "$root/work dir/agreed request.md")
 check "the outside comment after Claude's on the same head: the same line" '[ "$rc" = 0 ] && line "$BOTH"'
-reset; claude_local "$H" "no findings" "$OTHER_FP"; outside "$H" "$OTHER_FP" alpha "alpha: findings"; claude_local "$H" "no findings" "$REQ_FP"; rc=$(run 7 --request "$root/work dir/agreed request.md")
-check "the spec changed on one head: Claude's last review matches it, the outside review of the old spec differs" '[ "$rc" = 0 ] && line "head 2222222, local rounds 2 of 5, head reviewed: yes, outside: posted on 2222222 (alpha: findings; spec fingerprint $OTHER_FP, spec differs; reviewers alpha), ci: none, spec: matches, owner review: not requested, calls section: missing"'
-reset; claude_local "$H" "no findings"; outside "$H" none alpha "alpha: no findings"; outside "$H" none "alpha, beta-2" "alpha: no findings" "beta-2: findings"; rc=$(run 7)
-check "the list changed on one head: the latest outside review, with its list" '[ "$rc" = 0 ] && line "head 2222222, local rounds 1 of 5, head reviewed: yes, outside: posted on 2222222 (alpha: no findings, beta-2: findings; spec fingerprint none; reviewers alpha, beta-2), ci: none, owner review: not requested, calls section: missing"'
+reset; claude_local "$H" "clean" "$OTHER_FP"; outside "$H" "$OTHER_FP" alpha "alpha: blocking"; claude_local "$H" "clean" "$REQ_FP"; rc=$(run 7 --request "$root/work dir/agreed request.md")
+check "the spec changed on one head: distinct reviewed heads stays 1, Claude matches and outside differs" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: posted on 2222222 (alpha: blocking; spec fingerprint $OTHER_FP, spec differs; reviewers alpha), ci: none, spec: matches, owner review: not requested, calls section: missing"'
+reset; claude_local "$H" "clean"; outside "$H" none alpha "alpha: clean"; outside "$H" none "alpha, beta-2" "alpha: clean" "beta-2: blocking"; rc=$(run 7)
+check "the list changed on one head: the latest outside review, with its list" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: posted on 2222222 (alpha: clean, beta-2: blocking; spec fingerprint none; reviewers alpha, beta-2), ci: none, owner review: not requested, calls section: missing"'
 
 # Comments from before outside reviews ran together are not read: a pull request open
 # across the change reports none.
-reset; claude_local "$H" "no findings"
-comment mentat-bot "## Local Alpha review of $H: findings, spec fingerprint none"
+reset; claude_local "$H" "clean"
+comment mentat-bot "## Local Alpha review of $H: blocking, spec fingerprint none"
 comment mentat-bot "Alpha review started on $H"
 comment mentat-bot "## Outside review of $H: spec fingerprint none, reviewers Alpha"; rc=$(run 7)
-check "an earlier reviewer's own comments and a malformed outside heading are not read" '[ "$rc" = 0 ] && line "head 2222222, local rounds 1 of 5, head reviewed: yes, outside: none, ci: none, owner review: not requested, calls section: missing"'
+check "an earlier reviewer's own comments and a malformed outside heading are not read" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: none, ci: none, owner review: not requested, calls section: missing"'
 
-reset; claude_local "$H" findings "$REQ_FP"; rc=$(run 7 --request "$root/work dir/agreed request.md")
-check "--request: the fingerprint matches as mentat review --request computes it (a path with spaces works)" '[ "$rc" = 0 ] && line "head 2222222, local rounds 1 of 5, head reviewed: yes, outside: none, ci: none, spec: matches, owner review: not requested, calls section: missing"'
+reset; claude_local "$H" blocking "$REQ_FP"; rc=$(run 7 --request "$root/work dir/agreed request.md")
+check "--request: the fingerprint matches as mentat review --request computes it (a path with spaces works)" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: none, ci: none, spec: matches, owner review: not requested, calls section: missing"'
 other=$(printf '%s' "$(cat "$root/work dir/other request.md")" | shasum -a 256 | cut -c1-12)
 rc=$(run 7 --request "$root/work dir/other request.md")
-check "--request: a different spec is told apart, with both fingerprints" '[ "$rc" = 0 ] && line "head 2222222, local rounds 1 of 5, head reviewed: yes, outside: none, ci: none, spec: differs (last review $REQ_FP, file $other), owner review: not requested, calls section: missing"'
-reset; claude_local "$H" findings; rc=$(run 7 --request "$root/work dir/agreed request.md")
-check "--request: a review without a fingerprint differs" '[ "$rc" = 0 ] && line "head 2222222, local rounds 1 of 5, head reviewed: yes, outside: none, ci: none, spec: differs (last review none, file $REQ_FP), owner review: not requested, calls section: missing"'
+check "--request: a different spec is told apart, with both fingerprints" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: none, ci: none, spec: differs (last review $REQ_FP, file $other), owner review: not requested, calls section: missing"'
+reset; claude_local "$H" blocking; rc=$(run 7 --request "$root/work dir/agreed request.md")
+check "--request: a review without a fingerprint differs" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: none, ci: none, spec: differs (last review none, file $REQ_FP), owner review: not requested, calls section: missing"'
 reset; rc=$(run 7 --request "$root/work dir/agreed request.md")
-check "--request with no review yet says so" '[ "$rc" = 0 ] && line "head 2222222, local rounds 0 of 5, head reviewed: no (no review yet), outside: none, ci: none, spec: no review yet, owner review: not requested, calls section: missing"'
+check "--request with no review yet says so" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 0 of 3, head reviewed: no (no review yet), outside: none, ci: none, spec: no review yet, owner review: not requested, calls section: missing"'
 # The owner review field, next to last on the line: the review of the repository's owner ("owner"),
 # the first that holds. A read it needs that fails makes it unknown, and only it.
-NONE="head 2222222, local rounds 0 of 5, head reviewed: no (no review yet), outside: none, ci: none"
+NONE="head 2222222, reviewed heads 0 of 3, head reviewed: no (no review yet), outside: none, ci: none"
 reset; echo Organization >"$STUB/owner_type"; touch "$STUB/no_reviews" "$STUB/no_requests"; rc=$(run 7)
 check "owner review: an organization's repository has no single owner, read before the reviews" '[ "$rc" = 0 ] && line "$NONE, owner review: no single owner, calls section: missing"'
 reset; pr_set '.author.login = "owner"'; touch "$STUB/no_requests"; rc=$(run 7)
@@ -182,10 +185,10 @@ reset; review owner APPROVED "$OLD"; review someone-else APPROVED "$H"; request_
 check "owner review: requested, when the owner approved only an older head and another account approved this one" '[ "$rc" = 0 ] && line "$NONE, owner review: requested, calls section: missing"'
 reset; review owner APPROVED "$H"; review owner COMMENTED "$H"; request someone-else; request_team owner; rc=$(run 7)
 check "owner review: not requested, when a comment-only review on the head follows the owner's approval and only another account and a team are requested" '[ "$rc" = 0 ] && line "$NONE, owner review: not requested, calls section: missing"'
-FULL="head 2222222, local rounds 1 of 5, head reviewed: yes, outside: posted on 2222222 (alpha: findings; spec fingerprint $REQ_FP, spec matches; reviewers alpha), ci: passed, spec: matches"
-reset; claude_local "$H" "no findings" "$REQ_FP"; outside "$H" "$REQ_FP" alpha "alpha: findings"; checks completed success; touch "$STUB/no_reviews"; rc=$(run 7 --request "$root/work dir/agreed request.md")
+FULL="head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: posted on 2222222 (alpha: blocking; spec fingerprint $REQ_FP, spec matches; reviewers alpha), ci: passed, spec: matches"
+reset; claude_local "$H" "clean" "$REQ_FP"; outside "$H" "$REQ_FP" alpha "alpha: blocking"; checks completed success; touch "$STUB/no_reviews"; rc=$(run 7 --request "$root/work dir/agreed request.md")
 check "owner review: reviews that cannot be read are unknown, and the rest of the line is as it was (exit 0)" '[ "$rc" = 0 ] && line "$FULL, owner review: unknown (could not read the reviews), calls section: missing"'
-reset; claude_local "$H" "no findings" "$REQ_FP"; outside "$H" "$REQ_FP" alpha "alpha: findings"; checks completed success; review owner COMMENTED "$H"; touch "$STUB/no_requests"; rc=$(run 7 --request "$root/work dir/agreed request.md")
+reset; claude_local "$H" "clean" "$REQ_FP"; outside "$H" "$REQ_FP" alpha "alpha: blocking"; checks completed success; review owner COMMENTED "$H"; touch "$STUB/no_requests"; rc=$(run 7 --request "$root/work dir/agreed request.md")
 check "owner review: requested reviewers that cannot be read are unknown, and the rest of the line is as it was (exit 0)" '[ "$rc" = 0 ] && line "$FULL, owner review: unknown (could not read the requested reviewers), calls section: missing"'
 reset; touch "$STUB/no_owner"; rc=$(run 7)
 check "owner review: a repository owner that cannot be read is unknown, and the rest of the line is as it was (exit 0)" '[ "$rc" = 0 ] && line "$NONE, owner review: unknown (could not read the repository owner), calls section: missing"'
@@ -234,19 +237,11 @@ for args in "" "x" "7 8" "7 --request" "--request $root/x 7" "7 --other f"; do
   check "usage error (exit 64) for: mentat status $args" '[ "$rc" = 64 ] && grep -q "usage: mentat status <pull request number> \[--request <file>\]" "$STUB/err" && [ ! -f "$STUB/calls" ]'
 done
 
-# The round limit in force, MENTAT_REVIEW_ROUNDS (5 when unset), follows the local rounds.
-reset; claude_local "$OLD" findings; claude_local "$H" findings; rc=$(MENTAT_REVIEW_ROUNDS=7 run 7)
-check "MENTAT_REVIEW_ROUNDS=7: the local rounds are printed against 7" '[ "$rc" = 0 ] && line "head 2222222, local rounds 2 of 7, head reviewed: yes, outside: none, ci: none, owner review: not requested, calls section: missing"'
-rc=$(MENTAT_REVIEW_ROUNDS=10 run 7)
-check "MENTAT_REVIEW_ROUNDS=10: the local rounds are printed against 10" '[ "$rc" = 0 ] && line "head 2222222, local rounds 2 of 10, head reviewed: yes, outside: none, ci: none, owner review: not requested, calls section: missing"'
-rc=$(MENTAT_REVIEW_ROUNDS=08 run 7)
-check "MENTAT_REVIEW_ROUNDS=08: the local rounds are printed against 8" '[ "$rc" = 0 ] && line "head 2222222, local rounds 2 of 8, head reviewed: yes, outside: none, ci: none, owner review: not requested, calls section: missing"'
-rc=$(MENTAT_REVIEW_ROUNDS='' run 7)
-check "MENTAT_REVIEW_ROUNDS set but empty is unset: the local rounds are printed against 5" '[ "$rc" = 0 ] && line "head 2222222, local rounds 2 of 5, head reviewed: yes, outside: none, ci: none, owner review: not requested, calls section: missing"'
-for bad in 0 00 abc -1 1.5; do
-  reset; rc=$(MENTAT_REVIEW_ROUNDS=$bad run 7)
-  check "MENTAT_REVIEW_ROUNDS=\"$bad\" is a usage error (exit 64) that reads nothing from GitHub" '[ "$rc" = 64 ] && grep -qxF "mentat: MENTAT_REVIEW_ROUNDS must be a whole number of 1 or more, not \"$bad\"" "$STUB/err" && [ ! -s "$STUB/out" ] && [ ! -f "$STUB/calls" ]'
-done
+# Retired MENTAT_REVIEW_ROUNDS is ignored even when set to an invalid value; budget stays fixed at 3.
+reset; claude_local "$OLD" blocking; claude_local "$H" blocking; rc=$(MENTAT_REVIEW_ROUNDS=10 run 7)
+check "retired MENTAT_REVIEW_ROUNDS=10 is ignored: reviewed heads still printed against 3" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 2 of 3, head reviewed: yes, outside: none, ci: none, owner review: not requested, calls section: missing"'
+rc=$(MENTAT_REVIEW_ROUNDS=abc run 7)
+check "retired MENTAT_REVIEW_ROUNDS=abc is ignored without error" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 2 of 3, head reviewed: yes, outside: none, ci: none, owner review: not requested, calls section: missing"'
 
 if [ "$failures" -gt 0 ]; then
   exit 1

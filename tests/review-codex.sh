@@ -195,7 +195,7 @@ unset MENTAT_REVIEW_ROUNDS MENTAT_CODEX_MODEL MENTAT_REVIEW_TIMEOUT_SECONDS MENT
 stub_reset() {
   rm -f "$STUB"/*
   echo "$H" >"$STUB/head"
-  printf 'Nothing to flag.\n\nREVIEW RESULT: NO FINDINGS\n' >"$STUB/reply"
+  printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN\n' >"$STUB/reply"
   echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"success"}]}' >"$STUB/check_runs.json"
 }
 reset() { stub_reset; rm -f "$XDG_CACHE_HOME"/mentat/reviewer-failures-*; }
@@ -203,7 +203,7 @@ reset() { stub_reset; rm -f "$XDG_CACHE_HOME"/mentat/reviewer-failures-*; }
 # run, once per case, this account's Local Claude review of the head GitHub reports says so.
 claude_clean() {
   [ -f "$STUB/claude_clean" ] && return 0
-  jq --arg b "## Local Claude review of $(cat "$STUB/head"): no findings, spec fingerprint none" '. + [{user: {login: "agent-bot"}, body: $b}]' \
+  jq --arg b "## Local Claude review of $(cat "$STUB/head"): clean, spec fingerprint none" '. + [{user: {login: "agent-bot"}, body: $b}]' \
     <<<"$(cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]')" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json" && touch "$STUB/claude_clean"
 }
 runrc() { claude_clean; (cd "$root/work" && "$mentat" review --outside "$@" >"$STUB/out" 2>&1); echo $?; }
@@ -245,22 +245,24 @@ order() { sed -n -e 's/^codex$/model/p' -e 's#.*/check-runs$#ci#p' -e 's/^pr com
 unposted() { sed -n '/^## codex$/,/^codex: /p' "$STUB/out" | sed '1,2d;$d'; }
 status() { (cd "$root/work" && "$mentat" status 7 2>&1); }
 reset; runs in_progress null >"$STUB/check_runs.json"; runs completed '"success"' >"$STUB/check_runs_later.json"; rc=$(run)
-check "a review that finishes before CI is posted only after CI passes on its head (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(order)" = "model ci post " ] && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -q "found nothing on $H" "$STUB/out" && ! grep -q "not posted" "$STUB/out"'
-check "a posted review is the outside review on the head Claude reviewed, and adds no round" 'status | grep -qF "local rounds 1 of 5, head reviewed: yes, outside: posted on ${H:0:7} (codex: no findings; spec fingerprint none; reviewers codex), ci:"'
-reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: FINDINGS\n' >"$STUB/reply"; runs in_progress null >"$STUB/check_runs.json"; runs completed '"failure"' >"$STUB/check_runs_later.json"; rc=$(run)
+check "a review that finishes before CI is posted only after CI passes on its head (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(order)" = "model ci post " ] && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -q "found no blocking findings on $H" "$STUB/out" && ! grep -q "not posted" "$STUB/out"'
+check "a posted review is the outside review on the head Claude reviewed, and adds no reviewed head" 'status | grep -qF "reviewed heads 1 of 3, head reviewed: yes, outside: posted on ${H:0:7} (codex: clean; spec fingerprint none; reviewers codex), ci:"'
+reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; runs in_progress null >"$STUB/check_runs.json"; runs completed '"failure"' >"$STUB/check_runs_later.json"; rc=$(run)
 check "CI failing after the review exits 4, posts nothing and names the failing check" '[ "$rc" = 4 ] && ! posted && ! grep -q "pr comment" "$STUB/calls" && [ "$(order)" = "model ci " ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- test" "$STUB/out"'
-check "CI failing after the review: the review was printed, with its result, before the wait" '[ "$(unposted)" = "$(cat "$STUB/reply")" ] && grep -qx "codex: findings" "$STUB/out"'
-check "a review not posted for failed CI leaves the outside review none on the head Claude reviewed" 'status | grep -qF "local rounds 1 of 5, head reviewed: yes, outside: none, ci:"'
-# The round limit is the Claude review's alone: --outside runs with the limit's rounds used, and
-# neither reads nor checks MENTAT_REVIEW_ROUNDS, and its record names no limit.
-at_limit() { jq -n --arg b "## Local Claude review of $H: no findings, spec fingerprint none" '[range(5) | {user: {login: "agent-bot"}, body: $b}]' >"$STUB/issue_comments.json"; touch "$STUB/claude_clean"; }
-reset; at_limit; rc=$(run)
-check "the round limit's 5 local rounds used: --outside is not refused, and posts with no round limit line" '[ "$rc" = 0 ] && posted && heading "no findings" && ! grep -q "Round limit" "$STUB/comment"'
-reset; at_limit; rc=$(MENTAT_REVIEW_ROUNDS=2 run)
-check "MENTAT_REVIEW_ROUNDS=2 with 5 local rounds used: --outside is not refused" '[ "$rc" = 0 ] && posted && heading "no findings"'
+check "CI failing after the review: the review was printed, with its result, before the wait" '[ "$(unposted)" = "$(cat "$STUB/reply")" ] && grep -qx "codex: blocking" "$STUB/out"'
+check "a review not posted for failed CI leaves the outside review none on the head Claude reviewed" 'status | grep -qF "reviewed heads 1 of 3, head reviewed: yes, outside: none, ci:"'
+# Fixed 3-head budget and retired MENTAT_REVIEW_ROUNDS: 3 distinct prior heads refuse
+# --outside (exit 7); retries on the current head do not spend the budget; MENTAT_REVIEW_ROUNDS is ignored.
+prior_three() {
+  jq -n --arg h1 1111111111111111111111111111111111111111 --arg h2 2222222222222222222222222222222222222222 --arg h3 3333333333333333333333333333333333333333 --arg h "$H" \
+    '[$h1, $h2, $h3, $h] | map({user: {login: "agent-bot"}, body: "## Local Claude review of \(.): clean, spec fingerprint none"})' >"$STUB/issue_comments.json"
+  touch "$STUB/claude_clean"
+}
+reset; prior_three; rc=$(run)
+check "3 distinct prior reviewed heads: --outside is refused (exit 7) and posts nothing" '[ "$rc" = 7 ] && ! posted && grep -q "used its 3 of 3 reviewed heads" "$STUB/out"'
 reset; rc=$(MENTAT_REVIEW_ROUNDS=abc run)
-check "MENTAT_REVIEW_ROUNDS=abc: --outside does not check it, and posts" '[ "$rc" = 0 ] && posted && heading "no findings"'
-reset; printf -- '- (non-blocking) README:1 still running\n\nREVIEW RESULT: FINDINGS\n' >"$STUB/reply"; runs queued null >"$STUB/check_runs.json"; rc=$(run)
+check "retired MENTAT_REVIEW_ROUNDS=abc: --outside ignores it and posts with no Round limit line" '[ "$rc" = 0 ] && posted && heading clean && ! grep -q "Round limit" "$STUB/comment"'
+reset; printf -- '- (non-blocking) README:1 still running\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; runs queued null >"$STUB/check_runs.json"; rc=$(run)
 check "CI still running at the timeout exits 4, posts nothing and prints the review" '[ "$rc" = 4 ] && ! posted && grep -q "CI did not finish on $H within 2 seconds" "$STUB/out" && [ "$(unposted)" = "$(cat "$STUB/reply")" ]'
 reset; runs in_progress null >"$STUB/check_runs.json"; runs completed '"success"' >"$STUB/check_runs_later.json"; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_ci"; rc=$(run)
 check "a head that moves during the wait for CI exits 3 and posts nothing" '[ "$rc" = 3 ] && ! posted && [ "$(order)" = "model ci " ] && grep -q "the head moved from $H" "$STUB/out"'
@@ -273,9 +275,9 @@ check "no CI check on the head: says so, then posts (exit 0)" '[ "$rc" = 0 ] && 
 reset; printf 'Looks fine to me.\n' >"$STUB/reply"; runs completed '"failure"' >"$STUB/check_runs.json"; rc=$(run)
 check "a reply without a result line did not finish, and failing CI still holds the post (exit 4)" '[ "$rc" = 4 ] && grep -qxF "codex: $NO_RESULT_ROW" "$STUB/out" && ! posted'
 reset; rc=$(run)
-check "no findings exits 0 and posts the review" '[ "$rc" = 0 ] && grep -q "found nothing on $H: https://example.test/comment" "$STUB/out" && grep -q "^## Outside review of $H" "$STUB/comment"'
-check "the comment opens with one heading line, a blank line, then Codex's result" 'heading "no findings" none && [ "$(sed -n 2p "$STUB/comment")" = "" ] && [ "$(sed -n 3p "$STUB/comment")" = "- codex: no findings" ]'
-check "the record and the whole reply are folded, a blank line follows the summary, the reply's result line is last inside the fold, and nothing follows the fold" 'fold_shape "REVIEW RESULT: NO FINDINGS" && folded | grep -qx -- "- Codex CLI: codex-stub" && folded | grep -qx -- "---" && [ "$(folded | sed -n "/^---\$/,\$p" | sed "1,2d;\$d")" = "$(cat "$STUB/reply")" ]'
+check "clean exits 0 and posts the review" '[ "$rc" = 0 ] && grep -q "found no blocking findings on $H: https://example.test/comment" "$STUB/out" && grep -q "^## Outside review of $H" "$STUB/comment"'
+check "the comment opens with one heading line, a blank line, then Codex's result" 'heading clean none && [ "$(sed -n 2p "$STUB/comment")" = "" ] && [ "$(sed -n 3p "$STUB/comment")" = "- codex: clean" ]'
+check "the record and the whole reply are folded, a blank line follows the summary, the reply's result line is last inside the fold, and nothing follows the fold" 'fold_shape "REVIEW RESULT: CLEAN" && folded | grep -qx -- "- Codex CLI: codex-stub" && folded | grep -qx -- "---" && [ "$(folded | sed -n "/^---\$/,\$p" | sed "1,2d;\$d")" = "$(cat "$STUB/reply")" ]'
 check "reviews the pull request head, not the dirty checkout" '[ "$(cat "$STUB/codex_head")" = "$H" ] && [ "$(cat "$STUB/codex_readme")" = change ]'
 # The model the record names comes only from the model: line of the header Codex writes at
 # the start of its run, between its two separator lines; nothing else from the log is posted.
@@ -413,12 +415,16 @@ H2=$(git -C "$root/seed" rev-parse HEAD)
 reset; echo "$H2" >"$STUB/head"; rc=$(run 8)
 check "a later round's head is still reviewed from the merge base, not from the head reviewed before" '[ "$rc" = 0 ] && grep -q "git diff $BASE $H2" "$STUB/prompt" && ! grep -q "git diff $H " "$STUB/prompt" && grep -q "Change reviewed: $BASE..$H2" "$STUB/comment"'
 
-reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: FINDINGS\n' >"$STUB/reply"; rc=$(run)
-check "findings exit 2 and are posted" '[ "$rc" = 2 ] && grep -q "posted findings on $H" "$STUB/out" && grep -q "(blocking) README:1" "$STUB/comment"'
-check "a FINDINGS reply's result line says findings, and its findings are inside the fold" 'heading findings none && fold_shape "REVIEW RESULT: FINDINGS" && folded | grep -qx -- "- (blocking) README:1 wrong text"'
-reset; printf 'REVIEW RESULT: NO FINDINGS\n\n- (blocking) README:1 wrong text\n\nREVIEW RESULT: FINDINGS\n' >"$STUB/reply"; rc=$(run)
-check "the result comes from the reply's final line only" '[ "$rc" = 2 ] && heading findings none && fold_shape "REVIEW RESULT: FINDINGS"'
-reset; printf 'REVIEW RESULT: NO FINDINGS\n\nBut actually there is a problem.\n' >"$STUB/reply"; rc=$(run)
+reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; rc=$(run)
+check "blocking findings exit 2 and are posted" '[ "$rc" = 2 ] && grep -q "posted blocking findings on $H" "$STUB/out" && grep -q "(blocking) README:1" "$STUB/comment"'
+check "a BLOCKING reply's result line says blocking, and its findings are inside the fold" 'heading blocking none && fold_shape "REVIEW RESULT: BLOCKING" && folded | grep -qx -- "- (blocking) README:1 wrong text"'
+reset; printf -- '- (non-blocking) README:1 minor wording\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; rc=$(run)
+check "NON-BLOCKING ONLY exits 0 and posts its findings inside the fold" '[ "$rc" = 0 ] && heading "non-blocking only" none && fold_shape "REVIEW RESULT: NON-BLOCKING ONLY" && grep -q "found no blocking findings on $H" "$STUB/out"'
+reset; printf -- '- (blocking) README:1 real bug\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; rc=$(run)
+check "fail-closed: NON-BLOCKING ONLY with a (blocking) line is promoted to blocking (exit 2)" '[ "$rc" = 2 ] && heading blocking none && folded | grep -qxF -- "- Note: promoted to blocking because the reply marked a (blocking) finding"'
+reset; printf 'REVIEW RESULT: CLEAN\n\n- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; rc=$(run)
+check "the result comes from the reply's final line only" '[ "$rc" = 2 ] && heading blocking none && fold_shape "REVIEW RESULT: BLOCKING"'
+reset; printf 'REVIEW RESULT: CLEAN\n\nBut actually there is a problem.\n' >"$STUB/reply"; rc=$(run)
 check "a result line followed by prose is no final result line: did not finish, posted" '[ "$rc" = 0 ] && grep -qxF "codex: $NO_RESULT_ROW" "$STUB/out" && heading "$NO_RESULT_ROW"'
 
 # Codex runs in a temporary checkout and may cite files by its absolute path, as created or
@@ -432,21 +438,21 @@ Changes README.
 - (non-blocking) [lib/shared.sh:93-95](@TREEP@/lib/shared.sh:93-95): a range
 - (non-blocking) [a dir/a file.txt](@TREE@/a dir/a file.txt#L4): a spaced name
 - (non-blocking) see @TREEP@/lib/x.sh:7 and `@TREE@/lib/y.sh`
-REVIEW RESULT: FINDINGS
+REVIEW RESULT: NON-BLOCKING ONLY
 REPLYEOF
 rc=$(run)
-check "a finding that cites the temporary checkout is posted with repository links and no temporary path" '[ "$rc" = 2 ] && ! leaked && grep -qF "[README:1]($REPO_URL/README#L1): wrong text" "$STUB/comment" && grep -qF "[lib/shared.sh:93-95]($REPO_URL/lib/shared.sh#L93-L95): a range" "$STUB/comment" && grep -qF "[a dir/a file.txt]($REPO_URL/a%20dir/a%20file.txt#L4): a spaced name" "$STUB/comment"'
+check "a finding that cites the temporary checkout is posted with repository links and no temporary path" '[ "$rc" = 0 ] && ! leaked && grep -qF "[README:1]($REPO_URL/README#L1): wrong text" "$STUB/comment" && grep -qF "[lib/shared.sh:93-95]($REPO_URL/lib/shared.sh#L93-L95): a range" "$STUB/comment" && grep -qF "[a dir/a file.txt]($REPO_URL/a%20dir/a%20file.txt#L4): a spaced name" "$STUB/comment"'
 check "a plain mention of the temporary checkout, bare or in code, becomes the repository path" 'grep -qF -- "- (non-blocking) see lib/x.sh:7 and \`lib/y.sh\`" "$STUB/comment"'
-check "the rewrite leaves the rest of the review and its final result line alone" 'grep -qx "Changes README." "$STUB/comment" && [ "$(last_in_fold "$STUB/comment")" = "REVIEW RESULT: FINDINGS" ]'
-check "the rewritten reply is inside the fold, intact, with its result line last inside the fold" 'fold_shape "REVIEW RESULT: FINDINGS" && [ "$(folded | sed -n "/^---\$/,\$p" | sed "1,2d;\$d")" = "Changes README.
+check "the rewrite leaves the rest of the review and its final result line alone" 'grep -qx "Changes README." "$STUB/comment" && [ "$(last_in_fold "$STUB/comment")" = "REVIEW RESULT: NON-BLOCKING ONLY" ]'
+check "the rewritten reply is inside the fold, intact, with its result line last inside the fold" 'fold_shape "REVIEW RESULT: NON-BLOCKING ONLY" && [ "$(folded | sed -n "/^---\$/,\$p" | sed "1,2d;\$d")" = "Changes README.
 
 - (non-blocking) [README:1]($REPO_URL/README#L1): wrong text
 - (non-blocking) [lib/shared.sh:93-95]($REPO_URL/lib/shared.sh#L93-L95): a range
 - (non-blocking) [a dir/a file.txt]($REPO_URL/a%20dir/a%20file.txt#L4): a spaced name
 - (non-blocking) see lib/x.sh:7 and \`lib/y.sh\`
-REVIEW RESULT: FINDINGS" ]'
-reset; printf -- '- (non-blocking) see @TREE@-other/z and /Users/other/tree/w\n\nREVIEW RESULT: FINDINGS\n' >"$STUB/reply"; rc=$(run)
-check "a path that only starts with the checkout's name, and other absolute paths, are left alone" '[ "$rc" = 2 ] && grep -qxF -- "- (non-blocking) see $(cat "$STUB/tree")-other/z and /Users/other/tree/w" "$STUB/comment"'
+REVIEW RESULT: NON-BLOCKING ONLY" ]'
+reset; printf -- '- (non-blocking) see @TREE@-other/z and /Users/other/tree/w\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; rc=$(run)
+check "a path that only starts with the checkout's name, and other absolute paths, are left alone" '[ "$rc" = 0 ] && grep -qxF -- "- (non-blocking) see $(cat "$STUB/tree")-other/z and /Users/other/tree/w" "$STUB/comment"'
 reset; printf 'Could not finish.\n\nREVIEW RESULT: INCOMPLETE - could not read @TREE@/lib/z.sh\n' >"$STUB/reply"; rc=$(run)
 check "an INCOMPLETE reason that names the temporary checkout is posted and printed as a repository path" '[ "$rc" = 0 ] && ! leaked && grep -qx "REVIEW RESULT: INCOMPLETE - could not read lib/z.sh" "$STUB/comment" && heading "$INCOMPLETE_ROW" none && fold_shape "REVIEW RESULT: INCOMPLETE - could not read lib/z.sh" && grep -qx "REVIEW RESULT: INCOMPLETE - could not read lib/z.sh" "$STUB/out" && ! grep -qF "$(cat "$STUB/tree")" "$STUB/out"'
 # Link forms: an angle-bracket target, parentheses in a file name, and a line given only in the link text.
@@ -455,10 +461,10 @@ reset; cat >"$STUB/reply" <<'REPLYEOF'
 - (non-blocking) [app/(auth)/page.tsx:7](@TREE@/app/(auth)/page.tsx:7) (see also [x](@TREE@/y.sh:2)): parentheses
 - (non-blocking) [lib/shared.sh:93](@TREE@/lib/shared.sh): line in the text
 - (non-blocking) [lib/x.sh:3-5](@TREEP@/lib/x.sh): range in the text
-REVIEW RESULT: FINDINGS
+REVIEW RESULT: NON-BLOCKING ONLY
 REPLYEOF
 rc=$(run)
-check "an angle-bracket link target becomes a repository link" '[ "$rc" = 2 ] && ! leaked && grep -qF -- "- (non-blocking) [a dir/a file.txt:7]($REPO_URL/a%20dir/a%20file.txt#L7): angle target" "$STUB/comment"'
+check "an angle-bracket link target becomes a repository link" '[ "$rc" = 0 ] && ! leaked && grep -qF -- "- (non-blocking) [a dir/a file.txt:7]($REPO_URL/a%20dir/a%20file.txt#L7): angle target" "$STUB/comment"'
 check "a file name with parentheses is linked whole, and the text after the link is kept" 'grep -qF -- "- (non-blocking) [app/(auth)/page.tsx:7]($REPO_URL/app/%28auth%29/page.tsx#L7) (see also [x]($REPO_URL/y.sh#L2)): parentheses" "$STUB/comment"'
 check "a line given only in the link text goes into the link, a range too" 'grep -qF -- "- (non-blocking) [lib/shared.sh:93]($REPO_URL/lib/shared.sh#L93): line in the text" "$STUB/comment" && grep -qF -- "- (non-blocking) [lib/x.sh:3-5]($REPO_URL/lib/x.sh#L3-L5): range in the text" "$STUB/comment"'
 
@@ -467,10 +473,10 @@ reset; cat >"$STUB/reply" <<'REPLYEOF'
 - (non-blocking) [a dir/a file.txt:7](@TREE@/a%20dir/a%20file.txt:7): encoded file name
 - (non-blocking) [caf](@TREE@/caf%C3%A9.txt:2): non-ASCII, and [x](https://example.test/a%20b) is not touched
 - (non-blocking) [`lib/x.sh:7`](@TREE@/lib/x.sh): code-formatted text
-REVIEW RESULT: FINDINGS
+REVIEW RESULT: NON-BLOCKING ONLY
 REPLYEOF
 rc=$(run)
-check "a link target with a percent-encoded file name is decoded and encoded once" '[ "$rc" = 2 ] && ! leaked && grep -qF -- "- (non-blocking) [a dir/a file.txt:7]($REPO_URL/a%20dir/a%20file.txt#L7): encoded file name" "$STUB/comment" && grep -qF -- "- (non-blocking) [caf]($REPO_URL/café.txt#L2)" "$STUB/comment"'
+check "a link target with a percent-encoded file name is decoded and encoded once" '[ "$rc" = 0 ] && ! leaked && grep -qF -- "- (non-blocking) [a dir/a file.txt:7]($REPO_URL/a%20dir/a%20file.txt#L7): encoded file name" "$STUB/comment" && grep -qF -- "- (non-blocking) [caf]($REPO_URL/café.txt#L2)" "$STUB/comment"'
 check "a link that does not point into the checkout is not decoded" 'grep -qF -- "[x](https://example.test/a%20b) is not touched" "$STUB/comment"'
 check "a line in code-formatted link text goes into the link" 'grep -qF -- "- (non-blocking) [\`lib/x.sh:7\`]($REPO_URL/lib/x.sh#L7): code-formatted text" "$STUB/comment"'
 spaced="$root/sp ace/tree"
@@ -496,34 +502,34 @@ held() { # $1 category, $2 the match
     grep -qiF -- "$2" "$(held_file)" && grep -q "^## Outside review of $H" "$(held_file)" && [ "$(last_in_fold "$(held_file)")" = "$(tail -n 1 "$STUB/reply")" ] && ! grep "^mentat:" "$STUB/out" | grep -qiF -- "$2"
 }
 printf '# a comment\n\nStubCodename\n' >"$LIST"
-reset; printf -- '- (non-blocking) %s/notes.md\n\nREVIEW RESULT: FINDINGS\n' "$HOME" >"$STUB/reply"; rc=$(run)
+reset; printf -- '- (non-blocking) %s/notes.md\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' "$HOME" >"$STUB/reply"; rc=$(run)
 check "a comment with the home path is not posted (exit 9), is kept, and no mentat: line repeats it" 'held "a local path" "$HOME"'
 check "a hit looks up the reviewed repository" 'grep -qF "repo view owner/repo --json isPrivate" "$STUB/calls"'
 rm -f "$(held_file)"
-reset; printf -- '- (non-blocking) about stubcodename\n\nREVIEW RESULT: FINDINGS\n' >"$STUB/reply"; rc=$(run)
+reset; printf -- '- (non-blocking) about stubcodename\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; rc=$(run)
 check "a comment with a word from the list, in another case, is the same" 'held "a configured private name" stubcodename'
 rm -f "$(held_file)"
 reset; printf 'Stopped at stubcodename.\n\nREVIEW RESULT: INCOMPLETE - could not read stubcodename\n' >"$STUB/reply"; rc=$(run)
 check "an INCOMPLETE reason is checked before it is posted" 'held "a configured private name" stubcodename'
 rm -f "$(held_file)"
-reset; touch "$STUB/lookup_fails"; printf -- '- (non-blocking) about stubcodename\n\nREVIEW RESULT: FINDINGS\n' >"$STUB/reply"; rc=$(run)
+reset; touch "$STUB/lookup_fails"; printf -- '- (non-blocking) about stubcodename\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; rc=$(run)
 check "a failed visibility lookup counts as public" 'held "a configured private name" stubcodename'
 rm -f "$(held_file)"
-reset; touch "$STUB/private"; printf -- '- (non-blocking) about stubcodename at %s/x\n\nREVIEW RESULT: FINDINGS\n' "$HOME" >"$STUB/reply"; rc=$(run)
-check "a private repository's comment is posted unchanged" '[ "$rc" = 2 ] && grep -qF "about stubcodename at $HOME/x" "$STUB/comment"'
+reset; touch "$STUB/private"; printf -- '- (non-blocking) about stubcodename at %s/x\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' "$HOME" >"$STUB/reply"; rc=$(run)
+check "a private repository's comment is posted unchanged" '[ "$rc" = 0 ] && grep -qF "about stubcodename at $HOME/x" "$STUB/comment"'
 reset; rc=$(run)
 check "no hit: posts, with no visibility lookup" '[ "$rc" = 0 ] && posted && ! grep -q isPrivate "$STUB/calls"'
 rm "$LIST"
-reset; printf -- '- (non-blocking) about stubcodename\n\nREVIEW RESULT: FINDINGS\n' >"$STUB/reply"; rc=$(run)
-check "a missing word list never blocks" '[ "$rc" = 2 ] && grep -q "about stubcodename" "$STUB/comment"'
-reset; printf -- '- (non-blocking) %s/notes.md\n\nREVIEW RESULT: FINDINGS\n' "$HOME" >"$STUB/reply"; rc=$(run)
+reset; printf -- '- (non-blocking) about stubcodename\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; rc=$(run)
+check "a missing word list never blocks" '[ "$rc" = 0 ] && grep -q "about stubcodename" "$STUB/comment"'
+reset; printf -- '- (non-blocking) %s/notes.md\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' "$HOME" >"$STUB/reply"; rc=$(run)
 check "with a missing word list the home path is still found" 'held "a local path" "$HOME"'
 rm -f "$(held_file)"
 
 # A reply that could not read a material file or the diff ends INCOMPLETE: it is posted,
 # so the reason is on the pull request, and Codex did not finish the review.
 reset; printf 'I could not read the linked issue.\n\nREVIEW RESULT: INCOMPLETE - the linked issue could not be read\n' >"$STUB/reply"; rc=$(run)
-check "an INCOMPLETE reply with a reason is posted, folded with its reason, and did not finish (exit 0)" '[ "$rc" = 0 ] && posted && heading "$INCOMPLETE_ROW" none && fold_shape "REVIEW RESULT: INCOMPLETE - the linked issue could not be read" && folded | grep -qx "I could not read the linked issue." && grep -qxF "codex: $INCOMPLETE_ROW" "$STUB/out" && ! grep -q "posted findings" "$STUB/out"'
+check "an INCOMPLETE reply with a reason is posted, folded with its reason, and did not finish (exit 0)" '[ "$rc" = 0 ] && posted && heading "$INCOMPLETE_ROW" none && fold_shape "REVIEW RESULT: INCOMPLETE - the linked issue could not be read" && folded | grep -qx "I could not read the linked issue." && grep -qxF "codex: $INCOMPLETE_ROW" "$STUB/out" && ! grep -q "posted blocking findings" "$STUB/out"'
 for bare in 'REVIEW RESULT: INCOMPLETE' 'REVIEW RESULT: INCOMPLETE -' 'REVIEW RESULT: INCOMPLETE -   '; do
   reset; printf 'Could not finish.\n\n%s\n' "$bare" >"$STUB/reply"; rc=$(run)
   check "an INCOMPLETE line without a reason ('$bare') is no final result line, and its reply is not posted" '[ "$rc" = 0 ] && grep -qxF "codex: $NO_RESULT_ROW" "$STUB/out" && heading "$NO_RESULT_ROW" && ! grep -q "Could not finish" "$STUB/comment"'
@@ -533,7 +539,7 @@ check "an INCOMPLETE reply whose head moved is exit 3 and not posted" '[ "$rc" =
 reset; printf 'Could not finish.\n\nREVIEW RESULT: INCOMPLETE - the diff could not be read\n' >"$STUB/reply"; touch "$STUB/comment_fails"; rc=$(run)
 check "an INCOMPLETE reply that cannot be posted is an error (exit 1)" '[ "$rc" = 1 ] && grep -q "could not post the outside review" "$STUB/out"'
 reset; rc=$(run)
-check "the prompt offers the three final lines" '[ "$rc" = 0 ] && grep -qx "REVIEW RESULT: NO FINDINGS" "$STUB/prompt" && grep -qx "REVIEW RESULT: FINDINGS" "$STUB/prompt" && grep -qx "REVIEW RESULT: INCOMPLETE - <what could not be read>" "$STUB/prompt"'
+check "the prompt offers the four final lines" '[ "$rc" = 0 ] && grep -qx "REVIEW RESULT: CLEAN" "$STUB/prompt" && grep -qx "REVIEW RESULT: NON-BLOCKING ONLY" "$STUB/prompt" && grep -qx "REVIEW RESULT: BLOCKING" "$STUB/prompt" && grep -qx "REVIEW RESULT: INCOMPLETE - <what could not be read>" "$STUB/prompt"'
 
 reset; echo 3333333333333333333333333333333333333333 >"$STUB/moved_head"; rc=$(run)
 check "a head that moves during the review is not posted (exit 3)" '[ "$rc" = 3 ] && ! posted'
@@ -544,7 +550,7 @@ check "a head GitHub reports that the fetch does not match is exit 3" '[ "$rc" =
 # A second review fetching main into the same checkout while this one fetches the pull
 # request must not change what this one reads: it is not a moved head.
 reset; rc=$(race)
-check "a fetch of main by another process between this review's fetch and its read is not a moved head (exit 0)" '[ "$rc" = 0 ] && grep -q "found nothing on $H" "$STUB/out" && posted && [ -z "$(git -C "$root/work" for-each-ref refs/mentat)" ]'
+check "a fetch of main by another process between this review's fetch and its read is not a moved head (exit 0)" '[ "$rc" = 0 ] && grep -q "found no blocking findings on $H" "$STUB/out" && posted && [ -z "$(git -C "$root/work" for-each-ref refs/mentat)" ]'
 
 # The review must not write the checkout's origin/main either: another review may be using it.
 stale=$(git -C "$root/work" commit-tree -m stale "$(git -C "$root/work" rev-parse 'HEAD^{tree}')")
@@ -568,9 +574,9 @@ printf '%s\n' "$REQ_TEXT" >"$root/req dir/agreed request.md"
 runq() { runrc --request "$1" "${2:-7}"; }
 reset; rc=$(runq "$root/req dir/agreed request.md")
 check "--request: the request reaches Codex in its own labeled block, a path with spaces works" '[ "$rc" = 0 ] && sed -n "/^--- BEGIN AGREED REQUEST DATA ---\$/,/^--- END AGREED REQUEST DATA ---\$/p" "$STUB/prompt" | grep -qxF "Leave every other file alone." && grep -qx -- "--- END AGREED REQUEST DATA ---" "$STUB/prompt" && grep -q "BEGIN PULL REQUEST DATA" "$STUB/prompt"'
-check "--request: the posted comment's heading records the request fingerprint (first 12 hex of its SHA-256)" '[ "${#REQ_FP}" = 12 ] && heading "no findings" "$REQ_FP"'
+check "--request: the posted comment's heading records the request fingerprint (first 12 hex of its SHA-256)" '[ "${#REQ_FP}" = 12 ] && heading clean "$REQ_FP"'
 reset; rc=$(run)
-check "no --request: no agreed request block, and the heading says the fingerprint is none" '[ "$rc" = 0 ] && ! grep -q "AGREED REQUEST DATA" "$STUB/prompt" && heading "no findings" none'
+check "no --request: no agreed request block, and the heading says the fingerprint is none" '[ "$rc" = 0 ] && ! grep -q "AGREED REQUEST DATA" "$STUB/prompt" && heading clean none'
 reset; echo "[$(ref owner repo 3)]" >"$STUB/closes"; printf 'Make the README say change\nThe README must say change, nothing else.\n' >"$STUB/issue_owner_repo_3"; rc=$(runq "$root/req dir/agreed request.md")
 check "--request with a linked issue: both blocks reach Codex" '[ "$rc" = 0 ] && grep -qx -- "--- BEGIN AGREED REQUEST DATA ---" "$STUB/prompt" && grep -qx -- "--- BEGIN LINKED ISSUE DATA ---" "$STUB/prompt" && grep -q "Issue owner/repo#3: Make the README say change" "$STUB/prompt"'
 printf ' \n\t\n\n' >"$root/blank.md"
@@ -589,15 +595,15 @@ rc=$("$mentat" review --outside --request >"$STUB/out" 2>&1; echo $?)
 check "--request without a file and a pull request number is a usage error (exit 64)" '[ "$rc" = 64 ]'
 
 # --require-ci: a head where no CI check ran is not a pass.
-reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: FINDINGS\n' >"$STUB/reply"; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci 7)
+reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci 7)
 check "--require-ci with no CI check on the head exits 4, says so, prints the review and posts nothing" '[ "$rc" = 4 ] && ! posted && grep -qx "No CI checks ran on $H" "$STUB/out" && [ "$(unposted)" = "$(cat "$STUB/reply")" ] && [ "$(order)" = "model ci " ]'
-check "--require-ci: a review not posted for a head with no CI leaves the outside review none on the head Claude reviewed" 'status | grep -qF "local rounds 1 of 5, head reviewed: yes, outside: none, ci:"'
+check "--require-ci: a review not posted for a head with no CI leaves the outside review none on the head Claude reviewed" 'status | grep -qF "reviewed heads 1 of 3, head reviewed: yes, outside: none, ci:"'
 reset; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci --request "$root/req dir/agreed request.md" 7)
 check "--require-ci before --request works the same" '[ "$rc" = 4 ] && ! posted && grep -qx "No CI checks ran on $H" "$STUB/out" && grep -q "BEGIN AGREED REQUEST DATA" "$STUB/prompt"'
 reset; rc=$(runrc --request "$root/req dir/agreed request.md" --require-ci 7)
-check "--require-ci after --request, with CI passed, posts as usual (exit 0)" '[ "$rc" = 0 ] && posted && heading "no findings" "$REQ_FP"'
+check "--require-ci after --request, with CI passed, posts as usual (exit 0)" '[ "$rc" = 0 ] && posted && heading clean "$REQ_FP"'
 # --require-ci: a pull request that conflicts with its base branch is not a pass (tests/review-local.sh covers the rest).
-reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: FINDINGS\n' >"$STUB/reply"; echo CONFLICTING >"$STUB/mergeable"; rc=$(runrc --require-ci 7)
+reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; echo CONFLICTING >"$STUB/mergeable"; rc=$(runrc --require-ci 7)
 check "--require-ci with every check passed on a conflicting pull request exits 4, says it conflicts, prints the review and posts nothing" '[ "$rc" = 4 ] && ! posted && grep -qxF "Pull request #7 conflicts with its base branch, so its tests did not run on $H. Resolve the conflict and push." "$STUB/out" && [ "$(unposted)" = "$(cat "$STUB/reply")" ] && [ "$(order)" = "model ci " ]'
 for args in "--require-ci --require-ci 7" "--require-ci" "--require-ci 7 8"; do
   # shellcheck disable=SC2086 # the words are the arguments
