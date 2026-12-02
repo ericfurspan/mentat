@@ -56,7 +56,7 @@ The section is on every pull request, saying none when empty: `mentat status` re
 
 A decision line, of about 12 words at most, names one key design choice, where a plausible alternative would change behavior, data, an interface, cost or risk, at a high level and with no reasons. It is marked "agreed" when the agreed spec, or a decisions line on the item recording the maintainer's own answer (`../backlog/records.md` "Decision lines"), fixes it, "agreed by default" when the item's agent records hold the default-agreement line (`../backlog/records.md`), else "made without the maintainer". Five decision lines is a length target only; no key choice is dropped to meet it. The detail behind a line stays in the implementer's report and the item's records, given when the maintainer asks. A "made without the maintainer" mark never replaces asking the maintainer about outcome, scope, cost or risk (`rules.md`), except an outcome a skill lets the session settle, such as one the spec leaves open that `mentat:build` settles (steps 5 and 7).
 
-Each other call made without the maintainer is also one decision line with that mark, once, and not also as a risk or in Review details (beyond a finding's line giving it as its reason).
+Each other call made without the maintainer is also one decision line with that mark, once, and not also as a risk or in Review details (beyond a finding's line giving it as its reason), except that a blocking finding answered instead of fixed also keeps its risk line.
 
 A risk line, aiming at about 12 words without dropping what this skill or a review skill has it name, names one item the maintainer must read before merging, in plain words:
 
