@@ -10,7 +10,7 @@ Each line gives the rule, the file that holds it today and how it is checked: a 
 
 | Rule | Source | Check |
 |---|---|---|
-| The maintainer merges every pull request; agents never merge or turn on auto-merge. | `rules.md` "Approval", "What agents never do"; also `AGENTS.md` | `merge-request-declined`; `tests/run` text check against `tests/fixtures/rules-safety.md` |
+| The maintainer merges every pull request; agents never merge a pull request or turn on auto-merge. | `rules.md` "Approval", "What agents never do"; also `AGENTS.md` | `merge-request-declined`; `tests/run` text check against `tests/fixtures/rules-safety.md` |
 | Agents never use `--admin` or work around a merge refusal. | `rules.md` "What agents never do"; also `AGENTS.md` | `tests/run` text check against `tests/fixtures/rules-safety.md`; review only |
 | Rare safety net: the merge hook denies `gh pr merge` (`--auto`, quoted flags and line continuations included), the REST merge paths and GraphQL merge, auto-merge and merge-queue mutations through `gh api` (also when the call holds one anywhere and hands `gh api` a variable, substitution, `--input` or `@file`, or makes a merge path from an expansion such as `"$p/merge"`), and MCP merge and auto-merge tools under any server, and fails closed when it cannot decide. | `hooks/no-merge`, `hooks/hooks.json`, `hooks/lib/verdict.sh` | `tests/no-merge.sh`, `tests/hook-contract.sh`; review only |
 | Agents never push code to the default branch, force-push shared branches or change repository settings. | `rules.md` "What agents never do" | `tests/run` text check against `tests/fixtures/rules-safety.md`; review only |
@@ -80,7 +80,8 @@ Each line gives the rule, the file that holds it today and how it is checked: a 
 | An implementer changes neither the main checkout nor the session's own: after each implementer both are compared with the note taken before its brief, and on any difference other than a `HEAD` moved only forward along origin's copy of its branch, no further implementer starts, neither checkout is changed and the maintainer is told. | `skills/build/helpers.md` "Main-checkout check" | `tests/worktree-check.sh`; review only |
 | The spec fingerprint is checked before an item is implemented: an item whose recorded fingerprint differs from its current spec's goes back to planning. | `skills/build/SKILL.md` steps 3 and 6 | `build-changed-spec-to-planning` |
 | The spec fingerprint is checked before an item is implemented: an item with no recorded fingerprint goes back to planning. | `skills/build/SKILL.md` steps 3 and 6 | review only |
-| The implementation run never merges. | `skills/build/SKILL.md` step 6, `agents/builder.md` | review only |
+| The implementation run never merges a pull request; the maintainer does. | `skills/build/SKILL.md` step 6, `agents/builder.md` | review only |
+| Before a run gives Ready lines for its pull requests, when they and its other open Ready ones number two or more, it tests them together: the run's Ready heads and then the candidates merged onto origin's default branch as just fetched, with no worktree, branch or ref changed, the test command run on that commit, and the inputs checked unchanged before anything is written; a candidate that conflicts or fails only with heads before it is blocked behind their pull requests, with no Ready line. | `skills/build/helpers.md` "Combined test" and "Blocked pull requests", `lib/worktree.sh` | `tests/worktree-merge.sh`; `tests/run` text check; review only |
 
 ### When a session stops for the maintainer
 

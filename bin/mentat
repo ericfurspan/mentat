@@ -161,6 +161,15 @@
 #     changed), git refused the removal (worktree and branch kept) or the branch delete
 #     failed after it (the branch left named), 2 the pull request could not be read (gh
 #     failing or signed out, no such number; nothing changed), 64 usage.
+#   mentat worktree merge <base> <head>...  In the current repository, makes the combined
+#     commit of "Combined test" in skills/build/helpers.md: the base, then each head merged
+#     in the order given (full commit ids), with git merge-tree --write-tree and git
+#     commit-tree, so no worktree, index, branch or other ref changes. A head that
+#     conflicts is left out. Prints "merged <head>" or "left out <head>: conflicts with the
+#     base alone" or "left out <head>: conflicts only with heads before it" per head, then
+#     "combined <commit>" (the base when every head was left out). 0 every head merged,
+#     1 some left out, 2 a commit cannot be read or git failed (git 2.38 or later is
+#     needed; nothing on stdout), 64 usage.
 set -uo pipefail
 
 # Find this file's real location through any symlinks (macOS's bash 3.2 and BSD
@@ -212,5 +221,5 @@ case "${1:-}" in
   check) shift; check "$@" ;;
   fingerprint) shift; fingerprint_command "$@" ;;
   worktree) shift; worktree_command "$@" ;;
-  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] <pull request number> | mentat status <pull request number> [--request <file>] | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch>" 64 ;;
+  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] <pull request number> | mentat status <pull request number> [--request <file>] | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> <head commit>..." 64 ;;
 esac
