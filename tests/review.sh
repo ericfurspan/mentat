@@ -109,7 +109,7 @@ check "ci does not let a skipped check block (exit 0)" '[ "$rc" = 0 ] && grep -q
 # and its check run one id, but distinct ids here catch code that reads by the wrong one.
 job_url=https://github.com/owner/repo/actions/runs/500/job/600
 nsruns() { printf '{"check_runs":[{"id":900,"name":"tests","status":"completed","conclusion":"%s","details_url":"%s"}%s]}\n' "$1" "$2" "${3:-}"; }
-nsjob() { printf '{"id":600,"run_id":500,"run_attempt":%s,"name":"tests","runner_name":"%s","steps":%s,"check_run_url":"https://api.github.com/repos/owner/repo/check-runs/%s","started_at":"2026-01-01T10:00:00Z","completed_at":"2026-01-01T10:15:00Z"}\n' "$1" "$2" "$3" "$4"; }
+nsjob() { printf '{"id":600,"run_id":500,"head_sha":"%s","run_attempt":%s,"name":"tests","runner_name":"%s","steps":%s,"check_run_url":"https://api.github.com/repos/owner/repo/check-runs/%s","started_at":"2026-01-01T10:00:00Z","completed_at":"2026-01-01T10:15:00Z"}\n' "${5:-$H}" "$1" "$2" "$3" "$4"; }
 # The jobs of run 500's attempt $1, each further argument "<job id>:<name>:<started_at>"; job
 # 600 was cancelled at 10:15, as a job no runner acquired is after a wait.
 attempt_jobs() {
@@ -145,7 +145,7 @@ never_started() {
   # shellcheck disable=SC2086
   nsjobs $hist "600:tests:${1:-1}"
   # Its rerun's job, which no check run shows until a fixture says so.
-  printf '{"id":601,"run_id":500,"run_attempt":%s,"name":"tests","check_run_url":"https://api.github.com/repos/owner/repo/check-runs/901"}\n' "$((${1:-1} + 1))" >"$STUB/job_601.json"
+  printf '{"id":601,"run_id":500,"head_sha":"%s","run_attempt":%s,"name":"tests","check_run_url":"https://api.github.com/repos/owner/repo/check-runs/901"}\n' "$H" "$((${1:-1} + 1))" >"$STUB/job_601.json"
   # Its run is a single-job run: each attempt holds its one job.
   attempt_jobs "${1:-1}" '600:tests:"2026-01-01T10:00:00Z"'
   attempt_jobs "$((${1:-1} + 1))" '601:tests:"2026-01-01T10:20:00Z"'
@@ -367,6 +367,10 @@ never_started; nsruns cancelled "$job_url" ',{"id":700,"name":"lint","status":"c
 check "ci --rerun sends nothing when another check fails on the head, printing the failures as the wait does (exit 4)" '[ "$rc" = 4 ] && no_rerun && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- lint" "$STUB/out" && grep -qxF -- "$label" "$STUB/out"'
 never_started; echo "$OLD" >"$STUB/push_on_ci"; rc=$(rerunci 600)
 check "ci --rerun sends nothing when the head moves during its read (exit 3)" '[ "$rc" = 3 ] && no_rerun && grep -q "the head moved from $H" "$STUB/out"'
+# A push after the exit-4 report: job 600 ran on the old head, and the pull request's head
+# has its own CI, passing. The obsolete cancellation is no blocker.
+never_started; nsjob 1 "" "[]" 900 "$OLD" >"$STUB/job_600.json"; runs completed success >"$STUB/check_runs.json"; rc=$(rerunci 600)
+check "ci --rerun sends nothing for a job of an old head, saying the head moved (exit 3)" '[ "$rc" = 3 ] && no_rerun && grep -q "the head moved from $OLD" "$STUB/out"'
 never_started; : >"$STUB/push_on_ci"; rc=$(rerunci 600)
 check "ci --rerun refuses when the head cannot be read again before the request (exit 10)" '[ "$rc" = 10 ] && no_rerun'
 never_started; rm "$STUB/head"; rc=$(rerunci 600)
