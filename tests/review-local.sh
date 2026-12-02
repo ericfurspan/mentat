@@ -271,6 +271,7 @@ mine() { jq --arg b "$1" '. + [{user: {login: "agent-bot"}, body: $b}]' <<<"$(ca
 SHA1=1111111111111111111111111111111111111111
 SHA2=2222222222222222222222222222222222222222
 SHA3=3333333333333333333333333333333333333333
+SHA4=4444444444444444444444444444444444444444
 refused_budget() { # $1 the whole output
   [ "$rc" = 7 ] && ! posted && ! grep -q '^pr comment' "$STUB/calls" && ! grep -qx claude "$STUB/calls" && ! grep -q check-runs "$STUB/calls" &&
     [ "$(cat "$STUB/out")" = "$1" ]
@@ -291,15 +292,16 @@ reset; mine "## Local Claude review of $H: clean, spec fingerprint 000000000000"
 check "same-head spec change: a second local review of the same head with a different spec fingerprint runs" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 rm -f "$STUB/comment" "$STUB/calls"; rc=$(cd "$root/work" && printf 'Spec 3\n' >"$root/s3.md" && "$mentat" review --request "$root/s3.md" 7 >"$STUB/out" 2>&1; echo $?)
 check "same-head cap: a third local review of the same head is refused (exit 7) even with a new spec" 'refused_budget "mentat: #7 already has 2 completed local reviews of $H"'
-# An incomplete Local Claude review, an outside review with no finished reviewer, and another account's review do not count.
+# An incomplete Local Claude review, an outside review with no finished reviewer, another reviewer's local review and another account's review do not count.
 reset; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"
 mine "## Local Claude review of $SHA3: incomplete, spec fingerprint none"
+mine "## Local Codex review of $SHA4: blocking, spec fingerprint none"
 mine "## Outside review of $SHA3: spec fingerprint none, reviewers alpha
 
 - alpha: did not finish (timed out)"
 jq --arg b "## Local Claude review of $SHA3: blocking, spec fingerprint none" '. + [{user: {login: "someone-else"}, body: $b}]' "$STUB/issue_comments.json" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
 rc=$(run)
-check "incomplete local review, unfinished outside review, and another account's review do not count toward the 3-head budget" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+check "incomplete local review, unfinished outside review, another reviewer's local review, and another account's review do not count toward the 3-head budget" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 reset; touch "$STUB/comments_fail"; rc=$(run)
 check "the comments unreadable: not reviewed, naming the review budget; Claude does not run and nothing is posted" 'closed "could not read this account'"'"'s comments on #7, which the review budget needs" && ! grep -qx claude "$STUB/calls" && ! grep -q "^pr comment" "$STUB/calls"'
 reset; rc=$(run)

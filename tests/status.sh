@@ -158,7 +158,7 @@ check "the list changed on one head: the latest outside review, with its list" '
 # Comments from before outside reviews ran together are not read: a pull request open
 # across the change reports none.
 reset; claude_local "$H" "clean"
-comment mentat-bot "## Local Alpha review of $H: blocking, spec fingerprint none"
+comment mentat-bot "## Local Alpha review of $OLD: blocking, spec fingerprint none"
 comment mentat-bot "Alpha review started on $H"
 comment mentat-bot "## Outside review of $H: spec fingerprint none, reviewers Alpha"; rc=$(run 7)
 check "an earlier reviewer's own comments and a malformed outside heading are not read" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: none, ci: none, owner review: not requested, calls section: missing"'
