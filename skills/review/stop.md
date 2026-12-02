@@ -6,7 +6,7 @@ Once "Ready to merge: #N" was given, `after-ready.md` applies instead.
 
 ## Goal evidence
 
-At any head (1 to 3), when findings or a disproved assumption still open in the item's recorded assumptions (`../backlog/records.md` "Assumptions") show the change cannot meet its goal or a required safeguard without a scope change, stop at once: rewrite the Status line with the state `Blocked: <why>` (Skill tool, `mentat:pr`), with an external backlog mark the item waiting (`mentat:backlog` "Marking a wait"), push nothing and commission no fixes, and ask "The question" below. Cutting a numbered requirement from an agreed spec stays the maintainer's call. Advice already considered is not reopened.
+At any head (1 to 3), when findings or a disproved assumption still open in the item's recorded assumptions (`../backlog/records.md` "Assumptions") show the change cannot meet its goal or a required safeguard without a scope change, stop at once: rewrite the Status line with the state `Blocked: <why>` (Skill tool, `mentat:pr`), mark the item waiting (`mentat:backlog` "Marking a wait"), push nothing and commission no fixes, and ask "The question" below. Cutting a numbered requirement from an agreed spec stays the maintainer's call. Advice already considered is not reopened.
 
 ## The question
 
@@ -25,9 +25,9 @@ When the third head finishes `clean` or `non-blocking only` (or every blocking f
 
 Otherwise, when the 3-head budget or the 2-per-head cap stops a needed review (including an exit 7 for an exhausted budget or cap), push no further fix and never auto-close the pull request:
 - Rewrite the Status line (Skill tool, `mentat:pr`) to `Not reviewed: <why>` when the head's local review did not finish, did not cover the current spec, or an outside review needed for the current spec or reviewer list could not run, else `Blocked: review budget spent (3 of 3 heads)`.
-- Keep the pull request open and, with an external backlog, mark the item waiting (`mentat:backlog` "Marking a wait").
+- Keep the pull request open and mark the item waiting (`mentat:backlog` "Marking a wait").
 - Tell the maintainer, reporting each remaining blocking finding (or unimplemented maintainer request, or why the review was `Not reviewed`) and why the loop did not converge (for example a fix regression, spec ambiguity, or a pull request that should be split or re-scoped), with no routine raise option, ending with the last line `mentat:backlog` "Ending a session" gives.
 
 ## Durable pause
 
-Each stop that asks the maintainer and each budget-spent stop gets one Review details line (`mentat:pr`) recording the head, the pending blocking findings and the answer, `pending` until given. A resumed session reads it before fixing or announcing Ready. The session that has the pull request records the answer in that Review details line; the session the maintainer answered in records it on the backlog item as their decision (`mentat:backlog` "Item shape"), and, with an external backlog, ends the stop's wait (`mentat:backlog` "Marking a wait").
+Each stop that asks the maintainer and each budget-spent stop gets one Review details line (`mentat:pr`) recording the head, the pending blocking findings and the answer, `pending` until given. A resumed session reads it before fixing or announcing Ready. The session that has the pull request records the answer in that Review details line; the session the maintainer answered in records it on the backlog item as their decision (`mentat:backlog` "Item shape"), and ends the stop's wait (`mentat:backlog` "Marking a wait").
