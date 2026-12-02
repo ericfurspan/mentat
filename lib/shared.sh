@@ -496,6 +496,7 @@ wait_for_ci() { # $1 repo, $2 commit, $3 pull request, $4 command to run again
         fi
       fi
     elif [ "$secs" -ge "$CI_TIMEOUT_SECONDS" ] && { [ -z "$ci_old_job" ] || [ "$settled" = yes ]; }; then
+      ci_moved "$commit" "$pr" "$again"
       not_reviewed "could not read CI on $commit"
     fi
     if [ "$secs" -ge "$CI_TIMEOUT_SECONDS" ]; then

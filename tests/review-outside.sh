@@ -330,6 +330,8 @@ reset; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"fa
 check "CI fails on the head: exits 4 before launching any reviewer, posts nothing" '[ "$rc" = 4 ] && ! posted && no_tool_ran && grep -q "CI did not pass on $H" "$STUB/out" && ! grep -qF "README:1" "$STUB/out"'
 reset; touch "$STUB/ci_read_fails"; rc=$(run 7)
 check "unreadable CI through timeout: exits 1 before launching any reviewer, posts nothing" '[ "$rc" = 1 ] && ! posted && no_tool_ran && grep -q "could not read CI on $H" "$STUB/err"'
+reset; touch "$STUB/ci_read_fails"; echo "$OLD" >"$STUB/moved_head"; rc=$(run 7)
+check "a head that moves while CI is unreadable through timeout: exits 3, not 1, before launching any reviewer" '[ "$rc" = 3 ] && ! posted && no_tool_ran && grep -q "the head moved from $H" "$STUB/err" && ! grep -q "could not read CI" "$STUB/err"'
 reset; echo "$OLD" >"$STUB/moved_head"; rc=$(run 7)
 check "the head moves right after CI passes: exits 3 before launching any reviewer, posts nothing" '[ "$rc" = 3 ] && ! posted && no_tool_ran && grep -q "the head moved from $H" "$STUB/err"'
 reset; echo "$OLD" >"$STUB/push_on_tool"; rc=$(run 7)

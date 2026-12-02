@@ -186,6 +186,8 @@ reset; printf -- '- (non-blocking) README:1 still running\n\nREVIEW RESULT: NON-
 check "CI still running at the timeout exits 4 before launching Claude and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "CI did not finish on $H within 2 seconds" "$STUB/out" && ! grep -q "not posted\|not a round\|still running" "$STUB/out"'
 reset; touch "$STUB/ci_read_fails"; rc=$(run)
 check "unreadable CI through timeout exits 1 before launching Claude and posts nothing" '[ "$rc" = 1 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -q "not reviewed: could not read CI on $H" "$STUB/out"'
+reset; touch "$STUB/ci_read_fails"; echo 3333333333333333333333333333333333333333 >"$STUB/moved_head"; rc=$(run)
+check "a head that moves while CI is unreadable through timeout exits 3, not 1, before launching Claude" '[ "$rc" = 3 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -q "the head moved from $H" "$STUB/out" && ! grep -q "could not read CI" "$STUB/out"'
 reset; runs in_progress null >"$STUB/check_runs.json"; runs completed '"success"' >"$STUB/check_runs_later.json"; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_ci"; rc=$(run)
 check "a head that moves during the wait for CI exits 3 before launching Claude and posts nothing" '[ "$rc" = 3 ] && ! posted && ! grep -qx claude "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "the head moved from $H" "$STUB/out"'
 reset; runs completed '"failure"' >"$STUB/check_runs.json"; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_ci"; rc=$(run)
