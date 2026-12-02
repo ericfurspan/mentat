@@ -171,6 +171,24 @@
 #     "combined <commit>" (the base when every head was left out). 0 every head merged,
 #     1 some left out, 2 a commit cannot be read or git failed (git 2.38 or later is
 #     needed; nothing on stdout), 64 usage.
+#   mentat publish push <branch> --worktree <path> [--dry-run]  Pushes a clean
+#     non-default branch to an allowlisted GitHub repository (MENTAT_PUBLISH_REPOS) using
+#     the dedicated Keychain publisher token (MENTAT_PUBLISH_KEYCHAIN_SERVICE), after
+#     enforcing fast-forward only, Mentat's installed git pre-push hook (gitleaks and
+#     default-branch check) and the strict public-text check on outgoing commit messages.
+#   mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run]
+#     Creates a pull request (or updates an existing open one for the same head and base)
+#     in an allowlisted repository via GitHub's REST API, after running the strict
+#     public-text check on title and body.
+#   mentat publish edit <PR> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run]
+#     Updates a pull request's title and/or body in an allowlisted repository after
+#     running the strict public-text check.
+#   mentat publish ready <PR> [--worktree <path>] [--dry-run]  Marks a draft pull request
+#     ready for review and requests the repository owner's review when needed.
+#   mentat publish comment <PR> --body-file <file> [--worktree <path>] [--dry-run]  Posts
+#     a pull request comment in an allowlisted repository after running the strict
+#     public-text check and refusing any body whose first non-empty line starts with a
+#     reserved Mentat review heading.
 set -uo pipefail
 
 # Find this file's real location through any symlinks (macOS's bash 3.2 and BSD
@@ -221,5 +239,6 @@ case "${1:-}" in
   check) shift; check "$@" ;;
   fingerprint) shift; fingerprint_command "$@" ;;
   worktree) shift; worktree_command "$@" ;;
-  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> <head commit>..." 64 ;;
+  publish) shift; publish_command "$@" ;;
+  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> <head commit>... | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run]" 64 ;;
 esac
