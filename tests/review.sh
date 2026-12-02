@@ -195,6 +195,11 @@ renamed 2; nsjobs "591:tests attempt 1:1" "600:tests attempt 2:2"; rc=$(runci)
 check "ci labels a never-started job of a single-job run with its run attempt when its name holds the attempt (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "- tests attempt 1 (never started: no runner, no steps; run 500, attempt 2, job 600)" "$STUB/out"'
 renamed; nsjobs "600:tests attempt 1:1" "601:tests attempt 2:2"; nsrun 2 >"$STUB/run.json"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json"; rc=$(runci)
 check "ci passes on a single-job run's renamed new attempt while the old attempt's check run is still listed (exit 0)" '[ "$rc" = 0 ] && grep -q "CI passed on $H" "$STUB/out"'
+# A separate check (report, check run 950) links to the new job 601, whose own check run (901)
+# is not listed yet: the old attempt's check stays in, so report's pass does not end the wait.
+never_started; nsrun 2 >"$STUB/run.json"; newer
+nsruns cancelled "$job_url" ',{"id":950,"name":"report","status":"completed","conclusion":"success","details_url":"https://github.com/owner/repo/actions/runs/500/job/601"}' >"$STUB/check_runs.json"; rc=$(runci)
+check "ci keeps a single-job run's old attempt while only another check links to its latest job (exit 4, still running)" '[ "$rc" = 4 ] && grep -q "CI did not finish on $H" "$STUB/out" && grep -qx -- "- tests" "$STUB/out" && ! grep -q "CI passed" "$STUB/out"'
 # Attempts 1 and 2 (check runs 900 and 901) both never started, and attempt 3 (job 602) has no
 # check run yet: neither old one is left out, so the wait goes on.
 renamed; nsjobs "600:tests attempt 1:1" "601:tests attempt 2:2" "602:tests attempt 3:3"; nsrun 3 >"$STUB/run.json"

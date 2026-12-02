@@ -319,7 +319,7 @@ result_word() {
 # ci_never_started), printing it as "- <name> (never started: no runner, no steps; run <run
 # id>, attempt <n>, job <job id>)", whether or not its run is still in progress, and waits on
 # it as running while a later attempt of the run holds a job of its name, or, in a single-job
-# run, any job, until the read lists the check of its latest attempt's job. After mentat ci
+# run, any job, until the read lists its latest attempt's job's own check run. After mentat ci
 # --rerun of job ci_old_job, the old attempt's own check run (ci_old_id) is left out, and
 # until a check run of its run shows whose job is of a later run attempt (its check_run_url
 # naming that check run, ci_replaces), the job
@@ -332,7 +332,7 @@ result_word() {
 # failed, the wait exits 11 (after exit 3 for a moved head).
 ci_old_job="" ci_old_run="" ci_old_attempt="" ci_old_id=""
 ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> <epoch finished> <label> <name>" per check, <label> being "<run id>:<attempt>:<job id>" for a check labeled never started, "new" for the rerun job's new attempt while it runs, else "-"
-  local runs state epoch conclusion id url name ns run replaced=no
+  local runs state epoch conclusion id url name ns run cr replaced=no
   runs=$(gh api --paginate "repos/$1/commits/$2/check-runs" | jq -rs '.[].check_runs[] |
     [(if .status != "completed" then "pending" elif (.conclusion | IN("success", "neutral", "skipped")) then "pass" else "fail" end),
      ((.completed_at // "1970-01-01T00:00:00Z") | fromdateiso8601 | tostring),
@@ -353,8 +353,10 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
     if [ -n "${3:-}" ] && [ "$conclusion" = cancelled ]; then
       ns=$(ci_never_started "$1" "$id" "$url")
       case "$ns" in
-        # A single-job run's old attempt is left out once the read lists its latest attempt's check.
-        replaced:*) ! grep -qE "/actions/runs/$run/job/${ns#replaced:}([?#][^"$'\t'"]*)?"$'\t' <<<"$runs" || continue
+        # A single-job run's old attempt is left out once the read lists its latest attempt's
+        # job's own check run (the one the job's check_run_url names).
+        replaced:*) cr=$(gh api "repos/$1/actions/jobs/${ns#replaced:}" | jq -r '.check_run_url // "" | sub(".*/check-runs/"; "")') || cr=""
+          case "$cr" in '' | *[!0-9]*) ;; *) ! awk -F'\t' -v id="$cr" '$4 == id { f = 1 } END { exit !f }' <<<"$runs" || continue ;; esac
           state=pending ns=- ;;
         stale) state=pending ns=- ;;
         '') ns=- ;;
