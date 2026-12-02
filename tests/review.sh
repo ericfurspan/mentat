@@ -220,7 +220,7 @@ two_never_started() {
   echo 'rm -f "$STUB/ci_reads" "$STUB/check_runs_later.json"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json"' >"$STUB/on_rerun"
 }
 two_never_started; rc=$(runci)
-check "ci with two never-started checks, one rerun and still running, labels the other at once (exit 4)" '[ "$rc" = 4 ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qxF -- "- lint (never started: no runner, no steps; run 500, attempt 1, job 610)" "$STUB/out" && ! grep -q "^- tests" "$STUB/out"'
+check "ci with two never-started checks, one rerun and still running, labels the other at once (exit 4)" '[ "$rc" = 4 ] && [ "$(cat "$STUB/ci_reads")" = 1 ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qxF -- "- lint (never started: no runner, no steps; run 500, attempt 1, job 610)" "$STUB/out" && ! grep -q "^- tests" "$STUB/out"'
 # Two jobs of run 500 named tests (600 and 620): which one a label means is not certain, so
 # the check gets the plain line, also once the other one's rerun (621) is in the run's newer
 # attempt, rather than waiting on that rerun as if it were this job's.
@@ -279,7 +279,7 @@ check "ci --rerun refuses when the repository cannot be read (exit 10)" '[ "$rc"
 # on it, so the rerun is refused, as when the times cannot be read; one that started before
 # it (build, in every fixture) does not block.
 never_started; rc=$(rerunci 600)
-check "ci --rerun reruns a job whose attempt's other jobs all started before its cancel (exit 0 path)" 'reran && grep -qx "api --paginate repos/owner/repo/actions/runs/500/attempts/1/jobs" "$STUB/calls"'
+check "ci --rerun reruns a job whose attempt's other jobs all started before its cancel" 'reran && grep -qx "api --paginate repos/owner/repo/actions/runs/500/attempts/1/jobs" "$STUB/calls"'
 for late in '"2026-01-01T10:15:00Z"' '"2026-01-01T10:16:00Z"' null; do
   never_started; attempt_jobs 1 '600:tests:"2026-01-01T10:00:00Z"' '700:build:"2026-01-01T10:00:05Z"' "710:report:$late"; rc=$(rerunci 600)
   check "ci --rerun refuses a job when another job of its attempt has start time $late, at or after its cancel or unknown (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "report" "$STUB/out"'
@@ -299,7 +299,7 @@ check "ci --rerun sends nothing when the job's run does not complete before the 
 for bad in missing '{"id":500,"run_attempt":1}'; do
   never_started; if [ "$bad" = missing ]; then rm "$STUB/run.json"; else echo "$bad" >"$STUB/run.json"; fi
   rc=$(rerunci 600)
-  check "ci --rerun refuses a job whose run's status cannot be read ($bad) (exit 10)" '[ "$rc" = 10 ] && no_rerun'
+  check "ci --rerun refuses a job whose run's status cannot be read ($bad) (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "could not read the status of run 500" "$STUB/out"'
 done
 never_started 4; rc=$(rerunci 600)
 check "ci --rerun refuses a job at its attempt 4, after three reruns (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "attempt 4" "$STUB/out"'
