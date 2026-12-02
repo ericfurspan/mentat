@@ -220,8 +220,10 @@ $st
 # mentat worktree merge <base> <head>...: makes the combined commit that the combined test
 # in skills/build/helpers.md runs on: the base, then each head merged in the order given,
 # with git merge-tree --write-tree and git commit-tree, so no worktree, index, branch or
-# other ref changes (only new objects are written). A head that conflicts is left out,
-# said to conflict with the base alone, or only with the heads merged before it. Prints
+# other ref changes (only new objects are written). Each head is checked against the base
+# alone first: one that conflicts with it is left out as such, even when it would merge onto
+# the heads before it; one that then conflicts with those heads is left out as conflicting
+# only with them. Prints
 # one line per head, "merged <head>" or "left out <head>: conflicts with the base alone"
 # or "left out <head>: conflicts only with heads before it", then "combined <commit>",
 # the base itself when every head was left out. Commits are full hex ids. 0 every head
@@ -238,6 +240,17 @@ worktree_merge() {
   base=$1 cur=$1
   shift
   for h in "$@"; do
+    # Against the base alone first, so a head that conflicts with it is said so even when
+    # it would merge onto the heads before it.
+    if [ "$cur" != "$base" ]; then
+      rc=0
+      git merge-tree --write-tree --no-messages "$base" "$h" >/dev/null 2>&1 || rc=$?
+      case $rc in
+        0) ;;
+        1) left=yes; report="${report}left out $h: conflicts with the base alone"$'\n'; continue ;;
+        *) die "git merge-tree failed on $h against the base (it needs git 2.38 or later); nothing combined" 2 ;;
+      esac
+    fi
     rc=0
     out=$(git merge-tree --write-tree --no-messages "$cur" "$h" 2>/dev/null) || rc=$?
     case $rc in
@@ -253,16 +266,8 @@ worktree_merge() {
         ;;
       1)
         left=yes
-        where="conflicts with the base alone"
-        if [ "$cur" != "$base" ]; then
-          rc=0
-          git merge-tree --write-tree --no-messages "$base" "$h" >/dev/null 2>&1 || rc=$?
-          case $rc in
-            0) where="conflicts only with heads before it" ;;
-            1) ;;
-            *) die "git merge-tree failed on $h against the base; nothing combined" 2 ;;
-          esac
-        fi
+        where="conflicts only with heads before it"
+        [ "$cur" != "$base" ] || where="conflicts with the base alone"
         report="${report}left out $h: $where"$'\n'
         ;;
       *) die "git merge-tree failed on $h (it needs git 2.38 or later); nothing combined" 2 ;;

@@ -30,6 +30,9 @@ git -C "$R" switch -q -c one "$B" && printf 'one\nb\nC\n' >"$R/f.txt" && H1=$(co
 git -C "$R" switch -q -c two "$B" && printf 'new\n' >"$R/two file.txt" && H2=$(commit two) || exit 1
 git -C "$R" switch -q -c three "$B" && printf 'uno\nb\nC\n' >"$R/f.txt" && H3=$(commit three) || exit 1
 git -C "$R" switch -q -c four "$P" && printf 'a\nb\nsee\n' >"$R/f.txt" && H4=$(commit four) || exit 1
+# Five, from the base, makes line 3 what four makes it, so four merges cleanly onto five
+# though it conflicts with the base alone.
+git -C "$R" switch -q -c five "$B" && printf 'a\nb\nsee\n' >"$R/f.txt" && H5=$(commit five) || exit 1
 git -C "$R" switch -q main || exit 1
 
 # What must not change: every ref, HEAD, the status and the worktree list.
@@ -63,6 +66,10 @@ check "conflict with the base alone, first: exit 1, said so, the next head merge
 rc=$(run "$B" "$H1" "$H4")
 check "conflict with the base alone, after a merged head: still said to conflict with the base alone" '[ "$rc" = 1 ] &&
   grep -qx "left out $H4: conflicts with the base alone" "$root/out" && ! git -C "$R" merge-base --is-ancestor "$H4" "$(combined)"'
+rc=$(run "$B" "$H5" "$H4")
+check "conflict with the base alone, masked by an earlier head that makes the same change: still left out as conflicting with the base alone" '[ "$rc" = 1 ] &&
+  grep -qx "merged $H5" "$root/out" && grep -qx "left out $H4: conflicts with the base alone" "$root/out" &&
+  ! git -C "$R" merge-base --is-ancestor "$H4" "$(combined)" && [ "$(shows f.txt)" = "$(printf "a\nb\nsee")" ]'
 check "conflict with the base alone: no ref, HEAD, status or worktree changed" '[ "$(state)" = "$before" ]'
 
 # Every head left out: the combined commit is the base.
