@@ -3,7 +3,9 @@
 # (File-wide: each check is a string evaluated after its case runs.)
 # Behavior tests for `mentat publish` (push, pr, edit, ready, comment), with a temporary
 # home, stub word list, stub security/curl/gitleaks, a failing gh stub (must never be
-# called), and a local bare git remote reached through git insteadOf.
+# called), and a local bare git remote reached through a git wrapper that turns the
+# allowlisted repository's GitHub URL into the bare repository's path for push and
+# ls-remote (mentat publish refuses git's own url rewrites).
 # Prints PASS/FAIL per case; exits 1 on any FAIL.
 set -uo pipefail
 
@@ -176,6 +178,31 @@ exit 0
 STUBEOF
 chmod +x "$root/bin/curl"
 
+# Wrapper git: for push and ls-remote, turns the allowlisted repository's GitHub URL
+# into the local bare repository's path, and refuses any other github.com URL so no
+# check reaches the network. Everything else goes to the real git.
+REAL_GIT=$(command -v git)
+export REAL_GIT GIT_NETWORK_LOG="$root/git-network" GIT_ROUTE_FROM="https://github.com/example-org/example-repo.git" GIT_ROUTE_TO="$root/bare/example-org/example-repo.git"
+cat >"$root/bin/git" <<'STUBEOF'
+#!/usr/bin/env bash
+route=no
+for a in "$@"; do
+  case "$a" in push | ls-remote) route=yes ;; esac
+done
+args=()
+for a in "$@"; do
+  if [ "$route" = yes ]; then
+    case "$a" in
+      "$GIT_ROUTE_FROM") a=$GIT_ROUTE_TO ;;
+      *github.com*) printf '%s\n' "$a" >>"$GIT_NETWORK_LOG"; exit 97 ;;
+    esac
+  fi
+  args+=("$a")
+done
+exec "$REAL_GIT" "${args[@]+"${args[@]}"}"
+STUBEOF
+chmod +x "$root/bin/git"
+
 export PATH="$root/bin:$PATH"
 export STUB_TOKEN="$TOKEN"
 
@@ -186,12 +213,12 @@ git init -q --bare -b main "$bare"
 git init -q -b main "$wt"
 git -C "$wt" config user.name "Stub User"
 git -C "$wt" config user.email "stub@example.invalid"
-git -C "$wt" config "url.$root/bare/.insteadOf" "https://github.com/"
 git -C "$wt" remote add origin "https://github.com/example-org/example-repo.git"
 printf 'hello\n' >"$wt/README.md"
 git -C "$wt" add README.md
 git -C "$wt" commit -q -m "initial commit"
-git -C "$wt" push -q -u origin main
+git -C "$wt" push -q "$GIT_ROUTE_FROM" main
+git -C "$wt" update-ref refs/remotes/origin/main HEAD
 git -C "$wt" remote set-head origin main
 git -C "$wt" checkout -q -b feat/test-branch
 printf 'change\n' >"$wt/change.txt"
@@ -274,7 +301,6 @@ check "push refuses branch not checked out / default branch main" '[ "$rc" = 1 ]
 # Default branch checked out (main).
 wt_main="$root/wt-main"
 git clone -q "$bare" "$wt_main"
-git -C "$wt_main" config "url.$root/bare/.insteadOf" "https://github.com/"
 git -C "$wt_main" remote set-url origin "https://github.com/example-org/example-repo.git"
 git -C "$wt_main" remote set-head origin main
 out=$("$mentat" publish push main --worktree "$wt_main" --dry-run 2>&1); rc=$?
@@ -302,7 +328,6 @@ wt_priv="$root/wt-priv"
 git clone -q "$bare" "$wt_priv"
 git -C "$wt_priv" config user.name "Stub User"
 git -C "$wt_priv" config user.email "stub@example.invalid"
-git -C "$wt_priv" config "url.$root/bare/.insteadOf" "https://github.com/"
 git -C "$wt_priv" remote set-url origin "https://github.com/example-org/example-repo.git"
 git -C "$wt_priv" remote set-head origin main
 git -C "$wt_priv" checkout -q -b feat/priv-msg
@@ -478,7 +503,6 @@ wt_nohook="$root/wt-nohook"
 git clone -q "$bare" "$wt_nohook"
 git -C "$wt_nohook" config user.name "Stub User"
 git -C "$wt_nohook" config user.email "stub@example.invalid"
-git -C "$wt_nohook" config "url.$root/bare/.insteadOf" "https://github.com/"
 git -C "$wt_nohook" remote set-url origin "https://github.com/example-org/example-repo.git"
 git -C "$wt_nohook" remote set-head origin main
 git -C "$wt_nohook" checkout -q -b feat/nohook-real
@@ -546,6 +570,56 @@ touch "$STUB/pr_404"
 out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
 check "comment refuses non-PR issue number when GET /pulls/<N> returns 404" \
   '[ "$rc" = 1 ] && grep -qi "not found" <<<"$out" && ! grep -q "/issues/42/comments" "$STUB/curl_calls"'
+
+# --- Regression checks for outside review findings ---
+wt_fix="$root/wt-fix"
+git clone -q "$bare" "$wt_fix"
+git -C "$wt_fix" config user.name "Stub User"
+git -C "$wt_fix" config user.email "stub@example.invalid"
+git -C "$wt_fix" remote set-url origin "https://github.com/example-org/example-repo.git"
+git -C "$wt_fix" remote set-head origin main
+# new_branch <name>: checks out a new branch from main in $wt_fix with one clean commit.
+new_branch() {
+  git -C "$wt_fix" checkout -q main
+  git -C "$wt_fix" checkout -q -b "$1"
+  printf '%s\n' "$1" >"$wt_fix/branch.txt"
+  git -C "$wt_fix" add branch.txt
+  git -C "$wt_fix" commit -q -m "clean commit"
+}
+other_bare="$root/bare-other.git"
+git init -q --bare -b main "$other_bare"
+
+# 1. A git url rewrite of the push URL is refused, in any config scope.
+reset_stubs
+new_branch feat/rewrite-global
+git config --global "url.git@github.com:.insteadOf" "https://github.com/"
+out=$("$mentat" publish push feat/rewrite-global --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+check "push --dry-run refuses a global HTTPS-to-SSH insteadOf rewrite of the push URL" '[ "$rc" = 1 ] && grep -qi "rewrite" <<<"$out"'
+out=$("$mentat" publish push feat/rewrite-global --worktree "$wt_fix" 2>&1); rc=$?
+git config --global --remove-section "url.git@github.com:"
+check "real push refuses a global HTTPS-to-SSH insteadOf rewrite of the push URL" \
+  '[ "$rc" = 1 ] && grep -qi "rewrite" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/rewrite-global'
+
+reset_stubs
+new_branch feat/rewrite-push
+git -C "$wt_fix" config "url.$other_bare.pushInsteadOf" "https://github.com/example-org/example-repo.git"
+out=$("$mentat" publish push feat/rewrite-push --worktree "$wt_fix" 2>&1); rc=$?
+git -C "$wt_fix" config --remove-section "url.$other_bare"
+check "real push refuses a repository-specific pushInsteadOf rewrite and pushes nowhere" \
+  '[ "$rc" = 1 ] && grep -qi "rewrite" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/rewrite-push && ! git --git-dir="$other_bare" show-ref --verify --quiet refs/heads/feat/rewrite-push'
+
+reset_stubs
+new_branch feat/rewrite-other
+git -C "$wt_fix" config "url.https://github.com/.insteadOf" "git@github.com:"
+git -C "$wt_fix" config "url.ssh://git@git.example.invalid/.pushInsteadOf" "https://git.example.invalid/"
+out=$("$mentat" publish push feat/rewrite-other --worktree "$wt_fix" 2>&1); rc=$?
+git -C "$wt_fix" config --remove-section "url.https://github.com/"
+git -C "$wt_fix" config --remove-section "url.ssh://git@git.example.invalid/"
+check "real push still pushes when configured rewrites do not match the push URL" \
+  '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/rewrite-other'
+
+# Confirm no push or ls-remote went to a GitHub URL the wrapper does not route.
+check "no check reached an unrouted GitHub URL" '[ ! -f "$GIT_NETWORK_LOG" ]'
 
 # Confirm gh was NEVER invoked by any mentat publish command.
 check "mentat publish never invoked gh" '[ ! -f "$STUB/gh_calls" ]'

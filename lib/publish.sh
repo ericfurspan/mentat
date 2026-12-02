@@ -314,6 +314,19 @@ publish_resolve_hooks_dir() {
   pub_hooks_dir=$h
 }
 
+# Refuses when a url.<base>.insteadOf or url.<base>.pushInsteadOf value in any git
+# config scope of $pub_wt is a prefix of URL $1: git applies both even to an explicit
+# URL, which would send the push with other credentials or to another repository.
+publish_check_no_rewrite() {
+  local url=$1 entry value
+  while IFS= read -r -d '' entry; do
+    value=${entry#*$'\n'}
+    case "$url" in
+      "$value"*) die "git config has a url rewrite (insteadOf or pushInsteadOf) that changes $url; remove it to use mentat publish push; nothing pushed" 1 ;;
+    esac
+  done < <(git -C "$pub_wt" config -z --get-regexp '^url\..*\.(insteadof|pushinsteadof)$' 2>/dev/null)
+}
+
 publish_push() {
   local usage="usage: mentat publish push <branch> --worktree <path> [--dry-run]"
   local branch="" wt_arg="" dry_run=no st cur local_def lsha rsha advert remote_def have msgs common
@@ -359,6 +372,8 @@ publish_push() {
   cur=$(git -C "$pub_wt" symbolic-ref -q --short HEAD 2>/dev/null)
   [ "$cur" = "$branch" ] || die "worktree $pub_wt is on ${cur:-detached HEAD}, not $branch; nothing pushed" 1
   lsha=$(git -C "$pub_wt" rev-parse --verify -q "refs/heads/$branch") || die "could not resolve $branch in $pub_wt; nothing pushed" 1
+
+  publish_check_no_rewrite "https://github.com/$pub_repo.git"
 
   if [ "$dry_run" = yes ]; then
     rsha="0000000000000000000000000000000000000000"
