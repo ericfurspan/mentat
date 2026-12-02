@@ -260,6 +260,11 @@ prior_three() {
 }
 reset; prior_three; rc=$(run)
 check "3 distinct prior reviewed heads: --outside is refused (exit 7) and posts nothing" '[ "$rc" = 7 ] && ! posted && grep -q "used its 3 of 3 reviewed heads" "$STUB/out"'
+reset
+jq -n --arg h1 1111111111111111111111111111111111111111 --arg h2 2222222222222222222222222222222222222222 --arg h "$H" \
+  '[$h1, $h2, $h] | map({user: {login: "agent-bot"}, body: "## Local Claude review of \(.): clean, spec fingerprint none"})' >"$STUB/issue_comments.json"
+touch "$STUB/claude_clean"; rc=$(run)
+check "2 other reviewed heads and a completed Claude review of the current head: --outside runs and posts (exit 0)" '[ "$rc" = 0 ] && posted && heading clean'
 reset; rc=$(MENTAT_REVIEW_ROUNDS=abc run)
 check "retired MENTAT_REVIEW_ROUNDS=abc: --outside ignores it and posts" '[ "$rc" = 0 ] && posted && heading clean'
 reset; printf -- '- (non-blocking) README:1 still running\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; runs queued null >"$STUB/check_runs.json"; rc=$(run)

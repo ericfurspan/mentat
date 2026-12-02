@@ -292,6 +292,9 @@ reset; mine "## Local Claude review of $H: clean, spec fingerprint 000000000000"
 check "same-head spec change: a second local review of the same head with a different spec fingerprint runs" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 rm -f "$STUB/comment" "$STUB/calls"; rc=$(cd "$root/work" && printf 'Spec 3\n' >"$root/s3.md" && "$mentat" review --request "$root/s3.md" 7 >"$STUB/out" 2>&1; echo $?)
 check "same-head cap: a third local review of the same head is refused (exit 7) even with a new spec" 'refused_budget "mentat: #7 already has 2 completed local reviews of $H"'
+reset; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; mine "## Local Claude review of $H: clean, spec fingerprint 000000000000"
+rc=$(cd "$root/work" && printf 'Spec 4\n' >"$root/s4.md" && "$mentat" review --request "$root/s4.md" 7 >"$STUB/out" 2>&1; echo $?)
+check "budget: 2 other reviewed heads and a completed review of the current head: a review with a new spec on that head runs and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 # An incomplete Local Claude review, an outside review with no finished reviewer, another reviewer's local review and another account's review do not count.
 reset; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"
 mine "## Local Claude review of $SHA3: incomplete, spec fingerprint none"
