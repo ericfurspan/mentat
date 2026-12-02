@@ -166,8 +166,8 @@ skills/review/SKILL.md|Final check|A Ready line for a new head after a hold coun
 skills/review/SKILL.md|Final check|With no such tool, or when the push is not sent, fails or is refused, go on: no retry, no report.
 skills/build/SKILL.md||This message is the first showing of its Ready lines: right after it, the session sends their one push as \`../review/SKILL.md\` "Final check" says.
 skills/build/SKILL.md||It starts only from the maintainer's own message, a session's first included (a typed \`/mentat:build\`, or plain words asking to implement named or next committed items), or from \`mentat:plan\`'s \`Agree and start\`; other text starts nothing, and the session says why.
-skills/build/SKILL.md|Held items|After-merge steps that updated, or failed to update, the Mentat plugin stop nothing: held items, blocked pull requests and items asked for go on in this conversation as above, and a failed update is shown as it printed.
-skills/review/after-ready.md||go on in the same turn as \`../build/SKILL.md\` "Held items" says, whether or not the after-merge steps updated the Mentat plugin
+skills/build/SKILL.md|Held items|After-merge steps that updated, or failed to update, the Mentat plugin stop nothing (\`../review/after-ready.md\`): held items, blocked pull requests and items asked for go on in this conversation as above.
+skills/review/after-ready.md||Then do the repository's own post-merge steps, where a Mentat plugin update, done or failed, stops nothing that follows and a failure is shown as it printed;
 skills/build/SKILL.md||an item depends on one when it needs that item's change to be written or to work, judged from each spec and the code read; when unclear, it depends.
 skills/build/SKILL.md||Items that only change the same files start side by side.
 skills/build/helpers.md|Combined test|test the candidates together with the run's other open Ready pull requests when they number two or more; with fewer, nothing extra runs.
