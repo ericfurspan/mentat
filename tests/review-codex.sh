@@ -566,6 +566,9 @@ git -C "$root/work" update-ref refs/remotes/origin/main "$BASE"
 
 reset; touch "$STUB/comment_fails"; rc=$(run)
 check "a failed post is an error (exit 1)" '[ "$rc" = 1 ] && grep -q "could not post the outside review" "$STUB/out"'
+# A blocking finding outranks a failed post: the findings were printed, so the exit is 2.
+reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; touch "$STUB/comment_fails"; rc=$(run)
+check "a blocking reply whose post fails still exits 2 and names the failed post" '[ "$rc" = 2 ] && grep -q "could not post the outside review on #7" "$STUB/out" && grep -qx -- "- (blocking) README:1 wrong text" "$STUB/out"'
 
 rc=$("$mentat" review --outside abc >/dev/null 2>&1; echo $?)
 check "bad pull request number is a usage error (exit 64)" '[ "$rc" = 64 ]'
