@@ -282,6 +282,10 @@ check "budget: with 2 prior distinct reviewed heads, a third head runs and posts
 check "status then prints 3 of 3 reviewed heads" 'status | grep -q "reviewed heads 3 of 3,"'
 reset; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA3: blocking, spec fingerprint none"; rc=$(run)
 check "budget: with 3 prior distinct reviewed heads, a fourth head is refused (exit 7): no model, no CI read, nothing posted" 'refused_budget "mentat: #7 has used its 3 of 3 reviewed heads"'
+# An open pull request from the old round limit may already have more than 3 reviewed heads, in the older headings.
+reset; mine "## Local Claude review of $SHA1: findings, spec fingerprint none"; mine "## Local Claude review of $SHA2: no findings, spec fingerprint none"; mine "## Local Claude review of $SHA3: findings, spec fingerprint none"; mine "## Local Claude review of $SHA4: no findings, spec fingerprint none"; rc=$(run)
+check "budget: with 4 prior distinct reviewed heads in older headings, the next head is refused (exit 7)" 'refused_budget "mentat: #7 has used its 4 of 3 reviewed heads"'
+check "status then prints 4 of 3 reviewed heads" 'status | grep -q "reviewed heads 4 of 3,"'
 reset; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; mine "## Outside review of $SHA3: spec fingerprint none, reviewers alpha
 
 - alpha: blocking"; rc=$(run)
