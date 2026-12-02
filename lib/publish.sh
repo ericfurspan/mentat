@@ -374,6 +374,7 @@ publish_push() {
   lsha=$(git -C "$pub_wt" rev-parse --verify -q "refs/heads/$branch") || die "could not resolve $branch in $pub_wt; nothing pushed" 1
 
   publish_check_no_rewrite "https://github.com/$pub_repo.git"
+  publish_check_text "$pub_repo" "$dry_run" "branch name" "$branch"
 
   if [ "$dry_run" = yes ]; then
     rsha="0000000000000000000000000000000000000000"

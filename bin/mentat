@@ -175,9 +175,9 @@
 #     non-default branch to an allowlisted GitHub repository (MENTAT_PUBLISH_REPOS) using
 #     the dedicated Keychain publisher token (MENTAT_PUBLISH_KEYCHAIN_SERVICE), after
 #     enforcing fast-forward only, Mentat's installed git pre-push hook (gitleaks and
-#     default-branch check) and the strict public-text check on outgoing commit messages.
-#     It pushes the branch alone, no tags, and refuses when a git url insteadOf or
-#     pushInsteadOf rewrite would change the push URL.
+#     default-branch check) and the strict public-text check on outgoing commit messages
+#     and the branch name. It pushes the branch alone, no tags, and refuses when a git
+#     url insteadOf or pushInsteadOf rewrite would change the push URL.
 #   mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run]
 #     Creates a pull request (or updates an existing open one for the same head and base)
 #     in an allowlisted repository via GitHub's REST API, after running the strict

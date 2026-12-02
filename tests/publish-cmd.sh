@@ -628,6 +628,17 @@ git -C "$wt_fix" config --unset push.followTags
 check "real push with push.followTags publishes the branch but no tag" \
   '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/follow-tags && ! git --git-dir="$bare" show-ref --verify --quiet refs/tags/stub-tag-1'
 
+# 3. The branch name gets the same public-text check as commit messages.
+reset_stubs
+new_branch feat/StubSecretName-fix
+out=$("$mentat" publish push feat/StubSecretName-fix --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+check "push --dry-run refuses a private word in the branch name without printing it" \
+  '[ "$rc" = 1 ] && grep -qi "branch name" <<<"$out" && grep -qi "private name" <<<"$out" && ! grep -qi "StubSecretName" <<<"$out"'
+touch "$STUB/repo_fail"
+out=$("$mentat" publish push feat/StubSecretName-fix --worktree "$wt_fix" 2>&1); rc=$?
+check "real push refuses a private word in the branch name for a public repository" \
+  '[ "$rc" = 1 ] && grep -qi "branch name" <<<"$out" && ! grep -qi "StubSecretName" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/StubSecretName-fix'
+
 # Confirm no push or ls-remote went to a GitHub URL the wrapper does not route.
 check "no check reached an unrouted GitHub URL" '[ ! -f "$GIT_NETWORK_LOG" ]'
 
