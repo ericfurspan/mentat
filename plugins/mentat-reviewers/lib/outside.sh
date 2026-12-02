@@ -60,7 +60,12 @@ outside_result() {
 outside_ci_head() {
   local now
   wait_for_ci "$repo" "$head" "" "$pr" "mentat review --outside"
-  now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || not_reviewed "could not read pull request #$pr"
+  # A blocking finding, printed already, outranks a failed read (exit 2 before exit 1).
+  if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid); then
+    [ "$any" = yes ] || not_reviewed "could not read pull request #$pr"
+    printf 'mentat: could not read pull request #%s; its blocking findings are printed above\n' "$pr" >&2
+    exit 2
+  fi
   [ "$now" = "$head" ] || die "the head moved from $head; nothing was posted; run mentat review --outside again on the next head once Claude has reviewed it" 3
 }
 

@@ -124,6 +124,7 @@ case "$1 $2" in
     case "$*" in *mergeable*) echo MERGEABLE; exit 0 ;; esac
     n=$(($(cat "$STUB/head_reads" 2>/dev/null || echo 0) + 1)); echo "$n" >"$STUB/head_reads"
     h=$(cat "$STUB/head"); [ "$n" -gt 1 ] && [ -f "$STUB/moved_head" ] && h=$(cat "$STUB/moved_head")
+    [ "$n" -gt 1 ] && [ -f "$STUB/head_read_fails" ] && { echo "gh: could not reach the fake host" >&2; exit 1; }
     case "$*" in
       *--jq*) echo "$h" ;;
       *) jq -n --arg h "$h" '{headRefOid: $h, baseRefName: "main", title: "Change README", body: "Requirement: README says change.", closingIssuesReferences: []}' ;;
@@ -327,6 +328,8 @@ reset; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"fa
 check "CI fails on the head: nothing posted (exit 4), the findings printed" '[ "$rc" = 4 ] && ! posted && grep -qF -- "- (blocking) README:1 says change" "$STUB/out" && said "alpha: blocking"'
 reset; echo "$OLD" >"$STUB/moved_head"; rc=$(run 7)
 check "the head moves during the run: nothing posted (exit 3)" '[ "$rc" = 3 ] && ! posted && grep -q "the head moved from $H" "$STUB/err"'
+reset; touch "$STUB/head_read_fails"; rc=$(run 7)
+check "a blocking finding and a failing final read of the head: nothing posted (exit 2), the read error on stderr" '[ "$rc" = 2 ] && ! posted && grep -qF -- "- (blocking) README:1 says change" "$STUB/out" && grep -qxF "gh: could not reach the fake host" "$STUB/err" && grep -qxF "mentat: could not read pull request #7; its blocking findings are printed above" "$STUB/err"'
 # The publish check holds the comment: kept in a local file, the findings already printed.
 reset; mkdir -p "$HOME/.config/mentat"; echo "README:1" >"$HOME/.config/mentat/private-words"; rc=$(run 7)
 rm -f "$HOME/.config/mentat/private-words"
