@@ -43,7 +43,7 @@ The outside review runs on a head when step 3 says. Run `mentat review --outside
 
 - 0: no blocking findings (clean, non-blocking only, or none finished). Read `stop.md`, then go to "When the loop ends".
 - 2: blocking findings. Sort them as step 3 says. With fixes and heads remaining (< 3), step 4 pushes them, Claude's next review runs, and the outside review runs again on the next head step 3 gives it. When every blocking finding from both reviews is answered and nothing is pushed, that head may be Ready ("When the loop ends").
-- 3 or 4: the head moved or CI did not pass; nothing was posted. A moved head goes back to step 1. Failing CI is step 2's exit 4 (after a rerun, no new local review).
+- 3 or 4: the head moved or CI did not pass; nothing was posted. A moved head goes back to step 1. Failing CI is step 2's exit 4 (after a rerun, no new local review), but with 3 or more heads reviewed (`reviewed heads` in `mentat status <N>`) push no CI fix: `stop.md` "Review budget" applies.
 - 6: outside reviewers are off, unknown or none is listed; nothing ran. Read `mentat reviewers` and go on as it says.
 - 7: if this head already has matching outside coverage, act on that posted comment (`mentat status`); if the 3-head budget or same-head cap is spent, `stop.md` applies.
 - 8: Claude's latest review of that head is missing or incomplete; nothing ran. Go by that review: step 1 for a missing one, step 2's exit 1 for an incomplete one.
