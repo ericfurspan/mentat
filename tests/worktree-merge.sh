@@ -42,6 +42,8 @@ before=$(state) || exit 1
 run() { (cd "$R" && "$mentat" worktree merge "$@" >"$root/out" 2>"$root/err"); echo $?; }
 combined() { sed -n 's/^combined \([0-9a-f]*\)$/\1/p' "$root/out"; }
 shows() { git -C "$R" show "$(combined):$1" 2>/dev/null; }
+# Exactly "not an ancestor" (exit 1), not any failure such as a missing commit.
+not_in() { git -C "$R" merge-base --is-ancestor "$1" "$2"; [ $? = 1 ]; }
 
 # All clean: both heads merged in order, the combined commit holds both changes.
 rc=$(run "$B" "$H1" "$H2")
@@ -56,7 +58,7 @@ rc=$(run "$B" "$H1" "$H3" "$H2")
 check "conflict with an earlier head only: exit 1, left out as conflicting only with heads before it" '[ "$rc" = 1 ] &&
   grep -qx "left out $H3: conflicts only with heads before it" "$root/out" && grep -qx "merged $H1" "$root/out" && grep -qx "merged $H2" "$root/out"'
 check "conflict with an earlier head only: the combined commit leaves that head out" '[ "$(shows f.txt)" = "$(printf "one\nb\nC")" ] && [ "$(shows "two file.txt")" = new ] &&
-  ! git -C "$R" merge-base --is-ancestor "$H3" "$(combined)"'
+  [ -n "$(combined)" ] && git -C "$R" merge-base --is-ancestor "$H1" "$(combined)" && not_in "$H3" "$(combined)"'
 check "conflict with an earlier head only: no ref, HEAD, status or worktree changed" '[ "$(state)" = "$before" ]'
 
 # A head conflicting with the base alone, first or after another head.
@@ -65,11 +67,11 @@ check "conflict with the base alone, first: exit 1, said so, the next head merge
   grep -qx "left out $H4: conflicts with the base alone" "$root/out" && grep -qx "merged $H1" "$root/out" && [ "$(shows f.txt)" = "$(printf "one\nb\nC")" ]'
 rc=$(run "$B" "$H1" "$H4")
 check "conflict with the base alone, after a merged head: still said to conflict with the base alone" '[ "$rc" = 1 ] &&
-  grep -qx "left out $H4: conflicts with the base alone" "$root/out" && ! git -C "$R" merge-base --is-ancestor "$H4" "$(combined)"'
+  grep -qx "left out $H4: conflicts with the base alone" "$root/out" && not_in "$H4" "$(combined)"'
 rc=$(run "$B" "$H5" "$H4")
 check "conflict with the base alone, masked by an earlier head that makes the same change: still left out as conflicting with the base alone" '[ "$rc" = 1 ] &&
   grep -qx "merged $H5" "$root/out" && grep -qx "left out $H4: conflicts with the base alone" "$root/out" &&
-  ! git -C "$R" merge-base --is-ancestor "$H4" "$(combined)" && [ "$(shows f.txt)" = "$(printf "a\nb\nsee")" ]'
+  not_in "$H4" "$(combined)" && [ "$(shows f.txt)" = "$(printf "a\nb\nsee")" ]'
 check "conflict with the base alone: no ref, HEAD, status or worktree changed" '[ "$(state)" = "$before" ]'
 
 # Every head left out: the combined commit is the base.
