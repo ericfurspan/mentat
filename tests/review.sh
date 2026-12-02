@@ -258,9 +258,11 @@ check "ci --rerun takes no pass from other checks while a poll omits the rerun j
 never_started; echo 'rm -f "$STUB/ci_reads" "$STUB/job_601.json"; cp "$STUB/after_rerun.json" "$STUB/check_runs_later.json"' >"$STUB/on_rerun"; new_job >"$STUB/after_rerun.json"
 rc=$(rerunci 600)
 check "ci --rerun takes no pass from a check of the job's name whose job is not confirmed its new attempt (exit 11)" '[ "$rc" = 11 ] && reran && ! grep -q "CI passed" "$STUB/out"'
+# Only the old attempt's own check run (900) is left out: a cancelled check of the job's name
+# whose job cannot be read is another check run, so its failure is reported, not held.
 never_started; echo 'rm -f "$STUB/ci_reads" "$STUB/job_601.json"; cp "$STUB/after_rerun.json" "$STUB/check_runs_later.json"' >"$STUB/on_rerun"; new_job | sed 's/"success"/"cancelled"/' >"$STUB/after_rerun.json"
 rc=$(rerunci 600)
-check "ci --rerun takes no failure from a cancelled check of the job's name whose job is not confirmed its new attempt (exit 11)" '[ "$rc" = 11 ] && reran && ! grep -q "CI did not pass" "$STUB/out" && grep -q "did not show" "$STUB/out"'
+check "ci --rerun reports a cancelled check of the job's name whose job cannot be read, not the old attempt's check run (exit 4)" '[ "$rc" = 4 ] && reran && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- tests" "$STUB/out" && ! grep -q "did not show" "$STUB/out"'
 # Another check of the job's name (check run 950) links to the new job 601, whose own check
 # run is 901: it is not the new attempt's check, so its pass is not the job's.
 never_started; echo 'rm -f "$STUB/ci_reads"; cp "$STUB/after_rerun.json" "$STUB/check_runs_later.json"' >"$STUB/on_rerun"; new_job | sed 's/"id":901/"id":950/' >"$STUB/after_rerun.json"
@@ -275,6 +277,11 @@ for other in https://github.com/owner/repo/actions/runs/530/job/630 https://ci.e
   echo 'rm -f "$STUB/ci_reads"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json"' >"$STUB/on_rerun"; rc=$(rerunci 600)
   check "ci --rerun reports a failing check of the job's name not of its run ($other) before the new attempt shows (exit 4)" '[ "$rc" = 4 ] && reran && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- tests" "$STUB/out" && ! grep -q "did not show" "$STUB/out"'
 done
+# A separate check (report, check run 940) linking to the old job's logs keeps its own result:
+# only the old attempt's check run (900) is left out.
+never_started; nsruns cancelled "$job_url" ",$(new_job | sed 's/^{"check_runs":\[//; s/\]}$//'),{\"id\":940,\"name\":\"report\",\"status\":\"completed\",\"conclusion\":\"failure\",\"details_url\":\"$job_url\"}" >"$STUB/after_rerun.json"
+echo 'rm -f "$STUB/ci_reads"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json"' >"$STUB/on_rerun"; rc=$(rerunci 600)
+check "ci --rerun reports a separate failing check that links to the old job (exit 4)" '[ "$rc" = 4 ] && reran && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- report" "$STUB/out" && ! grep -q "^- tests" "$STUB/out"'
 # Two workflows' runs each hold a never-started job: tests (run 500, job 600) and lint (run
 # 510, job 610, check run 910). After tests' rerun, lint's label does not end the wait until
 # tests' new attempt (job 601) shows and passes, so one rerun is settled before the next.
