@@ -271,9 +271,9 @@ mine() { jq --arg b "$1" '. + [{user: {login: "agent-bot"}, body: $b}]' <<<"$(ca
 SHA1=1111111111111111111111111111111111111111
 SHA2=2222222222222222222222222222222222222222
 SHA3=3333333333333333333333333333333333333333
-refused_budget() {
+refused_budget() { # $1 the whole output
   [ "$rc" = 7 ] && ! posted && ! grep -q '^pr comment' "$STUB/calls" && ! grep -qx claude "$STUB/calls" && ! grep -q check-runs "$STUB/calls" &&
-    grep -qF "$1" "$STUB/out"
+    [ "$(cat "$STUB/out")" = "$1" ]
 }
 budget_line() { folded | sed -n '/^- Agreed request fingerprint: /{n;p;q;}'; }
 reset; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; rc=$(run)
