@@ -25,7 +25,7 @@ In chat, name a pull request "PR #N" with its item's id, if any, and an item by 
 
 When relying on a past decision, give its reasons that still hold against current facts and goals. Hold a recommendation unless new facts or found errors change its basis; reverse only after a fresh-context check.
 
-After agreement, stop for the maintainer only when: the goal or a required safeguard needs a scope change; a round budget (after its extra round), eval or cost cap is spent; only they can clear an external, irreversible or credential block; or an agreed manual check is due. Log other calls in the pull request and in `mentat:build`'s final message, else the "Ready to merge" message.
+After agreement, stop for the maintainer only when: the goal or a required safeguard needs a scope change; a review budget, eval or cost cap is spent; only they can clear an external, irreversible or credential block; or an agreed manual check is due. Log other calls in the pull request and in `mentat:build`'s final message, else the "Ready to merge" message.
 
 Beyond messages skills require, message the maintainer only when something waits on them; one line for an unrequested commitment, or when they spoke and nothing waits.
 

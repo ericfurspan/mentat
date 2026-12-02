@@ -12,7 +12,7 @@
 
 ## The loop
 
-You plan a change with Claude (`/mentat:plan`). A fresh agent checks the plan, unless the request is small and clear, and you agree once; the spec goes on the item. An implementation session gives each item an implementer in its own worktree, opens one pull request per item and, except where an agreed [fast track](../skills/review/SKILL.md#fast-track)'s diff qualifies, runs review rounds: `mentat review` runs fresh-context Claude on each head, within the round limit; with `mentat-reviewers` on in [committed settings](settings.md), `mentat review --outside` runs every listed, available outside reviewer once a head has nothing left to push. Each finding is fixed, answered or, at the round limit, filed for follow-up. A ready pull request gets a "Ready to merge" line; you merge it.
+You plan a change with Claude (`/mentat:plan`). A fresh agent checks the plan, unless the request is small and clear, and you agree once; the spec goes on the item. An implementation session gives each item an implementer in its own worktree, opens one pull request per item and, except where an agreed [fast track](../skills/review/SKILL.md#fast-track)'s diff qualifies, runs reviews within a fixed 3-head budget: `mentat review` runs fresh-context Claude on each head; with `mentat-reviewers` on in [committed settings](settings.md), `mentat review --outside` runs every listed, available outside reviewer once a head has nothing left to push. Non-blocking findings stay in comments and exit clean; blocking findings are fixed or answered. A ready pull request gets a "Ready to merge" line; you merge it.
 
 ## Code and prompts
 
@@ -21,7 +21,7 @@ Code enforces these, among others:
 - `hooks/no-merge` denies `gh pr merge`, merges and auto-merge through `gh api`, and MCP merge tools, and denies when it cannot decide.
 - The git hooks, where on, refuse a staged or pushed likely secret and a push updating a non-local remote's default branch.
 - The `mentat-public-text` hook denies a listed `gh` or GitHub MCP write holding a private word or home path.
-- `mentat review` runs Claude headless in a temporary worktree of the head with read tools only, refuses a round past `MENTAT_REVIEW_ROUNDS`, and before posting waits for any CI on the head and runs a publish check.
+- `mentat review` runs Claude headless in a temporary worktree of the head with read tools only, enforces the 3-head review budget and blocking-only exit gate, and before posting waits for any CI on the head and runs a publish check.
 - `mentat fingerprint` and `mentat worktree` compute spec fingerprints, make and check branches, check worktrees and merge heads for the combined test; `mentat check` reports the setup.
 
 Prompts carry the workflow: `rules.md`, skills and agent files tell agents when a plan comes first, what goes to you, how to sort findings and when a pull request is ready. [invariants.md](invariants.md) lists each guardrail and rule, the file holding it and how it is checked.
