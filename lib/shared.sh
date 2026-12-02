@@ -326,8 +326,8 @@ result_word() {
 # taken for the new attempt's; every other check keeps its own result. Another check's
 # never-started label ends that wait only once a read shows the new attempt finished
 # (ci_unsettled); a failing check with no label ends it at once. When no read has
-# shown that check by the timeout, even when the last read failed, or the last read shows it
-# not finished or does not show it, the wait exits 11 (after exit 3 for a moved head).
+# shown that check by the timeout, or none has shown it finished, even when the last read
+# failed, the wait exits 11 (after exit 3 for a moved head).
 ci_old_job="" ci_old_run="" ci_old_attempt="" ci_old_name="" ci_old_check="" ci_old_id=""
 ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> <epoch finished> <label> <name>" per check, <label> being "<run id>:<attempt>:<job id>" for a check labeled never started, "new" for the rerun job's new attempt while it runs, else "-"
   local runs state epoch conclusion id url name ns replaced=no
@@ -447,11 +447,12 @@ ci_merge() { # $1 commit, $2 reply file or empty, $3 pull request, $4 command to
   return 1
 }
 wait_for_ci() { # $1 repo, $2 commit, $3 reply file or empty, $4 pull request, $5 command to run again
-  local repo="$1" commit="$2" reply="${3:-}" pr="${4:-}" again="${5:-}" secs=0 lines said=no last merge merge_wait shown=no
+  local repo="$1" commit="$2" reply="${3:-}" pr="${4:-}" again="${5:-}" secs=0 lines said=no last merge merge_wait shown=no settled=no
   while :; do
     merge_wait=no
     if lines=$(ci_lines "$repo" "$commit" label); then
       grep -q '^pending 0 rerun ' <<<"$lines" || shown=yes
+      ci_unsettled "$lines" || settled=yes
       if [ -z "$lines" ]; then
         if [ "$secs" -ge "$CI_GRACE_SECONDS" ]; then
           [ "${require_ci:-no}" = yes ] || { printf 'No CI checks ran on %s\n' "$commit"; return 0; }
@@ -475,7 +476,7 @@ wait_for_ci() { # $1 repo, $2 commit, $3 reply file or empty, $4 pull request, $
           merge_wait=yes
         fi
       fi
-    elif [ "$secs" -ge "$CI_TIMEOUT_SECONDS" ] && { [ -z "$ci_old_job" ] || [ "$shown" = yes ]; }; then
+    elif [ "$secs" -ge "$CI_TIMEOUT_SECONDS" ] && { [ -z "$ci_old_job" ] || [ "$settled" = yes ]; }; then
       not_reviewed "could not read CI on $commit"
     fi
     if [ "$secs" -ge "$CI_TIMEOUT_SECONDS" ]; then
@@ -483,7 +484,7 @@ wait_for_ci() { # $1 repo, $2 commit, $3 reply file or empty, $4 pull request, $
       if [ -n "$ci_old_job" ] && [ "$shown" = no ]; then
         die "the new attempt of job $ci_old_job did not show within $CI_TIMEOUT_SECONDS seconds" 11
       fi
-      if [ -n "$ci_old_job" ] && grep -qE '^pending [0-9]+ (rerun|new) ' <<<"$lines"; then
+      if [ -n "$ci_old_job" ] && [ "$settled" = no ]; then
         die "the new attempt of job $ci_old_job did not finish within $CI_TIMEOUT_SECONDS seconds" 11
       fi
       if [ "$merge_wait" = yes ]; then

@@ -318,6 +318,13 @@ never_started; echo 'rm -f "$STUB/ci_reads" "$STUB/check_runs.json"' >"$STUB/on_
 check "ci --rerun exits 11, not 1, when the job's new attempt never showed and the last read of CI failed" '[ "$rc" = 11 ] && reran && grep -q "did not show" "$STUB/out" && ! grep -q "could not read CI" "$STUB/out"'
 never_started; printf 'rm -f "$STUB/ci_reads" "$STUB/check_runs.json"; echo %s >"$STUB/head"\n' "$OLD" >"$STUB/on_rerun"; rc=$(rerunci 600)
 check "ci --rerun exits 3 when the head moved while the job's new attempt never showed and CI could not be read" '[ "$rc" = 3 ] && reran && grep -q "the head moved from $H" "$STUB/out"'
+# The new attempt shows running, then every later read of CI fails (not JSON).
+never_started; new_job | sed 's/"completed","conclusion":"success"/"in_progress","conclusion":null/' >"$STUB/after_rerun.json"
+echo 'rm -f "$STUB/ci_reads"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json"; echo x >"$STUB/check_runs_later.json"' >"$STUB/on_rerun"; rc=$(rerunci 600)
+check "ci --rerun exits 11, not 1, when the job's new attempt showed running and the last read of CI failed" '[ "$rc" = 11 ] && reran && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -q "new attempt of job 600 did not finish" "$STUB/out" && ! grep -q "could not read CI" "$STUB/out"'
+never_started; new_job | sed 's/"completed","conclusion":"success"/"in_progress","conclusion":null/' >"$STUB/after_rerun.json"
+printf 'rm -f "$STUB/ci_reads"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json"; echo x >"$STUB/check_runs_later.json"; echo %s >"$STUB/head"\n' "$OLD" >"$STUB/on_rerun"; rc=$(rerunci 600)
+check "ci --rerun exits 3 when the head moved while the job's new attempt showed running and the last read of CI failed" '[ "$rc" = 3 ] && reran && grep -q "the head moved from $H" "$STUB/out"'
 never_started; rc=$(rerunci 601)
 check "ci --rerun refuses a job its read of the head does not label never started, rerunning nothing (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "not labeled never started" "$STUB/out"'
 never_started; rc=$(rerunci 900)
