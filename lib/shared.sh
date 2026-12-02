@@ -323,9 +323,9 @@ result_word() {
 # until a check run of ci_old_check's name shows whose job is a later attempt of that job
 # (same run and job name, its check_run_url naming that check run, ci_replaces), the job
 # counts as running, as the line "pending 0 rerun <name>", so no other check's result is
-# taken for the new attempt's; every other check keeps its own result.
-# Another check's never-started label ends that wait only once no check of that name is
-# pending (ci_unsettled); a failing check with no label ends it at once. When no read has
+# taken for the new attempt's; every other check keeps its own result. Another check's
+# never-started label ends that wait only once a read shows the new attempt finished
+# (ci_unsettled); a failing check with no label ends it at once. When no read has
 # shown that check by the timeout, even when the last read failed, or the last read shows it
 # not finished or does not show it, the wait exits 11 (after exit 3 for a moved head).
 ci_old_job="" ci_old_run="" ci_old_attempt="" ci_old_name="" ci_old_check="" ci_old_id=""
@@ -357,11 +357,11 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
   done <<<"$runs"
   if [ -n "$ci_old_job" ] && [ "$replaced" = no ]; then printf 'pending 0 rerun %s\n' "$ci_old_check"; fi
 }
-# Returns 0 during mentat ci --rerun while ci_lines output $1 holds a check of the rerun job's
-# name still pending (its new attempt not shown or not finished), so another check's
-# never-started label waits for it, one rerun at a time.
+# Returns 0 while ci_lines output $1 shows the rerun job's new attempt not shown ("rerun") or
+# still running ("new"), so another check's never-started label waits for it, one rerun at a
+# time.
 ci_unsettled() {
-  [ -n "$ci_old_job" ] && awk -v n="$ci_old_check" '$1 == "pending" { sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); if ($0 == n) f = 1 } END { exit !f }' <<<"$1"
+  grep -qE '^pending [0-9]+ (rerun|new) ' <<<"$1"
 }
 # Returns 0 when check run $3 of repository $1, linking to Actions job $2, is the rerun job's
 # new attempt: the job's check_run_url names $3 (its own check run), and the job is a later
