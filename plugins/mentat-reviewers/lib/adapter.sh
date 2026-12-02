@@ -14,8 +14,9 @@
 # The run gives the adapter: name, adapter_mode, top (the repository), head (the commit
 # read), tree (a checkout of head, made with the repository's hooks off), work (an empty
 # folder of the adapter's own) and reply; for a review also pr, repo, mb (the merge
-# base), data (the folder holding the diff and the commit log) and the prompt parts
-# (review_body); for a second opinion the prompt's body in $res/body. Each run's results
+# base), review_mode (discovery, scoped or scoped-fallback), review_from (the diff start
+# commit), review_prev_head, review_fallback_why, data (the folder holding the diff and
+# the commit log) and the prompt parts (review_body); for a second opinion the prompt's body in $res/body. Each run's results
 # are files in $res named for the reviewer: display, why (did not finish, in public-safe
 # words), local (what only the maintainer reads, such as a kept log's path), raise (the
 # line that tells the maintainer now), skipped, reply, final, meta and secs.

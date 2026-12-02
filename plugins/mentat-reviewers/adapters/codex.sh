@@ -36,11 +36,21 @@ codex_ignores_rules() {
 # A review reads the change with git in the checkout; a second opinion judges the idea at
 # the commit and may use OpenAI's cached web index.
 adapter_run() {
-  local search=disabled
+  local search=disabled from=${review_from:-${mb:-}}
   {
     if [ "$1" = review ]; then
-      printf 'Review pull request #%s. The working directory is a checkout of its head, commit %s. ' "$pr" "$head"
-      printf 'Review the change from %s to %s (run: git diff %s %s). Do not modify files.\n\n' "$mb" "$head" "$mb" "$head"
+      case "${review_mode:-discovery}" in
+        scoped)
+          printf 'Review pull request #%s (scoped verification). The working directory is a checkout of its head, commit %s. ' "$pr" "$head"
+          printf 'Review the fix diff from %s to %s (run: git diff %s %s and git log %s..%s). Do not modify files.\n\n' "$from" "$head" "$from" "$head" "$from" "$head" ;;
+        scoped-fallback)
+          printf 'Review pull request #%s (scoped verification, full-diff fallback). The working directory is a checkout of its head, commit %s. ' "$pr" "$head"
+          printf 'Review the change from %s to %s (run: git diff %s %s and git log %s..%s). Do not modify files. ' "$from" "$head" "$from" "$head" "$from" "$head"
+          printf 'Note: this is a scoped verification pass after prior reviewed commit %s, but the full diff from %s to %s is provided because %s.\n\n' "$review_prev_head" "$mb" "$head" "$review_fallback_why" ;;
+        *)
+          printf 'Review pull request #%s. The working directory is a checkout of its head, commit %s. ' "$pr" "$head"
+          printf 'Review the change from %s to %s (run: git diff %s %s). Do not modify files.\n\n' "$from" "$head" "$from" "$head" ;;
+      esac
       review_body
     else
       search=cached

@@ -82,6 +82,42 @@ run_claude() {
   [ -s "$out" ] || "$fail" "Claude returned no reply"
 }
 
+# Sets the caller's review_mode (discovery, scoped or scoped-fallback), review_from
+# (the commit to diff from), review_prev_head and review_fallback_why for commit $2
+# (merge base $5 with $3 at commit $4) given the reviewer's latest prior completed
+# commit $6 (empty for Discovery).
+review_scope() { # $1 top, $2 head, $3 base, $4 base_sha, $5 mb, $6 prev_head
+  local top=$1 head=$2 base=$3 base_sha=$4 mb=$5 prev=$6 prev_mb=""
+  review_mode=discovery review_from=$mb review_prev_head="" review_fallback_why=""
+  [ -n "$prev" ] || return 0
+  review_prev_head=$prev
+  if ! git -C "$top" cat-file -e "$prev^{commit}" 2>/dev/null; then
+    review_mode=scoped-fallback
+    review_fallback_why="prior reviewed commit $prev is missing from this checkout"
+    return 0
+  fi
+  if ! git -C "$top" merge-base --is-ancestor "$prev" "$head" 2>/dev/null; then
+    review_mode=scoped-fallback
+    review_fallback_why="prior reviewed commit $prev is not an ancestor of $head (the branch was rebased, squashed, or rewritten)"
+    return 0
+  fi
+  prev_mb=$(git -C "$top" merge-base "$prev" "$base_sha" 2>/dev/null) || prev_mb=""
+  if [ "$prev_mb" != "$mb" ]; then
+    review_mode=scoped-fallback
+    review_fallback_why="the merge base with $base moved from ${prev_mb:-unknown} to $mb"
+    return 0
+  fi
+  review_mode=scoped
+  review_from=$prev
+}
+review_mode_label() { # $1 mode, $2 prev_head, $3 fallback_why
+  case "$1" in
+    scoped) printf 'scoped verification (since %s)' "$2" ;;
+    scoped-fallback) printf 'scoped verification, full-diff fallback (since %s: %s)' "$2" "$3" ;;
+    *) printf 'discovery' ;;
+  esac
+}
+
 # The reviewer's own parts of the local review, as functions named for reviewer r:
 # review_name_r sets the caller's name, which the heading shows; review_prep_r writes
 # the prompt's opening (where to look) to stdout and any files the reviewer reads;
@@ -90,24 +126,37 @@ run_claude() {
 # defined, prints what ends the reason when the reply has no final result line. Claude's are here; another reviewer's come with the module that runs it.
 review_name_claude() { name=Claude; }
 review_prep_claude() {
-  git -C "$top" diff --no-ext-diff --no-textconv --no-color "$mb" "$head" >"$tmp/data/diff" || not_reviewed "could not diff $mb..$head"
-  git -C "$top" log --no-color --format=medium "$mb..$head" >"$tmp/data/log" || not_reviewed "could not read the commits $mb..$head"
-  printf 'Review pull request #%s. The working directory is a checkout of its head, commit %s, and you have no shell. ' "$pr" "$head"
-  printf 'Review the change from %s to %s: the diff is in %s and its commits are in %s; read them and the files around the change with your file tools. Do not modify files. ' "$mb" "$head" "$tmp/data/diff" "$tmp/data/log"
+  git -C "$top" diff --no-ext-diff --no-textconv --no-color "$review_from" "$head" >"$tmp/data/diff" || not_reviewed "could not diff $review_from..$head"
+  git -C "$top" log --no-color --format=medium "$review_from..$head" >"$tmp/data/log" || not_reviewed "could not read the commits $review_from..$head"
+  case "$review_mode" in
+    scoped)
+      printf 'Review pull request #%s (scoped verification). The working directory is a checkout of its head, commit %s, and you have no shell. ' "$pr" "$head"
+      printf 'Review the fix diff from %s to %s: the diff is in %s and its commits are in %s; read them and the files around the change with your file tools. Do not modify files. ' "$review_from" "$head" "$tmp/data/diff" "$tmp/data/log" ;;
+    scoped-fallback)
+      printf 'Review pull request #%s (scoped verification, full-diff fallback). The working directory is a checkout of its head, commit %s, and you have no shell. ' "$pr" "$head"
+      printf 'Review the change from %s to %s: the diff is in %s and its commits are in %s; read them and the files around the change with your file tools. Do not modify files. ' "$review_from" "$head" "$tmp/data/diff" "$tmp/data/log"
+      printf 'Note: this is a scoped verification pass after prior reviewed commit %s, but the full diff from %s to %s is provided because %s. ' "$review_prev_head" "$mb" "$head" "$review_fallback_why" ;;
+    *)
+      printf 'Review pull request #%s. The working directory is a checkout of its head, commit %s, and you have no shell. ' "$pr" "$head"
+      printf 'Review the change from %s to %s: the diff is in %s and its commits are in %s; read them and the files around the change with your file tools. Do not modify files. ' "$mb" "$head" "$tmp/data/diff" "$tmp/data/log" ;;
+  esac
   printf 'Your file tools can read only this checkout and the folder holding the diff and the commit log, and a read anywhere else is refused and fails the whole review, so attempt none; state what you cannot check from those two places as a limitation of a complete review, not as a reason for INCOMPLETE, which stays for a material file in this checkout, or the diff, that cannot be read, and not as a guessed finding.\n\n'
 }
 # The review budget, which review_local runs once the repository is known, before
 # anything is fetched or run: refuses (exit 7, nothing posted) when 3 distinct reviewed
 # heads other than the current head already exist, when this runner already posted a
 # completed review on the current head for the same spec fingerprint, or when it already
-# posted 2 completed reviews on the current head.
+# posted 2 completed reviews on the current head. Reads the pull request's comments once
+# and keeps me, comments_json and comment_lines for scope and prior blocking data lookup.
 review_check_claude() {
   # shellcheck disable=SC2034 # status_heads sets all summary variables; local keeps them here
-  local me lines reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
-  if ! me=$(gh api user --jq .login) || [ -z "$me" ] || ! lines=$(status_comments "$repo" "$pr" "$me"); then
+  local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
+  if ! me=$(gh api user --jq .login) || [ -z "$me" ] ||
+    ! comments_json=$(gh api --paginate "repos/$repo/issues/$pr/comments") ||
+    ! comment_lines=$(status_comments_json "$me" <<<"$comments_json"); then
     not_reviewed "could not read this account's comments on #$pr, which the review budget needs"
   fi
-  status_heads "$lines" "$head" "$request_fp"
+  status_heads "$comment_lines" "$head" "$request_fp"
   [ "$prior_heads" -lt "$REVIEW_HEAD_LIMIT" ] || die "#$pr has used its $prior_heads of $REVIEW_HEAD_LIMIT reviewed heads" 7
   [ "$local_same_fp" != yes ] || die "#$pr already has a completed local review of $head for spec fingerprint $request_fp" 7
   [ "$local_on_head" -lt 2 ] || die "#$pr already has $local_on_head completed local reviews of $head" 7
@@ -150,6 +199,7 @@ review_fetch() { # $1 the command to run again
   git -C "$top" fetch -q --no-write-fetch-head --refmap= origin "+pull/$pr/head:$headref" "+refs/heads/$base:$baseref" || not_reviewed "could not fetch pull request #$pr or $base"
   fetched=$(git -C "$top" rev-parse --verify "$headref") || not_reviewed "could not read the fetched head"
   [ "$fetched" = "$head" ] || die "the head moved from $head; run $1 again" 3
+  base_sha=$(git -C "$top" rev-parse --verify "$baseref") || not_reviewed "could not read the fetched base"
   mb=$(git -C "$top" merge-base "$head" "$baseref") || not_reviewed "could not find where #$pr branches from $base"
   git -C "$top" update-ref -d "$headref" || not_reviewed "could not remove the ref fetched for #$pr"
   git -C "$top" update-ref -d "$baseref" || not_reviewed "could not remove the ref fetched for $base"
@@ -167,7 +217,8 @@ review_checkout() { # $1 folder, $2 commit
 # only while the head has not moved since. $1 is the reviewer, claude, whose
 # functions are above.
 review_local() {
-  local reviewer="$1" pr="${2:-}" name repo info head base title body top tmp mb now issues request request_fp claude_models=""
+  local reviewer="$1" pr="${2:-}" name repo info head base title body top tmp mb base_sha="" now issues request request_fp claude_models=""
+  local me="" comments_json="" comment_lines="" prev_head="" review_mode=discovery review_from="" review_prev_head="" review_fallback_why="" prior_blocking=""
   "review_name_$reviewer"
   case "$pr" in '' | *[!0-9]*) die "$REVIEW_USAGE" 64 ;; esac
   sweep_leftovers
@@ -195,6 +246,11 @@ review_local() {
   body=$(jq -r '.body // ""' <<<"$info")
   read_issues "$pr" "$info"
   review_fetch "mentat review"
+  prev_head=$(status_prev_head "$comment_lines" local "" "$head" "$request_fp")
+  review_scope "$top" "$head" "$base" "$base_sha" "$mb" "$prev_head"
+  if [ "$review_mode" != discovery ] && [ -n "$me" ] && [ -n "$comments_json" ]; then
+    prior_blocking=$(status_prior_blocking_json "$me" "$head" "$request_fp" <<<"$comments_json") || not_reviewed "could not read prior blocking reviews on #$pr"
+  fi
   tmp=$(mktemp -d) || not_reviewed "could not create a temporary directory"
   # shellcheck disable=SC2064 # expand now, so the paths are fixed when the trap is set
   trap "git -C $(printf %q "$top") worktree remove --force $(printf %q "$tmp/tree") >/dev/null 2>&1; rm -rf $(printf %q "$tmp")" EXIT
@@ -204,7 +260,7 @@ review_local() {
   {
     "review_prep_$reviewer"
     review_criteria
-    review_requirements "$issues" "$title" "$body" "$request"
+    review_requirements "$issues" "$title" "$body" "$request" "$prior_blocking"
     review_result_line
   } >"$tmp/prompt" || not_reviewed "could not write the prompt"
 
@@ -233,9 +289,10 @@ review_local() {
   {
     printf '## Local %s review of %s: %s, spec fingerprint %s\n\n' "$name" "$head" "$(result_word "$result")" "$request_fp"
     printf '<details><summary>Full review</summary>\n\n'
-    printf -- '- Change reviewed: %s..%s\n' "$mb" "$head"
+    printf -- '- Change reviewed: %s..%s\n' "$review_from" "$head"
     printf -- '- Agreed request fingerprint: %s\n' "$request_fp"
     "review_meta_$reviewer"
+    printf -- '- Review mode: %s\n' "$(review_mode_label "$review_mode" "$review_prev_head" "$review_fallback_why")"
     [ "$promoted" = no ] || printf -- '- Note: promoted to blocking because the reply marked a (blocking) finding\n'
     printf -- '- Time: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf -- '\n---\n\n'

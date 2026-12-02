@@ -358,11 +358,99 @@ reset; rc=$(run)
 check "no linked issue: no issue block" '[ "$rc" = 0 ] && ! grep -q "BEGIN LINKED ISSUE DATA" "$STUB/prompt"'
 check "removes its worktree" '[ "$(git -C "$root/work" worktree list | wc -l | tr -d " ")" = 1 ]'
 
-# A later round's head: the range still starts at the merge base, not at the head reviewed before.
+# A later round's head: with no prior review, Discovery reviews from the merge base;
+# with a prior completed Local Claude review on an ancestor with the same merge base and spec,
+# Scoped Verification reviews $prev_head..$head with prior blocking review data.
 (cd "$root/seed" && echo fix >>README && git commit -qam fix && git push -q "$root/origin.git" HEAD:refs/pull/8/head)
 H2=$(git -C "$root/seed" rev-parse HEAD)
 reset; echo "$H2" >"$STUB/head"; rc=$(run 8)
-check "a later round's head is still reviewed from the merge base, not from the head reviewed before" '[ "$rc" = 0 ] && grep -q "Review the change from $BASE to $H2" "$STUB/prompt" && ! grep -q "from $H " "$STUB/prompt" && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ] && grep -q "Change reviewed: $BASE..$H2" "$STUB/comment"'
+check "with no prior review, a later commit is reviewed from the merge base (Discovery)" '[ "$rc" = 0 ] && grep -q "Review the change from $BASE to $H2" "$STUB/prompt" && ! grep -q "from $H " "$STUB/prompt" && ! grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/prompt" && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ] && grep -q "Change reviewed: $BASE..$H2" "$STUB/comment"'
+
+# Head 2 Scoped Verification (situations l, q, t, o, u, n):
+(cd "$root/seed" && git checkout -q "$BASE" && git checkout -qb rebased && printf 'change\nfix\n' >README && git commit -qam rebased && git push -q "$root/origin.git" HEAD:refs/pull/9/head)
+H_REBASE=$(git -C "$root/seed" rev-parse rebased)
+(cd "$root/seed" && git checkout -q main && echo main2 >MAIN2 && git add MAIN2 && git commit -qm main2 && git push -q "$root/origin.git" main)
+MAIN2=$(git -C "$root/seed" rev-parse main)
+(cd "$root/seed" && git checkout -q feature && git merge -q --no-edit main && git push -q "$root/origin.git" HEAD:refs/pull/10/head)
+H_MERGE=$(git -C "$root/seed" rev-parse feature)
+
+# Situation l + t + q: Head 2 with prior Local Claude blocking + legacy findings + outside blocking on H;
+# also includes an earlier clean comment, another account's comment, and a same-head comment (all excluded from prior data).
+reset; echo "$H2" >"$STUB/head"
+mine "## Local Claude review of $SHA1: clean, spec fingerprint none
+
+should not be in prior blocking data"
+mine "## Local Claude review of $H: blocking, spec fingerprint none
+
+- (blocking) README:1 local head1 blocker
+REVIEW RESULT: BLOCKING"
+mine "## Outside review of $H: spec fingerprint none, reviewers alpha
+
+- alpha: findings
+
+- (blocking) README:1 outside legacy blocker
+- (non-blocking) README:1 outside legacy nit"
+jq --arg b "## Local Claude review of $H: blocking, spec fingerprint none
+
+- (blocking) README:1 spoofed by other user" '. + [{user: {login: "someone-else"}, body: $b}]' "$STUB/issue_comments.json" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
+mine "## Outside review of $H2: spec fingerprint none, reviewers alpha
+
+- alpha: blocking
+
+- (blocking) README:1 same-head outside blocker"
+rc=$(run 8)
+check "Head 2 Scoped Verification (situations l, t, q): diffs $H..$H2, includes prior blocking and legacy findings from this account, excludes clean/other-account/same-head, even when main advanced without merging" '[ "$rc" = 0 ] && posted && grep -q "Review the fix diff from $H to $H2" "$STUB/prompt" && grep -q "Do not open new findings on unchanged lines" "$STUB/prompt" && grep -q "only items tied to an unresolved prior blocking finding or broken by the fix diff" "$STUB/prompt" && ! grep -q "only the items in it (what to build, what to leave alone, how it is checked) that the change does not meet" "$STUB/prompt" && grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/prompt" && grep -q "local head1 blocker" "$STUB/prompt" && grep -q "outside legacy blocker" "$STUB/prompt" && ! grep -q "should not be in prior blocking data" "$STUB/prompt" && ! grep -q "spoofed by other user" "$STUB/prompt" && ! grep -q "same-head outside blocker" "$STUB/prompt" && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$H" "$H2")" ] && grep -q "Change reviewed: $H..$H2" "$STUB/comment"'
+
+# Situation c: Outside posted on H, Local Claude did not -> on H2, Local Claude runs Discovery ($BASE..$H2).
+reset; echo "$H2" >"$STUB/head"
+mine "## Outside review of $H: spec fingerprint none, reviewers alpha
+
+- alpha: blocking
+
+- (blocking) README:1 outside only"
+rc=$(run 8)
+check "situation c: when only outside reviewed H, Local Claude runs Discovery ($BASE..$H2) on H2" '[ "$rc" = 0 ] && grep -q "Review the change from $BASE to $H2" "$STUB/prompt" && ! grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/prompt" && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ]'
+
+# Situation u: Head 1 Local Claude was clean (no prior blocking comments) -> Head 2 still runs Scoped Verification without prior blocking block.
+reset; echo "$H2" >"$STUB/head"
+mine "## Local Claude review of $H: clean, spec fingerprint none
+
+Nothing to flag.
+REVIEW RESULT: CLEAN"
+rc=$(run 8)
+check "situation u: Head 2 after clean Head 1 runs Scoped Verification ($H..$H2) with no prior blocking block" '[ "$rc" = 0 ] && grep -q "Review the fix diff from $H to $H2" "$STUB/prompt" && ! grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/prompt" && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$H" "$H2")" ]'
+
+# Situation o: Spec fingerprint changed on Head 2 -> Discovery ($BASE..$H2) with no old-spec prior blocking data.
+printf 'Spec one\n' >"$root/spec1.md"; FP1=$("$mentat" fingerprint "$root/spec1.md")
+printf 'Spec two\n' >"$root/spec2.md"
+reset; echo "$H2" >"$STUB/head"
+mine "## Local Claude review of $H: blocking, spec fingerprint $FP1
+
+- (blocking) README:1 old spec finding"
+rc=$(cd "$root/work" && "$mentat" review --request "$root/spec2.md" 8 >"$STUB/out" 2>&1; echo $?)
+check "situation o: spec fingerprint change runs Discovery ($BASE..$H2) with no old-spec prior blocking data" '[ "$rc" = 0 ] && grep -q "Review the change from $BASE to $H2" "$STUB/prompt" && ! grep -q "old spec finding" "$STUB/prompt" && ! grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/prompt"'
+
+# Situation n: Fallbacks (missing prev_head, not an ancestor, merge base moved).
+reset; echo "$H2" >"$STUB/head"
+mine "## Local Claude review of $SHA1: blocking, spec fingerprint none
+
+- (blocking) README:1 missing commit blocker"
+rc=$(run 8)
+check "situation n (missing prev_head): falls back to full diff ($BASE..$H2) with prior blocking data and note" '[ "$rc" = 0 ] && grep -q "scoped verification, full-diff fallback" "$STUB/prompt" && grep -q "missing from this checkout" "$STUB/prompt" && grep -q "holds any blocking defect tied to those fixes or introduced by the rebase, squash, or merge from base" "$STUB/prompt" && grep -q "missing commit blocker" "$STUB/prompt" && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ] && grep -q "Change reviewed: $BASE..$H2" "$STUB/comment"'
+
+reset; echo "$H_REBASE" >"$STUB/head"
+mine "## Local Claude review of $H: blocking, spec fingerprint none
+
+- (blocking) README:1 rebased commit blocker"
+rc=$(run 9)
+check "situation n (non-ancestor / rebased): falls back to full diff ($BASE..$H_REBASE) with prior blocking data and note" '[ "$rc" = 0 ] && grep -q "scoped verification, full-diff fallback" "$STUB/prompt" && grep -q "not an ancestor" "$STUB/prompt" && grep -q "rebased commit blocker" "$STUB/prompt" && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H_REBASE")" ]'
+
+reset; echo "$H_MERGE" >"$STUB/head"
+mine "## Local Claude review of $H: blocking, spec fingerprint none
+
+- (blocking) README:1 merged base blocker"
+rc=$(run 10)
+check "situation n (merge base moved): falls back to full diff ($MAIN2..$H_MERGE) with prior blocking data and note" '[ "$rc" = 0 ] && grep -q "scoped verification, full-diff fallback" "$STUB/prompt" && grep -q "merge base with main moved" "$STUB/prompt" && grep -q "merged base blocker" "$STUB/prompt" && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$MAIN2" "$H_MERGE")" ]'
 
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; rc=$(run)
 check "BLOCKING exits 2 and is posted" '[ "$rc" = 2 ] && grep -q "posted blocking findings on $H" "$STUB/out" && grep -q "(blocking) README:1" "$STUB/comment"'

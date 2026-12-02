@@ -412,11 +412,25 @@ mkdir -p "$nvm/bin" && cp "$nodep/bin/node" "$nvm/bin/node"
 reset; rc=$(PATH="$npm/bin:$nvm/bin:$PATH" run)
 check "an npm codex whose node is inside the home folder does not run, and says why" 'refused "node, which runs Codex, is"'
 
-# A later round's head: the range still starts at the merge base, not at the head reviewed before.
+# A later round's head: with no prior codex review on an earlier head, Discovery diffs from the merge base;
+# with a prior completed codex review on $H, Scoped Verification runs `git diff $H $H2` with prior blocking data,
+# and falls back to `git diff $BASE $H2` with a note when $prev_head is missing.
 (cd "$root/seed" && echo fix >>README && git commit -qam fix && git push -q "$root/origin.git" HEAD:refs/pull/8/head)
 H2=$(git -C "$root/seed" rev-parse HEAD)
 reset; echo "$H2" >"$STUB/head"; rc=$(run 8)
-check "a later round's head is still reviewed from the merge base, not from the head reviewed before" '[ "$rc" = 0 ] && grep -q "git diff $BASE $H2" "$STUB/prompt" && ! grep -q "git diff $H " "$STUB/prompt" && grep -q "Change reviewed: $BASE..$H2" "$STUB/comment"'
+check "with no prior codex review, a later commit diffs from the merge base (Discovery)" '[ "$rc" = 0 ] && grep -q "git diff $BASE $H2" "$STUB/prompt" && ! grep -q "git diff $H " "$STUB/prompt" && grep -q "Change reviewed: $BASE..$H2" "$STUB/comment"'
+reset; rc=$(cd "$root/work" && "$mentat" review --outside 7 >"$STUB/out" 2>&1; echo $?)
+check "standalone without prior Claude review on head: Codex runs and posts (exit 0)" '[ "$rc" = 0 ] && posted && heading clean && grep -q "git diff $BASE $H" "$STUB/prompt"'
+reset; echo "$H2" >"$STUB/head"
+jq --arg h "$H" '[{user: {login: "agent-bot"}, body: ("## Outside review of " + $h + ": spec fingerprint none, reviewers codex\n\n- codex: blocking\n\n- (blocking) README:1 codex head1 blocker")}]' <<<'[]' >"$STUB/issue_comments.json"
+touch "$STUB/claude_clean"
+rc=$(run 8)
+check "Scoped Verification on Head 2: Codex runs git diff $H $H2 and git log $H..$H2 with prior blocking data and records Change reviewed: $H..$H2" '[ "$rc" = 0 ] && posted && grep -q "git diff $H $H2 and git log $H..$H2" "$STUB/prompt" && ! grep -q "git diff $BASE $H2" "$STUB/prompt" && grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/prompt" && grep -q "codex head1 blocker" "$STUB/prompt" && grep -q "Do not open new findings on unchanged lines" "$STUB/prompt" && grep -q "Change reviewed: $H..$H2" "$STUB/comment"'
+reset; echo "$H2" >"$STUB/head"
+jq '[{user: {login: "agent-bot"}, body: "## Outside review of 1111111111111111111111111111111111111111: spec fingerprint none, reviewers codex\n\n- codex: blocking\n\n- (blocking) README:1 missing prev codex blocker"}]' <<<'[]' >"$STUB/issue_comments.json"
+touch "$STUB/claude_clean"
+rc=$(run 8)
+check "Fallback when prev_head is missing: Codex runs git diff $BASE $H2 and git log $BASE..$H2 with prior blocking data and fallback note" '[ "$rc" = 0 ] && posted && grep -q "git diff $BASE $H2 and git log $BASE..$H2" "$STUB/prompt" && grep -q "missing from this checkout" "$STUB/prompt" && grep -q "missing prev codex blocker" "$STUB/prompt" && grep -q "Change reviewed: $BASE..$H2" "$STUB/comment"'
 
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; rc=$(run)
 check "blocking findings exit 2 and are posted" '[ "$rc" = 2 ] && grep -q "posted blocking findings on $H" "$STUB/out" && grep -q "(blocking) README:1" "$STUB/comment"'
