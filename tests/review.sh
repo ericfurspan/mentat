@@ -296,6 +296,8 @@ two_never_started; rc=$(MENTAT_CI_TIMEOUT_SECONDS=5 rerunci 610)
 check "ci --rerun waits for the job's run to complete, then reruns it (exit 0)" '[ "$rc" = 0 ] && grep -qxF -- "api -X POST repos/owner/repo/actions/jobs/610/rerun" "$STUB/calls" && [ "$(grep -cx "api repos/owner/repo/actions/runs/500" "$STUB/calls")" -ge 2 ] && grep -q "CI passed on $H" "$STUB/out"'
 two_never_started; rm "$STUB/run_later.json"; rc=$(rerunci 610)
 check "ci --rerun sends nothing when the job's run does not complete before the timeout (exit 11)" '[ "$rc" = 11 ] && no_rerun && grep -q "did not complete" "$STUB/out"'
+two_never_started; rm "$STUB/run_later.json"; echo "$OLD" >"$STUB/push_on_ci"; rc=$(rerunci 610)
+check "ci --rerun says the head moved, not a blocker, when it moved while the run did not complete (exit 3)" '[ "$rc" = 3 ] && no_rerun && grep -q "the head moved from $H" "$STUB/out"'
 for bad in missing '{"id":500,"run_attempt":1}'; do
   never_started; if [ "$bad" = missing ]; then rm "$STUB/run.json"; else echo "$bad" >"$STUB/run.json"; fi
   rc=$(rerunci 600)

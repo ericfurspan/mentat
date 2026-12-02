@@ -323,7 +323,7 @@ result_word() {
 # out, and until a check run of ci_old_check's name shows whose job is a later attempt of that
 # job (same run and job name, ci_replaces), the job counts as running, as the line "pending 0
 # rerun <name>"; so neither the old result nor other checks' results are taken for the new
-# attempt's.
+# attempt's. Still so at the timeout, the wait exits 11 (after exit 3 for a moved head).
 ci_old_job="" ci_old_run="" ci_old_attempt="" ci_old_name="" ci_old_check=""
 ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> <epoch finished> <label> <name>" per check, <label> being "<run id>:<attempt>:<job id>" for a check labeled never started, else "-"
   local runs state epoch conclusion id url name ns job replaced=no
@@ -535,6 +535,7 @@ ci() {
         queued | in_progress | waiting | requested | pending | action_required) ;;
         *) die "could not read the status of run $run; nothing rerun" 10 ;;
       esac
+      [ "$secs" -lt "$CI_TIMEOUT_SECONDS" ] || ci_moved "$head" "$pr" "mentat ci"
       [ "$secs" -lt "$CI_TIMEOUT_SECONDS" ] || die "run $run did not complete within $CI_TIMEOUT_SECONDS seconds, and GitHub takes no rerun while it runs; nothing rerun" 11
       [ "$secs" -gt 0 ] || printf 'Waiting for run %s to complete before rerunning job %s\n' "$run" "$job" >&2
       ci_pause
