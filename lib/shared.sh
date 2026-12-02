@@ -514,13 +514,13 @@ CI_USAGE="usage: mentat ci [--rerun <job id>] <pull request number>"
 # exits 10, rerunning nothing, and a failed rerun request exits 11. When that read also holds a
 # failing check not labeled so, it exits 4 as the wait does, rerunning nothing. A failed read
 # of the repository or the head before the request is a refusal (10), and a head that moved
-# by the request exits 3, rerunning nothing. It also refuses when another job of the job's
-# attempt started at or after the job's cancel, or those times cannot be read. GitHub takes no rerun while
+# by the request exits 3, rerunning nothing. It also refuses when the job's run attempt holds
+# another job, or its jobs cannot be read. GitHub takes no rerun while
 # the job's run is in progress, so it first waits for the run to complete, reading the head's
 # CI again each time, and exits 11, rerunning nothing, when the run is still in progress
 # CI_TIMEOUT_SECONDS after the wait began.
 ci() {
-  local pr job="" repo head now lines label run attempt status secs=0 finished=no fail cancelled later
+  local pr job="" repo head now lines label run attempt status secs=0 finished=no fail count
   if [ "${1:-}" = --rerun ] && [ $# -eq 3 ]; then
     job=$2 pr=$3
     case "$job" in '' | *[!0-9]*) die "$CI_USAGE" 64 ;; esac
@@ -567,18 +567,14 @@ ci() {
     # job name and its run attempt; and the old attempt's own check run, the labeled one (the
     # label names the check run the job's check_run_url names), to leave out.
     ci_old_check=$(awk -v l="$label" '$1 == "fail" && $3 == l { sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); print; exit }' <<<"$lines")
-    IFS=$'\t' read -r ci_old_run ci_old_attempt cancelled ci_old_id ci_old_name < <(gh api "repos/$repo/actions/jobs/$job" | jq -r '[.run_id, .run_attempt, .completed_at, (.check_run_url // "" | sub(".*/check-runs/"; "")), .name] | map(. // "" | tostring) | join("\t")')
+    IFS=$'\t' read -r ci_old_run ci_old_attempt ci_old_id ci_old_name < <(gh api "repos/$repo/actions/jobs/$job" | jq -r '[.run_id, .run_attempt, (.check_run_url // "" | sub(".*/check-runs/"; "")), .name] | map(. // "" | tostring) | join("\t")')
     case "$ci_old_attempt" in *[!0-9]*) ci_old_attempt="" ;; esac
     case "$ci_old_id" in *[!0-9]*) ci_old_id="" ;; esac
-    if [ "$ci_old_run" != "$run" ] || [ -z "$ci_old_name" ] || [ -z "$ci_old_attempt" ] || [ -z "$cancelled" ] || [ -z "$ci_old_id" ]; then die "could not read job $job; nothing rerun" 10; fi
-    # GitHub's job rerun also reruns the jobs that need it, and the jobs API does not show
-    # needs: a job of its attempt that started at or after its cancel may depend on it (with
-    # if: always(), having run already), so a rerun could repeat its work.
-    later=$(gh api --paginate "repos/$repo/actions/runs/$run/attempts/$ci_old_attempt/jobs" | jq -rs --argjson id "$job" --arg c "$cancelled" '
-      ($c | fromdateiso8601) as $t | [.[].jobs[] | select(.id != $id)
-        | select((.started_at // "") == "" or (.started_at | fromdateiso8601) >= $t) | .name] | join(", ")') ||
-      die "could not read the start times of the jobs of run $run, attempt $ci_old_attempt; nothing rerun" 10
-    [ -z "$later" ] || die "job $job's rerun would also rerun any job that needs it, and $later of its attempt started at or after its cancel (or has no start time), so may; nothing rerun" 10
+    if [ "$ci_old_run" != "$run" ] || [ -z "$ci_old_name" ] || [ -z "$ci_old_attempt" ] || [ -z "$ci_old_id" ]; then die "could not read job $job; nothing rerun" 10; fi
+    # Only a run's only job is rerun: GitHub's job rerun also reruns the jobs that need it.
+    count=$(gh api --paginate "repos/$repo/actions/runs/$run/attempts/$ci_old_attempt/jobs" | jq -s '[.[].jobs[].id] | unique | length') ||
+      die "could not read the jobs of run $run, attempt $ci_old_attempt; nothing rerun" 10
+    [ "$count" = 1 ] || die "run $run, attempt $ci_old_attempt, has $count jobs, and mentat ci --rerun reruns only a run's only job; nothing rerun" 10
     if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then die "could not read pull request #$pr; nothing rerun" 10; fi
     [ "$now" = "$head" ] || die "the head moved from $head; nothing rerun; run mentat ci again" 3
     gh api -X POST "repos/$repo/actions/jobs/$job/rerun" >/dev/null || die "GitHub did not rerun job $job" 11
