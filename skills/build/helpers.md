@@ -48,7 +48,7 @@ In the session that ran the run, right before a message that would give Ready li
    - An already-Ready pull request of the run that now conflicts with, or fails on, the base, or does so only with earlier Ready heads: the Hold question for it (`../review/after-ready.md`), naming those earlier pull requests when only they clash, in the same message, which then ends with no "Ending a session" line (`mentat:backlog` "Ending a session"), and the test goes on without it.
    - The base alone fails the test command: Ready lines as without the test, the message saying in a sentence that the combined test could not run because the default branch fails it.
 6. Before anything is written (a Status line, a merge wait or a Ready line), fetch origin and check the base and every head are unchanged (`gh pr view <N> --json headRefOid`); else the test runs again from step 1.
-7. Each pull request whose head was in the test (an already-Ready one that passed again, a candidate given a Ready line, one it blocks or holds) gets a Test plan line recording the base and the heads tested (`mentat:pr`).
+7. Each pull request whose head was an input to the test, whatever its outcome, gets a Test plan line recording the base and the heads tested (`mentat:pr`).
 
 Pull requests already Ready are not tested again when some of them merge, in any order, nor when work outside the run moves the default branch; between Ready messages, GitHub's merge check and CI on the default branch cover that.
 
