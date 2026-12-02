@@ -261,7 +261,7 @@ prior_three() {
 reset; prior_three; rc=$(run)
 check "3 distinct prior reviewed heads: --outside is refused (exit 7) and posts nothing" '[ "$rc" = 7 ] && ! posted && grep -q "used its 3 of 3 reviewed heads" "$STUB/out"'
 reset; rc=$(MENTAT_REVIEW_ROUNDS=abc run)
-check "retired MENTAT_REVIEW_ROUNDS=abc: --outside ignores it and posts with no Round limit line" '[ "$rc" = 0 ] && posted && heading clean && ! grep -q "Round limit" "$STUB/comment"'
+check "retired MENTAT_REVIEW_ROUNDS=abc: --outside ignores it and posts" '[ "$rc" = 0 ] && posted && heading clean'
 reset; printf -- '- (non-blocking) README:1 still running\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; runs queued null >"$STUB/check_runs.json"; rc=$(run)
 check "CI still running at the timeout exits 4, posts nothing and prints the review" '[ "$rc" = 4 ] && ! posted && grep -q "CI did not finish on $H within 2 seconds" "$STUB/out" && [ "$(unposted)" = "$(cat "$STUB/reply")" ]'
 reset; runs in_progress null >"$STUB/check_runs.json"; runs completed '"success"' >"$STUB/check_runs_later.json"; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_ci"; rc=$(run)

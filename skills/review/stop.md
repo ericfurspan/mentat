@@ -17,7 +17,7 @@ One decision, asked as `rules.md` "What goes to the maintainer" says: shrink or 
 
 ## Review budget
 
-The budget is fixed at 3 distinct reviewed heads per pull request (`mentat:review` "Hard stop"), with no automatic extra round and no routine limit raise. Where `mentat:review` step 3 runs the outside review on the third head, this check waits for that run and applies to both reviews' findings.
+The budget is fixed at 3 distinct reviewed heads per pull request (`mentat:review` "Hard stop"). Where `mentat:review` step 3 runs the outside review on the third head, this check waits for that run and applies to both reviews' findings.
 
 When `mentat review` or `mentat review --outside` exits 7 because this head already has matching coverage (a completed review for the current spec and, for outside, the listed reviewers), resume from that posted comment rather than stopping for the budget.
 
