@@ -637,6 +637,16 @@ git -C "$wt_fix" config --unset push.recurseSubmodules
 check "real push with push.recurseSubmodules=only still publishes the branch" \
   '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/recurse-only'
 
+# --dry-run leaves the index alone when a tracked file's timestamp changed but its content did not.
+reset_stubs
+new_branch feat/dry-run-index
+touch -t 202001010000 "$wt_fix/branch.txt"
+index_before=$(cksum <"$wt_fix/.git/index")
+out=$("$mentat" publish push feat/dry-run-index --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+index_after=$(cksum <"$wt_fix/.git/index")
+check "push --dry-run does not rewrite the index after a tracked file is touched" \
+  '[ "$rc" = 0 ] && grep -q "dry-run: would push" <<<"$out" && [ "$index_before" = "$index_after" ]'
+
 # 3. The branch name gets the same public-text check as commit messages.
 reset_stubs
 new_branch feat/StubSecretName-fix

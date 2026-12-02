@@ -352,8 +352,9 @@ publish_push() {
   publish_check_allowlist "$pub_repo"
   publish_resolve_hooks_dir
 
-  # Refuse a dirty worktree (staged, unstaged, or untracked, ignoring showUntrackedFiles).
-  if ! st=$(git -C "$pub_wt" status --porcelain --untracked-files=all 2>/dev/null); then
+  # Refuse a dirty worktree (staged, unstaged, or untracked, ignoring showUntrackedFiles),
+  # without the optional index refresh status would otherwise write back.
+  if ! st=$(git --no-optional-locks -C "$pub_wt" status --porcelain --untracked-files=all 2>/dev/null); then
     die "could not read git status in $pub_wt; nothing pushed" 1
   fi
   [ -z "$st" ] || die "worktree $pub_wt is dirty; commit or clean changes before pushing" 1
