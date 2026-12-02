@@ -142,7 +142,7 @@ never_started() {
   # shellcheck disable=SC2086
   nsjobs $hist "600:tests:${1:-1}"
   # Its rerun's job, which no check run shows until a fixture says so.
-  printf '{"id":601,"run_id":500,"run_attempt":%s,"name":"tests"}\n' "$((${1:-1} + 1))" >"$STUB/job_601.json"
+  printf '{"id":601,"run_id":500,"run_attempt":%s,"name":"tests","check_run_url":"https://api.github.com/repos/owner/repo/check-runs/901"}\n' "$((${1:-1} + 1))" >"$STUB/job_601.json"
   # Its attempt's jobs: itself, queued at 10:00, and build, which ran alongside from 10:00:05.
   attempt_jobs "${1:-1}" '600:tests:"2026-01-01T10:00:00Z"' '700:build:"2026-01-01T10:00:05Z"'
 }
@@ -214,7 +214,7 @@ two_never_started() {
   nsjobs 600:tests:1 601:tests:2 610:lint:1
   echo '{"id":610,"run_id":500,"run_attempt":1,"name":"lint","runner_name":"","steps":[],"check_run_url":"https://api.github.com/repos/owner/repo/check-runs/910","completed_at":"2026-01-01T10:15:00Z"}' >"$STUB/job_610.json"
   attempt_jobs 1 '600:tests:"2026-01-01T10:00:00Z"' '610:lint:"2026-01-01T10:00:00Z"' '700:build:"2026-01-01T10:00:05Z"'
-  echo '{"id":611,"run_id":500,"run_attempt":3,"name":"lint"}' >"$STUB/job_611.json"
+  echo '{"id":611,"run_id":500,"run_attempt":3,"name":"lint","check_run_url":"https://api.github.com/repos/owner/repo/check-runs/611"}' >"$STUB/job_611.json"
   cp "$STUB/annotations_900.json" "$STUB/annotations_910.json"
   lint='{"id":910,"name":"lint","status":"completed","conclusion":"cancelled","details_url":"https://github.com/owner/repo/actions/runs/500/job/610"}'
   rerun_url=https://github.com/owner/repo/actions/runs/500/job/601
@@ -261,6 +261,11 @@ check "ci --rerun takes no pass from a check of the job's name whose job is not 
 never_started; echo 'rm -f "$STUB/ci_reads" "$STUB/job_601.json"; cp "$STUB/after_rerun.json" "$STUB/check_runs_later.json"' >"$STUB/on_rerun"; new_job | sed 's/"success"/"cancelled"/' >"$STUB/after_rerun.json"
 rc=$(rerunci 600)
 check "ci --rerun takes no failure from a cancelled check of the job's name whose job is not confirmed its new attempt (exit 11)" '[ "$rc" = 11 ] && reran && ! grep -q "CI did not pass" "$STUB/out" && grep -q "did not show" "$STUB/out"'
+# Another check of the job's name (check run 950) links to the new job 601, whose own check
+# run is 901: it is not the new attempt's check, so its pass is not the job's.
+never_started; echo 'rm -f "$STUB/ci_reads"; cp "$STUB/after_rerun.json" "$STUB/check_runs_later.json"' >"$STUB/on_rerun"; new_job | sed 's/"id":901/"id":950/' >"$STUB/after_rerun.json"
+rc=$(rerunci 600)
+check "ci --rerun takes no pass from a check of the job's name that links to the new job but is not its check run (exit 11)" '[ "$rc" = 11 ] && reran && ! grep -q "CI passed" "$STUB/out" && grep -q "did not show" "$STUB/out"'
 # Two workflows' runs each hold a never-started job: tests (run 500, job 600) and lint (run
 # 510, job 610, check run 910). After tests' rerun, lint's label does not end the wait until
 # tests' new attempt (job 601) shows and passes, so one rerun is settled before the next.
