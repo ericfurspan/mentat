@@ -618,6 +618,16 @@ git -C "$wt_fix" config --remove-section "url.ssh://git@git.example.invalid/"
 check "real push still pushes when configured rewrites do not match the push URL" \
   '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/rewrite-other'
 
+# 2. push.followTags does not publish reachable annotated tags with the branch.
+reset_stubs
+new_branch feat/follow-tags
+git -C "$wt_fix" tag -a stub-tag-1 -m "stub annotated tag"
+git -C "$wt_fix" config push.followTags true
+out=$("$mentat" publish push feat/follow-tags --worktree "$wt_fix" 2>&1); rc=$?
+git -C "$wt_fix" config --unset push.followTags
+check "real push with push.followTags publishes the branch but no tag" \
+  '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/follow-tags && ! git --git-dir="$bare" show-ref --verify --quiet refs/tags/stub-tag-1'
+
 # Confirm no push or ls-remote went to a GitHub URL the wrapper does not route.
 check "no check reached an unrouted GitHub URL" '[ ! -f "$GIT_NETWORK_LOG" ]'
 
