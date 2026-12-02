@@ -9,16 +9,15 @@
 # gh is signed in as count: anyone who can comment could post the same text.
 # tests/run fails when a comment heading these match changes where it is written.
 
-# One line per review comment by $3 on pull request $2 of repository $1, oldest
-# first: "local <sha> <clean|non-blocking-only|blocking|no-findings|findings|incomplete> <fingerprint>"
-# for a Local Claude review, and "outside <sha> <fingerprint> <names> <results>" for an outside
-# review: the names joined by commas, the results as <name>=<clean|non-blocking-only|blocking|
-# findings|no-findings|did-not-finish|skipped> joined by semicolons (none when it holds no result
-# line). Legacy "no findings" and "findings" headings are kept for pull requests open across the
-# change. Any other comment is not read, an outside reviewer's own comment from before the outside
-# review included.
-status_comments() { # $1 repo, $2 pull request, $3 this account's login
-  gh api --paginate "repos/$1/issues/$2/comments" | jq -rs --arg me "$3" '
+# Parses raw paginated issue-comments JSON on stdin into one summary line per review comment
+# by $1, oldest first:
+#   "local <sha> <clean|non-blocking-only|blocking|no-findings|findings|incomplete> <fingerprint>"
+#   "outside <sha> <fingerprint> <names> <results>"
+# Legacy "no findings" and "findings" headings are kept for pull requests open across the
+# change. Any other comment is not read, an outside reviewer's own comment from before the
+# outside review included.
+status_comments_json() { # $1 this account's login (reads raw comments JSON from stdin)
+  jq -rs --arg me "$1" '
     def review($who): capture("^## Local " + $who + " review of (?<sha>[0-9a-f]{40}): (?<res>clean|non-blocking only|blocking|no findings|findings|incomplete), spec fingerprint (?<fp>[^ ]+)$");
     .[][] | select(.user.login == $me) | (.body | split("\n") | map(sub("\r$"; ""))) as $l | $l[0] as $h |
     if ($h | test("^## Local Claude review of ")) then
@@ -29,6 +28,59 @@ status_comments() { # $1 repo, $2 pull request, $3 this account's login
       ([$rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped)")? | "\(.n)=\(.r | gsub(" "; "-"))"] | join(";")) as $r |
       "outside \($c.sha) \($c.fp) \($c.list | gsub(", "; ",")) \(if $r == "" then "none" else $r end)"
     else empty end'
+}
+
+# One line per review comment by $3 on pull request $2 of repository $1, oldest first.
+status_comments() { # $1 repo, $2 pull request, $3 this account's login
+  gh api --paginate "repos/$1/issues/$2/comments" | status_comments_json "$3"
+}
+
+# Prints all prior blocking review comment bodies (oldest first, separated by ---) by $1 on
+# heads other than $2 with spec fingerprint $3, from raw paginated comments JSON on stdin.
+# Includes Local Claude blocking and legacy findings comments, Outside reviews where any
+# reviewer posted blocking or legacy findings, and incomplete/did-not-finish review comments
+# containing a (blocking) finding line.
+status_prior_blocking_json() { # $1 login, $2 cur_head, $3 cur_fp (reads raw comments JSON from stdin)
+  jq -rs --arg me "$1" --arg head "$2" --arg fp "$3" '
+    def has_blocking: any(.[]; test("^[ \t]*([-*+]|[0-9]+\\.)?[ \t]*(\\*\\*)?\\(blocking\\)"));
+    [ .[][] | select(.user.login == $me) |
+      (.body | split("\n") | map(sub("\r$"; ""))) as $l | $l[0] as $h |
+      if ($h | test("^## Local Claude review of ")) then
+        ($h | capture("^## Local Claude review of (?<sha>[0-9a-f]{40}): (?<res>clean|non-blocking only|blocking|no findings|findings|incomplete), spec fingerprint (?<fp>[^ ]+)$")?) as $c |
+        select($c != null and $c.sha != $head and $c.fp == $fp and
+          ($c.res == "blocking" or $c.res == "findings" or ($c.res == "incomplete" and ($l | has_blocking)))) |
+        .body
+      elif ($h | test("^## Outside review of [0-9a-f]{40}: spec fingerprint [^ ,]+, reviewers [a-z0-9-]+(, [a-z0-9-]+)*$")) then
+        ($h | capture("^## Outside review of (?<sha>[0-9a-f]{40}): spec fingerprint (?<fp>[^ ,]+), reviewers (?<list>.*)$")) as $c |
+        ($l[2:] | (index("") // length) as $e | .[:$e]) as $rows |
+        ([$rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped)")? | .r]) as $r |
+        select($c.sha != $head and $c.fp == $fp and
+          (any($r[]; . == "blocking" or . == "findings") or (any($r[]; . == "did not finish") and ($l | has_blocking)))) |
+        .body
+      else empty end
+    ] | join("\n\n---\n\n")'
+}
+
+# Prints the latest prior head SHA (other than $4) where the reviewer completed a review
+# for spec fingerprint $5, from status_comments lines $1; prints nothing if none.
+# $2 is "local" (for Local Claude, $3 empty) or "outside" (for outside reviewer named $3).
+status_prev_head() { # $1 lines, $2 local|outside, $3 reviewer name or "", $4 cur_head, $5 cur_fp
+  local lines=$1 mode=$2 who=$3 cur_head=$4 cur_fp=$5
+  local kind sha a b c prev=""
+  while read -r kind sha a b c; do
+    [ -n "$kind" ] || continue
+    [ "$sha" != "$cur_head" ] || continue
+    if [ "$mode" = local ]; then
+      [ "$kind" = local ] && [ "$a" != incomplete ] && [ "$b" = "$cur_fp" ] && prev=$sha
+    else
+      [ "$kind" = outside ] && [ "$a" = "$cur_fp" ] || continue
+      case ";${c:-};" in
+        *";$who=clean;"* | *";$who=non-blocking-only;"* | *";$who=blocking;"* | *";$who=no-findings;"* | *";$who=findings;"*)
+          prev=$sha ;;
+      esac
+    fi
+  done <<<"$lines"
+  printf '%s' "$prev"
 }
 
 # Whether an outside review's results string $1 has at least one finished reviewer.
@@ -148,7 +200,7 @@ status() {
   local pr="" request_file="" request fp repo me head lines ci kind sha ofp names results
   # shellcheck disable=SC2034 # set by status_heads
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
-  local outside=none reviewed out
+  local outside=none outside_sha="" reviewed out
   [ $# -ge 1 ] && pr=$1
   case "$#:${2:-}" in
     1:) ;;
@@ -171,13 +223,20 @@ status() {
   if ! head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$head" ]; then die "could not read pull request #$pr"; fi
   lines=$(status_comments "$repo" "$pr" "$me") || die "could not read the comments on #$pr"
   status_heads "$lines"
-  # The outside review on the last head Claude reviewed: the latest outside comment on
-  # that head, read once that head is known, so the order of the comments does not matter.
-  # It gives each reviewer's result, the spec fingerprint (and with --request whether it
-  # matches) and the list it ran for, which the review compares with mentat reviewers.
-  if [ -n "$last" ]; then
+  # The outside review on the current head, or else on the last head Claude reviewed:
+  # the latest outside comment on that commit, so parallel runs that finish before Claude
+  # still show on the head and comment order does not matter.
+  while read -r kind sha ofp names results; do
+    [ "$kind" = outside ] || continue
+    if [ "$sha" = "$head" ]; then
+      outside_sha=$sha
+    elif [ -z "$outside_sha" ] && [ -n "$last" ] && [ "$sha" = "$last" ]; then
+      outside_sha=$sha
+    fi
+  done <<<"$lines"
+  if [ -n "$outside_sha" ]; then
     while read -r kind sha ofp names results; do
-      [ "$kind" = outside ] && [ "$sha" = "$last" ] || continue
+      [ "$kind" = outside ] && [ "$sha" = "$outside_sha" ] || continue
       results=${results//=did-not-finish/=did not finish}
       results=${results//=no-findings/=no findings}
       results=${results//=non-blocking-only/=non-blocking only}

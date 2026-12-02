@@ -3,6 +3,11 @@
 # below, with each one's default and what an empty value means: docs/settings.md.
 #   mentat review <PR>  Waits for CI on the pull request's head first, then reviews
 #     that head with a headless Claude and posts the result while the head has not moved.
+#     Runs Discovery ($mb..$head) when Claude has no prior completed review on another head
+#     for the current spec fingerprint, and Scoped Verification ($prev_head..$head, with
+#     prior blocking review data from prior heads with that fingerprint, falling back to
+#     $mb..$head with a note if $prev_head is missing, not an ancestor or the merge base
+#     moved) on later heads.
 #     0 clean or non-blocking only, 2 blocking findings posted (link printed), 1 not
 #     reviewed (error, unreadable CI, incomplete review or no result in time), 3 the head
 #     moved, 4 CI did not pass on the head (failing or unfinished checks printed; Claude
@@ -24,14 +29,16 @@
 #     1 or more; any other value exits 64). The review budget is fixed at 3 distinct
 #     reviewed heads per pull request.
 #   mentat review --outside <PR>  Every outside reviewer this repository lists reviews the
-#     head at once, in parallel, each through its adapter in the mentat-reviewers module,
-#     read-only, on a checkout made with the head's git hooks off. The list is
-#     MENTAT_REVIEWERS, read only from the env of .claude/settings.json on origin's default
-#     branch, as mentat reviewers reads it; unless outside reviewers are on there with a
-#     name listed, it prints why, runs and posts nothing and exits 6. It enforces the same
-#     3-head review budget and same-head duplicate cap (exit 7), and runs only after
-#     Claude's latest review of that head completed: else, with that review missing or
-#     incomplete, it runs nothing and exits 8.
+#     head at once, in parallel (and may run in parallel with mentat review or standalone),
+#     each through its adapter in the mentat-reviewers module, read-only, on a checkout
+#     made with the head's git hooks off. The list is MENTAT_REVIEWERS, read only from the
+#     env of .claude/settings.json on origin's default branch, as mentat reviewers reads it;
+#     unless outside reviewers are on there with a name listed, it prints why, runs and
+#     posts nothing and exits 6. It enforces the same 3-head review budget and same-head
+#     duplicate cap (exit 7). Each listed reviewer picks Discovery ($mb..$head) or Scoped
+#     Verification ($prev_head..$head, or full-diff fallback with a note) independently from
+#     its own prior completed reviews on heads other than the current head for the current
+#     spec fingerprint.
 #     It waits for CI on that head first, then runs each listed reviewer, prints each
 #     reviewer's reply and one summary line per reviewer, and posts one comment naming
 #     the head, the spec fingerprint and the list, with each
@@ -42,9 +49,8 @@
 #     maintainer reads, such as a kept log's path, goes to stderr. 0 no blocking findings
 #     (or none finished), 2 blocking findings, 1 not reviewed (an error, such as a failed
 #     post), 3 the head moved, 4 CI did not pass, 6 outside reviewers are not on here or
-#     none is listed, 7 review budget or same-head duplicate cap reached, 8 Claude's
-#     latest review of the head is missing or incomplete, 9 the comment held by the
-#     publish check (kept in a local file).
+#     none is listed, 7 review budget or same-head duplicate cap reached, 9 the comment held
+#     by the publish check (kept in a local file).
 #     Both review modes take `--request <file>` and `--require-ci`, after --outside if
 #     given, in any order before the number: `mentat review --request <file> <PR>`. Any
 #     other option, such as a retired mode of one reviewer, prints the usage line, which
@@ -80,9 +86,10 @@
 #     review state from the comments the review commands posted as this gh account: the head
 #     commit, the distinct reviewed heads (completed Local Claude reviews and Outside reviews
 #     with at least one finished reviewer) against the fixed 3-head budget, whether the
-#     head is the last commit Claude reviewed, the outside review on that commit (none, or
-#     posted, with each reviewer's result, its spec fingerprint and the list it ran for)
-#     and the CI state (none, running, passed or failed). With --request, also whether the
+#     head is the last commit Claude reviewed, the outside review on the current head (or
+#     else on the last commit Claude reviewed: none, or posted, with each reviewer's result,
+#     its spec fingerprint and the list it ran for) and the CI state (none, running, passed
+#     or failed). With --request, also whether the
 #     last Claude review's spec fingerprint matches the file, and the outside review's. Then
 #     the repository owner's review, the first that holds: no single owner (an organization
 #     owns the repository), author, approved on head (their latest submitted review),

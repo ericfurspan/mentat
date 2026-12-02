@@ -34,7 +34,11 @@ stub_adapter() {
 adapter_display=@DISPLAY@
 adapter_available() { command -v @TOOL@ >/dev/null 2>&1 && return 0; adapter_why="@TOOL@ is not installed"; return 1; }
 adapter_run() {
-  { printf 'mode %s, head %s\n' "$1" "$head"; if [ "$1" = review ]; then review_body; else cat "$res/body"; fi; } >"$work/prompt" || adapter_fail "could not write the prompt" "" none
+  { printf 'mode %s, head %s, scope %s, from %s\n' "$1" "$head" "${review_mode:-}" "${review_from:-}"; if [ "$1" = review ]; then review_body; else cat "$res/body"; fi; } >"$work/prompt" || adapter_fail "could not write the prompt" "" none
+  if [ "$1" = review ] && [ -d "${data:-}" ]; then
+    cp "$data/diff" "$STUB/$name.diff" 2>/dev/null
+    cp "$data/log" "$STUB/$name.log" 2>/dev/null
+  fi
   (cd "$tree" && exec @TOOL@ "$1" "$work/prompt") >"$reply" 2>"$work/err" </dev/null &
   adapter_wait "$!" "the log is kept at $work/err"
   [ "$adapter_rc" -eq 0 ] || adapter_fail "@TOOL@ exited with status $adapter_rc" "its log may hold credentials; the maintainer can read it at $work/err"
@@ -198,7 +202,7 @@ reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run 7)
 check "fan-out: blocking findings from one reviewer exit 2, after one post" '[ "$rc" = 2 ] && posted && [ "$(grep -c "^pr comment" "$STUB/calls")" = 1 ]'
 check "fan-out: each reviewer ran once, in review mode, on the head" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && [ "$(grep -c " review .* $H\$" "$STUB/tool_calls")" = 2 ]'
 check "fan-out: the reviewers ran in parallel" '[ -f "$STUB/alpha.together" ] && [ -f "$STUB/beta.together" ]'
-check "fan-out: each got the review prompt, with the request and the result line" 'grep -q "Requirement: README says change." "$STUB/alpha.prompt" && grep -q "^REVIEW RESULT: CLEAN$" "$STUB/beta.prompt" && grep -q "^mode review, head $H$" "$STUB/alpha.prompt"'
+check "fan-out: each got the review prompt, with the request and the result line" 'grep -q "Requirement: README says change." "$STUB/alpha.prompt" && grep -q "^REVIEW RESULT: CLEAN$" "$STUB/beta.prompt" && grep -q "^mode review, head $H, scope discovery, from " "$STUB/alpha.prompt"'
 check "fan-out: review prompt carries the tighter instruction-text bar and drops missing-situation discovery" 'grep -qF "directly contradicts another rule or stated requirement, omits a required guardrail or step, or is likely to mislead a normal agent on the common path" "$STUB/alpha.prompt" && grep -qF "hypothetical edge-case misreadings and phrasing tweaks are (non-blocking) or skipped" "$STUB/alpha.prompt" && grep -qF "judge behavior in those situations against that list: a listed situation the change handles otherwise is an unmet requirement" "$STUB/alpha.prompt" && ! grep -qF "a situation with a realistic trigger that the list misses" "$STUB/alpha.prompt"'
 check "the comment names the head, the spec fingerprint and the list, then one result line each" 'heading "alpha, beta" && row "alpha: blocking" && row "beta: clean"'
 check "the comment folds each reply with the model that ran, and the reply holds no local path" 'grep -qxF "<details><summary>Alpha</summary>" "$STUB/comment" && grep -qxF -- "- Model: alpha-tool-model-1" "$STUB/comment" && grep -qF -- "- (blocking) README:1 says change" "$STUB/comment" && ! grep -qF "$root" "$STUB/comment" && ! grep -qF "/private/var" "$STUB/comment"'
@@ -343,25 +347,122 @@ reset; mkdir -p "$HOME/.config/mentat"; echo "README:1" >"$HOME/.config/mentat/p
 rm -f "$HOME/.config/mentat/private-words"
 check "a held comment is not posted (exit 9), says where it is kept, and the findings are printed" '[ "$rc" = 9 ] && ! posted && grep -q "^mentat: not posted: the comment holds .*; the maintainer can read it at " "$STUB/err" && grep -qF -- "- (blocking) README:1 says change" "$STUB/out"'
 
-# Only after Claude's latest review of the head completed, with findings or none: a head
-# whose findings were all answered with nothing pushed still gets its outside review.
+# No Claude-first gate: outside reviewers run standalone and in parallel with Local Claude,
+# regardless of whether Claude has posted a review on the head (or posted incomplete).
 listing "alpha"
 reset; echo '[]' >"$STUB/issue_comments.json"; rc=$(run 7)
-check "no Claude review of the head: refused (exit 8), nothing run or posted" '[ "$rc" = 8 ] && ! posted && no_tool_ran && grep -q "Claude has posted no review of $H" "$STUB/err"'
+check "standalone: no Claude review of the head still runs outside reviewers and posts (exit 2)" '[ "$rc" = 2 ] && posted && [ "$(ran alpha)" = 1 ] && heading alpha && row "alpha: blocking"'
 reset; echo '[]' >"$STUB/issue_comments.json"; claude_said "$H" blocking; rc=$(run 7)
-check "Claude's latest review of the head has blocking findings: the reviewers run and the run posts" '[ "$rc" = 2 ] && posted && [ "$(ran alpha)" = 1 ] && heading alpha && row "alpha: blocking"'
+check "Claude's latest review of the head has blocking findings: outside reviewers run and post" '[ "$rc" = 2 ] && posted && [ "$(ran alpha)" = 1 ] && heading alpha && row "alpha: blocking"'
 reset; echo '[]' >"$STUB/issue_comments.json"; claude_said "$H" "non-blocking only"; rc=$(run 7)
-check "Claude's latest review of the head has non-blocking only: the reviewers run and the run posts" '[ "$rc" = 2 ] && posted && [ "$(ran alpha)" = 1 ] && heading alpha && row "alpha: blocking"'
+check "Claude's latest review of the head has non-blocking only: outside reviewers run and post" '[ "$rc" = 2 ] && posted && [ "$(ran alpha)" = 1 ] && heading alpha && row "alpha: blocking"'
 reset; echo '[]' >"$STUB/issue_comments.json"; claude_said "$H" findings; rc=$(run 7)
 check "Claude's legacy findings review of the head still lets outside reviewers run" '[ "$rc" = 2 ] && posted && [ "$(ran alpha)" = 1 ] && heading alpha && row "alpha: blocking"'
 reset; echo '[]' >"$STUB/issue_comments.json"; claude_said "$H" incomplete; rc=$(run 7)
-check "Claude's latest review of the head is incomplete: refused (exit 8), nothing run or posted" '[ "$rc" = 8 ] && ! posted && no_tool_ran && grep -q "Claude.s latest review of $H is incomplete" "$STUB/err"'
-reset; claude_said "$H" incomplete; rc=$(run 7)
-check "an incomplete review posted after a completed one on the head: refused (exit 8)" '[ "$rc" = 8 ] && ! posted && no_tool_ran && grep -q "Claude.s latest review of $H is incomplete" "$STUB/err"'
-reset; echo '[]' >"$STUB/issue_comments.json"; claude_said "$H" blocking; claude_said "$H" incomplete; rc=$(run 7)
-check "an incomplete review posted after a blocking review on the head: refused (exit 8)" '[ "$rc" = 8 ] && ! posted && no_tool_ran && grep -q "Claude.s latest review of $H is incomplete" "$STUB/err"'
+check "Claude's latest review of the head is incomplete: outside reviewers still run and post" '[ "$rc" = 2 ] && posted && [ "$(ran alpha)" = 1 ] && heading alpha && row "alpha: blocking"'
 reset; echo '[]' >"$STUB/issue_comments.json"; claude_said "$OLD" clean; rc=$(run 7)
-check "a clean review of another head does not count (exit 8)" '[ "$rc" = 8 ] && ! posted && no_tool_ran && grep -q "Claude has posted no review of $H" "$STUB/err"'
+check "Claude reviewed only an older head: outside reviewers still run on the current head" '[ "$rc" = 2 ] && posted && [ "$(ran alpha)" = 1 ] && heading alpha && row "alpha: blocking"'
+
+# Per-reviewer Discovery vs Scoped Verification (and Fallback) on Heads 2-3.
+BASE=$(git -C "$root/seed" merge-base feature main)
+(cd "$root/seed" && git checkout -q feature && echo fix2 >>README && git commit -qam "fix2" && git push -q "$root/origin.git" HEAD:refs/pull/8/head)
+H2=$(git -C "$root/seed" rev-parse feature)
+(cd "$root/seed" && git checkout -q "$BASE" && git checkout -qb rebased && printf 'change\nfix2\n' >README && git commit -qam "rebased" && git push -q "$root/origin.git" HEAD:refs/pull/9/head)
+H_REBASE=$(git -C "$root/seed" rev-parse rebased)
+(cd "$root/seed" && git checkout -q main && echo main2 >MAIN2 && git add MAIN2 && git commit -qm "main2" && git push -q "$root/origin.git" main)
+MAIN2=$(git -C "$root/seed" rev-parse main)
+(cd "$root/seed" && git checkout -q feature && git merge -q --no-edit main && git push -q "$root/origin.git" HEAD:refs/pull/10/head)
+H_MERGE=$(git -C "$root/seed" rev-parse feature)
+(cd "$root/seed" && git checkout -q main)
+
+# Helper to add an outside review comment with optional body details and login.
+outside_said() { # $1 sha, $2 fp, $3 reviewers_csv, $4 body_lines, $5 login (optional)
+  local body="## Outside review of $1: spec fingerprint $2, reviewers $3
+
+$4"
+  jq --arg u "${5:-agent-bot}" --arg b "$body" '. + [{user: {login: $u}, body: $b}]' "$STUB/issue_comments.json" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
+}
+
+# Mixed outside reviewers (situation m): alpha completed on H, beta failed on H ->
+# on H2, alpha runs Scoped Verification ($H..$H2) with prior blocking data, beta runs Discovery ($BASE..$H2).
+listing "alpha,beta"
+reset; echo '[]' >"$STUB/issue_comments.json"; echo "$H2" >"$STUB/head"
+outside_said "$H" none "alpha, beta" "- alpha: blocking
+- beta: did not finish (timed out)
+
+<details><summary>Alpha</summary>
+
+- (blocking) README:1 prior alpha bug
+REVIEW RESULT: BLOCKING
+</details>"
+rc=$(run 8)
+check "mixed outside (situation m): alpha runs scoped verification ($H..$H2) with prior blocking data while beta (which failed on H) runs discovery ($BASE..$H2)" '[ "$rc" = 2 ] && posted && grep -q "^mode review, head $H2, scope scoped, from $H\$" "$STUB/alpha.prompt" && grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/alpha.prompt" && grep -q "prior alpha bug" "$STUB/alpha.prompt" && grep -q "Do not open new findings on unchanged lines" "$STUB/alpha.prompt" && [ "$(cat "$STUB/alpha.diff")" = "$(git -C "$root/seed" diff "$H" "$H2")" ] && grep -q "^mode review, head $H2, scope discovery, from $BASE\$" "$STUB/beta.prompt" && ! grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/beta.prompt" && [ "$(cat "$STUB/beta.diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ]'
+check "outside: the Scoped prompt lacks the Summary-disagreement instruction and the Discovery prompt keeps it" '! grep -q "your sentence and the description.s disagree" "$STUB/alpha.prompt" && grep -q "open no new finding on the description" "$STUB/alpha.prompt" && grep -q "your sentence and the description.s disagree" "$STUB/beta.prompt"'
+
+# Newly added outside reviewer (situation m): H had only alpha; H2 adds beta.
+listing "alpha,beta"
+reset; echo '[]' >"$STUB/issue_comments.json"; echo "$H2" >"$STUB/head"
+outside_said "$H" none "alpha" "- alpha: blocking
+
+<details><summary>Alpha</summary>
+
+- (blocking) README:1 prior solo alpha bug
+REVIEW RESULT: BLOCKING
+</details>"
+rc=$(run 8)
+check "newly added outside reviewer (situation m): alpha runs scoped verification while newly added beta runs discovery" '[ "$rc" = 2 ] && grep -q "^mode review, head $H2, scope scoped, from $H\$" "$STUB/alpha.prompt" && grep -q "^mode review, head $H2, scope discovery, from $BASE\$" "$STUB/beta.prompt"'
+
+# Spec fingerprint change (situation o): prior review on H has different spec fp -> Discovery; none matches none -> Scoped.
+listing "alpha"
+printf 'Spec A\n' >"$root/spec_a.md"; FP_A=$("$mentat" fingerprint "$root/spec_a.md")
+printf 'Spec B\n' >"$root/spec_b.md"
+reset; echo '[]' >"$STUB/issue_comments.json"; echo "$H2" >"$STUB/head"
+outside_said "$H" "$FP_A" "alpha" "- alpha: blocking
+
+- (blocking) README:1 old spec bug"
+rc=$(run --request "$root/spec_b.md" 8)
+check "spec fingerprint changed on Head 2 (situation o): runs Discovery ($BASE..$H2) with no prior blocking data from old spec" '[ "$rc" = 2 ] && grep -q "^mode review, head $H2, scope discovery, from $BASE\$" "$STUB/alpha.prompt" && ! grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/alpha.prompt" && ! grep -q "old spec bug" "$STUB/alpha.prompt"'
+
+# Legacy findings comment included (situation t); comments on $head and by other accounts excluded (situation q).
+listing "alpha"
+reset; echo '[]' >"$STUB/issue_comments.json"; echo "$H2" >"$STUB/head"
+outside_said "$H" none "alpha" "- alpha: findings
+
+<details><summary>Alpha</summary>
+
+- (blocking) README:1 legacy blocker
+- (non-blocking) README:1 legacy nit
+REVIEW RESULT: FINDINGS
+</details>"
+outside_said "$H" none "alpha" "- alpha: blocking
+
+- (blocking) README:1 intruder spoof" "someone-else"
+claude_said "$H2" blocking
+rc=$(run 8)
+check "legacy findings included (situation t), other account and same-head comments excluded (situation q)" '[ "$rc" = 2 ] && grep -q "^mode review, head $H2, scope scoped, from $H\$" "$STUB/alpha.prompt" && grep -q "legacy blocker" "$STUB/alpha.prompt" && ! grep -q "intruder spoof" "$STUB/alpha.prompt" && ! grep -q "Local Claude review of $H2" "$STUB/alpha.prompt"'
+
+# Fallbacks (situation n): missing prev_head, not an ancestor (rebased), merge base moved (merged main).
+listing "alpha"
+reset; echo '[]' >"$STUB/issue_comments.json"; echo "$H2" >"$STUB/head"
+outside_said "$OLD" none "alpha" "- alpha: blocking
+
+- (blocking) README:1 missing prev bug"
+rc=$(run 8)
+check "fallback (situation n): missing prev_head falls back to full diff ($BASE..$H2) with prior blocking data and note" '[ "$rc" = 2 ] && grep -q "^mode review, head $H2, scope scoped-fallback, from $BASE\$" "$STUB/alpha.prompt" && grep -q "missing prev bug" "$STUB/alpha.prompt" && grep -q "missing from this checkout" "$STUB/alpha.prompt" && [ "$(cat "$STUB/alpha.diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ]'
+
+reset; echo '[]' >"$STUB/issue_comments.json"; echo "$H_REBASE" >"$STUB/head"
+outside_said "$H" none "alpha" "- alpha: blocking
+
+- (blocking) README:1 rebased bug"
+rc=$(run 9)
+check "fallback (situation n): non-ancestor prev_head (rebased) falls back to full diff ($BASE..$H_REBASE) with prior blocking data and note" '[ "$rc" = 2 ] && grep -q "^mode review, head $H_REBASE, scope scoped-fallback, from $BASE\$" "$STUB/alpha.prompt" && grep -q "rebased bug" "$STUB/alpha.prompt" && grep -q "not an ancestor" "$STUB/alpha.prompt"'
+
+reset; echo '[]' >"$STUB/issue_comments.json"; echo "$H_MERGE" >"$STUB/head"
+outside_said "$H" none "alpha" "- alpha: blocking
+
+- (blocking) README:1 merged-base bug"
+rc=$(run 10)
+check "fallback (situation n): merge base moved (merged main) falls back to full diff ($MAIN2..$H_MERGE) with prior blocking data and note" '[ "$rc" = 2 ] && grep -q "^mode review, head $H_MERGE, scope scoped-fallback, from $MAIN2\$" "$STUB/alpha.prompt" && grep -q "merged-base bug" "$STUB/alpha.prompt" && grep -q "merge base with main moved" "$STUB/alpha.prompt" && [ "$(cat "$STUB/alpha.diff")" = "$(git -C "$root/seed" diff "$MAIN2" "$H_MERGE")" ]'
 
 # Fixed 3-head budget and same-head duplicate cap (exit 7).
 OLD2=2222222222222222222222222222222222222222

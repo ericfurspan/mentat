@@ -7,19 +7,35 @@
 OUTSIDE_USAGE="usage: mentat review --outside [--request <file>] [--require-ci] <pull request number>"
 
 # The prompt every review gets after where to look: the criteria, the requirements and
-# the result line.
+# the result line. Prior blocking review data is passed only in scoped verification modes.
 review_body() {
+  local prior=""
+  [ "${review_mode:-discovery}" = discovery ] || prior=${prior_blocking:-}
   review_criteria
-  review_requirements "$issues" "$title" "$body" "$request"
+  review_requirements "$issues" "$title" "$body" "$request" "$prior"
   review_result_line
 }
 
-# One reviewer's run, in its own subshell (adapters_run): the adapter's review, then the
-# reply checked for its final REVIEW RESULT line, which ends the reviewer's failures in a
-# row, then its paths rewritten. An INCOMPLETE reply is a checked reply that did not
-# finish the review.
+# One reviewer's run, in its own subshell (adapters_run): determines this reviewer's own
+# scope (Discovery vs Scoped Verification / fallback), prepares its diff and commit log,
+# runs the adapter's review, checks its final REVIEW RESULT line (ending the reviewer's
+# failures in a row), and rewrites local paths. An INCOMPLETE reply is a checked reply
+# that did not finish the review.
 outside_runner() {
-  local final
+  local final prev_head="" review_mode=discovery review_from=$mb review_prev_head="" review_fallback_why=""
+  if adapter_shipped "$name"; then
+    prev_head=$(status_prev_head "$lines" outside "$name" "$head" "$request_fp")
+    review_scope "$top" "$head" "$base" "$base_sha" "$mb" "$prev_head"
+    { printf '%s\n' "$review_mode"; printf '%s\n' "$review_from"; printf '%s\n' "$review_prev_head"; printf '%s\n' "$review_fallback_why"; } >"$res/$name.scope"
+    data="$res/$name.data"
+    mkdir "$data" || adapter_fail "could not create a temporary folder" "" none
+    if [ "$review_from" = "$mb" ]; then
+      { cp "$base_data/diff" "$data/diff" && cp "$base_data/log" "$data/log"; } || adapter_fail "could not prepare the diff" "" none
+    else
+      git -C "$top" diff --no-ext-diff --no-textconv --no-color "$review_from" "$head" >"$data/diff" || adapter_fail "could not diff $review_from..$head" "" none
+      git -C "$top" log --no-color --format=medium "$review_from..$head" >"$data/log" || adapter_fail "could not read the commits $review_from..$head" "" none
+    fi
+  fi
   adapter_go review
   if ! result_line "$(last_line "$reply")"; then
     # Kept as <name>.partial: printed and read for findings, and posted in its own block
@@ -64,7 +80,7 @@ outside_check_head() {
     printf 'mentat: could not read pull request #%s; its blocking findings are printed above\n' "$pr" >&2
     exit 2
   fi
-  [ "$now" = "$head" ] || die "the head moved from $head; nothing was posted; run mentat review --outside again on the next head once Claude has reviewed it" 3
+  [ "$now" = "$head" ] || die "the head moved from $head; nothing was posted; run mentat review --outside again on the next head" 3
 }
 # Waits for CI on the head (exit 4 when it fails) and re-reads the head (exit 3 when it
 # moved), before any reviewer starts or the run is refused.
@@ -74,9 +90,12 @@ outside_ci_head() {
 }
 
 outside_review() {
-  local pr repo info head base title body top tmp mb issues request request_fp me lines n result url held kind sha res_word clean="" any=no refused=""
-  # shellcheck disable=SC2034 # run_pids is read by adapters_cancel; status_heads sets the summary variables
-  local tree data res="" run_pids="" names names_csv f finished=0 unfinished=0 reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
+  local pr repo info head base title body top tmp mb base_sha="" issues request request_fp me comments_json="" lines n result url held any=no refused=""
+  # shellcheck disable=SC2034 # run_pids is read by adapters_cancel; status_heads sets the summary variables; prior_blocking/base_data are read by outside_runner
+  local tree data base_data res="" run_pids="" names names_csv f finished=0 unfinished=0 prior_blocking=""
+  # shellcheck disable=SC2034 # status_heads sets all summary variables
+  local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
+  local top_from="" mixed_from=no r_mode="" r_from="" r_prev="" r_why=""
   review_args "" "$@"
   case "$pr" in '' | *[!0-9]*) die "$OUTSIDE_USAGE" 64 ;; esac
   review_timeout
@@ -96,7 +115,10 @@ outside_review() {
     not_reviewed "could not read the repository with gh"
   fi
   # Enforce the 3-head review budget and same-head duplicate cap before running outside reviewers.
-  if ! me=$(gh api user --jq .login) || [ -z "$me" ] || ! lines=$(status_comments "$repo" "$pr" "$me"); then
+  # Comments are read once and reused for per-reviewer scope and prior blocking review data.
+  if ! me=$(gh api user --jq .login) || [ -z "$me" ] ||
+    ! comments_json=$(gh api --paginate "repos/$repo/issues/$pr/comments") ||
+    ! lines=$(status_comments_json "$me" <<<"$comments_json"); then
     not_reviewed "could not read this account's comments on #$pr"
   fi
   status_heads "$lines" "$head" "$request_fp" "$names_csv"
@@ -106,29 +128,20 @@ outside_review() {
   fi
   # A refusal runs no reviewer, but failed CI (exit 4) and a moved head (exit 3) outrank it.
   if [ -n "$refused" ]; then outside_ci_head; die "$refused" 7; fi
-  # Outside reviewers run only on a head Claude's latest review completed on, with findings
-  # or none: the review skill runs them once the sort of those findings leaves nothing to push.
-  while read -r kind sha res_word _; do
-    [ "$kind" = local ] && [ "$sha" = "$head" ] && clean=$res_word
-  done <<<"$lines"
-  case "$clean" in
-    clean | non-blocking-only | blocking | no-findings | findings) ;;
-    incomplete) die "not run: Claude's latest review of $head is incomplete; outside reviewers run only on a head Claude's latest review completed on" 8 ;;
-    *) die "not run: Claude has posted no review of $head; outside reviewers run only on a head Claude's latest review completed on" 8 ;;
-  esac
   outside_ci_head
   title=$(jq -r '.title // ""' <<<"$info")
   body=$(jq -r '.body // ""' <<<"$info")
   read_issues "$pr" "$info"
   review_fetch "mentat review --outside"
+  prior_blocking=$(status_prior_blocking_json "$me" "$head" "$request_fp" <<<"$comments_json") || not_reviewed "could not read prior blocking reviews on #$pr"
   tmp=$(mktemp -d) || not_reviewed "could not create a temporary directory"
   # shellcheck disable=SC2064 # expand now, so the paths are fixed when the trap is set
   trap "git -C $(printf %q "$top") worktree remove --force $(printf %q "$tmp/tree") >/dev/null 2>&1; rm -rf $(printf %q "$tmp")" EXIT
-  tree="$tmp/tree" data="$tmp/data" res="$tmp/res"
+  tree="$tmp/tree" base_data="$tmp/data" data="$tmp/data" res="$tmp/res"
   review_checkout "$tree"
-  mkdir "$data" "$res" || not_reviewed "could not create a temporary directory"
-  git -C "$top" diff --no-ext-diff --no-textconv --no-color "$mb" "$head" >"$data/diff" || not_reviewed "could not diff $mb..$head"
-  git -C "$top" log --no-color --format=medium "$mb..$head" >"$data/log" || not_reviewed "could not read the commits $mb..$head"
+  mkdir "$base_data" "$res" || not_reviewed "could not create a temporary directory"
+  git -C "$top" diff --no-ext-diff --no-textconv --no-color "$mb" "$head" >"$base_data/diff" || not_reviewed "could not diff $mb..$head"
+  git -C "$top" log --no-color --format=medium "$mb..$head" >"$base_data/log" || not_reviewed "could not read the commits $mb..$head"
   trap adapters_cancel INT TERM HUP
 
   # shellcheck disable=SC2086 # names is a list of plain names
@@ -161,13 +174,30 @@ outside_review() {
     esac
   done
   outside_check_head
+  for n in $names; do
+    [ ! -s "$res/$n.skipped" ] && [ -s "$res/$n.scope" ] || continue
+    { IFS= read -r r_mode; IFS= read -r r_from; IFS= read -r r_prev; IFS= read -r r_why; } <"$res/$n.scope"
+    if [ -z "$top_from" ]; then top_from=$r_from
+    elif [ "$top_from" != "$r_from" ]; then mixed_from=yes; fi
+  done
+  [ -n "$top_from" ] || top_from=$mb
   {
     printf '## Outside review of %s: spec fingerprint %s, reviewers %s\n\n' "$head" "$request_fp" "$(printf '%s' "$names" | sed 's/ /, /g')"
     for n in $names; do printf -- '- %s: %s\n' "$n" "$(outside_result "$n")"; done
-    printf -- '\n- Change reviewed: %s..%s\n- Time limit: %s seconds\n- Time: %s\n' "$mb" "$head" "$REVIEW_TIMEOUT_SECONDS" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    if [ "$mixed_from" = yes ]; then
+      printf -- '\n- Change reviewed: %s..%s (per-reviewer ranges below)\n' "$mb" "$head"
+    else
+      printf -- '\n- Change reviewed: %s..%s\n' "$top_from" "$head"
+    fi
+    printf -- '- Time limit: %s seconds\n- Time: %s\n' "$REVIEW_TIMEOUT_SECONDS" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     for n in $names; do
       if [ -s "$res/$n.reply" ]; then
         printf '\n<details><summary>%s</summary>\n\n' "$(adapter_shown "$n")"
+        if [ -s "$res/$n.scope" ]; then
+          { IFS= read -r r_mode; IFS= read -r r_from; IFS= read -r r_prev; IFS= read -r r_why; } <"$res/$n.scope"
+          printf -- '- Review mode: %s\n' "$(review_mode_label "$r_mode" "$r_prev" "$r_why")"
+          [ "$mixed_from" = no ] && [ "$r_from" = "$top_from" ] || printf -- '- Change reviewed: %s..%s\n' "$r_from" "$head"
+        fi
         cat "$res/$n.meta" 2>/dev/null
         [ ! -s "$res/$n.promoted" ] || printf -- '- Note: promoted to blocking because the reply marked a (blocking) finding\n'
         printf -- '\n---\n\n'
