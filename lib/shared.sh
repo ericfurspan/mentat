@@ -323,7 +323,9 @@ result_word() {
 # out, and until a check run of ci_old_check's name shows whose job is a later attempt of that
 # job (same run and job name, ci_replaces), the job counts as running, as the line "pending 0
 # rerun <name>", and so does every check of that name, whatever its result; so neither the
-# old result nor other checks' results are taken for the new attempt's. When no read has shown
+# old result nor other checks' results are taken for the new attempt's. Another check's
+# never-started label ends that wait only once no check of that name is pending
+# (ci_unsettled); a failing check with no label ends it at once. When no read has shown
 # that check by the timeout, even when the last read failed, the wait exits 11 (after exit 3
 # for a moved head).
 ci_old_job="" ci_old_run="" ci_old_attempt="" ci_old_name="" ci_old_check=""
@@ -356,6 +358,12 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
   [ -z "$out" ] || awk -v r="$replaced" '{ h = $1; sub(/^[^ ]+ /, "") }
     h == "yes" && r == "no" { e = $2; sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); $0 = "pending " e " - " $0 } { print }' <<<"${out%$'\n'}"
   if [ -n "$ci_old_job" ] && [ "$replaced" = no ]; then printf 'pending 0 rerun %s\n' "$ci_old_check"; fi
+}
+# Returns 0 during mentat ci --rerun while ci_lines output $1 holds a check of the rerun job's
+# name still pending (its new attempt not shown or not finished), so another check's
+# never-started label waits for it, one rerun at a time.
+ci_unsettled() {
+  [ -n "$ci_old_job" ] && awk -v n="$ci_old_check" '$1 == "pending" { sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); if ($0 == n) f = 1 } END { exit !f }' <<<"$1"
 }
 # Returns 0 when Actions job $2 of repository $1 is a later attempt of the rerun job: in run
 # ci_old_run, named ci_old_name, at a run attempt after ci_old_attempt. A failed read is 1.
@@ -450,7 +458,7 @@ wait_for_ci() { # $1 repo, $2 commit, $3 reply file or empty, $4 pull request, $
           fi
           merge_wait=yes
         fi
-      elif grep -q '^fail ' <<<"$lines"; then
+      elif grep -q '^fail [0-9]* - ' <<<"$lines" || { grep -q '^fail ' <<<"$lines" && ! ci_unsettled "$lines"; }; then
         ci_moved "$commit" "$pr" "$again"
         printf 'CI did not pass on %s. Failing checks:\n' "$commit"
         ci_failing "$lines"
