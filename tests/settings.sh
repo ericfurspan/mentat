@@ -8,8 +8,9 @@
 # variable ($VAR or ${VAR}), the literal that variable is assigned; or the backticked value a
 # skill line reading it by printenv gives as "unset or empty, <words> is `<value>`". The list writes such a
 # default as that value in backticks. A setting with no such default in code is listed in
-# words: one read by `printenv <name>` as "The <definition> definition's own model.", the
-# definition being the agents/ file its reading line names; any other as off ("Off...").
+# words: one read by `printenv <name>` as "The `<definition>.md` definition's own model.", the
+# definition being the agents/ file its reading line names, its file name in a code span; any
+# other as off ("Off...").
 # The MENTAT_REVIEWERS row names the reviewers the mentat-reviewers module's adapter files ship.
 # Prints PASS/FAIL per check; exits 1 on any FAIL.
 # shellcheck disable=SC2016
@@ -142,11 +143,11 @@ while IFS= read -r n; do
         continue
         ;;
     esac
-    expected="The $(printf '%s' "$agents" | tr '-' ' ') definition's own model."
+    expected="The \`$agents.md\` definition's own model."
     if [ "$doc_default" = "$expected" ]; then
-      pass "$n's listed default is the $agents definition's own model"
+      pass "$n's listed default is the $agents.md definition's own model"
     else
-      fail "$n's listed default is \"$doc_default\", but unset it runs the $agents definition's own model: \"$expected\""
+      fail "$n's listed default is \"$doc_default\", but unset it runs the $agents.md definition's own model: \"$expected\""
     fi
   else
     # Read in shell code with no default: unset or empty is off.

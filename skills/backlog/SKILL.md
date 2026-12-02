@@ -39,7 +39,7 @@ A wait on a manual check or manual step goes at the top of its item, else right 
 
 Each step is written as `records.md` "Wait steps" says. A manual check's step: when the session can read the check's output and the spec gives a pass condition that needs no taste, the maintainer only runs it and the session judges the output against that condition; otherwise the step says where the output appears, any known wait and what passing looks like. In the first case, for a list of items, the step states that condition in full and says the session checks each item against it with its own read-only commands, not the listing tool's word, and counts them by command: it reports how many passed, each failing item as a failed check, and each item it cannot check with its risk and a recommendation, and asks any go-ahead for the action separately. A visual or subjective check stays the maintainer's to judge.
 
-The steps go in full in the last message of the turn that first leaves the wait, saying the work waits on the maintainer, and likewise in an implementation run's final message; later turns repeat them only when asked. GitHub records: `github.md`.
+The steps go in full in the last message of the turn that first leaves the wait (`mentat:plan` "Decisions"), saying the work waits on the maintainer, and likewise in an implementation run's final message; later turns repeat them only when asked. GitHub records: `github.md`.
 
 ## Ending a session
 
