@@ -326,13 +326,12 @@ result_word() {
 # name whose details_url points to a job of the job's run, whatever its result, unless that
 # job's check_run_url names another check run; so neither the old result nor other checks'
 # results are taken for the new attempt's. Any other check of that name keeps its result.
-# Another check's
-# never-started label ends that wait only once no check of that name is pending
-# (ci_unsettled); a failing check with no label ends it at once. When no read has shown
-# that check by the timeout, even when the last read failed, the wait exits 11 (after exit 3
-# for a moved head).
+# Another check's never-started label ends that wait only once no check of that name is
+# pending (ci_unsettled); a failing check with no label ends it at once. When no read has
+# shown that check by the timeout, even when the last read failed, or the last read shows it
+# not finished or does not show it, the wait exits 11 (after exit 3 for a moved head).
 ci_old_job="" ci_old_run="" ci_old_attempt="" ci_old_name="" ci_old_check=""
-ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> <epoch finished> <label> <name>" per check, <label> being "<run id>:<attempt>:<job id>" for a check labeled never started, else "-"
+ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> <epoch finished> <label> <name>" per check, <label> being "<run id>:<attempt>:<job id>" for a check labeled never started, "new" for the rerun job's new attempt while it runs, else "-"
   local runs state epoch conclusion id url name ns job rel replaced=no hold out=""
   runs=$(gh api --paginate "repos/$1/commits/$2/check-runs" | jq -rs '.[].check_runs[] |
     [(if .status != "completed" then "pending" elif (.conclusion | IN("success", "neutral", "skipped")) then "pass" else "fail" end),
@@ -347,7 +346,9 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
       if [ "$name" = "$ci_old_check" ] && [ "$(ci_run_of "$url")" = "$ci_old_run" ]; then
         rel=$(ci_replaces "$1" "$job" "$id") || rel=hold
         case "$rel" in
-          new) if [ "$replaced" = no ]; then replaced=yes; else hold=yes; fi ;;
+          new)
+            if [ "$replaced" = yes ]; then hold=yes
+            else replaced=yes; [ "$state" != pending ] || ns=new; fi ;;
           other) ;;
           *) hold=yes ;;
         esac
@@ -493,6 +494,9 @@ wait_for_ci() { # $1 repo, $2 commit, $3 reply file or empty, $4 pull request, $
       ci_moved "$commit" "$pr" "$again"
       if [ -n "$ci_old_job" ] && [ "$shown" = no ]; then
         die "the new attempt of job $ci_old_job did not show within $CI_TIMEOUT_SECONDS seconds" 11
+      fi
+      if [ -n "$ci_old_job" ] && grep -qE '^pending [0-9]+ (rerun|new) ' <<<"$lines"; then
+        die "the new attempt of job $ci_old_job did not finish within $CI_TIMEOUT_SECONDS seconds" 11
       fi
       if [ "$merge_wait" = yes ]; then
         printf 'The merge state of pull request #%s could not be read within %s seconds (last read: %s).\n' "$pr" "$CI_TIMEOUT_SECONDS" "${merge:-empty}"

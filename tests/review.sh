@@ -295,6 +295,9 @@ echo 'rm -f "$STUB/ci_reads"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json
 check "ci --rerun ends its wait at once on a failing check with no label, before the job's new attempt shows (exit 4)" '[ "$rc" = 4 ] && reran && [ "$(cat "$STUB/ci_reads")" = 1 ] && grep -qx -- "- lint" "$STUB/out" && ! grep -q "did not show\|^- tests" "$STUB/out"'
 never_started; echo 'rm -f "$STUB/ci_reads"' >"$STUB/on_rerun"; rc=$(rerunci 600)
 check "ci --rerun exits 11 when the job's new attempt has not shown at the timeout, not as unfinished CI" '[ "$rc" = 11 ] && reran && grep -q "did not show" "$STUB/out" && ! grep -q "CI did not finish" "$STUB/out"'
+never_started; new_job | sed 's/"completed","conclusion":"success"/"in_progress","conclusion":null/' >"$STUB/after_rerun.json"
+echo 'rm -f "$STUB/ci_reads"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json"' >"$STUB/on_rerun"; rc=$(rerunci 600)
+check "ci --rerun exits 11 when the job's new attempt showed but is still running at the timeout, not as unfinished CI" '[ "$rc" = 11 ] && reran && grep -q "new attempt of job 600 did not finish" "$STUB/out" && ! grep -q "CI did not finish" "$STUB/out"'
 never_started; echo 'rm -f "$STUB/ci_reads" "$STUB/check_runs.json"' >"$STUB/on_rerun"; rc=$(rerunci 600)
 check "ci --rerun exits 11, not 1, when the job's new attempt never showed and the last read of CI failed" '[ "$rc" = 11 ] && reran && grep -q "did not show" "$STUB/out" && ! grep -q "could not read CI" "$STUB/out"'
 never_started; printf 'rm -f "$STUB/ci_reads" "$STUB/check_runs.json"; echo %s >"$STUB/head"\n' "$OLD" >"$STUB/on_rerun"; rc=$(rerunci 600)

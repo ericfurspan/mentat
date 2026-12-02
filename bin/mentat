@@ -73,7 +73,7 @@
 #     attempt is 4 or more, or its run's status, the repository or the pull request's head
 #     cannot be read, or another job of its attempt started at or after its cancel, so may
 #     need it and be rerun with it, or those times cannot be read), 11 GitHub did not take
-#     the rerun request, or its new job did not show before the timeout (or the run did not
+#     the rerun request, or its new job did not finish before the timeout (or the run did not
 #     complete before it, nothing rerun).
 #   mentat status <PR> [--request <file>]  Prints, read-only, one line of the pull request's
 #     review state from the comments the review commands posted as this gh account: the head
