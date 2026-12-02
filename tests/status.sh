@@ -12,7 +12,6 @@ export STUB="$root/stub"
 mkdir -p "$STUB" "$root/bin" "$root/work dir"
 failures=0
 check() { if eval "$2"; then printf 'PASS: status %s\n' "$1"; else printf 'FAIL: status %s\n' "$1"; failures=$((failures + 1)); fi; }
-unset MENTAT_REVIEW_ROUNDS
 
 # gh answers the reads mentat status makes from files in $STUB; any other call is
 # recorded in $STUB/writes and fails. git is never needed: any call is a write.

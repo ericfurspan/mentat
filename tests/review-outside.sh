@@ -20,7 +20,7 @@ failures=0
 check() { if eval "$2"; then printf 'PASS: review-outside %s\n' "$1"; else printf 'FAIL: review-outside %s\n' "$1"; failures=$((failures + 1)); fi; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset MENTAT_REVIEWERS MENTAT_REVIEW_TIMEOUT_SECONDS MENTAT_REVIEW_ROUNDS
+unset MENTAT_REVIEWERS MENTAT_REVIEW_TIMEOUT_SECONDS
 
 # The copy: core as it is, the module's code as it is, and only the stub adapters.
 copy="$root/mentat"
