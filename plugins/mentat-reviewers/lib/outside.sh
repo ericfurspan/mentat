@@ -36,26 +36,49 @@ outside_runner() {
   cp "$reply" "$res/$name.reply" || adapter_fail "could not keep the reply" "" none
   if declare -F adapter_meta >/dev/null; then adapter_meta >"$res/$name.meta" 2>/dev/null; fi
   case "$final" in "REVIEW RESULT: INCOMPLETE - "*) adapter_fail "$adapter_display says the review is incomplete" "" none ;; esac
+  # Fail closed: a reply ending CLEAN or NON-BLOCKING ONLY that marks a (blocking) finding is blocking.
+  case "$final" in
+    "REVIEW RESULT: CLEAN" | "REVIEW RESULT: NON-BLOCKING ONLY")
+      if has_blocking_finding "$reply"; then
+        final="REVIEW RESULT: BLOCKING"
+        printf 'promoted\n' >"$res/$name.promoted"
+      fi ;;
+  esac
   printf '%s\n' "$final" >"$res/$name.final"
 }
 
-# The result word of reviewer $1, as the comment and the summary give it: findings, no
-# findings, did not finish (<why>) or skipped (<why>).
+# The result word of reviewer $1, as the comment and the summary give it: clean,
+# non-blocking only, blocking, did not finish (<why>) or skipped (<why>).
 outside_result() {
   if [ -s "$res/$1.skipped" ]; then printf 'skipped (%s)' "$(cat "$res/$1.skipped")"
   elif [ -s "$res/$1.final" ]; then result_word "$(cat "$res/$1.final")"
   else printf 'did not finish (%s)' "$(adapter_why_text "$1")"; fi
 }
 
+# Waits for CI on the head (exit 4 when it fails) and re-reads the head (exit 3 when it
+# moved), before anything is posted or refused.
+outside_ci_head() {
+  local now
+  wait_for_ci "$repo" "$head" "" "$pr" "mentat review --outside"
+  # A blocking finding, printed already, outranks a failed read (exit 2 before exit 1).
+  if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid); then
+    [ "$any" = yes ] || not_reviewed "could not read pull request #$pr"
+    printf 'mentat: could not read pull request #%s; its blocking findings are printed above\n' "$pr" >&2
+    exit 2
+  fi
+  [ "$now" = "$head" ] || die "the head moved from $head; nothing was posted; run mentat review --outside again on the next head once Claude has reviewed it" 3
+}
+
 outside_review() {
-  local pr repo info head base title body top tmp mb issues request request_fp me lines n result url held now kind sha res_word clean="" any=no
-  # shellcheck disable=SC2034 # run_pids is set by adapters_run and read by adapters_cancel
-  local tree data res="" run_pids="" names f finished=0 unfinished=0
+  local pr repo info head base title body top tmp mb issues request request_fp me lines n result url held kind sha res_word clean="" any=no refused=""
+  # shellcheck disable=SC2034 # run_pids is read by adapters_cancel; status_heads sets the summary variables
+  local tree data res="" run_pids="" names names_csv f finished=0 unfinished=0 reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   review_args "" "$@"
   case "$pr" in '' | *[!0-9]*) die "$OUTSIDE_USAGE" 64 ;; esac
   review_timeout
   reviewers_gate "not run"
   names=$reviewers_list
+  names_csv=$(printf '%s' "$names" | tr ' ' ',')
   sweep_leftovers
   review_traps
   read_request "$pr"
@@ -68,16 +91,24 @@ outside_review() {
   if ! repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
     not_reviewed "could not read the repository with gh"
   fi
-  # Outside reviewers run only on a head Claude's latest review completed on, with findings
-  # or none: the review skill runs them once the sort of those findings leaves nothing to push.
+  # Enforce the 3-head review budget and same-head duplicate cap before running outside reviewers.
   if ! me=$(gh api user --jq .login) || [ -z "$me" ] || ! lines=$(status_comments "$repo" "$pr" "$me"); then
     not_reviewed "could not read this account's comments on #$pr"
   fi
+  status_heads "$lines" "$head" "$request_fp" "$names_csv"
+  if [ "$prior_heads" -ge "$REVIEW_HEAD_LIMIT" ]; then refused="#$pr has used its $prior_heads of $REVIEW_HEAD_LIMIT reviewed heads"
+  elif [ "$outside_same_match" = yes ]; then refused="#$pr already has a completed outside review of $head for spec fingerprint $request_fp and reviewers $names_csv"
+  elif [ "$outside_on_head" -ge 2 ]; then refused="#$pr already has $outside_on_head completed outside reviews of $head"
+  fi
+  # A refusal runs no reviewer, but failed CI (exit 4) and a moved head (exit 3) outrank it.
+  if [ -n "$refused" ]; then outside_ci_head; die "$refused" 7; fi
+  # Outside reviewers run only on a head Claude's latest review completed on, with findings
+  # or none: the review skill runs them once the sort of those findings leaves nothing to push.
   while read -r kind sha res_word _; do
     [ "$kind" = local ] && [ "$sha" = "$head" ] && clean=$res_word
   done <<<"$lines"
   case "$clean" in
-    no-findings | findings) ;;
+    clean | non-blocking-only | blocking | no-findings | findings) ;;
     incomplete) die "not run: Claude's latest review of $head is incomplete; outside reviewers run only on a head Claude's latest review completed on" 8 ;;
     *) die "not run: Claude has posted no review of $head; outside reviewers run only on a head Claude's latest review completed on" 8 ;;
   esac
@@ -110,23 +141,21 @@ outside_review() {
     adapter_local_lines "$n"
   done
   # A reviewer that did not finish but whose kept reply, or reply with no result line,
-  # marks a finding, (blocking) or (non-blocking) as the review brief asks, counts toward
-  # the findings exit: those findings still need sorting.
+  # marks a (blocking) finding counts toward the blocking exit (exit 2); non-blocking
+  # items alone never trigger exit 2.
   for n in $names; do
     result=$(outside_result "$n")
     printf '%s: %s\n' "$n" "$result"
-    [ "$result" != findings ] || any=yes
-    case "$result" in findings | "no findings") finished=$((finished + 1)) ;; esac
+    [ "$result" != blocking ] || any=yes
+    case "$result" in clean | "non-blocking only" | blocking) finished=$((finished + 1)) ;; esac
     case "$result" in "did not finish"*)
       unfinished=$((unfinished + 1))
       for f in "$res/$n.reply" "$res/$n.partial"; do
-        [ -s "$f" ] && grep -q -E '\((non-)?blocking\)' "$f" && any=yes
+        [ -s "$f" ] && has_blocking_finding "$f" && any=yes
       done ;;
     esac
   done
-  wait_for_ci "$repo" "$head" "" "$pr" "mentat review --outside"
-  now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || not_reviewed "could not read pull request #$pr"
-  [ "$now" = "$head" ] || die "the head moved from $head; nothing was posted; run mentat review --outside again on the next head once Claude has reviewed it" 3
+  outside_ci_head
   {
     printf '## Outside review of %s: spec fingerprint %s, reviewers %s\n\n' "$head" "$request_fp" "$(printf '%s' "$names" | sed 's/ /, /g')"
     for n in $names; do printf -- '- %s: %s\n' "$n" "$(outside_result "$n")"; done
@@ -135,11 +164,12 @@ outside_review() {
       if [ -s "$res/$n.reply" ]; then
         printf '\n<details><summary>%s</summary>\n\n' "$(adapter_shown "$n")"
         cat "$res/$n.meta" 2>/dev/null
+        [ ! -s "$res/$n.promoted" ] || printf -- '- Note: promoted to blocking because the reply marked a (blocking) finding\n'
         printf -- '\n---\n\n'
         cat "$res/$n.reply"
         printf '\n</details>\n'
-      elif [ -s "$res/$n.partial" ] && grep -q -E '\((non-)?blocking\)' "$res/$n.partial"; then
-        # Posted so a session that resumes after the post can still sort its findings;
+      elif [ -s "$res/$n.partial" ] && has_blocking_finding "$res/$n.partial"; then
+        # Posted so a session that resumes after the post can still sort its blocking findings;
         # its row above still says it did not finish.
         printf '\n<details><summary>%s: the reply has no final REVIEW RESULT line; its findings still need sorting</summary>\n\n' "$(adapter_shown "$n")"
         cat "$res/$n.partial"
@@ -148,18 +178,23 @@ outside_review() {
     done
   } >"$tmp/comment" || not_reviewed "could not write the comment"
   if held=$(held_comment "$(cat "$tmp/comment")" "$repo"); then die "not posted: $held" 9; fi
-  url=$(gh pr comment "$pr" --body-file "$tmp/comment") || not_reviewed "could not post the outside review on #$pr"
-  if [ "$any" = yes ]; then
-    printf 'The outside review posted findings on %s: %s\n' "$head" "$url"
+  # A blocking finding, printed above, outranks a failed post (exit 2 before exit 1).
+  if ! url=$(gh pr comment "$pr" --body-file "$tmp/comment"); then
+    [ "$any" = yes ] || not_reviewed "could not post the outside review on #$pr"
+    printf 'mentat: could not post the outside review on #%s; its blocking findings are printed above\n' "$pr" >&2
     exit 2
   fi
-  # "Found nothing" only when every reviewer that ran finished clean; a skipped name never ran.
+  if [ "$any" = yes ]; then
+    printf 'The outside review posted blocking findings on %s: %s\n' "$head" "$url"
+    exit 2
+  fi
+  # "Found no blocking findings" only when every reviewer that ran finished without blockers; a skipped name never ran.
   if [ "$finished" = 0 ]; then
     printf 'The outside review posted on %s, but no reviewer finished: %s\n' "$head" "$url"
   elif [ "$unfinished" != 0 ]; then
-    printf 'The outside review found nothing on %s, but not every reviewer finished: %s\n' "$head" "$url"
+    printf 'The outside review found no blocking findings on %s, but not every reviewer finished: %s\n' "$head" "$url"
   else
-    printf 'The outside review found nothing on %s: %s\n' "$head" "$url"
+    printf 'The outside review found no blocking findings on %s: %s\n' "$head" "$url"
   fi
   exit 0
 }

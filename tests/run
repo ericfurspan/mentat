@@ -624,8 +624,9 @@ status_heading lib/review.sh "printf '## Local %s review of %s: %s, spec fingerp
 status_heading lib/review.sh "review_name_claude() { name=Claude; }"
 status_heading plugins/mentat-reviewers/lib/outside.sh "printf '## Outside review of %s: spec fingerprint %s, reviewers %s\n\n' \"\$head\" \"\$request_fp\" \"\$(printf '%s' \"\$names\" | sed 's/ /, /g')\""
 status_heading plugins/mentat-reviewers/lib/outside.sh "for n in \$names; do printf -- '- %s: %s\n' \"\$n\" \"\$(outside_result \"\$n\")\"; done"
-status_heading lib/shared.sh '"REVIEW RESULT: NO FINDINGS") printf '"'"'no findings'"'"' ;;'
-status_heading lib/shared.sh '"REVIEW RESULT: FINDINGS") printf '"'"'findings'"'"' ;;'
+status_heading lib/shared.sh '"REVIEW RESULT: CLEAN") printf '"'"'clean'"'"' ;;'
+status_heading lib/shared.sh '"REVIEW RESULT: NON-BLOCKING ONLY") printf '"'"'non-blocking only'"'"' ;;'
+status_heading lib/shared.sh '"REVIEW RESULT: BLOCKING") printf '"'"'blocking'"'"' ;;'
 status_heading lib/shared.sh '"REVIEW RESULT: INCOMPLETE - "*) printf '"'"'incomplete'"'"' ;;'
 # Its calls section is the pull request template's "Decisions and Risks" heading, where the calls
 # made without the maintainer are logged, or the older heading open pull requests may still have.
@@ -834,6 +835,14 @@ else
 fi
 # The manual-check text the planning steps point to keeps a skill's limit.
 f=skills/plan/manual-check.md
+size=$(wc -c < "$f" | tr -d ' ')
+if [ "$size" -lt 15000 ]; then
+  pass "$f is $size characters (limit 15000)"
+else
+  fail "$f is $size characters (limit 15000)"
+fi
+# The fast-track text the review skill points to keeps a skill's limit.
+f=skills/review/fast-track.md
 size=$(wc -c < "$f" | tr -d ' ')
 if [ "$size" -lt 15000 ]; then
   pass "$f is $size characters (limit 15000)"

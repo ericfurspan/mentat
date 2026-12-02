@@ -5,6 +5,8 @@
 REVIEW_INTERVAL_SECONDS="${MENTAT_REVIEW_INTERVAL_SECONDS:-15}"
 CI_TIMEOUT_SECONDS="${MENTAT_CI_TIMEOUT_SECONDS:-1800}"
 CI_GRACE_SECONDS="${MENTAT_CI_GRACE_SECONDS:-60}"
+# shellcheck disable=SC2034 # read by lib/review.sh, lib/status.sh and plugins/mentat-reviewers/lib/outside.sh
+REVIEW_HEAD_LIMIT=3
 
 die() { printf 'mentat: %s\n' "$1" >&2; exit "${2:-1}"; }
 # With review_raise set (reviewer_failed), the not-reviewed line is followed by one line
@@ -57,9 +59,14 @@ last_line() { grep -v '^[[:space:]]*$' "$1" | tail -n 1; }
 # Whether $1 is a final REVIEW RESULT line a review may end with.
 result_line() {
   case "$1" in
-    "REVIEW RESULT: NO FINDINGS" | "REVIEW RESULT: FINDINGS" | "REVIEW RESULT: INCOMPLETE - "*[![:space:]]*) return 0 ;;
+    "REVIEW RESULT: CLEAN" | "REVIEW RESULT: NON-BLOCKING ONLY" | "REVIEW RESULT: BLOCKING" | "REVIEW RESULT: INCOMPLETE - "*[![:space:]]*) return 0 ;;
   esac
   return 1
+}
+# Whether reply file $1 contains a finding line starting with (blocking)
+# (optional markdown bullet/number and bold markers).
+has_blocking_finding() {
+  grep -qE '^[[:space:]]*([-*+]|[0-9]+\.)?[[:space:]]*(\*\*)?\(blocking\)' "$1"
 }
 
 # The one background child a review command waits on (the model or the pause between
@@ -290,8 +297,9 @@ reviewers_gate() {
 # The word a posted review's heading gives for its checked REVIEW RESULT line $1.
 result_word() {
   case "$1" in
-    "REVIEW RESULT: NO FINDINGS") printf 'no findings' ;;
-    "REVIEW RESULT: FINDINGS") printf 'findings' ;;
+    "REVIEW RESULT: CLEAN") printf 'clean' ;;
+    "REVIEW RESULT: NON-BLOCKING ONLY") printf 'non-blocking only' ;;
+    "REVIEW RESULT: BLOCKING") printf 'blocking' ;;
     "REVIEW RESULT: INCOMPLETE - "*) printf 'incomplete' ;;
   esac
 }
@@ -686,7 +694,7 @@ fingerprint_command() {
 review_criteria() {
   printf 'Read every AGENTS.md that applies, at the repository root and in nested directories, and follow its review rules.\n\n'
   printf 'Flag only problems with a realistic trigger that affect correctness, security or the requirements stated in the pull request. '
-  printf 'For each finding give its mark, (blocking) or (non-blocking) as Conventional Comments writes it, then file:line, what goes wrong and when, and the fix. A blocking finding must not merge as is: wrong results, data loss, a security hole, or a stated requirement unmet; a non-blocking finding is real but minor. Skip style and wording, except in text agents follow as instructions, such as rules, skills, prompts and output styles. There, wording, names included, is a correctness problem when it can be read in a way that makes an agent act wrongly, conflicts with another instruction in the reviewed repository, or fails to direct something required; harmless redundancy and phrasing preferences are not findings. When the change adds or edits text agents follow as instructions, add one line, after the list of request items when there is one and before the findings, naming those files and saying you judged their wording under this rule; a wording problem there is a finding, not part of that line. '
+  printf 'Start each finding line with "- (blocking)" or "- (non-blocking)" (for example, "- (blocking) path:line: what goes wrong and when, and the fix"). A blocking finding must not merge as is: wrong results, data loss, a security hole, or a stated requirement unmet; a non-blocking finding is real but minor. Skip style and wording, except in text agents follow as instructions, such as rules, skills, prompts and output styles. There, wording, names included, is a correctness problem when it can be read in a way that makes an agent act wrongly, conflicts with another instruction in the reviewed repository, or fails to direct something required; harmless redundancy and phrasing preferences are not findings. When the change adds or edits text agents follow as instructions, add one line, after the list of request items when there is one and before the findings, naming those files and saying you judged their wording under this rule; a wording problem there is a finding, not part of that line. '
   printf 'Cite files by repository-relative path and line (path:line), never an absolute path. '
   printf 'Also flag tests that would pass whatever the code does, such as tests that restate the implementation instead of checking behavior. '
   printf 'Also flag a deleted test, a new skip, and an assertion removed or weakened, unless the pull request'"'"'s requirements remove what the test checked. '
@@ -882,10 +890,10 @@ review_requirements() { # $1 linked issues, $2 title, $3 description, $4 agreed 
   printf -- '--- BEGIN PULL REQUEST DATA ---\n%s\n\n%s\n--- END PULL REQUEST DATA ---\n\n' "$2" "$3"
 }
 review_result_line() {
-  printf 'Use INCOMPLETE only when a material file or the diff could not be read (a path the tools are denied is the example). '
+  printf 'Use CLEAN when there are no findings, NON-BLOCKING ONLY when every finding starts with "- (non-blocking)", BLOCKING when at least one finding starts with "- (blocking)", and INCOMPLETE, in place of any of those three and still listing every finding you found, blockers included, only and always when a material file or the diff could not be read (a path the tools are denied is the example). '
   printf 'A vague or thin description is a finding, not INCOMPLETE, and not having run the code is a limitation to state in a complete review. '
   printf 'In the reason, name what was missing by repository-relative path or in general words, never a machine-local path or raw tool output.\n\n'
   printf 'Give no summary of the change beyond the intent sentence, and no account of how the review was done. State each limitation in one line. '
   printf 'With no findings, the reply holds only the lines asked for above (the intent sentence, the line on the request items, and the line on instruction text where it applies), one line per limitation, then the result line.\n\n'
-  printf 'End your reply with exactly one final line, one of:\nREVIEW RESULT: NO FINDINGS\nREVIEW RESULT: FINDINGS\nREVIEW RESULT: INCOMPLETE - <what could not be read>\n'
+  printf 'End your reply with exactly one final line, one of:\nREVIEW RESULT: CLEAN\nREVIEW RESULT: NON-BLOCKING ONLY\nREVIEW RESULT: BLOCKING\nREVIEW RESULT: INCOMPLETE - <what could not be read>\n'
 }
