@@ -45,7 +45,7 @@ In the session that ran the run, right before a message that would give Ready li
 5. Outcomes:
    - A candidate that conflicts with the base alone, or fails alone on it: its own problem, with no Ready line now, fixed in its next round as a CI failure is (`mentat:review` step 2's exit 4), a conflict by taking the default branch in.
    - A candidate that conflicts, or fails, only with heads before it: blocked behind those heads' pull requests ("Blocked pull requests").
-   - An already-Ready pull request of the run that the test leaves out, such as one that now conflicts with, or fails on, the base: the Hold question for it (`../review/after-ready.md`), in the same message, and the test goes on without it.
+   - An already-Ready pull request of the run that now conflicts with, or fails on, the base: the Hold question for it (`../review/after-ready.md`), in the same message, and the test goes on without it.
    - The base alone fails the test command: Ready lines as without the test, the message saying in a sentence that the combined test could not run because the default branch fails it.
 6. Before anything is written (a Status line, a merge wait or a Ready line), fetch origin and check the base and every head are unchanged (`gh pr view <N> --json headRefOid`); else the test runs again from step 1.
 7. Each candidate given a Ready line gets a Test plan line recording the base and the heads tested (`mentat:pr`).
