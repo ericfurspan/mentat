@@ -324,7 +324,8 @@ result_word() {
 # until a check run of its run shows whose job is of a later run attempt (its check_run_url
 # naming that check run, ci_replaces), the job
 # counts as running, as the line "pending 0 rerun job <id>", so no other check's result is
-# taken for the new attempt's; every other check keeps its own result. Another check's
+# taken for the new attempt's; a check of its run whose job cannot be read is held with it
+# until a read confirms it or not; every other check keeps its own result. Another check's
 # never-started label ends that wait only once a read shows the new attempt finished
 # (ci_unsettled); a failing check with no label ends it at once. When no read has
 # shown that check by the timeout, or none has shown it finished, even when the last read
@@ -341,9 +342,12 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
     ns=- run=$(ci_run_of "$url")
     if [ -n "$ci_old_job" ]; then
       [ "$id" != "$ci_old_id" ] || continue
-      if [ "$run" = "$ci_old_run" ] && ci_replaces "$1" "$(ci_job_of "$url")" "$id"; then
-        replaced=yes
-        [ "$state" != pending ] || ns=new
+      if [ "$run" = "$ci_old_run" ]; then
+        case "$(ci_replaces "$1" "$(ci_job_of "$url")" "$id")" in
+          yes) replaced=yes; [ "$state" != pending ] || ns=new ;;
+          no) ;;
+          *) continue ;; # its job cannot be read yet: held as the rerun job, running
+        esac
       fi
     fi
     if [ -n "${3:-}" ] && [ "$conclusion" = cancelled ]; then
@@ -365,13 +369,17 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
 ci_unsettled() {
   grep -qE '^pending [0-9]+ (rerun|new) ' <<<"$1"
 }
-# Returns 0 when check run $3 of repository $1, linking to Actions job $2, is the rerun job's
-# new attempt: the job's check_run_url names $3 (its own check run), and the job is in run
-# ci_old_run at a run attempt after ci_old_attempt (the run's only job, so a later attempt
-# of it, whatever its name). Any other check run, or a failed read, is 1.
+# Prints "yes" when check run $3 of repository $1, linking to Actions job $2, is the rerun
+# job's new attempt: the job's check_run_url names $3 (its own check run), and the job is in
+# run ci_old_run at a run attempt after ci_old_attempt (the run's only job, so a later
+# attempt of it, whatever its name); "no" for any other check run, and nothing when the job
+# cannot be read.
 ci_replaces() {
-  gh api "repos/$1/actions/jobs/$2" | jq -e --argjson run "$ci_old_run" --argjson a "$ci_old_attempt" --arg id "$3" '
-    ((.check_run_url // "") | endswith("/check-runs/" + $id)) and .run_id == $run and (.run_attempt // 0) > $a' >/dev/null
+  local job
+  job=$(gh api "repos/$1/actions/jobs/$2") || return 0
+  jq -r --argjson run "$ci_old_run" --argjson a "$ci_old_attempt" --arg id "$3" '
+    if ((.check_run_url // "") | endswith("/check-runs/" + $id)) and .run_id == $run and (.run_attempt // 0) > $a
+    then "yes" else "no" end' <<<"$job" 2>/dev/null
 }
 # The Actions job id in check run details_url $1, or nothing for any other URL.
 ci_job_of() {

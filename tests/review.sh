@@ -22,7 +22,8 @@ check() { if eval "$2"; then printf 'PASS: review %s\n' "$1"; else printf 'FAIL:
 # second CI read on), run_jobs.json (the jobs of all the run's attempts; run_jobs_<run
 # id>.json first, for a run of its own) and
 # attempt_jobs_<n>.json (the jobs of the run's attempt n); a missing file,
-# as by a wrong id, is a failed read. A job's rerun request fails while a file named
+# as by a wrong id, is a failed read, as is a job's read before the CI read that
+# job_<job id>_from names. A job's rerun request fails while a file named
 # rerun_fails exists; else it runs the file on_rerun, if any, as the state GitHub shows after it.
 # The repository read fails while a file named repo_fails exists. Any other call is recorded
 # and fails.
@@ -57,7 +58,9 @@ case "$1 $2" in
         [ ! -f "$STUB/on_rerun" ] || . "$STUB/on_rerun" ;;
       *) exit 99 ;;
     esac ;;
-  "api repos/owner/repo/actions/jobs/"*) cat "$STUB/job_${2##*/}.json" 2>/dev/null || exit 99 ;;
+  "api repos/owner/repo/actions/jobs/"*)
+    [ ! -f "$STUB/job_${2##*/}_from" ] || [ "$(cat "$STUB/ci_reads" 2>/dev/null || echo 0)" -ge "$(cat "$STUB/job_${2##*/}_from")" ] || exit 99
+    cat "$STUB/job_${2##*/}.json" 2>/dev/null || exit 99 ;;
   "api repos/owner/repo/check-runs/"*/annotations) id=${2%/annotations}; cat "$STUB/annotations_${id##*/}.json" 2>/dev/null || exit 99 ;;
   "api repos/owner/repo/actions/runs/"*)
     if [ "$(cat "$STUB/ci_reads" 2>/dev/null || echo 0)" -ge 2 ] && [ -f "$STUB/run_later.json" ]; then cat "$STUB/run_later.json"
@@ -274,11 +277,22 @@ check "ci --rerun takes no pass from other checks while a poll omits the rerun j
 never_started; echo 'rm -f "$STUB/ci_reads" "$STUB/job_601.json"; cp "$STUB/after_rerun.json" "$STUB/check_runs_later.json"' >"$STUB/on_rerun"; new_job >"$STUB/after_rerun.json"
 rc=$(rerunci 600)
 check "ci --rerun takes no pass from a check of the job's name whose job is not confirmed its new attempt (exit 11)" '[ "$rc" = 11 ] && reran && ! grep -q "CI passed" "$STUB/out"'
-# Only the old attempt's own check run (900) is left out: a cancelled check of the job's name
-# whose job cannot be read is another check run, so its failure is reported, not held.
-never_started; echo 'rm -f "$STUB/ci_reads" "$STUB/job_601.json"; cp "$STUB/after_rerun.json" "$STUB/check_runs_later.json"' >"$STUB/on_rerun"; new_job | sed 's/"success"/"cancelled"/' >"$STUB/after_rerun.json"
-rc=$(rerunci 600)
-check "ci --rerun reports a cancelled check of the job's name whose job cannot be read, not the old attempt's check run (exit 4)" '[ "$rc" = 4 ] && reran && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- tests" "$STUB/out" && ! grep -q "did not show" "$STUB/out"'
+# A cancelled check of the job's run (901) whose job cannot be read yet is held as running
+# until a read confirms it the job's new attempt: here from the second read on, when it shows
+# never started again, at attempt 2; never, and the rerun exits 11.
+for from in 2 99; do
+  never_started; nsjobs 600:tests:1 601:tests:2; mv "$STUB/run_jobs.json" "$STUB/after_run_jobs.json"; nsjobs 600:tests:1
+  cp "$STUB/annotations_900.json" "$STUB/annotations_901.json"
+  printf '{"id":601,"run_id":500,"run_attempt":2,"name":"tests","runner_name":"","steps":[],"check_run_url":"https://api.github.com/repos/owner/repo/check-runs/901"}\n' >"$STUB/job_601.json"
+  new_job | sed 's/"success"/"cancelled"/' >"$STUB/after_rerun.json"
+  echo "rm -f \"\$STUB/ci_reads\"; echo $from >\"\$STUB/job_601_from\"; cp \"\$STUB/after_rerun.json\" \"\$STUB/check_runs.json\"; cp \"\$STUB/after_run_jobs.json\" \"\$STUB/run_jobs.json\"" >"$STUB/on_rerun"
+  rc=$(MENTAT_CI_TIMEOUT_SECONDS=3 rerunci 600)
+  if [ "$from" = 2 ]; then
+    check "ci --rerun holds a cancelled check of the job's run until its job can be read, then reports it (exit 4)" '[ "$rc" = 4 ] && reran && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -qxF -- "- tests (never started: no runner, no steps; run 500, attempt 2, job 601)" "$STUB/out"'
+  else
+    check "ci --rerun holds a cancelled check of the job's run whose job is never read, and exits 11 at the timeout" '[ "$rc" = 11 ] && reran && grep -q "did not show" "$STUB/out" && ! grep -q "CI did not pass" "$STUB/out"'
+  fi
+done
 # Another check of the job's name (check run 950) links to the new job 601, whose own check
 # run is 901: it is not the new attempt's check, so its pass is not the job's.
 never_started; echo 'rm -f "$STUB/ci_reads"; cp "$STUB/after_rerun.json" "$STUB/check_runs_later.json"' >"$STUB/on_rerun"; new_job | sed 's/"id":901/"id":950/' >"$STUB/after_rerun.json"
