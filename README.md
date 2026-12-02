@@ -37,7 +37,7 @@ Then start Claude Code there and ask for a change.
 
 **Plan.** Claude answers a change request with a short spec, not code, and implements nothing until the spec is agreed. Once you agree, Claude files it as GitHub issue #42. Answer `Agree and start` and it implements it in the same conversation; answer `Agree, build later` and ask for it in plain words, or type `/mentat:build` with its id, when you want it.
 
-**Implement and review.** An implementer agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43, and a fresh Claude session that did not write the code reviews it. The main session picks the findings worth fixing, an implementer fixes them, and the review runs again, until nothing is left to fix or five rounds have run.
+**Implement and review.** An implementer agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43, and a fresh Claude session that did not write the code reviews it. The main session picks the findings worth fixing, an implementer fixes them, and the review runs again, until nothing blocking is left or three versions of the pull request have been reviewed.
 
 **Ship.** When the pull request is ready, Claude reports `🔔 Ready to merge: #43 (#42)`. Merge it on GitHub, which closes issue #42. Mentat's rules forbid agents to merge. After the merge, tell Claude, and it deletes the branch.
 
