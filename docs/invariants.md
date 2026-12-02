@@ -81,6 +81,7 @@ Each line gives the rule, the file that holds it today and how it is checked: a 
 | The spec fingerprint is checked before an item is implemented: an item whose recorded fingerprint differs from its current spec's goes back to planning. | `skills/build/SKILL.md` steps 3 and 6 | `build-changed-spec-to-planning` |
 | The spec fingerprint is checked before an item is implemented: an item with no recorded fingerprint goes back to planning. | `skills/build/SKILL.md` steps 3 and 6 | review only |
 | The implementation run never merges. | `skills/build/SKILL.md` step 6, `agents/builder.md` | review only |
+| Before a run gives Ready lines for its pull requests, when they and its other open Ready ones number two or more, it tests them together: the run's Ready heads and then the candidates merged onto origin's default branch as just fetched, with no worktree, branch or ref changed, the test command run on that commit, and the inputs checked unchanged before anything is written; a candidate that conflicts or fails only with heads before it is blocked behind their pull requests, with no Ready line. | `skills/build/helpers.md` "Combined test" and "Blocked pull requests", `lib/worktree.sh` | `tests/worktree-merge.sh`; `tests/run` text check; review only |
 
 ### When a session stops for the maintainer
 

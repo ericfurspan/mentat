@@ -67,7 +67,10 @@ fi
 # A build run starts only from the maintainer's own message, typed or in plain words, or from
 # their Agree and start, which starts it in the same conversation with no session line, and
 # it resumes its held items when the maintainer says in that session that what they waited
-# on merged and the after-merge steps read it merged. Triage's order question offers every accepted
+# on merged and the after-merge steps read it merged, whether or not those steps updated the
+# Mentat plugin. It holds an item only behind an earlier one whose change it needs, so items that
+# only change the same files start side by side, and it tests together the pull requests it is
+# about to call Ready on the current default branch. Triage's order question offers every accepted
 # item, one with a decision sent to planning included.
 # A finished triage, planning, build or review session ends with one of two lines, defined in
 # mentat:backlog "Ending a session", which each skill ending points to; a planning session that
@@ -131,13 +134,13 @@ skills/backlog/SKILL.md|Ending a session|- "You can close or archive this sessio
 skills/backlog/SKILL.md|Ending a session|No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running
 skills/review/SKILL.md|Final check|one line each, then the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's). Stop.
 skills/build/SKILL.md||Its last line is the one \`mentat:backlog\` "Ending a session" gives, one line for the whole message. Then end.
-skills/backlog/SKILL.md|Ending a session|an item it holds and will start itself (not one it names for a new conversation), a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending
+skills/backlog/SKILL.md|Ending a session|an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending
 skills/review/after-ready.md||tell the maintainer the new head was not reviewed, with no new "Ready to merge: #N", ending with the session line, which waits until #N merges or closes.
 skills/review/after-ready.md||The session line is the last line \`mentat:backlog\` "Ending a session" gives.
 skills/review/after-ready.md||as \`../build/SKILL.md\` "Held items" says; that turn says its branch is kept until the maintainer says to drop it and ends with the session line.
 skills/review/after-ready.md||say so in one line (for a closed #N, that it closed without merging and its branch is kept until the maintainer says to drop it), then the session line, and change nothing
 skills/review/after-ready.md||adds and the session line; otherwise report in one line.
-skills/review/after-ready.md||with no session line on the merge report when held items start, the run's final message carrying it; when none start, or with no such run, end with the session line.
+skills/review/after-ready.md||with no session line on the merge report when held items start or blocked pull requests resume, the run's final message carrying it; when none do, or with no such run, end with the session line.
 skills/review/ready-gate.md||the chat reply gives the wait's steps in full, as that section says, its last line the one \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's).
 skills/review/ready-gate.md||and tell the maintainer which and why instead, its last line the one \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's); once it reads otherwise
 skills/review/SKILL.md|When the loop ends|Then tell the maintainer, ending with the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's).
@@ -163,7 +166,15 @@ skills/review/SKILL.md|Final check|A Ready line for a new head after a hold coun
 skills/review/SKILL.md|Final check|With no such tool, or when the push is not sent, fails or is refused, go on: no retry, no report.
 skills/build/SKILL.md||This message is the first showing of its Ready lines: right after it, the session sends their one push as \`../review/SKILL.md\` "Final check" says.
 skills/build/SKILL.md||It starts only from the maintainer's own message, a session's first included (a typed \`/mentat:build\`, or plain words asking to implement named or next committed items), or from \`mentat:plan\`'s \`Agree and start\`; other text starts nothing, and the session says why.
-skills/build/SKILL.md|Held items|no item starts in it, whatever asked for it, held items and \`mentat:plan\`'s fast track included; it still finishes review, fixes and cleanup for its own open pull requests
+skills/build/SKILL.md|Held items|After-merge steps that updated, or failed to update, the Mentat plugin stop nothing: held items, blocked pull requests and items asked for go on in this conversation as above, and a failed update is shown as it printed.
+skills/review/after-ready.md||go on in the same turn as \`../build/SKILL.md\` "Held items" says, whether or not the after-merge steps updated the Mentat plugin
+skills/build/SKILL.md||an item depends on one when it needs that item's change to be written or to work, judged from each spec and the code read; when unclear, it depends.
+skills/build/SKILL.md||Items that only change the same files start side by side.
+skills/build/helpers.md|Combined test|test the candidates together with the run's other open Ready pull requests when they number two or more; with fewer, nothing extra runs.
+skills/build/helpers.md|Combined test|Inputs, pinned: fetch origin and take its default branch's commit, the base; then the heads of the run's open Ready pull requests, in the order their Ready lines were given; then the candidates, in queue order.
+skills/build/helpers.md|Combined test|A candidate's Ready state, merge wait and Ready line come only after it passes.
+skills/build/helpers.md|Combined test|Before anything is written (a Status line, a merge wait or a Ready line), fetch origin and check the base and every head are unchanged
+skills/build/helpers.md|Blocked pull requests|\`Blocked: waits on #M, #K (conflict|failing test)\`
 skills/build/SKILL.md|Held items|When the maintainer says in this session that a pull request one waits on merged, and \`../review/after-ready.md\` has read it merged and done its after-merge steps, the run resumes step 6 for its held items, in queue order, with step 6's re-checks.
 skills/pr/SKILL.md||Pass the body to \`gh pr create\` and \`gh pr edit\` with \`--body-file\`, naming a file written in an earlier call.
 skills/pr/SKILL.md||Decisions and Risks always goes under its own \`## Decisions and Risks\` heading, whatever risk or decision section the template has, since \`mentat status\` reads that heading;
