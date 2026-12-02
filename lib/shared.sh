@@ -340,7 +340,7 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
       if [ "$replaced" = no ] && [ -n "$job" ] && [ "$name" = "$ci_old_check" ] && ci_replaces "$1" "$job"; then replaced=yes; fi
     fi
     if [ -n "${3:-}" ] && [ "$conclusion" = cancelled ]; then
-      ns=$(ci_never_started "$1" "$id" "$url") || return 1
+      ns=$(ci_never_started "$1" "$id" "$url")
       case "$ns" in
         stale) state=pending ns=- ;;
         '') ns=- ;;
@@ -374,10 +374,9 @@ ci_failing() {
 # how many of the run's attempts hold a job of its name, so reruns of other jobs leave it as
 # it is, and it holds after a resume. The label does not depend on whether the run is still
 # in progress (mentat ci --rerun waits for that). It prints "stale" instead when a later
-# attempt of the run holds a job of the same name, and returns 1 when the run's jobs cannot be
-# read. Prints nothing for any other check, when the job or annotations cannot be read, or
-# when the run's jobs show another job of that name in one attempt, so no label can mean the
-# wrong job.
+# attempt of the run holds a job of the same name. Prints nothing for any other check, when
+# the job, annotations or run's jobs cannot be read, or when the run's jobs show another job
+# of that name in one attempt, so no label can mean the wrong job.
 ci_never_started() {
   local job run_id seen
   job=$(ci_job_of "$3")
@@ -392,11 +391,10 @@ ci_never_started() {
     | if $me == null then "other" else map(select(.name == $me.name)) as $same
       | if ($same | group_by(.run_attempt) | any(length > 1)) then "other"
         elif any($same[]; (.run_attempt // 0) > $me.run_attempt) then "stale"
-        else $same | length end end') || return 1
+        else $same | length end end') || return 0
   case "$seen" in
     stale) echo stale; return 0 ;;
-    other) return 0 ;;
-    '' | *[!0-9]*) return 1 ;;
+    '' | *[!0-9]*) return 0 ;;
   esac
   printf '%s:%s:%s\n' "$run_id" "$seen" "$job"
 }

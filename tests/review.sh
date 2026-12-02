@@ -198,8 +198,9 @@ never_started; nsrun 1 in_progress >"$STUB/run.json"; rc=$(runci)
 check "ci labels a never-started check while its run is still in progress (exit 4)" '[ "$rc" = 4 ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qxF -- "$label" "$STUB/out" && ! grep -q "CI did not finish" "$STUB/out"'
 never_started; rm "$STUB/run.json"; rc=$(runci)
 check "ci labels a never-started check without reading its run (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "$label" "$STUB/out" && ! grep -qx "api repos/owner/repo/actions/runs/500" "$STUB/calls"'
-never_started; nsrun 2 >"$STUB/run.json"; rm "$STUB/run_jobs.json"; rc=$(runci)
-check "ci never reports a never-started check while its run's jobs cannot be read (a missed read, exit 1 at the timeout)" '[ "$rc" = 1 ] && grep -q "could not read CI on $H" "$STUB/out" && ! grep -q "CI did not pass\|never started" "$STUB/out"'
+# A failed read of its run's jobs leaves only that check unlabeled; the other checks stand.
+never_started; nsruns cancelled "$job_url" ',{"id":700,"name":"lint","status":"completed","conclusion":"failure"}' >"$STUB/check_runs.json"; rm "$STUB/run_jobs.json"; rc=$(runci)
+check "ci gives a never-started check the plain line when its run's jobs cannot be read, and still reports the other failing check (exit 4)" 'plain && grep -qx -- "- lint" "$STUB/out"'
 # Two never-started checks in run 500, tests (job 600) and lint (job 610); tests has been
 # rerun, so the run is on attempt 2 holding its new job 601 (and lint's old job, should the
 # list carry it over). While job 601 runs, lint is labeled and tests is not (exit 4). Then
@@ -288,8 +289,10 @@ never_started; rm "$STUB/attempt_jobs_1.json"; rc=$(rerunci 600)
 check "ci --rerun refuses a job when its attempt's jobs cannot be read (exit 10)" '[ "$rc" = 10 ] && no_rerun'
 never_started; sed 's/,"completed_at":"[^"]*"//' "$STUB/job_600.json" >"$STUB/job.tmp" && mv "$STUB/job.tmp" "$STUB/job_600.json"; rc=$(rerunci 600)
 check "ci --rerun refuses a job whose own cancel time cannot be read (exit 10)" '[ "$rc" = 10 ] && no_rerun'
-never_started; rm "$STUB/run_jobs.json"; rc=$(rerunci 600)
+never_started; rm "$STUB/check_runs.json"; rc=$(rerunci 600)
 check "ci --rerun refuses a job when its read of the head's CI fails (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "could not read CI" "$STUB/out"'
+never_started; rm "$STUB/run_jobs.json"; rc=$(rerunci 600)
+check "ci --rerun refuses a job when its run's jobs cannot be read, as not labeled never started (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "not labeled never started" "$STUB/out"'
 # GitHub takes no rerun while the job's run is in progress: --rerun waits for the run to
 # complete first, within the timeout.
 two_never_started; rc=$(MENTAT_CI_TIMEOUT_SECONDS=5 rerunci 610)
