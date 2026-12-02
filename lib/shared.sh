@@ -890,7 +890,7 @@ review_requirements() { # $1 linked issues, $2 title, $3 description, $4 agreed 
   printf -- '--- BEGIN PULL REQUEST DATA ---\n%s\n\n%s\n--- END PULL REQUEST DATA ---\n\n' "$2" "$3"
 }
 review_result_line() {
-  printf 'Use CLEAN when there are no findings, NON-BLOCKING ONLY when every finding starts with "- (non-blocking)", BLOCKING when at least one finding starts with "- (blocking)", and INCOMPLETE only when a material file or the diff could not be read (a path the tools are denied is the example). '
+  printf 'Use CLEAN when there are no findings, NON-BLOCKING ONLY when every finding starts with "- (non-blocking)", BLOCKING when at least one finding starts with "- (blocking)", and INCOMPLETE, in place of any of those three and still listing every finding you found, blockers included, only and always when a material file or the diff could not be read (a path the tools are denied is the example). '
   printf 'A vague or thin description is a finding, not INCOMPLETE, and not having run the code is a limitation to state in a complete review. '
   printf 'In the reason, name what was missing by repository-relative path or in general words, never a machine-local path or raw tool output.\n\n'
   printf 'Give no summary of the change beyond the intent sentence, and no account of how the review was done. State each limitation in one line. '
