@@ -71,6 +71,7 @@ case "$1 $2" in
   "api --paginate")
     case "$3" in
       */check-runs)
+        [ -f "$STUB/ci_read_fails" ] && exit 1
         n=$(($(cat "$STUB/ci_reads" 2>/dev/null || echo 0) + 1)); echo "$n" >"$STUB/ci_reads"
         [ -f "$STUB/push_on_ci" ] && cp "$STUB/push_on_ci" "$STUB/head"
         if [ "$n" -ge 2 ] && [ -f "$STUB/check_runs_later.json" ]; then cat "$STUB/check_runs_later.json"; else cat "$STUB/check_runs.json"; fi ;;
@@ -96,6 +97,7 @@ cat >"$root/tools/bin/claude" <<'STUBEOF'
 #!/usr/bin/env bash
 [ "$*" = --version ] && { echo "2.1.322 (Claude Code)"; exit 0; }
 echo claude >>"$STUB/calls"
+[ -f "$STUB/push_on_model" ] && cp "$STUB/push_on_model" "$STUB/head"
 printf '%s\n' "$@" >"$STUB/args"
 cat >"$STUB/prompt"
 git rev-parse HEAD >"$STUB/model_head"; cat README >"$STUB/model_readme"
@@ -169,32 +171,33 @@ RACEEOF
 chmod +x "$root/racebin/git"
 race() { PATH="$root/racebin:$PATH" run; }
 
-# Claude runs at once; the wait for CI on the same head comes after it, and the post only once CI passed.
+# CI runs first; Claude runs only once CI passes on an unmoved head, and the post only while the head has not moved.
 runs() { printf '{"check_runs":[{"name":"test","status":"%s","conclusion":%s}]}\n' "$1" "$2"; }
-# The model run, the CI reads and the post, in the order gh and claude saw them.
+# The CI reads, the model run and the post, in the order gh and claude saw them.
 order() { sed -n -e 's/^claude$/model/p' -e 's#.*/check-runs$#ci#p' -e 's/^pr comment .*/post/p' "$STUB/calls" | uniq | tr '\n' ' '; }
-# The text printed after the exit-4 line naming the head, without the blank line that follows it.
-unposted() { sed "1,/^Review of $H, not posted and not a round:\$/d" "$STUB/out" | sed 1d; }
 status() { (cd "$root/work" && "$mentat" status 7 2>&1); }
 reset; runs in_progress null >"$STUB/check_runs.json"; runs completed '"success"' >"$STUB/check_runs_later.json"; rc=$(run)
-check "a review that finishes before CI is posted only after CI passes on its head (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(order)" = "model ci post " ] && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -q "is clean on $H" "$STUB/out" && ! grep -q "not posted" "$STUB/out"'
+check "CI waits to pass before Claude runs, then posts (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(order)" = "ci model post " ] && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -q "is clean on $H" "$STUB/out" && ! grep -q "not posted" "$STUB/out"'
 check "a posted review counts as a reviewed head" 'status | grep -q "reviewed heads 1 of 3,"'
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; runs in_progress null >"$STUB/check_runs.json"; runs completed '"failure"' >"$STUB/check_runs_later.json"; rc=$(run)
-check "CI failing after the review exits 4, posts nothing and names the failing check" '[ "$rc" = 4 ] && ! posted && ! grep -q "pr comment" "$STUB/calls" && [ "$(order)" = "model ci " ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- test" "$STUB/out"'
-check "CI failing after the review prints the review after a line saying it was not posted and is not a round" '[ "$(unposted)" = "$(cat "$STUB/reply")" ]'
-check "a review not posted for failed CI counts no reviewed head" 'status | grep -q "reviewed heads 0 of 3,"'
+check "failing CI exits 4 before launching Claude, posts nothing, prints no unposted review and names the failing check" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && ! grep -q "pr comment" "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- test" "$STUB/out" && ! grep -q "not posted\|not a round\|wrong text" "$STUB/out"'
+check "failing CI counts no reviewed head" 'status | grep -q "reviewed heads 0 of 3,"'
 reset; printf -- '- (non-blocking) README:1 still running\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; runs queued null >"$STUB/check_runs.json"; rc=$(run)
-check "CI still running at the timeout exits 4, posts nothing and prints the review" '[ "$rc" = 4 ] && ! posted && grep -q "CI did not finish on $H within 2 seconds" "$STUB/out" && [ "$(unposted)" = "$(cat "$STUB/reply")" ]'
+check "CI still running at the timeout exits 4 before launching Claude and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "CI did not finish on $H within 2 seconds" "$STUB/out" && ! grep -q "not posted\|not a round\|still running" "$STUB/out"'
+reset; touch "$STUB/ci_read_fails"; rc=$(run)
+check "unreadable CI through timeout exits 1 before launching Claude and posts nothing" '[ "$rc" = 1 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -q "not reviewed: could not read CI on $H" "$STUB/out"'
+reset; touch "$STUB/ci_read_fails"; echo 3333333333333333333333333333333333333333 >"$STUB/moved_head"; rc=$(run)
+check "a head that moves while CI is unreadable through timeout exits 3, not 1, before launching Claude" '[ "$rc" = 3 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -q "the head moved from $H" "$STUB/out" && ! grep -q "could not read CI" "$STUB/out"'
 reset; runs in_progress null >"$STUB/check_runs.json"; runs completed '"success"' >"$STUB/check_runs_later.json"; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_ci"; rc=$(run)
-check "a head that moves during the wait for CI exits 3 and posts nothing" '[ "$rc" = 3 ] && ! posted && [ "$(order)" = "model ci " ] && grep -q "the head moved from $H" "$STUB/out"'
+check "a head that moves during the wait for CI exits 3 before launching Claude and posts nothing" '[ "$rc" = 3 ] && ! posted && ! grep -qx claude "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "the head moved from $H" "$STUB/out"'
 reset; runs completed '"failure"' >"$STUB/check_runs.json"; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_ci"; rc=$(run)
-check "a head that moves while CI fails on the reviewed head exits 3, not 4, and posts nothing" '[ "$rc" = 3 ] && ! posted && grep -q "the head moved from $H" "$STUB/out" && ! grep -q "CI did not pass\|not posted" "$STUB/out"'
+check "a head that moves while CI fails exits 3, not 4, before launching Claude and posts nothing" '[ "$rc" = 3 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -q "the head moved from $H" "$STUB/out" && ! grep -q "CI did not pass\|not posted" "$STUB/out"'
 reset; runs queued null >"$STUB/check_runs.json"; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_ci"; rc=$(run)
-check "a head that moves while CI on the reviewed head never finishes exits 3, not 4, and posts nothing" '[ "$rc" = 3 ] && ! posted && grep -q "the head moved from $H" "$STUB/out" && ! grep -q "CI did not finish" "$STUB/out"'
+check "a head that moves while CI never finishes exits 3, not 4, before launching Claude and posts nothing" '[ "$rc" = 3 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -q "the head moved from $H" "$STUB/out" && ! grep -q "CI did not finish" "$STUB/out"'
+reset; echo 3333333333333333333333333333333333333333 >"$STUB/moved_head"; rc=$(run)
+check "a head that moves right after CI passes exits 3 before launching Claude and posts nothing" '[ "$rc" = 3 ] && ! posted && ! grep -qx claude "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "the head moved from $H" "$STUB/out"'
 reset; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(run)
-check "no CI check on the head: says so, then posts (exit 0)" '[ "$rc" = 0 ] && posted && grep -qx "No CI checks ran on $H" "$STUB/out"'
-reset; printf 'Looks fine to me.\n' >"$STUB/reply"; runs completed '"failure"' >"$STUB/check_runs.json"; rc=$(run)
-check "a reply without a result line is not reviewed before any wait for CI" '[ "$rc" = 1 ] && grep -q "no final REVIEW RESULT line" "$STUB/out" && ! grep -q check-runs "$STUB/calls" && ! posted'
+check "no CI check on the head: waits grace, says so, then reviews and posts (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(order)" = "ci model post " ] && grep -qx "No CI checks ran on $H" "$STUB/out"'
 reset; rc=$(run)
 check "CLEAN exits 0 and posts the review" '[ "$rc" = 0 ] && grep -q "is clean on $H: https://example.test/comment" "$STUB/out" && grep -q "^## Local Claude review of $H" "$STUB/comment"'
 check "the comment opens with one heading line: the head, clean and the fingerprint" 'heading "clean" none && [ "$(sed -n 2p "$STUB/comment")" = "" ] && [ "$(sed -n 3p "$STUB/comment")" = "<details><summary>Full review</summary>" ]'
@@ -210,6 +213,8 @@ check "the prompt asks for no summary or account of the review, and with no find
 check "the prompt finds the finding lines in the Review details" 'grep -q "description.s Review details hold one line for each finding already fixed or answered" "$STUB/prompt"'
 check "the prompt raises an answered finding again only with new evidence or a named error in the answer, and a settled one only after its text changed or with new evidence" 'grep -qF "one listed as answered, only with new evidence the answer did not address or by naming the specific error in the answer (what it got wrong, and where)" "$STUB/prompt" && grep -qF "one listed as settled by the maintainer, only when the text it was about changed since or with new evidence the settlement did not have" "$STUB/prompt"'
 check "the prompt finds the hand-check report in the Review details" 'grep -q "description.s Review details report who checked it and what they saw" "$STUB/prompt"'
+check "the prompt sets the tighter blocking bar for instruction text" 'grep -qF "directly contradicts another rule or stated requirement, omits a required guardrail or step, or is likely to mislead a normal agent on the common path" "$STUB/prompt" && grep -qF "hypothetical edge-case misreadings and phrasing tweaks are (non-blocking) or skipped" "$STUB/prompt" && ! grep -qF "can be read in a way that makes an agent act wrongly" "$STUB/prompt"'
+check "the prompt removes missing-situation-list discovery while keeping listed situations and realistic implementation defects" 'grep -qF "judge behavior in those situations against that list: a listed situation the change handles otherwise is an unmet requirement" "$STUB/prompt" && grep -qF "realistic implementation defects (wrong results, crashes, data loss, security holes)" "$STUB/prompt" && ! grep -qF "a situation with a realistic trigger that the list misses" "$STUB/prompt"'
 
 # How Claude runs: headless, in safe and restricted mode, with read tools only, on the
 # review model, in the head's temporary worktree, with the prompt on stdin.
@@ -229,10 +234,10 @@ check "a model that ran other than the one asked for is recorded with the one as
 reset; echo "claude-opus-4-9,claude-haiku-4-5" >"$STUB/model_ran"; rc=$(run)
 check "every model that ran is named" '[ "$rc" = 0 ] && folded | grep -qx -- "- Model: claude-haiku-4-5, claude-opus-4-9"'
 
-# Fail closed: none of these is a review. Each is not reviewed (exit 1), says why, posts
-# nothing and reads no CI.
+# Fail closed: none of these is a review. Each is not reviewed (exit 1), says why and posts
+# nothing.
 closed() { # $1 the reason's fragment
-  [ "$rc" = 1 ] && ! posted && grep -qF -- "mentat: not reviewed: $1" "$STUB/out" && ! grep -q check-runs "$STUB/calls"
+  [ "$rc" = 1 ] && ! posted && grep -qF -- "mentat: not reviewed: $1" "$STUB/out"
 }
 reset; echo 1 >"$STUB/exit"; printf '{"type":"result","subtype":"success","is_error":true,"result":"There is an issue with the selected model (nosuch).\\nmore","permission_denials":[],"modelUsage":{}}\n' >"$STUB/raw"; rc=$(run)
 check "a claude that exits non-zero is not reviewed, with its error line and how to set the model" 'closed "claude exited with status 1: There is an issue with the selected model (nosuch).; the review model is set with MENTAT_REVIEW_MODEL (now opus)" && ! grep -q more "$STUB/out"'
@@ -310,7 +315,7 @@ jq --arg b "## Local Claude review of $SHA3: blocking, spec fingerprint none" '.
 rc=$(run)
 check "incomplete local review, unfinished outside review, another reviewer's local review, and another account's review do not count toward the 3-head budget" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 reset; touch "$STUB/comments_fail"; rc=$(run)
-check "the comments unreadable: not reviewed, naming the review budget; Claude does not run and nothing is posted" 'closed "could not read this account'"'"'s comments on #7, which the review budget needs" && ! grep -qx claude "$STUB/calls" && ! grep -q "^pr comment" "$STUB/calls"'
+check "the comments unreadable: not reviewed, naming the review budget; Claude does not run, no CI is read and nothing is posted" 'closed "could not read this account'"'"'s comments on #7, which the review budget needs" && ! grep -qx claude "$STUB/calls" && ! grep -q check-runs "$STUB/calls" && ! grep -q "^pr comment" "$STUB/calls"'
 reset; rc=$(run)
 check "the comments are read once a run" '[ "$rc" = 0 ] && [ "$(grep -c "/comments\$" "$STUB/calls")" = 1 ]'
 
@@ -483,15 +488,15 @@ for bare in 'REVIEW RESULT: INCOMPLETE' 'REVIEW RESULT: INCOMPLETE -' 'REVIEW RE
   reset; printf 'Could not finish.\n\n%s\n' "$bare" >"$STUB/reply"; rc=$(run)
   check "an INCOMPLETE line without a reason ('$bare') is no final result line and is not posted" '[ "$rc" = 1 ] && grep -q "no final REVIEW RESULT line" "$STUB/out" && ! posted'
 done
-reset; printf 'Could not finish.\n\nREVIEW RESULT: INCOMPLETE - the diff could not be read\n' >"$STUB/reply"; echo 3333333333333333333333333333333333333333 >"$STUB/moved_head"; rc=$(run)
-check "an INCOMPLETE reply whose head moved is exit 3 and not posted" '[ "$rc" = 3 ] && ! posted'
+reset; printf 'Could not finish.\n\nREVIEW RESULT: INCOMPLETE - the diff could not be read\n' >"$STUB/reply"; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_model"; rc=$(run)
+check "an INCOMPLETE reply whose head moved during review is exit 3 and not posted" '[ "$rc" = 3 ] && [ "$(order)" = "ci model " ] && ! posted'
 reset; printf 'Could not finish.\n\nREVIEW RESULT: INCOMPLETE - the diff could not be read\n' >"$STUB/reply"; touch "$STUB/comment_fails"; rc=$(run)
 check "an INCOMPLETE reply that cannot be posted is not reviewed" '[ "$rc" = 1 ] && grep -q "could not post the review" "$STUB/out" && ! grep -q "Claude says the review is incomplete" "$STUB/out"'
 reset; rc=$(run)
 check "the prompt offers the four final lines and defines line-leading severity marks" '[ "$rc" = 0 ] && grep -qx "REVIEW RESULT: CLEAN" "$STUB/prompt" && grep -qx "REVIEW RESULT: NON-BLOCKING ONLY" "$STUB/prompt" && grep -qx "REVIEW RESULT: BLOCKING" "$STUB/prompt" && grep -qx "REVIEW RESULT: INCOMPLETE - <what could not be read>" "$STUB/prompt" && grep -qF "Start each finding line with \"- (blocking)\" or \"- (non-blocking)\"" "$STUB/prompt" && grep -qF "Use CLEAN when there are no findings" "$STUB/prompt"'
 
-reset; echo 3333333333333333333333333333333333333333 >"$STUB/moved_head"; rc=$(run)
-check "a head that moves during the review is not posted (exit 3)" '[ "$rc" = 3 ] && ! posted'
+reset; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_model"; rc=$(run)
+check "a head that moves during the review is not posted (exit 3)" '[ "$rc" = 3 ] && [ "$(order)" = "ci model " ] && ! posted'
 
 reset; echo 4444444444444444444444444444444444444444 >"$STUB/head"; rc=$(run)
 check "a head GitHub reports that the fetch does not match is exit 3" '[ "$rc" = 3 ] && [ ! -f "$STUB/prompt" ]'
@@ -553,13 +558,15 @@ check "--request with no mode flag reviews with Claude and records the fingerpri
 rc=$("$mentat" review --request >"$STUB/out" 2>&1; echo $?)
 check "--request without a file and a pull request number is a usage error (exit 64)" '[ "$rc" = 64 ]'
 
-# --require-ci: a head where no CI check ran is not a pass.
+# --require-ci: a head where no CI check ran is not a pass (exits 4 before launching Claude).
 runrc() { (cd "$root/work" && "$mentat" review "$@" >"$STUB/out" 2>&1); echo $?; }
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci 7)
-check "--require-ci with no CI check on the head exits 4, says so, prints the review and posts nothing" '[ "$rc" = 4 ] && ! posted && grep -qx "No CI checks ran on $H" "$STUB/out" && [ "$(unposted)" = "$(cat "$STUB/reply")" ] && [ "$(order)" = "model ci " ]'
-check "--require-ci: a review not posted for a head with no CI counts no reviewed head" 'status | grep -q "reviewed heads 0 of 3,"'
+check "--require-ci with no CI check on the head exits 4 before launching Claude, says so and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qx "No CI checks ran on $H" "$STUB/out" && ! grep -q "not posted\|not a round\|wrong text" "$STUB/out" && [ "$(order)" = "ci " ]'
+check "--require-ci: no CI check on the head counts no reviewed head" 'status | grep -q "reviewed heads 0 of 3,"'
 reset; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci --request "$root/req dir/agreed request.md" 7)
-check "--require-ci before --request works the same" '[ "$rc" = 4 ] && ! posted && grep -qx "No CI checks ran on $H" "$STUB/out" && grep -q "BEGIN AGREED REQUEST DATA" "$STUB/prompt"'
+check "--require-ci before --request with no CI exits 4 before launching Claude" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qx "No CI checks ran on $H" "$STUB/out"'
+reset; rc=$(runrc --require-ci --request "$root/req dir/agreed request.md" 7)
+check "--require-ci before --request with CI passed posts with fingerprint (exit 0)" '[ "$rc" = 0 ] && posted && grep -q "BEGIN AGREED REQUEST DATA" "$STUB/prompt" && grep -qx -- "- Agreed request fingerprint: $REQ_FP" "$STUB/comment"'
 reset; rc=$(runrc --request "$root/req dir/agreed request.md" --require-ci 7)
 check "--require-ci after --request, with CI passed, posts as usual (exit 0)" '[ "$rc" = 0 ] && posted && grep -qx -- "- Agreed request fingerprint: $REQ_FP" "$STUB/comment"'
 # --require-ci: GitHub runs no pull_request workflow while a pull request conflicts with
@@ -567,16 +574,16 @@ check "--require-ci after --request, with CI passed, posts as usual (exit 0)" '[
 conflict="Pull request #7 conflicts with its base branch, so its tests did not run on $H. Resolve the conflict and push."
 merge_reads() { cat "$STUB/merge_reads" 2>/dev/null || echo 0; }
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; echo CONFLICTING >"$STUB/mergeable"; rc=$(runrc --require-ci 7)
-check "--require-ci with every check passed on a conflicting pull request exits 4, says it conflicts, prints the review and posts nothing" '[ "$rc" = 4 ] && ! posted && grep -qxF "$conflict" "$STUB/out" && [ "$(unposted)" = "$(cat "$STUB/reply")" ] && [ "$(order)" = "model ci " ]'
-check "--require-ci: a review not posted for a conflict counts no reviewed head" 'status | grep -q "reviewed heads 0 of 3,"'
+check "--require-ci with every check passed on a conflicting pull request exits 4 before launching Claude, says it conflicts and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qxF "$conflict" "$STUB/out" && ! grep -q "not posted\|not a round\|wrong text" "$STUB/out" && [ "$(order)" = "ci " ]'
+check "--require-ci: a conflicting pull request counts no reviewed head" 'status | grep -q "reviewed heads 0 of 3,"'
 reset; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; echo CONFLICTING >"$STUB/mergeable"; rc=$(runrc --require-ci 7)
-check "--require-ci with no CI check on a conflicting pull request exits 4 with the conflict as the reason" '[ "$rc" = 4 ] && ! posted && grep -qxF "$conflict" "$STUB/out" && ! grep -q "No CI checks ran" "$STUB/out"'
+check "--require-ci with no CI check on a conflicting pull request exits 4 before launching Claude with the conflict as the reason" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qxF "$conflict" "$STUB/out" && ! grep -q "No CI checks ran" "$STUB/out"'
 reset; echo UNKNOWN >"$STUB/mergeable"; echo MERGEABLE >"$STUB/mergeable_later"; rc=$(runrc --require-ci 7)
-check "--require-ci waits while the merge state is unknown, then posts once it is mergeable (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(merge_reads)" -ge 2 ]'
+check "--require-ci waits while the merge state is unknown, then reviews and posts once it is mergeable (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(merge_reads)" -ge 2 ] && [ "$(order)" = "ci model post " ]'
 reset; printf -- '- (non-blocking) README:1 merge state\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; echo UNKNOWN >"$STUB/mergeable"; rc=$(runrc --require-ci 7)
-check "--require-ci with the merge state unknown until the timeout exits 4, says it could not be read, prints the review and posts nothing" '[ "$rc" = 4 ] && ! posted && grep -qxF "The merge state of pull request #7 could not be read within 2 seconds (last read: UNKNOWN)." "$STUB/out" && ! grep -q "CI did not finish" "$STUB/out" && [ "$(unposted)" = "$(cat "$STUB/reply")" ]'
+check "--require-ci with the merge state unknown until the timeout exits 4 before launching Claude, says it could not be read and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qxF "The merge state of pull request #7 could not be read within 2 seconds (last read: UNKNOWN)." "$STUB/out" && ! grep -q "CI did not finish\|not posted\|README:1" "$STUB/out"'
 reset; echo fail >"$STUB/mergeable"; rc=$(runrc --require-ci 7)
-check "--require-ci with a merge state read that fails until the timeout exits 4 the same way" '[ "$rc" = 4 ] && ! posted && grep -qxF "The merge state of pull request #7 could not be read within 2 seconds (last read: failed)." "$STUB/out"'
+check "--require-ci with a merge state read that fails until the timeout exits 4 before launching Claude the same way" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qxF "The merge state of pull request #7 could not be read within 2 seconds (last read: failed)." "$STUB/out"'
 reset; rc=$(runrc --require-ci 7)
 check "--require-ci with every check passed on a mergeable pull request reads its merge state and posts (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(merge_reads)" -ge 1 ]'
 reset; echo CONFLICTING >"$STUB/mergeable"; rc=$(run)
@@ -615,15 +622,16 @@ interrupt() { # $1 model or ci, $2 signal, $3 group or pid
   for i in $(seq 50); do kill -0 -- "-$ip" 2>/dev/null || break; sleep 0.1; done
   took=$((SECONDS - took))
 }
-gone() { [ "$ready" = yes ] && [ "$before" = 2 ] && [ "$took" -lt 10 ] && ! kill -0 -- "-$ip" 2>/dev/null && { [ ! -f "$STUB/model_pid" ] || ! kill -0 "$(cat "$STUB/model_pid")" 2>/dev/null; } && [ "$(worktrees)" = 1 ] && [ -s "$STUB/tree" ] && [ ! -e "$(cat "$STUB/tree")" ]; }
+gone_model() { [ "$ready" = yes ] && [ "$before" = 2 ] && [ "$took" -lt 10 ] && ! kill -0 -- "-$ip" 2>/dev/null && { [ ! -f "$STUB/model_pid" ] || ! kill -0 "$(cat "$STUB/model_pid")" 2>/dev/null; } && [ "$(worktrees)" = 1 ] && [ -s "$STUB/tree" ] && [ ! -e "$(cat "$STUB/tree")" ]; }
+gone_ci() { [ "$ready" = yes ] && [ "$before" = 1 ] && [ "$took" -lt 10 ] && ! kill -0 -- "-$ip" 2>/dev/null && [ ! -f "$STUB/model_pid" ] && ! grep -qx claude "$STUB/calls" 2>/dev/null && [ "$(worktrees)" = 1 ] && ! posted; }
 reset; touch "$STUB/hang"; interrupt model INT group
-check "INT to its process group while Claude runs stops Claude and removes the worktree within seconds" 'gone'
+check "INT to its process group while Claude runs stops Claude and removes the worktree within seconds" 'gone_model'
 kill -9 -- "-$ip" 2>/dev/null
 reset; runs in_progress null >"$STUB/check_runs.json"; interrupt ci INT group
-check "INT to its process group during the wait for CI leaves no process and removes the worktree within seconds" 'gone'
+check "INT to its process group during the wait for CI leaves no process and never launches Claude" 'gone_ci'
 kill -9 -- "-$ip" 2>/dev/null
 reset; runs in_progress null >"$STUB/check_runs.json"; interrupt ci TERM pid
-check "TERM to mentat alone during the wait for CI does not wait out the pause, leaves no process and removes the worktree" 'gone'
+check "TERM to mentat alone during the wait for CI does not wait out the pause, leaves no process and never launches Claude" 'gone_ci'
 kill -9 -- "-$ip" 2>/dev/null
 
 # At start, outside reviewers' run folders older than a day, and kept logs and held
@@ -677,8 +685,8 @@ check "a tool failure after a checked reply whose paths could not be rewritten i
 lines=$(wc -l <"$REC")
 stub_reset; rc=$(cd "$root/work" && "$mentat" review --request "$root/no such request" 7 >"$STUB/out" 2>&1; echo $?)
 check "a failure that is not the reviewer's (a request file that cannot be read) changes nothing in the record" '[ "$rc" = 1 ] && [ "$(wc -l <"$REC")" = "$lines" ] && [ -z "$(raised)" ]'
-stub_reset; runs completed '"failure"' >"$STUB/check_runs.json"; rc=$(run 7)
-check "a checked reply ends the run even when CI then fails and nothing is posted" '[ "$rc" = 4 ] && [ "$(tail -n 1 "$REC" | cut -d" " -f2,3)" = "ok owner/repo#7" ]'
+stub_reset; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_model"; rc=$(run 7)
+check "a checked reply ends the run even when the head then moves and nothing is posted" '[ "$rc" = 3 ] && [ "$(tail -n 1 "$REC" | cut -d" " -f2,3)" = "ok owner/repo#7" ]'
 fail_run 7
 stub_reset; printf 'Looks fine to me.\n' >"$STUB/reply"; rc=$(run 7)
 check "a reply with no result line is a tool failure, raised as the second in a row" '[ "$rc" = 1 ] && [ "$(raised)" = "mentat: tell the maintainer now: Claude has failed 2 times in a row (owner/repo#7): Claude'"'"'s reply has no final REVIEW RESULT line" ]'

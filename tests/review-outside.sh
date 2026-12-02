@@ -59,6 +59,7 @@ n=$n
 EOF
   cat >>"$root/tools/bin/$tool" <<'EOF'
 printf '%s %s %s %s\n' "$n" "$1" "$(pwd -P)" "$(git rev-parse HEAD 2>/dev/null)" >>"$STUB/tool_calls"
+[ -f "$STUB/push_on_tool" ] && cp "$STUB/push_on_tool" "$STUB/head"
 pwd -P >"$STUB/$n.dir"
 cp "$2" "$STUB/$n.prompt"
 touch "$STUB/$n.started"
@@ -124,7 +125,7 @@ case "$1 $2" in
     case "$*" in *mergeable*) echo MERGEABLE; exit 0 ;; esac
     n=$(($(cat "$STUB/head_reads" 2>/dev/null || echo 0) + 1)); echo "$n" >"$STUB/head_reads"
     h=$(cat "$STUB/head"); [ "$n" -gt 1 ] && [ -f "$STUB/moved_head" ] && h=$(cat "$STUB/moved_head")
-    [ "$n" -gt 1 ] && [ -f "$STUB/head_read_fails" ] && { echo "gh: could not reach the fake host" >&2; exit 1; }
+    [ "$n" -gt 2 ] && [ -f "$STUB/head_read_fails" ] && { echo "gh: could not reach the fake host" >&2; exit 1; }
     case "$*" in
       *--jq*) echo "$h" ;;
       *) jq -n --arg h "$h" '{headRefOid: $h, baseRefName: "main", title: "Change README", body: "Requirement: README says change.", closingIssuesReferences: []}' ;;
@@ -136,7 +137,7 @@ case "$1 $2" in
     esac ;;
   "api --paginate")
     case "$3" in
-      */check-runs) cat "$STUB/check_runs.json" ;;
+      */check-runs) [ -f "$STUB/ci_read_fails" ] && exit 1; cat "$STUB/check_runs.json" ;;
       */comments) cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]' ;;
       *) exit 99 ;;
     esac ;;
@@ -198,6 +199,7 @@ check "fan-out: blocking findings from one reviewer exit 2, after one post" '[ "
 check "fan-out: each reviewer ran once, in review mode, on the head" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && [ "$(grep -c " review .* $H\$" "$STUB/tool_calls")" = 2 ]'
 check "fan-out: the reviewers ran in parallel" '[ -f "$STUB/alpha.together" ] && [ -f "$STUB/beta.together" ]'
 check "fan-out: each got the review prompt, with the request and the result line" 'grep -q "Requirement: README says change." "$STUB/alpha.prompt" && grep -q "^REVIEW RESULT: CLEAN$" "$STUB/beta.prompt" && grep -q "^mode review, head $H$" "$STUB/alpha.prompt"'
+check "fan-out: review prompt carries the tighter instruction-text bar and drops missing-situation discovery" 'grep -qF "directly contradicts another rule or stated requirement, omits a required guardrail or step, or is likely to mislead a normal agent on the common path" "$STUB/alpha.prompt" && grep -qF "hypothetical edge-case misreadings and phrasing tweaks are (non-blocking) or skipped" "$STUB/alpha.prompt" && grep -qF "judge behavior in those situations against that list: a listed situation the change handles otherwise is an unmet requirement" "$STUB/alpha.prompt" && ! grep -qF "a situation with a realistic trigger that the list misses" "$STUB/alpha.prompt"'
 check "the comment names the head, the spec fingerprint and the list, then one result line each" 'heading "alpha, beta" && row "alpha: blocking" && row "beta: clean"'
 check "the comment folds each reply with the model that ran, and the reply holds no local path" 'grep -qxF "<details><summary>Alpha</summary>" "$STUB/comment" && grep -qxF -- "- Model: alpha-tool-model-1" "$STUB/comment" && grep -qF -- "- (blocking) README:1 says change" "$STUB/comment" && ! grep -qF "$root" "$STUB/comment" && ! grep -qF "/private/var" "$STUB/comment"'
 check "one summary line per reviewer, and each reply printed before them" 'said "alpha: blocking" && said "beta: clean" && grep -qxF "## alpha" "$STUB/out" && said "The outside review posted blocking findings on $H: https://example.test/comment"'
@@ -322,12 +324,18 @@ listing "beta,nope"
 reset; rc=$(run 7)
 check "a listed name the module does not ship is skipped and named; the rest run" '[ "$rc" = 0 ] && heading "beta, nope" && row "nope: skipped (the mentat-reviewers module has no such reviewer)" && said "nope: skipped (the mentat-reviewers module has no such reviewer)" && [ "$(ran beta)" = 1 ]'
 
-# Nothing is posted when CI fails on the head or the head moves; findings are still printed.
+# CI runs before any outside reviewer; failing or unreadable CI or a head moving after CI starts nothing.
 listing "alpha"
 reset; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' >"$STUB/check_runs.json"; rc=$(run 7)
-check "CI fails on the head: nothing posted (exit 4), the findings printed" '[ "$rc" = 4 ] && ! posted && grep -qF -- "- (blocking) README:1 says change" "$STUB/out" && said "alpha: blocking"'
+check "CI fails on the head: exits 4 before launching any reviewer, posts nothing" '[ "$rc" = 4 ] && ! posted && no_tool_ran && grep -q "CI did not pass on $H" "$STUB/out" && ! grep -qF "README:1" "$STUB/out"'
+reset; touch "$STUB/ci_read_fails"; rc=$(run 7)
+check "unreadable CI through timeout: exits 1 before launching any reviewer, posts nothing" '[ "$rc" = 1 ] && ! posted && no_tool_ran && grep -q "could not read CI on $H" "$STUB/err"'
+reset; touch "$STUB/ci_read_fails"; echo "$OLD" >"$STUB/moved_head"; rc=$(run 7)
+check "a head that moves while CI is unreadable through timeout: exits 3, not 1, before launching any reviewer" '[ "$rc" = 3 ] && ! posted && no_tool_ran && grep -q "the head moved from $H" "$STUB/err" && ! grep -q "could not read CI" "$STUB/err"'
 reset; echo "$OLD" >"$STUB/moved_head"; rc=$(run 7)
-check "the head moves during the run: nothing posted (exit 3)" '[ "$rc" = 3 ] && ! posted && grep -q "the head moved from $H" "$STUB/err"'
+check "the head moves right after CI passes: exits 3 before launching any reviewer, posts nothing" '[ "$rc" = 3 ] && ! posted && no_tool_ran && grep -q "the head moved from $H" "$STUB/err"'
+reset; echo "$OLD" >"$STUB/push_on_tool"; rc=$(run 7)
+check "the head moves during the run: nothing posted (exit 3)" '[ "$rc" = 3 ] && ! posted && [ "$(ran alpha)" = 1 ] && grep -q "the head moved from $H" "$STUB/err"'
 reset; touch "$STUB/head_read_fails"; rc=$(run 7)
 check "a blocking finding and a failing final read of the head: nothing posted (exit 2), the read error on stderr" '[ "$rc" = 2 ] && ! posted && grep -qF -- "- (blocking) README:1 says change" "$STUB/out" && grep -qxF "gh: could not reach the fake host" "$STUB/err" && grep -qxF "mentat: could not read pull request #7; its blocking findings are printed above" "$STUB/err"'
 # The publish check holds the comment: kept in a local file, the findings already printed.

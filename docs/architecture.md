@@ -21,7 +21,7 @@ Code enforces these, among others:
 - `hooks/no-merge` denies `gh pr merge`, merges and auto-merge through `gh api`, and MCP merge tools, and denies when it cannot decide.
 - The git hooks, where on, refuse a staged or pushed likely secret and a push updating a non-local remote's default branch.
 - The `mentat-public-text` hook denies a listed `gh` or GitHub MCP write holding a private word or home path.
-- `mentat review` runs Claude headless in a temporary worktree of the head with read tools only, enforces the 3-head review budget and blocking-only exit gate, and before posting waits for any CI on the head and runs a publish check.
+- `mentat review` enforces the 3-head review budget, waits for any CI on the head before launching Claude headless in a temporary worktree with read tools only, enforces the blocking-only exit gate, and runs a publish check before posting.
 - `mentat fingerprint` and `mentat worktree` compute spec fingerprints, make and check branches, check worktrees and merge heads for the combined test; `mentat check` reports the setup.
 
 Prompts carry the workflow: `rules.md`, skills and agent files tell agents when a plan comes first, what goes to you, how to sort findings and when a pull request is ready. [invariants.md](invariants.md) lists each guardrail and rule, the file holding it and how it is checked.

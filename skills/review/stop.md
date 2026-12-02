@@ -21,12 +21,12 @@ The budget is fixed at 3 distinct reviewed heads per pull request (`mentat:revie
 
 When `mentat review` or `mentat review --outside` exits 7 because this head already has matching coverage (a completed review for the current spec and, for outside, the listed reviewers), resume from that posted comment rather than stopping for the budget.
 
-When the third head finishes `clean` or `non-blocking only` (or every blocking finding is answered per `findings.md` and nothing needs a push), covers the current spec (where `mentat:review` "Spec" applies, `mentat status <N> --request <file>` shows `spec: matches`), leaves no maintainer request unimplemented, and, where outside reviewers run, has its outside review attempted for the listed reviewers and current spec (`spec matches` when `--request` applies; a reviewer that did not finish still goes to Ready as a weaker review per `mentat:review` "Final check"), the head goes to the final check ("Ready").
+When the third head finishes `clean` or `non-blocking only` (or every blocking finding is answered per `findings.md` and nothing needs a push), has no failing check (CI or combined test), covers the current spec (where `mentat:review` "Spec" applies, `mentat status <N> --request <file>` shows `spec: matches`), leaves no maintainer request unimplemented, and, where outside reviewers run, has its outside review attempted for the listed reviewers and current spec (`spec matches` when `--request` applies; a reviewer that did not finish still goes to Ready as a weaker review per `mentat:review` "Final check"), the head goes to the final check ("Ready").
 
 Otherwise, when the 3-head budget or the 2-per-head cap stops a needed review (including an exit 7 for an exhausted budget or cap), push no further fix and never auto-close the pull request:
 - Rewrite the Status line (Skill tool, `mentat:pr`) to `Not reviewed: <why>` when the head's local review did not finish, did not cover the current spec, or an outside review needed for the current spec or reviewer list could not run, else `Blocked: review budget spent (3 of 3 heads)`.
 - Keep the pull request open and mark the item waiting (`mentat:backlog` "Marking a wait").
-- Tell the maintainer, reporting each remaining blocking finding (or unimplemented maintainer request, or why the review was `Not reviewed`) and why the loop did not converge (for example a fix regression, spec ambiguity, or a pull request that should be split or re-scoped), with no routine raise option, ending with the last line `mentat:backlog` "Ending a session" gives.
+- Tell the maintainer, reporting each remaining blocking finding (or failing check, unimplemented maintainer request, or why the review was `Not reviewed`) and why the loop did not converge (for example a fix regression, spec ambiguity, or a pull request that should be split or re-scoped), with no routine raise option, ending with the last line `mentat:backlog` "Ending a session" gives.
 
 ## Durable pause
 

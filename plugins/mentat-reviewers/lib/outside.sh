@@ -55,18 +55,22 @@ outside_result() {
   else printf 'did not finish (%s)' "$(adapter_why_text "$1")"; fi
 }
 
-# Waits for CI on the head (exit 4 when it fails) and re-reads the head (exit 3 when it
-# moved), before anything is posted or refused.
-outside_ci_head() {
+# Re-reads the head (exit 3 when it moved); used after CI passes and again before posting.
+outside_check_head() {
   local now
-  wait_for_ci "$repo" "$head" "" "$pr" "mentat review --outside"
   # A blocking finding, printed already, outranks a failed read (exit 2 before exit 1).
-  if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid); then
+  if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then
     [ "$any" = yes ] || not_reviewed "could not read pull request #$pr"
     printf 'mentat: could not read pull request #%s; its blocking findings are printed above\n' "$pr" >&2
     exit 2
   fi
   [ "$now" = "$head" ] || die "the head moved from $head; nothing was posted; run mentat review --outside again on the next head once Claude has reviewed it" 3
+}
+# Waits for CI on the head (exit 4 when it fails) and re-reads the head (exit 3 when it
+# moved), before any reviewer starts or the run is refused.
+outside_ci_head() {
+  wait_for_ci "$repo" "$head" "$pr" "mentat review --outside"
+  outside_check_head
 }
 
 outside_review() {
@@ -112,6 +116,7 @@ outside_review() {
     incomplete) die "not run: Claude's latest review of $head is incomplete; outside reviewers run only on a head Claude's latest review completed on" 8 ;;
     *) die "not run: Claude has posted no review of $head; outside reviewers run only on a head Claude's latest review completed on" 8 ;;
   esac
+  outside_ci_head
   title=$(jq -r '.title // ""' <<<"$info")
   body=$(jq -r '.body // ""' <<<"$info")
   read_issues "$pr" "$info"
@@ -132,8 +137,8 @@ outside_review() {
   trap 'review_stop 143' TERM
   trap 'review_stop 129' HUP
 
-  # Each reply is printed before the wait for CI, so findings are on hand even when
-  # nothing is posted; then one summary line per reviewer.
+  # Each reply is printed before posting, so findings are on hand even when
+  # posting fails or is held; then one summary line per reviewer.
   for n in $names; do
     for f in "$res/$n.reply" "$res/$n.partial"; do
       if [ -s "$f" ]; then printf '## %s\n\n' "$n"; cat "$f"; printf '\n'; fi
@@ -155,7 +160,7 @@ outside_review() {
       done ;;
     esac
   done
-  outside_ci_head
+  outside_check_head
   {
     printf '## Outside review of %s: spec fingerprint %s, reviewers %s\n\n' "$head" "$request_fp" "$(printf '%s' "$names" | sed 's/ /, /g')"
     for n in $names; do printf -- '- %s: %s\n' "$n" "$(outside_result "$n")"; done

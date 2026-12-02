@@ -15,7 +15,8 @@ mkdir -p "$STUB" "$root/bin"
 failures=0
 check() { if eval "$2"; then printf 'PASS: review %s\n' "$1"; else printf 'FAIL: review %s\n' "$1"; failures=$((failures + 1)); fi; }
 
-# State lives in $STUB: head, and check_runs.json (check_runs_later.json from the
+# State lives in $STUB: head, mergeable (MERGEABLE when absent, mergeable_later from the
+# second read on; fail fails the read), and check_runs.json (check_runs_later.json from the
 # second read on, check_runs_last.json from the third). A file named push_on_ci holds a head to switch to when CI is read.
 # An Actions job, a check run's annotations, a workflow run and its jobs
 # read job_<job id>.json, annotations_<check run id>.json, run.json (run_later.json from the
@@ -33,6 +34,12 @@ case "$1 $2" in
   "repo view") [ ! -f "$STUB/repo_fails" ] || exit 1; echo owner/repo ;;
   "pr view")
     case "$*" in
+      *mergeable*)
+        n=$(($(cat "$STUB/merge_reads" 2>/dev/null || echo 0) + 1)); echo "$n" >"$STUB/merge_reads"
+        m=MERGEABLE; [ -f "$STUB/mergeable" ] && m=$(cat "$STUB/mergeable")
+        [ "$n" -gt 1 ] && [ -f "$STUB/mergeable_later" ] && m=$(cat "$STUB/mergeable_later")
+        [ "$m" != fail ] || exit 1
+        echo "$m" ;;
       *headRefOid*) cat "$STUB/head" ;;
       *) exit 99 ;;
     esac ;;
@@ -409,6 +416,39 @@ rc=$("$mentat" ci --rerun abc 7 >/dev/null 2>&1; echo $?)
 check "ci --rerun with a bad job id is a usage error (exit 64)" '[ "$rc" = 64 ]'
 rc=$("$mentat" ci abc >/dev/null 2>&1; echo $?)
 check "ci with a bad pull request number is a usage error (exit 64)" '[ "$rc" = 64 ]'
+# mentat ci --require-ci <N>: no CI checks, conflicting PR, or unreadable merge state exits 4.
+runci_args() { "$mentat" ci "$@" >"$STUB/out" 2>&1; echo $?; }
+merge_reads() { cat "$STUB/merge_reads" 2>/dev/null || echo 0; }
+conflict="Pull request #7 conflicts with its base branch, so its tests did not run on $H. Resolve the conflict and push."
+reset; rc=$(runci_args --require-ci 7)
+check "ci --require-ci with passing CI and mergeable pull request passes (exit 0)" '[ "$rc" = 0 ] && [ "$(merge_reads)" -ge 1 ] && grep -q "CI passed on $H" "$STUB/out"'
+reset; runs >"$STUB/check_runs.json"; rc=$(runci_args --require-ci 7)
+check "ci --require-ci with no CI check on the head exits 4 and says no check ran" '[ "$rc" = 4 ] && grep -qx "No CI checks ran on $H" "$STUB/out" && ! grep -q "CI passed" "$STUB/out"'
+reset; echo CONFLICTING >"$STUB/mergeable"; rc=$(runci_args --require-ci 7)
+check "ci --require-ci on a conflicting pull request exits 4 and says it conflicts" '[ "$rc" = 4 ] && grep -qxF "$conflict" "$STUB/out" && ! grep -q "CI passed" "$STUB/out"'
+reset; runs >"$STUB/check_runs.json"; echo CONFLICTING >"$STUB/mergeable"; rc=$(runci_args --require-ci 7)
+check "ci --require-ci with no CI check on a conflicting pull request exits 4 with the conflict reason" '[ "$rc" = 4 ] && grep -qxF "$conflict" "$STUB/out" && ! grep -q "No CI checks ran" "$STUB/out"'
+reset; echo UNKNOWN >"$STUB/mergeable"; echo MERGEABLE >"$STUB/mergeable_later"; rc=$(runci_args --require-ci 7)
+check "ci --require-ci waits while merge state is unknown, then passes once mergeable (exit 0)" '[ "$rc" = 0 ] && [ "$(merge_reads)" -ge 2 ] && grep -q "CI passed on $H" "$STUB/out"'
+reset; echo UNKNOWN >"$STUB/mergeable"; rc=$(runci_args --require-ci 7)
+check "ci --require-ci with merge state unknown through timeout exits 4" '[ "$rc" = 4 ] && grep -qxF "The merge state of pull request #7 could not be read within 2 seconds (last read: UNKNOWN)." "$STUB/out"'
+reset; echo fail >"$STUB/mergeable"; rc=$(runci_args --require-ci 7)
+check "ci --require-ci with merge state read failing through timeout exits 4" '[ "$rc" = 4 ] && grep -qxF "The merge state of pull request #7 could not be read within 2 seconds (last read: failed)." "$STUB/out"'
+reset; echo CONFLICTING >"$STUB/mergeable"; rc=$(runci)
+check "ci without --require-ci on a conflicting pull request with passing checks skips merge state (exit 0)" '[ "$rc" = 0 ] && [ "$(merge_reads)" = 0 ]'
+reset; echo CONFLICTING >"$STUB/mergeable"; echo "$OLD" >"$STUB/push_on_ci"; rc=$(runci_args --require-ci 7)
+check "ci --require-ci on a conflicting pull request whose head moved exits 3, not 4" '[ "$rc" = 3 ] && grep -q "the head moved from $H; run mentat ci again" "$STUB/out" && ! grep -q "conflicts with its base branch" "$STUB/out"'
+never_started; echo 'rm -f "$STUB/ci_reads"' >"$STUB/on_rerun"; new_job >"$STUB/check_runs_last.json"
+rc=$(MENTAT_CI_TIMEOUT_SECONDS=5 runci_args --rerun 600 --require-ci 7)
+check "ci --rerun --require-ci reruns the job, checks merge state, and passes (exit 0)" '[ "$rc" = 0 ] && reran && [ "$(merge_reads)" -ge 1 ] && grep -q "CI passed on $H" "$STUB/out"'
+never_started; echo 'rm -f "$STUB/ci_reads"' >"$STUB/on_rerun"; new_job >"$STUB/check_runs_last.json"; echo CONFLICTING >"$STUB/mergeable"
+rc=$(MENTAT_CI_TIMEOUT_SECONDS=5 runci_args --require-ci --rerun 600 7)
+check "ci --require-ci --rerun works in either order and exits 4 on a conflicting pull request" '[ "$rc" = 4 ] && reran && grep -qxF "$conflict" "$STUB/out"'
+for args in "--require-ci --require-ci 7" "--require-ci" "--require-ci 7 8" "7 --require-ci" "--rerun 600 --rerun 601 7"; do
+  # shellcheck disable=SC2086 # the words are the arguments
+  rc=$("$mentat" ci $args >"$STUB/out" 2>&1; echo $?)
+  check "usage error (exit 64) for: ci $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat ci [--rerun <job id>] [--require-ci] <pull request number>" "$STUB/out"'
+done
 rc=$("$mentat" review 7 --outside >"$STUB/out" 2>&1; echo $?)
 check "an argument after the number is a usage error, not ignored (exit 64)" '[ "$rc" = 64 ] && grep -qF "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number>" "$STUB/out"'
 # A reviewer's own mode is gone: every outside reviewer runs with --outside. Each such

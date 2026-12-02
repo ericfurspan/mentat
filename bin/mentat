@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # mentat: Mentat's command line. Usage errors exit 64. Its settings, the MENTAT_* names
 # below, with each one's default and what an empty value means: docs/settings.md.
-#   mentat review <PR>  Reviews the pull request's head with a headless Claude at once, then
-#     waits for CI on that head and posts the result only once CI passed. 0 clean or
-#     non-blocking only, 2 blocking findings posted (link printed), 1 not reviewed (error,
-#     incomplete review or no result in time), 3 the head moved, 4 CI did not pass on the
-#     head (failing or unfinished checks printed, then the review, which is not posted),
+#   mentat review <PR>  Waits for CI on the pull request's head first, then reviews
+#     that head with a headless Claude and posts the result while the head has not moved.
+#     0 clean or non-blocking only, 2 blocking findings posted (link printed), 1 not
+#     reviewed (error, unreadable CI, incomplete review or no result in time), 3 the head
+#     moved, 4 CI did not pass on the head (failing or unfinished checks printed; Claude
+#     never ran and nothing was posted),
 #     7 the pull request already used its 3-head review budget or already has matching
 #     coverage on this head: nothing ran or was posted.
 #     When no CI check ran on the head, a line says so.
@@ -31,11 +32,12 @@
 #     3-head review budget and same-head duplicate cap (exit 7), and runs only after
 #     Claude's latest review of that head completed: else, with that review missing or
 #     incomplete, it runs nothing and exits 8.
-#     It prints each reviewer's reply and one summary line per reviewer, then waits for CI
-#     and posts one comment naming the head, the spec fingerprint and the list, with each
+#     It waits for CI on that head first, then runs each listed reviewer, prints each
+#     reviewer's reply and one summary line per reviewer, and posts one comment naming
+#     the head, the spec fingerprint and the list, with each
 #     reviewer's result (clean, non-blocking only, blocking, did not finish with a
-#     public-safe reason, or skipped for a name the module does not ship), only once CI
-#     passed and while the head has not moved. A reviewer that is missing, signed out,
+#     public-safe reason, or skipped for a name the module does not ship), while the head
+#     has not moved. A reviewer that is missing, signed out,
 #     refused, timed out or failed did not finish and blocks nothing; what only the
 #     maintainer reads, such as a kept log's path, goes to stderr. 0 no blocking findings
 #     (or none finished), 2 blocking findings, 1 not reviewed (an error, such as a failed
@@ -54,12 +56,13 @@
 #     for a repository that keeps it outside GitHub. It is read once, before the review;
 #     a missing, unreadable or blank file is not reviewed. It goes to the reviewing tool as
 #     its own data block, and the posted comment records a fingerprint of it.
-#   mentat ci <PR>  Waits for CI on the pull request's head the same way, and
-#     reviews nothing. 0 CI passed (or there is none), 1 could not read, 3 the head
-#     moved, 4 CI did not pass (failing or unfinished checks printed; a check GitHub never
-#     started, for want of a runner, is labeled so, with its run, its job and that job's own
-#     attempt).
-#   mentat ci --rerun <job id> <PR>  Reruns that job alone, only when each attempt of its
+#   mentat ci [--require-ci] <PR>  Waits for CI on the pull request's head the same way,
+#     and reviews nothing. With --require-ci, a head with no CI checks, a conflicting pull
+#     request or an unreadable merge state exits 4 as in mentat review. 0 CI passed (or
+#     there is none without --require-ci), 1 could not read, 3 the head moved, 4 CI did
+#     not pass (failing or unfinished checks printed; a check GitHub never started, for
+#     want of a runner, is labeled so, with its run, its job and that job's own attempt).
+#   mentat ci --rerun <job id> [--require-ci] <PR>  Reruns that job alone, only when each attempt of its
 #     run held that one job and its own read of the head's CI labels it never started at its
 #     attempt 3 or less, then waits as mentat ci does, with its exits, counting that job as
 #     running until a check of its run's later attempt shows, and taking only that check's
@@ -218,5 +221,5 @@ case "${1:-}" in
   check) shift; check "$@" ;;
   fingerprint) shift; fingerprint_command "$@" ;;
   worktree) shift; worktree_command "$@" ;;
-  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] <pull request number> | mentat status <pull request number> [--request <file>] | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> <head commit>..." 64 ;;
+  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> <head commit>..." 64 ;;
 esac

@@ -841,14 +841,15 @@ if [ "$size" -lt 15000 ]; then
 else
   fail "$f is $size characters (limit 15000)"
 fi
-# The fast-track text the review skill points to keeps a skill's limit.
-f=skills/review/fast-track.md
-size=$(wc -c < "$f" | tr -d ' ')
-if [ "$size" -lt 15000 ]; then
-  pass "$f is $size characters (limit 15000)"
-else
-  fail "$f is $size characters (limit 15000)"
-fi
+# The fast-track and outside-review texts the review skill points to keep a skill's limit.
+for f in skills/review/fast-track.md skills/review/outside.md; do
+  size=$(wc -c < "$f" | tr -d ' ')
+  if [ "$size" -lt 15000 ]; then
+    pass "$f is $size characters (limit 15000)"
+  else
+    fail "$f is $size characters (limit 15000)"
+  fi
+done
 
 # No file names the old planning skill, its folder or the next-work file, nor the removed
 # orchestrator command, state command or ready limit setting, and every file a skill
