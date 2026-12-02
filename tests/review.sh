@@ -230,24 +230,13 @@ never_started; nsruns cancelled "$job_url" ',{"id":700,"name":"lint","status":"c
 check "ci gives a never-started check the plain line when its run's jobs cannot be read, and still reports the other failing check (exit 4)" 'plain && grep -qx -- "- lint" "$STUB/out"'
 # Two never-started checks in run 500, tests (job 600) and lint (job 610); tests has been
 # rerun, so the run is on attempt 2 holding its new job 601 (and lint's old job, should the
-# list carry it over). While job 601 runs, lint is labeled and tests is not (exit 4). Then
-# mentat ci --rerun 610 waits for the run to complete (601 passes) before it sends lint's
-# rerun, one rerun at a time; GitHub shows lint's new attempt as job 611.
-two_never_started() {
-  never_started; nsrun 2 in_progress >"$STUB/run.json"; nsrun 2 >"$STUB/run_later.json"
-  nsjobs 600:tests:1 601:tests:2 610:lint:1
-  echo '{"id":610,"run_id":500,"run_attempt":1,"name":"lint","runner_name":"","steps":[],"check_run_url":"https://api.github.com/repos/owner/repo/check-runs/910","completed_at":"2026-01-01T10:15:00Z"}' >"$STUB/job_610.json"
-  attempt_jobs 1 '600:tests:"2026-01-01T10:00:00Z"' '610:lint:"2026-01-01T10:00:00Z"' '700:build:"2026-01-01T10:00:05Z"'
-  echo '{"id":611,"run_id":500,"run_attempt":3,"name":"lint","check_run_url":"https://api.github.com/repos/owner/repo/check-runs/611"}' >"$STUB/job_611.json"
-  cp "$STUB/annotations_900.json" "$STUB/annotations_910.json"
-  lint='{"id":910,"name":"lint","status":"completed","conclusion":"cancelled","details_url":"https://github.com/owner/repo/actions/runs/500/job/610"}'
-  rerun_url=https://github.com/owner/repo/actions/runs/500/job/601
-  printf '{"check_runs":[{"id":601,"name":"tests","status":"in_progress","conclusion":null,"details_url":"%s"},%s]}\n' "$rerun_url" "$lint" >"$STUB/check_runs.json"
-  printf '{"check_runs":[{"id":601,"name":"tests","status":"completed","conclusion":"success","details_url":"%s"},%s]}\n' "$rerun_url" "$lint" >"$STUB/check_runs_later.json"
-  printf '{"check_runs":[{"id":601,"name":"tests","status":"completed","conclusion":"success","details_url":"%s"},{"id":611,"name":"lint","status":"completed","conclusion":"success","details_url":"https://github.com/owner/repo/actions/runs/500/job/611"}]}\n' "$rerun_url" >"$STUB/after_rerun.json"
-  echo 'rm -f "$STUB/ci_reads" "$STUB/check_runs_later.json"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json"' >"$STUB/on_rerun"
-}
-two_never_started; rc=$(runci)
+# list carry it over). While job 601 runs, lint is labeled and tests is not (exit 4).
+never_started; nsrun 2 in_progress >"$STUB/run.json"; nsjobs 600:tests:1 601:tests:2 610:lint:1
+echo '{"id":610,"run_id":500,"run_attempt":1,"name":"lint","runner_name":"","steps":[],"check_run_url":"https://api.github.com/repos/owner/repo/check-runs/910"}' >"$STUB/job_610.json"
+cp "$STUB/annotations_900.json" "$STUB/annotations_910.json"
+lint='{"id":910,"name":"lint","status":"completed","conclusion":"cancelled","details_url":"https://github.com/owner/repo/actions/runs/500/job/610"}'
+printf '{"check_runs":[{"id":601,"name":"tests","status":"in_progress","conclusion":null,"details_url":"https://github.com/owner/repo/actions/runs/500/job/601"},%s]}\n' "$lint" >"$STUB/check_runs.json"
+rc=$(runci)
 check "ci with two never-started checks, one rerun and still running, labels the other at once (exit 4)" '[ "$rc" = 4 ] && [ "$(cat "$STUB/ci_reads")" = 1 ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qxF -- "- lint (never started: no runner, no steps; run 500, attempt 1, job 610)" "$STUB/out" && ! grep -q "^- tests" "$STUB/out"'
 # Two jobs of run 500 named tests (600 and 620): which one a label means is not certain, so
 # the check gets the plain line, also once the other one's rerun (621) is in the run's newer
