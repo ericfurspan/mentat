@@ -211,6 +211,13 @@ renamed 2; nsjobs "591:tests attempt 1:1" "600:tests attempt 2:2"; rc=$(runci)
 check "ci labels a never-started job of a single-job run with its run attempt when its name holds the attempt (exit 4)" '[ "$rc" = 4 ] && grep -qxF -- "- tests attempt 1 (never started: no runner, no steps; run 500, attempt 2, job 600)" "$STUB/out"'
 renamed; nsjobs "600:tests attempt 1:1" "601:tests attempt 2:2"; nsrun 2 >"$STUB/run.json"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json"; rc=$(runci)
 check "ci passes on a single-job run's renamed new attempt while the old attempt's check run is still listed (exit 0)" '[ "$rc" = 0 ] && grep -q "CI passed on $H" "$STUB/out"'
+# Attempts 1 and 2 (check runs 900 and 901) both never started, and attempt 3 (job 602) has no
+# check run yet: neither old one is left out, so the wait goes on.
+renamed; nsjobs "600:tests attempt 1:1" "601:tests attempt 2:2" "602:tests attempt 3:3"; nsrun 3 >"$STUB/run.json"
+printf '{"id":601,"run_id":500,"head_sha":"%s","run_attempt":2,"name":"tests attempt 2","runner_name":"","steps":[],"check_run_url":"https://api.github.com/repos/owner/repo/check-runs/901"}\n' "$H" >"$STUB/job_601.json"
+cp "$STUB/annotations_900.json" "$STUB/annotations_901.json"
+sed 's/"success"/"cancelled"/' "$STUB/after_rerun.json" >"$STUB/check_runs.json"; rc=$(runci)
+check "ci waits on a single-job run's old attempts until its latest attempt's check shows (exit 4, still running)" '[ "$rc" = 4 ] && grep -q "CI did not finish on $H" "$STUB/out" && ! grep -q "No CI checks ran\|CI passed" "$STUB/out"'
 # The label does not depend on whether GitHub would take a rerun now: a never-started check
 # is labeled while its run is still in progress (a sibling job outlasting the wait), and
 # without reading the run at all.

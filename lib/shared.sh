@@ -319,7 +319,7 @@ result_word() {
 # ci_never_started), printing it as "- <name> (never started: no runner, no steps; run <run
 # id>, attempt <n>, job <job id>)", whether or not its run is still in progress, and waits on
 # it as running while a later attempt of the run holds a job of its name, or, in a single-job
-# run, any job, until the read lists another check of that run. After mentat ci
+# run, any job, until the read lists the check of its latest attempt's job. After mentat ci
 # --rerun of job ci_old_job, the old attempt's own check run (ci_old_id) is left out, and
 # until a check run of its run shows whose job is of a later run attempt (its check_run_url
 # naming that check run, ci_replaces), the job
@@ -353,8 +353,9 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
     if [ -n "${3:-}" ] && [ "$conclusion" = cancelled ]; then
       ns=$(ci_never_started "$1" "$id" "$url")
       case "$ns" in
-        # A single-job run's old attempt is left out once the read lists another check of its run.
-        replaced) [ "$(grep -c "/actions/runs/$run/job/" <<<"$runs")" -lt 2 ] || continue; state=pending ns=- ;;
+        # A single-job run's old attempt is left out once the read lists its latest attempt's check.
+        replaced:*) ! grep -qE "/actions/runs/$run/job/${ns#replaced:}([?#][^"$'\t'"]*)?"$'\t' <<<"$runs" || continue
+          state=pending ns=- ;;
         stale) state=pending ns=- ;;
         '') ns=- ;;
       esac
@@ -403,10 +404,11 @@ ci_failing() {
 # (each attempt holds one job) its run attempt, whatever the job's name; else how many of
 # the run's attempts hold a job of its name, so reruns of other jobs leave it as it is. The
 # label does not depend on whether the run is still in progress (mentat ci --rerun waits for
-# that). It prints "replaced" instead when a later attempt of a single-job run holds a job,
-# and "stale" when a later attempt of another run holds a job of the same name. Prints nothing for any other check, when
-# the job, annotations or run's jobs cannot be read, or when the run's jobs show another job
-# of that name in one attempt, so no label can mean the wrong job.
+# that). It prints "replaced:<job id>" instead when a later attempt of a single-job run holds
+# a job, naming the job of its latest attempt, and "stale" when a later attempt of a
+# multi-job run holds a job of the same name. Prints nothing for any other check, when the
+# job, annotations or run's jobs cannot be read, or when the run's jobs show another job of
+# that name in one attempt, so no label can mean the wrong job.
 ci_never_started() {
   local job run_id seen
   job=$(ci_job_of "$3")
@@ -420,13 +422,13 @@ ci_never_started() {
     [.[].jobs[]] | unique_by(.id) | (map(select(.id == $id)) | first) as $me
     | if $me == null then "other"
       elif (group_by(.run_attempt) | all(length == 1)) then
-        if any(.[]; (.run_attempt // 0) > $me.run_attempt) then "replaced" else $me.run_attempt end
+        if any(.[]; (.run_attempt // 0) > $me.run_attempt) then "replaced:\(max_by(.run_attempt // 0).id)" else $me.run_attempt end
       else map(select(.name == $me.name)) as $same
       | if ($same | group_by(.run_attempt) | any(length > 1)) then "other"
         elif any($same[]; (.run_attempt // 0) > $me.run_attempt) then "stale"
         else $same | length end end') || return 0
   case "$seen" in
-    stale | replaced) echo "$seen"; return 0 ;;
+    stale | replaced:*) echo "$seen"; return 0 ;;
     '' | *[!0-9]*) return 0 ;;
   esac
   printf '%s:%s:%s\n' "$run_id" "$seen" "$job"
