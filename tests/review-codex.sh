@@ -164,6 +164,7 @@ if [ "$*" = "exec --help" ]; then
   exit 0
 fi
 echo codex >>"$STUB/calls"
+[ -f "$STUB/push_on_model" ] && cp "$STUB/push_on_model" "$STUB/head"
 printf '%s\n' "$@" >"$STUB/args"
 [ ! -f "$STUB/header" ] || cat "$STUB/header"
 cat >"$STUB/prompt"
@@ -237,20 +238,17 @@ RACEEOF
 chmod +x "$root/racebin/git"
 race() { PATH="$root/racebin:$PATH" run; }
 
-# Codex runs at once; the wait for CI on the same head comes after it, and the post only once CI passed.
+# CI runs first; Codex runs only once CI passes on an unmoved head, and the post only while the head has not moved.
 runs() { printf '{"check_runs":[{"name":"test","status":"%s","conclusion":%s}]}\n' "$1" "$2"; }
-# The model run, the CI reads and the post, in the order gh and codex saw them.
+# The CI reads, the model run and the post, in the order gh and codex saw them.
 order() { sed -n -e 's/^codex$/model/p' -e 's#.*/check-runs$#ci#p' -e 's/^pr comment .*/post/p' "$STUB/calls" | uniq | tr '\n' ' '; }
-# The reply as printed before the wait for CI, under its reviewer's name.
-unposted() { sed -n '/^## codex$/,/^codex: /p' "$STUB/out" | sed '1,2d;$d'; }
 status() { (cd "$root/work" && "$mentat" status 7 2>&1); }
 reset; runs in_progress null >"$STUB/check_runs.json"; runs completed '"success"' >"$STUB/check_runs_later.json"; rc=$(run)
-check "a review that finishes before CI is posted only after CI passes on its head (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(order)" = "model ci post " ] && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -q "found no blocking findings on $H" "$STUB/out" && ! grep -q "not posted" "$STUB/out"'
+check "CI waits to pass before Codex runs, then posts (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(order)" = "ci model post " ] && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -q "found no blocking findings on $H" "$STUB/out" && ! grep -q "not posted" "$STUB/out"'
 check "a posted review is the outside review on the head Claude reviewed, and adds no reviewed head" 'status | grep -qF "reviewed heads 1 of 3, head reviewed: yes, outside: posted on ${H:0:7} (codex: clean; spec fingerprint none; reviewers codex), ci:"'
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; runs in_progress null >"$STUB/check_runs.json"; runs completed '"failure"' >"$STUB/check_runs_later.json"; rc=$(run)
-check "CI failing after the review exits 4, posts nothing and names the failing check" '[ "$rc" = 4 ] && ! posted && ! grep -q "pr comment" "$STUB/calls" && [ "$(order)" = "model ci " ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- test" "$STUB/out"'
-check "CI failing after the review: the review was printed, with its result, before the wait" '[ "$(unposted)" = "$(cat "$STUB/reply")" ] && grep -qx "codex: blocking" "$STUB/out"'
-check "a review not posted for failed CI leaves the outside review none on the head Claude reviewed" 'status | grep -qF "reviewed heads 1 of 3, head reviewed: yes, outside: none, ci:"'
+check "failing CI exits 4 before launching Codex, posts nothing and names the failing check" '[ "$rc" = 4 ] && ! posted && ! grep -qx codex "$STUB/calls" && ! grep -q "pr comment" "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- test" "$STUB/out" && ! grep -q "wrong text" "$STUB/out"'
+check "failing CI leaves the outside review none on the head Claude reviewed" 'status | grep -qF "reviewed heads 1 of 3, head reviewed: yes, outside: none, ci:"'
 # Fixed 3-head budget and retired MENTAT_REVIEW_ROUNDS: 3 distinct prior heads refuse
 # --outside (exit 7); retries on the current head do not spend the budget; MENTAT_REVIEW_ROUNDS is ignored.
 prior_three() {
@@ -268,17 +266,17 @@ check "2 other reviewed heads and a completed Claude review of the current head:
 reset; rc=$(MENTAT_REVIEW_ROUNDS=abc run)
 check "retired MENTAT_REVIEW_ROUNDS=abc: --outside ignores it and posts" '[ "$rc" = 0 ] && posted && heading clean'
 reset; printf -- '- (non-blocking) README:1 still running\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; runs queued null >"$STUB/check_runs.json"; rc=$(run)
-check "CI still running at the timeout exits 4, posts nothing and prints the review" '[ "$rc" = 4 ] && ! posted && grep -q "CI did not finish on $H within 2 seconds" "$STUB/out" && [ "$(unposted)" = "$(cat "$STUB/reply")" ]'
+check "CI still running at the timeout exits 4 before launching Codex and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx codex "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "CI did not finish on $H within 2 seconds" "$STUB/out" && ! grep -q "still running" "$STUB/out"'
 reset; runs in_progress null >"$STUB/check_runs.json"; runs completed '"success"' >"$STUB/check_runs_later.json"; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_ci"; rc=$(run)
-check "a head that moves during the wait for CI exits 3 and posts nothing" '[ "$rc" = 3 ] && ! posted && [ "$(order)" = "model ci " ] && grep -q "the head moved from $H" "$STUB/out"'
+check "a head that moves during the wait for CI exits 3 before launching Codex and posts nothing" '[ "$rc" = 3 ] && ! posted && ! grep -qx codex "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "the head moved from $H" "$STUB/out"'
 reset; runs completed '"failure"' >"$STUB/check_runs.json"; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_ci"; rc=$(run)
-check "a head that moves while CI fails on the reviewed head exits 3, not 4, and posts nothing" '[ "$rc" = 3 ] && ! posted && grep -q "the head moved from $H" "$STUB/out" && ! grep -q "CI did not pass\|not posted" "$STUB/out"'
+check "a head that moves while CI fails exits 3, not 4, before launching Codex and posts nothing" '[ "$rc" = 3 ] && ! posted && ! grep -qx codex "$STUB/calls" && grep -q "the head moved from $H" "$STUB/out" && ! grep -q "CI did not pass\|not posted" "$STUB/out"'
 reset; runs queued null >"$STUB/check_runs.json"; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_ci"; rc=$(run)
-check "a head that moves while CI on the reviewed head never finishes exits 3, not 4, and posts nothing" '[ "$rc" = 3 ] && ! posted && grep -q "the head moved from $H" "$STUB/out" && ! grep -q "CI did not finish" "$STUB/out"'
+check "a head that moves while CI never finishes exits 3, not 4, before launching Codex and posts nothing" '[ "$rc" = 3 ] && ! posted && ! grep -qx codex "$STUB/calls" && grep -q "the head moved from $H" "$STUB/out" && ! grep -q "CI did not finish" "$STUB/out"'
+reset; echo 3333333333333333333333333333333333333333 >"$STUB/moved_head"; rc=$(run)
+check "a head that moves right after CI passes exits 3 before launching Codex and posts nothing" '[ "$rc" = 3 ] && ! posted && ! grep -qx codex "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "the head moved from $H" "$STUB/out"'
 reset; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(run)
-check "no CI check on the head: says so, then posts (exit 0)" '[ "$rc" = 0 ] && posted && grep -qx "No CI checks ran on $H" "$STUB/out"'
-reset; printf 'Looks fine to me.\n' >"$STUB/reply"; runs completed '"failure"' >"$STUB/check_runs.json"; rc=$(run)
-check "a reply without a result line did not finish, and failing CI still holds the post (exit 4)" '[ "$rc" = 4 ] && grep -qxF "codex: $NO_RESULT_ROW" "$STUB/out" && ! posted'
+check "no CI check on the head: waits grace, says so, then reviews and posts (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(order)" = "ci model post " ] && grep -qx "No CI checks ran on $H" "$STUB/out"'
 reset; rc=$(run)
 check "clean exits 0 and posts the review" '[ "$rc" = 0 ] && grep -q "found no blocking findings on $H: https://example.test/comment" "$STUB/out" && grep -q "^## Outside review of $H" "$STUB/comment"'
 check "the comment opens with one heading line, a blank line, then Codex's result" 'heading clean none && [ "$(sed -n 2p "$STUB/comment")" = "" ] && [ "$(sed -n 3p "$STUB/comment")" = "- codex: clean" ]'
@@ -539,15 +537,15 @@ for bare in 'REVIEW RESULT: INCOMPLETE' 'REVIEW RESULT: INCOMPLETE -' 'REVIEW RE
   reset; printf 'Could not finish.\n\n%s\n' "$bare" >"$STUB/reply"; rc=$(run)
   check "an INCOMPLETE line without a reason ('$bare') is no final result line, and its reply is not posted" '[ "$rc" = 0 ] && grep -qxF "codex: $NO_RESULT_ROW" "$STUB/out" && heading "$NO_RESULT_ROW" && ! grep -q "Could not finish" "$STUB/comment"'
 done
-reset; printf 'Could not finish.\n\nREVIEW RESULT: INCOMPLETE - the diff could not be read\n' >"$STUB/reply"; echo 3333333333333333333333333333333333333333 >"$STUB/moved_head"; rc=$(run)
-check "an INCOMPLETE reply whose head moved is exit 3 and not posted" '[ "$rc" = 3 ] && ! posted'
+reset; printf 'Could not finish.\n\nREVIEW RESULT: INCOMPLETE - the diff could not be read\n' >"$STUB/reply"; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_model"; rc=$(run)
+check "an INCOMPLETE reply whose head moved during review is exit 3 and not posted" '[ "$rc" = 3 ] && [ "$(order)" = "ci model " ] && ! posted'
 reset; printf 'Could not finish.\n\nREVIEW RESULT: INCOMPLETE - the diff could not be read\n' >"$STUB/reply"; touch "$STUB/comment_fails"; rc=$(run)
 check "an INCOMPLETE reply that cannot be posted is an error (exit 1)" '[ "$rc" = 1 ] && grep -q "could not post the outside review" "$STUB/out"'
 reset; rc=$(run)
 check "the prompt offers the four final lines" '[ "$rc" = 0 ] && grep -qx "REVIEW RESULT: CLEAN" "$STUB/prompt" && grep -qx "REVIEW RESULT: NON-BLOCKING ONLY" "$STUB/prompt" && grep -qx "REVIEW RESULT: BLOCKING" "$STUB/prompt" && grep -qx "REVIEW RESULT: INCOMPLETE - <what could not be read>" "$STUB/prompt"'
 
-reset; echo 3333333333333333333333333333333333333333 >"$STUB/moved_head"; rc=$(run)
-check "a head that moves during the review is not posted (exit 3)" '[ "$rc" = 3 ] && ! posted'
+reset; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_model"; rc=$(run)
+check "a head that moves during the review is not posted (exit 3)" '[ "$rc" = 3 ] && [ "$(order)" = "ci model " ] && ! posted'
 
 reset; echo 4444444444444444444444444444444444444444 >"$STUB/head"; rc=$(run)
 check "a head GitHub reports that the fetch does not match is exit 3" '[ "$rc" = 3 ] && [ ! -f "$STUB/prompt" ]'
@@ -602,17 +600,19 @@ chmod 600 "$root/locked.md"
 rc=$("$mentat" review --outside --request >"$STUB/out" 2>&1; echo $?)
 check "--request without a file and a pull request number is a usage error (exit 64)" '[ "$rc" = 64 ]'
 
-# --require-ci: a head where no CI check ran is not a pass.
+# --require-ci: a head where no CI check ran is not a pass (exits 4 before launching Codex).
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci 7)
-check "--require-ci with no CI check on the head exits 4, says so, prints the review and posts nothing" '[ "$rc" = 4 ] && ! posted && grep -qx "No CI checks ran on $H" "$STUB/out" && [ "$(unposted)" = "$(cat "$STUB/reply")" ] && [ "$(order)" = "model ci " ]'
-check "--require-ci: a review not posted for a head with no CI leaves the outside review none on the head Claude reviewed" 'status | grep -qF "reviewed heads 1 of 3, head reviewed: yes, outside: none, ci:"'
+check "--require-ci with no CI check on the head exits 4 before launching Codex, says so and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx codex "$STUB/calls" && grep -qx "No CI checks ran on $H" "$STUB/out" && ! grep -q "wrong text" "$STUB/out" && [ "$(order)" = "ci " ]'
+check "--require-ci: no CI check on the head leaves the outside review none on the head Claude reviewed" 'status | grep -qF "reviewed heads 1 of 3, head reviewed: yes, outside: none, ci:"'
 reset; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci --request "$root/req dir/agreed request.md" 7)
-check "--require-ci before --request works the same" '[ "$rc" = 4 ] && ! posted && grep -qx "No CI checks ran on $H" "$STUB/out" && grep -q "BEGIN AGREED REQUEST DATA" "$STUB/prompt"'
+check "--require-ci before --request with no CI exits 4 before launching Codex" '[ "$rc" = 4 ] && ! posted && ! grep -qx codex "$STUB/calls" && grep -qx "No CI checks ran on $H" "$STUB/out"'
+reset; rc=$(runrc --require-ci --request "$root/req dir/agreed request.md" 7)
+check "--require-ci before --request with CI passed posts with fingerprint (exit 0)" '[ "$rc" = 0 ] && posted && grep -q "BEGIN AGREED REQUEST DATA" "$STUB/prompt" && heading clean "$REQ_FP"'
 reset; rc=$(runrc --request "$root/req dir/agreed request.md" --require-ci 7)
 check "--require-ci after --request, with CI passed, posts as usual (exit 0)" '[ "$rc" = 0 ] && posted && heading clean "$REQ_FP"'
 # --require-ci: a pull request that conflicts with its base branch is not a pass (tests/review-local.sh covers the rest).
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; echo CONFLICTING >"$STUB/mergeable"; rc=$(runrc --require-ci 7)
-check "--require-ci with every check passed on a conflicting pull request exits 4, says it conflicts, prints the review and posts nothing" '[ "$rc" = 4 ] && ! posted && grep -qxF "Pull request #7 conflicts with its base branch, so its tests did not run on $H. Resolve the conflict and push." "$STUB/out" && [ "$(unposted)" = "$(cat "$STUB/reply")" ] && [ "$(order)" = "model ci " ]'
+check "--require-ci with every check passed on a conflicting pull request exits 4 before launching Codex, says it conflicts and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx codex "$STUB/calls" && grep -qxF "Pull request #7 conflicts with its base branch, so its tests did not run on $H. Resolve the conflict and push." "$STUB/out" && ! grep -q "wrong text" "$STUB/out" && [ "$(order)" = "ci " ]'
 for args in "--require-ci --require-ci 7" "--require-ci" "--require-ci 7 8"; do
   # shellcheck disable=SC2086 # the words are the arguments
   rc=$("$mentat" review --outside $args >/dev/null 2>&1; echo $?)
@@ -644,15 +644,16 @@ interrupt() { # $1 model or ci, $2 signal, $3 group or pid
   for i in $(seq 50); do kill -0 -- "-$ip" 2>/dev/null || break; sleep 0.1; done
   took=$((SECONDS - took))
 }
-gone() { [ "$ready" = yes ] && [ "$before" = 2 ] && [ "$took" -lt 10 ] && ! kill -0 -- "-$ip" 2>/dev/null && { [ ! -f "$STUB/model_pid" ] || ! kill -0 "$(cat "$STUB/model_pid")" 2>/dev/null; } && [ "$(worktrees)" = 1 ] && [ -s "$STUB/tree" ] && [ ! -e "$(cat "$STUB/tree")" ] && ! posted; }
+gone_model() { [ "$ready" = yes ] && [ "$before" = 2 ] && [ "$took" -lt 10 ] && ! kill -0 -- "-$ip" 2>/dev/null && { [ ! -f "$STUB/model_pid" ] || ! kill -0 "$(cat "$STUB/model_pid")" 2>/dev/null; } && [ "$(worktrees)" = 1 ] && [ -s "$STUB/tree" ] && [ ! -e "$(cat "$STUB/tree")" ] && ! posted; }
+gone_ci() { [ "$ready" = yes ] && [ "$before" = 1 ] && [ "$took" -lt 10 ] && ! kill -0 -- "-$ip" 2>/dev/null && [ ! -f "$STUB/model_pid" ] && ! grep -qx codex "$STUB/calls" 2>/dev/null && [ "$(worktrees)" = 1 ] && ! posted; }
 reset; touch "$STUB/hang"; interrupt model INT group
-check "INT to its process group while Codex runs stops Codex, posts nothing and removes the worktree within seconds" 'gone'
+check "INT to its process group while Codex runs stops Codex, posts nothing and removes the worktree within seconds" 'gone_model'
 kill -9 -- "-$ip" 2>/dev/null
 reset; runs in_progress null >"$STUB/check_runs.json"; interrupt ci INT group
-check "INT to its process group during the wait for CI leaves no process, posts nothing and removes the worktree within seconds" 'gone'
+check "INT to its process group during the wait for CI leaves no process, posts nothing and never launches Codex" 'gone_ci'
 kill -9 -- "-$ip" 2>/dev/null
 reset; runs in_progress null >"$STUB/check_runs.json"; interrupt ci TERM pid
-check "TERM to mentat alone during the wait for CI does not wait out the pause, leaves no process, posts nothing and removes the worktree" 'gone'
+check "TERM to mentat alone during the wait for CI does not wait out the pause, leaves no process, posts nothing and never launches Codex" 'gone_ci'
 kill -9 -- "-$ip" 2>/dev/null
 
 # Codex's failures in a row are kept in its own record, keyed by the adapter's name; from the
@@ -674,8 +675,8 @@ stub_reset; rc=$(run 7)
 check "a checked Codex reply ends its run of failures" '[ "$rc" = 0 ] && [ "$(tail -n 1 "$REC" | cut -d" " -f2,3)" = "ok owner/repo#7" ]'
 stub_reset; printf 'Looks fine to me.\n' >"$STUB/reply"; rc=$(run 7)
 check "a Codex failure after a checked reply is not raised" '[ "$rc" = 0 ] && [ -z "$(raised)" ]'
-stub_reset; runs completed '"failure"' >"$STUB/check_runs.json"; rc=$(run 7)
-check "a checked Codex reply ends its run of failures, even when CI then fails and nothing is posted" '[ "$rc" = 4 ] && ! posted && [ "$(tail -n 1 "$REC" | cut -d" " -f2,3)" = "ok owner/repo#7" ]'
+stub_reset; echo 3333333333333333333333333333333333333333 >"$STUB/push_on_model"; rc=$(run 7)
+check "a checked Codex reply ends its run of failures, even when the head moves during review and nothing is posted" '[ "$rc" = 3 ] && ! posted && [ "$(tail -n 1 "$REC" | cut -d" " -f2,3)" = "ok owner/repo#7" ]'
 stub_reset; printf 'Looks fine to me.\n' >"$STUB/reply"; rc=$(run 7)
 check "a Codex failure after that checked reply is the first in a row: recorded, not raised" '[ "$rc" = 0 ] && [ -z "$(raised)" ] && [ "$(tail -n 2 "$REC" | cut -d" " -f2,3 | tr "\n" " ")" = "ok owner/repo#7 fail owner/repo#7 " ]'
 reset

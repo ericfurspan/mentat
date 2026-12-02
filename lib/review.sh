@@ -162,9 +162,9 @@ review_checkout() { # $1 folder, $2 commit
 }
 
 # A local review reads the pull request's head as GitHub has it, never this
-# checkout's working tree: it fetches that commit, reviews it in a temporary
-# worktree, then waits for CI on that commit, and posts the result only once CI
-# passed there and the head has not moved since. $1 is the reviewer, claude, whose
+# checkout's working tree: it waits for CI on that commit before launching the
+# reviewer, fetches and reviews it in a temporary worktree, and posts the result
+# only while the head has not moved since. $1 is the reviewer, claude, whose
 # functions are above.
 review_local() {
   local reviewer="$1" pr="${2:-}" name repo info head base title body top tmp mb now issues request request_fp claude_models=""
@@ -186,6 +186,11 @@ review_local() {
     not_reviewed "could not read the repository with gh"
   fi
   if declare -F "review_check_$reviewer" >/dev/null; then "review_check_$reviewer"; fi
+  wait_for_ci "$repo" "$head" "$pr" "mentat review"
+  if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then
+    not_reviewed "could not read pull request #$pr"
+  fi
+  [ "$now" = "$head" ] || die "the head moved from $head; run mentat review again" 3
   title=$(jq -r '.title // ""' <<<"$info")
   body=$(jq -r '.body // ""' <<<"$info")
   read_issues "$pr" "$info"
@@ -221,9 +226,9 @@ review_local() {
         promoted=yes
       fi ;;
   esac
-  # The review ran without waiting for CI; it is posted only once CI passes on the same head.
-  wait_for_ci "$repo" "$head" "$out" "$pr" "mentat review"
-  now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || not_reviewed "could not read pull request #$pr"
+  if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then
+    not_reviewed "could not read pull request #$pr"
+  fi
   [ "$now" = "$head" ] || die "the head moved from $head; run mentat review again" 3
   {
     printf '## Local %s review of %s: %s, spec fingerprint %s\n\n' "$name" "$head" "$(result_word "$result")" "$request_fp"
