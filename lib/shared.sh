@@ -346,7 +346,7 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
         case "$(ci_replaces "$1" "$(ci_job_of "$url")" "$id")" in
           yes) replaced=yes; [ "$state" != pending ] || ns=new ;;
           no) ;;
-          *) continue ;; # its job cannot be read yet: held as the rerun job, running
+          *) state=pending conclusion=- ;; # its job cannot be read yet: held as running
         esac
       fi
     fi

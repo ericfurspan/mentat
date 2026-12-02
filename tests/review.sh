@@ -312,6 +312,12 @@ done
 never_started; nsruns cancelled "$job_url" ",$(new_job | sed 's/^{"check_runs":\[//; s/\]}$//'),{\"id\":940,\"name\":\"report\",\"status\":\"completed\",\"conclusion\":\"failure\",\"details_url\":\"$job_url\"}" >"$STUB/after_rerun.json"
 echo 'rm -f "$STUB/ci_reads"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json"' >"$STUB/on_rerun"; rc=$(rerunci 600)
 check "ci --rerun reports a separate failing check that links to the old job (exit 4)" '[ "$rc" = 4 ] && reran && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- report" "$STUB/out" && ! grep -q "^- tests" "$STUB/out"'
+# While the old job cannot be read, that check is held as running, not dropped, once the new
+# attempt passed.
+cp "$STUB/after_rerun.json" "$root/report.json"
+never_started; cp "$root/report.json" "$STUB/after_rerun.json"
+echo 'rm -f "$STUB/ci_reads"; echo 99 >"$STUB/job_600_from"; cp "$STUB/after_rerun.json" "$STUB/check_runs.json"' >"$STUB/on_rerun"; rc=$(rerunci 600)
+check "ci --rerun holds a check of the job's run whose job cannot be read as running after the new attempt passed (exit 4)" '[ "$rc" = 4 ] && reran && ! grep -q "CI passed" "$STUB/out" && grep -q "CI did not finish on $H" "$STUB/out" && grep -qx -- "- report" "$STUB/out"'
 # Two workflows' runs each hold a never-started job: tests (run 500, job 600) and lint (run
 # 510, job 610, check run 910). After tests' rerun, lint's label does not end the wait until
 # tests' new attempt (job 601) shows and passes, so one rerun is settled before the next.
