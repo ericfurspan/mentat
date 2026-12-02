@@ -13,6 +13,8 @@ The review model setting `MENTAT_REVIEW_MODEL` takes a model `claude --model` ac
 | `MENTAT_PLAN_CHECK_MODEL` | The model of the plan check: a short Claude Code model name, such as `opus`. | The `plan-checker.md` definition's own model. | The default. |
 | `MENTAT_GIT_HOOKS` | Whether agents' `git` runs Mentat's [git hooks](setup.md#git-hooks), which Mentat turns on from each session's start. Unset, they are on when `gitleaks` and `jq` are installed and no hooks path is set. `off`: Mentat does not turn them on; a `GIT_CONFIG_*` entry already in your settings still applies. `on`: also in place of a global or system `core.hooksPath`. A hooks path in `GIT_CONFIG_*` entries is always left alone. Any other value is the default. | `auto` | The default. |
 | `MENTAT_BUILDER_MODEL` | The model of every implementer run: an implementation, a CI fix and a review fix. A short Claude Code model name, such as `opus`. | The `builder.md` definition's own model. | The default. |
+| `MENTAT_PUBLISH_REPOS` | The GitHub repositories `mentat publish` may write to: exact `owner/repo` names separated by commas or whitespace, such as `example-org/example-repo`. Wildcards and malformed entries are refused. | Off: `mentat publish` refuses every repository until set. | Off. |
+| `MENTAT_PUBLISH_KEYCHAIN_SERVICE` | The macOS Keychain generic-password service holding the dedicated GitHub token that `mentat publish` uses for pushes and API writes. | `mentat-publish-github` | The default. |
 
 `mentat second-opinion` runs every listed, available reviewer on an idea.
 
@@ -21,7 +23,7 @@ The review model setting `MENTAT_REVIEW_MODEL` takes a model `claude --model` ac
 These are not environment variables:
 
 - `~/.config/mentat/warn-kept-branches`: when this file exists, `mentat check` warns if the repository keeps head branches after merge.
-- `~/.config/mentat/private-words`: the private word list, one word per line. The publish check `mentat review` runs before it posts, and the `mentat-public-text` module's hook, refuse text that holds one; `mentat check` warns when the list misses a private repository you can reach.
+- `~/.config/mentat/private-words`: the private word list, one word per line. The publish check `mentat review` runs before it posts, `mentat publish` and the `mentat-public-text` module's hook refuse text that holds one; `mentat publish` also fails closed when the file exists and is unreadable, and `mentat check` warns when the list misses a private repository you can reach.
 
 ## AGENTS.md lines
 
