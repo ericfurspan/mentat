@@ -1,0 +1,683 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034
+# (File-wide: each check is a string evaluated after its case runs.)
+# Behavior tests for `mentat publish` (push, pr, edit, ready, comment), with a temporary
+# home, stub word list, stub security/curl/gitleaks, a failing gh stub (must never be
+# called), and a local bare git remote reached through a git wrapper that turns the
+# allowlisted repository's GitHub URL into the bare repository's path for push and
+# ls-remote (mentat publish refuses git's own url rewrites).
+# Prints PASS/FAIL per case; exits 1 on any FAIL.
+set -uo pipefail
+
+root_dir="$(cd "$(dirname "$0")/.." && pwd)"
+mentat="$root_dir/bin/mentat"
+failures=0
+check() { if eval "$2"; then printf 'PASS: publish-cmd %s\n' "$1"; else printf 'FAIL: publish-cmd %s\n' "$1"; failures=$((failures + 1)); fi; }
+
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+export HOME="$root/stub home" STUB="$root/stub" TMPDIR="$root/tmp"
+LIST="$HOME/.config/mentat/private-words"
+TOKEN="stub-publish-secret-token-9876543210"
+mkdir -p "$STUB" "$root/bin" "$TMPDIR" "$HOME/.config/mentat" "$root/bare/example-org" "$root/files with spaces"
+
+# Stub gh: must NEVER be called by mentat publish.
+cat >"$root/bin/gh" <<'STUBEOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB/gh_calls"
+exit 99
+STUBEOF
+chmod +x "$root/bin/gh"
+
+# Stub gitleaks: fails only when $STUB/gitleaks_fail exists.
+cat >"$root/bin/gitleaks" <<'STUBEOF'
+#!/usr/bin/env bash
+if [ -f "$STUB/gitleaks_fail" ]; then
+  printf 'stub-gitleaks: secret finding\n'
+  exit 1
+fi
+exit 0
+STUBEOF
+chmod +x "$root/bin/gitleaks"
+
+# Stub security: records service requested and returns $TOKEN unless $STUB/security_fail exists.
+cat >"$root/bin/security" <<'STUBEOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB/security_calls"
+if [ -f "$STUB/security_fail" ]; then exit 44; fi
+svc=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -s) svc=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+printf '%s\n' "$svc" >>"$STUB/security_services"
+if [ -f "$STUB/expected_service" ] && [ "$svc" != "$(cat "$STUB/expected_service")" ]; then
+  exit 44
+fi
+printf '%s\n' "$STUB_TOKEN"
+STUBEOF
+chmod +x "$root/bin/security"
+
+# Stub curl: logs argv (so we can assert token NEVER appears in argv), reads -K config,
+# records method/url/body/auth, and serves responses driven by files under $STUB.
+cat >"$root/bin/curl" <<'STUBEOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB/curl_argv"
+method="GET" url="" out_file="" write_fmt="" data_file="" cfg_file=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X) method=$2; shift 2 ;;
+    -K) cfg_file=$2; shift 2 ;;
+    -o) out_file=$2; shift 2 ;;
+    -w) write_fmt=$2; shift 2 ;;
+    --data | --data-binary | -d)
+      case "$2" in
+        @*) data_file=${2#@} ;;
+        *) data_file="$STUB/inline_data"; printf '%s' "$2" >"$data_file" ;;
+      esac
+      shift 2 ;;
+    -H) shift 2 ;;
+    -s | -S | -sS | --fail-with-body | -L) shift ;;
+    http://*|https://*) url=$1; shift ;;
+    *) shift ;;
+  esac
+done
+auth_ok=no
+if [ -n "$cfg_file" ] && [ -r "$cfg_file" ]; then
+  if grep -qF "Authorization: Bearer $STUB_TOKEN" "$cfg_file"; then auth_ok=yes; fi
+  # Config file must be mode 600.
+  printf '%s\n' "$(stat -f '%Lp' "$cfg_file" 2>/dev/null || stat -c '%a' "$cfg_file" 2>/dev/null)" >>"$STUB/curl_cfg_modes"
+fi
+body=""
+[ -z "$data_file" ] || [ ! -r "$data_file" ] || body=$(cat "$data_file")
+printf '%s\t%s\t%s\n' "$method" "$url" "$auth_ok" >>"$STUB/curl_calls"
+[ -z "$body" ] || printf '%s\n---\n' "$body" >>"$STUB/curl_bodies"
+
+code=200
+resp='{}'
+case "$method:$url" in
+  GET:https://api.github.com/repos/example-org/example-repo)
+    if [ -f "$STUB/repo_fail" ]; then
+      code=500 resp='{"message":"internal error"}'
+    elif [ -f "$STUB/repo_private" ]; then
+      resp='{"private":true,"default_branch":"main","owner":{"login":"example-owner","type":"User"}}'
+    else
+      resp='{"private":false,"default_branch":"main","owner":{"login":"example-owner","type":"User"}}'
+    fi
+    ;;
+  GET:https://api.github.com/repos/example-org/example-repo/pulls\?state=open*)
+    if [ -f "$STUB/race_pr" ]; then
+      if [ -f "$STUB/race_seen" ]; then
+        resp=$(cat "$STUB/race_pr")
+      else
+        touch "$STUB/race_seen"
+        resp='[]'
+      fi
+    elif [ -f "$STUB/existing_pr" ]; then
+      resp=$(cat "$STUB/existing_pr")
+    else
+      resp='[]'
+    fi
+    ;;
+  POST:https://api.github.com/repos/example-org/example-repo/pulls)
+    if [ -f "$STUB/race_pr" ]; then
+      code=422
+      resp='{"message":"Validation Failed","errors":[{"message":"A pull request already exists"}]}'
+    else
+      code=201
+      resp='{"number":42,"html_url":"https://github.com/example-org/example-repo/pull/42"}'
+    fi
+    ;;
+  PATCH:https://api.github.com/repos/example-org/example-repo/pulls/*)
+    n=${url##*/}
+    resp="{\"number\":$n,\"html_url\":\"https://github.com/example-org/example-repo/pull/$n\"}"
+    ;;
+  GET:https://api.github.com/repos/example-org/example-repo/pulls/*/reviews*)
+    if [ -f "$STUB/reviews_fail" ]; then
+      code=500 resp='{"message":"reviews error"}'
+    elif [ -f "$STUB/reviews_json" ]; then
+      resp=$(cat "$STUB/reviews_json")
+    else
+      resp='[]'
+    fi
+    ;;
+  GET:https://api.github.com/repos/example-org/example-repo/pulls/*)
+    if [ -f "$STUB/pr_404" ]; then
+      code=404 resp='{"message":"Not Found"}'
+    elif [ -f "$STUB/pr_json" ]; then
+      resp=$(cat "$STUB/pr_json")
+    else
+      resp='{"number":42,"state":"open","draft":true,"node_id":"PR_stubnode42","head":{"sha":"1111111111111111111111111111111111111111"},"user":{"login":"example-bot"},"base":{"repo":{"owner":{"login":"example-owner","type":"User"}}},"html_url":"https://github.com/example-org/example-repo/pull/42"}'
+    fi
+    ;;
+  POST:https://api.github.com/graphql)
+    if [ -f "$STUB/graphql_fail" ]; then
+      resp='{"errors":[{"message":"failed to mark ready"}]}'
+    else
+      resp='{"data":{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false}}}}'
+    fi
+    ;;
+  POST:https://api.github.com/repos/example-org/example-repo/pulls/*/requested_reviewers)
+    code=201
+    resp='{"requested_reviewers":[{"login":"example-owner"}]}'
+    ;;
+  POST:https://api.github.com/repos/example-org/example-repo/issues/*/comments)
+    code=201
+    resp='{"id":99,"html_url":"https://github.com/example-org/example-repo/pull/42#issuecomment-99"}'
+    ;;
+  *)
+    code=404 resp="{\"message\":\"unhandled stub endpoint $method $url\"}"
+    ;;
+esac
+
+if [ -n "$out_file" ]; then printf '%s' "$resp" >"$out_file"; else printf '%s' "$resp"; fi
+if [ "$write_fmt" = '%{http_code}' ]; then printf '%s' "$code"; fi
+exit 0
+STUBEOF
+chmod +x "$root/bin/curl"
+
+# Wrapper git: for push and ls-remote, turns the allowlisted repository's GitHub URL
+# into the local bare repository's path, and refuses any other github.com URL so no
+# check reaches the network. Everything else goes to the real git.
+REAL_GIT=$(command -v git)
+export REAL_GIT GIT_NETWORK_LOG="$root/git-network" GIT_ROUTE_FROM="https://github.com/example-org/example-repo.git" GIT_ROUTE_TO="$root/bare/example-org/example-repo.git"
+cat >"$root/bin/git" <<'STUBEOF'
+#!/usr/bin/env bash
+route=no
+for a in "$@"; do
+  case "$a" in push | ls-remote) route=yes ;; esac
+done
+args=()
+for a in "$@"; do
+  if [ "$route" = yes ]; then
+    case "$a" in
+      "$GIT_ROUTE_FROM") a=$GIT_ROUTE_TO ;;
+      *github.com*) printf '%s\n' "$a" >>"$GIT_NETWORK_LOG"; exit 97 ;;
+    esac
+  fi
+  args+=("$a")
+done
+exec "$REAL_GIT" "${args[@]+"${args[@]}"}"
+STUBEOF
+chmod +x "$root/bin/git"
+
+export PATH="$root/bin:$PATH"
+export STUB_TOKEN="$TOKEN"
+
+# Set up local bare repository and a working copy with spaces in its path.
+bare="$root/bare/example-org/example-repo.git"
+wt="$root/work tree"
+git init -q --bare -b main "$bare"
+git init -q -b main "$wt"
+git -C "$wt" config user.name "Stub User"
+git -C "$wt" config user.email "stub@example.invalid"
+git -C "$wt" remote add origin "https://github.com/example-org/example-repo.git"
+printf 'hello\n' >"$wt/README.md"
+git -C "$wt" add README.md
+git -C "$wt" commit -q -m "initial commit"
+git -C "$wt" push -q "$GIT_ROUTE_FROM" main
+git -C "$wt" update-ref refs/remotes/origin/main HEAD
+git -C "$wt" remote set-head origin main
+git -C "$wt" checkout -q -b feat/test-branch
+printf 'change\n' >"$wt/change.txt"
+git -C "$wt" add change.txt
+git -C "$wt" commit -q -m "add clean change"
+
+reset_stubs() {
+  rm -f "$STUB"/*
+  printf '# comment\n\nStubSecretName\nexact:StubExactName\n' >"$LIST"
+  chmod 600 "$LIST"
+}
+reset_stubs
+
+# Test files (some with spaces in path).
+title_ok="$root/files with spaces/title.txt"
+body_ok="$root/files with spaces/body.md"
+title_priv="$root/title-priv.txt"
+body_path="$root/body-path.md"
+body_exact="$root/body-exact.md"
+body_blank="$root/body-blank.md"
+printf 'Clean pull request title\n' >"$title_ok"
+printf 'Clean pull request body.\n\n## Decisions and Risks\n- None.\n' >"$body_ok"
+printf 'Update StubSecretName config\n' >"$title_priv"
+printf 'See /Users/stubperson/notes.md for details.\n' >"$body_path"
+printf 'Mention StubExactName here.\n' >"$body_exact"
+printf '   \n\n' >"$body_blank"
+
+# --- Usage errors (exit 64) ---
+for args in "" "bogus" "push" "push feat/test-branch" "push --worktree x" "pr --head feat/test-branch" "edit abc --body-file x" "edit 42" "ready" "ready abc" "comment 42"; do
+  # shellcheck disable=SC2086
+  out=$(MENTAT_PUBLISH_REPOS="example-org/example-repo" "$mentat" publish $args 2>&1); rc=$?
+  check "usage error exits 64: mentat publish ${args:-<none>}" '[ "$rc" = 64 ]'
+done
+
+# --- Allowlist enforcement (fails closed) ---
+reset_stubs
+out=$(env -u MENTAT_PUBLISH_REPOS "$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+check "push refuses when MENTAT_PUBLISH_REPOS is unset" '[ "$rc" = 1 ] && grep -qi "MENTAT_PUBLISH_REPOS" <<<"$out"'
+
+out=$(MENTAT_PUBLISH_REPOS="" "$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "pr refuses when MENTAT_PUBLISH_REPOS is empty" '[ "$rc" = 1 ] && grep -qi "MENTAT_PUBLISH_REPOS" <<<"$out"'
+
+out=$(MENTAT_PUBLISH_REPOS="other-org/other-repo" "$mentat" publish edit 42 --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "edit refuses unlisted repository" '[ "$rc" = 1 ] && grep -qi "not in MENTAT_PUBLISH_REPOS" <<<"$out"'
+
+out=$(MENTAT_PUBLISH_REPOS="example-org/*" "$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
+check "ready refuses wildcard in MENTAT_PUBLISH_REPOS" '[ "$rc" = 1 ] && grep -qi "MENTAT_PUBLISH_REPOS" <<<"$out"'
+
+out=$(MENTAT_PUBLISH_REPOS="other-org/repo, EXAMPLE-ORG/EXAMPLE-REPO" "$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "allowlist accepts comma-separated case-insensitive match" '[ "$rc" = 0 ]'
+
+export MENTAT_PUBLISH_REPOS="example-org/example-repo"
+
+# --- mentat publish push ---
+reset_stubs
+out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+check "push --dry-run succeeds on clean branch and makes no push or security call" '[ "$rc" = 0 ] && [ ! -f "$STUB/security_calls" ] && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/test-branch'
+
+# Dirty worktree: untracked, unstaged, staged.
+printf 'untracked\n' >"$wt/untracked.txt"
+out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+rm -f "$wt/untracked.txt"
+check "push refuses dirty worktree (untracked file)" '[ "$rc" = 1 ] && grep -qi "dirty" <<<"$out"'
+
+printf 'edit\n' >>"$wt/change.txt"
+out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+git -C "$wt" checkout -q -- change.txt
+check "push refuses dirty worktree (unstaged modification)" '[ "$rc" = 1 ] && grep -qi "dirty" <<<"$out"'
+
+printf 'staged\n' >>"$wt/change.txt"
+git -C "$wt" add change.txt
+out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+git -C "$wt" reset -q --hard HEAD
+check "push refuses dirty worktree (staged modification)" '[ "$rc" = 1 ] && grep -qi "dirty" <<<"$out"'
+
+# Wrong branch checked out.
+out=$("$mentat" publish push main --worktree "$wt" --dry-run 2>&1); rc=$?
+check "push refuses branch not checked out / default branch main" '[ "$rc" = 1 ] && grep -qi "default branch\|not main" <<<"$out"'
+
+# Default branch checked out (main).
+wt_main="$root/wt-main"
+git clone -q "$bare" "$wt_main"
+git -C "$wt_main" remote set-url origin "https://github.com/example-org/example-repo.git"
+git -C "$wt_main" remote set-head origin main
+out=$("$mentat" publish push main --worktree "$wt_main" --dry-run 2>&1); rc=$?
+check "push refuses default branch main when checked out" '[ "$rc" = 1 ] && grep -qi "default branch" <<<"$out"'
+
+# Custom default branch (trunk).
+git -C "$wt_main" checkout -q -b trunk
+git -C "$wt_main" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+out=$("$mentat" publish push trunk --worktree "$wt_main" --dry-run 2>&1); rc=$?
+check "push refuses custom default branch from origin/HEAD" '[ "$rc" = 1 ] && grep -qi "default branch" <<<"$out"'
+
+# Pre-push hook failure (gitleaks flags secret).
+reset_stubs
+touch "$STUB/gitleaks_fail"
+out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+check "push refuses when Mentat pre-push hook (gitleaks) fails" '[ "$rc" = 1 ] && grep -qi "gitleaks\|pre-push\|refused" <<<"$out"'
+
+# Missing hooks directory fails closed.
+reset_stubs
+out=$(MENTAT_GIT_HOOKS_DIR="$root/no-such-hooks" "$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+check "push fails closed when configured hooks directory is missing" '[ "$rc" = 1 ] && grep -qi "hook" <<<"$out"'
+
+# Public-text check on outgoing commit messages.
+wt_priv="$root/wt-priv"
+git clone -q "$bare" "$wt_priv"
+git -C "$wt_priv" config user.name "Stub User"
+git -C "$wt_priv" config user.email "stub@example.invalid"
+git -C "$wt_priv" remote set-url origin "https://github.com/example-org/example-repo.git"
+git -C "$wt_priv" remote set-head origin main
+git -C "$wt_priv" checkout -q -b feat/priv-msg
+printf 'x\n' >"$wt_priv/x.txt"
+git -C "$wt_priv" add x.txt
+git -C "$wt_priv" commit -q -m "fix issue in StubSecretName"
+
+reset_stubs
+out=$("$mentat" publish push feat/priv-msg --worktree "$wt_priv" --dry-run 2>&1); rc=$?
+check "push --dry-run refuses private word in outgoing commit message without printing match" '[ "$rc" = 1 ] && grep -qi "private name" <<<"$out" && ! grep -qi "StubSecretName" <<<"$out"'
+
+reset_stubs
+touch "$STUB/repo_fail"
+out=$("$mentat" publish push feat/priv-msg --worktree "$wt_priv" 2>&1); rc=$?
+check "push fails closed when visibility lookup fails on commit message hit" '[ "$rc" = 1 ] && grep -qi "private name" <<<"$out" && [ -f "$STUB/curl_calls" ] && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/priv-msg'
+
+reset_stubs
+touch "$STUB/repo_private"
+out=$("$mentat" publish push feat/priv-msg --worktree "$wt_priv" 2>&1); rc=$?
+check "push allows private word in commit message when repo is confirmed private" '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/priv-msg'
+
+# Unreadable private-words list fails closed on clean commit.
+reset_stubs
+chmod 000 "$LIST"
+out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+chmod 600 "$LIST"
+check "push fails closed when private-words list exists and is unreadable" '[ "$rc" = 1 ] && grep -qi "unreadable" <<<"$out"'
+
+# Real push succeeds, uses dedicated Keychain service, never leaks token.
+reset_stubs
+out=$("$mentat" publish push feat/test-branch --worktree "$wt" 2>&1); rc=$?
+check "real push succeeds, updates remote branch, uses default Keychain service, and never leaks token" \
+  '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/test-branch && grep -qxF "mentat-publish-github" "$STUB/security_services" && ! grep -qF "$TOKEN" <<<"$out"'
+
+# Custom Keychain service via MENTAT_PUBLISH_KEYCHAIN_SERVICE.
+reset_stubs
+printf 'custom-publish-svc\n' >"$STUB/expected_service"
+printf 'second\n' >>"$wt/change.txt"
+git -C "$wt" add change.txt
+git -C "$wt" commit -q -m "second clean commit"
+out=$(MENTAT_PUBLISH_KEYCHAIN_SERVICE="custom-publish-svc" "$mentat" publish push feat/test-branch --worktree "$wt" 2>&1); rc=$?
+check "push uses custom MENTAT_PUBLISH_KEYCHAIN_SERVICE" '[ "$rc" = 0 ] && grep -qxF "custom-publish-svc" "$STUB/security_services"'
+
+# Non-fast-forward refusal (both dry-run and real push).
+reset_stubs
+git -C "$wt" reset -q --hard HEAD~1
+printf 'diverged\n' >"$wt/diverged.txt"
+git -C "$wt" add diverged.txt
+git -C "$wt" commit -q -m "diverged commit"
+out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+check "push --dry-run refuses non-fast-forward update" '[ "$rc" = 1 ] && grep -qi "fast-forward" <<<"$out"'
+out=$("$mentat" publish push feat/test-branch --worktree "$wt" 2>&1); rc=$?
+check "real push refuses non-fast-forward update" '[ "$rc" = 1 ] && grep -qi "fast-forward" <<<"$out"'
+
+# --- mentat publish pr ---
+reset_stubs
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_priv" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "pr refuses private word in title without printing match" '[ "$rc" = 1 ] && grep -qi "private name" <<<"$out" && ! grep -qi "StubSecretName" <<<"$out"'
+
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_path" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "pr refuses local home path in body without printing match" '[ "$rc" = 1 ] && grep -qi "local path" <<<"$out" && ! grep -qi "stubperson" <<<"$out"'
+
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_exact" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "pr refuses exact: private word in body" '[ "$rc" = 1 ] && grep -qi "private name" <<<"$out" && ! grep -qi "StubExactName" <<<"$out"'
+
+chmod 000 "$LIST"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+chmod 600 "$LIST"
+check "pr fails closed when private-words list is unreadable" '[ "$rc" = 1 ] && grep -qi "unreadable" <<<"$out"'
+
+reset_stubs
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --draft --worktree "$wt" --dry-run 2>&1); rc=$?
+check "pr --dry-run succeeds with no API calls" '[ "$rc" = 0 ] && [ ! -f "$STUB/curl_calls" ]'
+
+reset_stubs
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --draft --worktree "$wt" 2>&1); rc=$?
+check "pr creates draft PR via REST API, sends auth in chmod-600 config, and never leaks token" \
+  '[ "$rc" = 0 ] && grep -q "created pull request #42" <<<"$out" && grep -qE "^POST	https://api.github.com/repos/example-org/example-repo/pulls	yes$" "$STUB/curl_calls" && grep -q "\"draft\":true\|\"draft\": true" "$STUB/curl_bodies" && grep -qxF "600" "$STUB/curl_cfg_modes" && ! grep -qF "$TOKEN" "$STUB/curl_argv" && ! grep -qF "$TOKEN" <<<"$out"'
+
+# Idempotent PR update when open PR already exists.
+reset_stubs
+printf '[{"number":77,"head":{"ref":"feat/test-branch"},"base":{"ref":"main"},"html_url":"https://github.com/example-org/example-repo/pull/77"}]\n' >"$STUB/existing_pr"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "pr reconciles idempotently by updating existing open PR instead of failing" \
+  '[ "$rc" = 0 ] && grep -q "updated pull request #77" <<<"$out" && grep -qE "^PATCH	https://api.github.com/repos/example-org/example-repo/pulls/77	yes$" "$STUB/curl_calls" && ! grep -qE "^POST	" "$STUB/curl_calls"'
+
+# Failed visibility lookup fails closed on hit in pr.
+reset_stubs
+touch "$STUB/repo_fail"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_priv" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "pr fails closed when visibility lookup fails on hit" '[ "$rc" = 1 ] && grep -qi "private name" <<<"$out" && [ -f "$STUB/curl_calls" ] && ! grep -qE "^(POST|PATCH)	" "$STUB/curl_calls"'
+
+# --- mentat publish edit ---
+reset_stubs
+out=$("$mentat" publish edit 42 --title-file "$title_priv" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "edit refuses private word in title" '[ "$rc" = 1 ] && grep -qi "private name" <<<"$out"'
+
+out=$("$mentat" publish edit 42 --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "edit --dry-run succeeds with no API calls" '[ "$rc" = 0 ] && [ ! -f "$STUB/curl_calls" ]'
+
+reset_stubs
+out=$("$mentat" publish edit 42 --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "edit sends PATCH and never leaks token" \
+  '[ "$rc" = 0 ] && grep -q "updated pull request #42" <<<"$out" && grep -qE "^PATCH	https://api.github.com/repos/example-org/example-repo/pulls/42	yes$" "$STUB/curl_calls" && ! grep -qF "$TOKEN" "$STUB/curl_argv" && ! grep -qF "$TOKEN" <<<"$out"'
+
+# --- mentat publish ready ---
+reset_stubs
+out=$("$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
+check "ready --dry-run succeeds with no API calls" '[ "$rc" = 0 ] && [ ! -f "$STUB/curl_calls" ]'
+
+reset_stubs
+out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
+check "ready marks draft PR ready via GraphQL and requests owner review" \
+  '[ "$rc" = 0 ] && grep -qE "^POST	https://api.github.com/graphql	yes$" "$STUB/curl_calls" && grep -q "markPullRequestReadyForReview" "$STUB/curl_bodies" && grep -qE "^POST	https://api.github.com/repos/example-org/example-repo/pulls/42/requested_reviewers	yes$" "$STUB/curl_calls" && grep -q "example-owner" "$STUB/curl_bodies"'
+
+# Ready skips requesting review when owner already APPROVED on current head.
+reset_stubs
+printf '[{"user":{"login":"example-owner"},"state":"APPROVED","commit_id":"1111111111111111111111111111111111111111","submitted_at":"2026-12-01T00:00:00Z"}]\n' >"$STUB/reviews_json"
+out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
+check "ready skips requesting review when owner already approved on head" \
+  '[ "$rc" = 0 ] && ! grep -q "requested_reviewers" "$STUB/curl_calls"'
+
+# Ready requests review when owner approved only an older commit, or reviews lookup fails.
+reset_stubs
+printf '[{"user":{"login":"example-owner"},"state":"APPROVED","commit_id":"2222222222222222222222222222222222222222","submitted_at":"2026-12-01T00:00:00Z"}]\n' >"$STUB/reviews_json"
+out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
+check "ready requests owner review when approval is on an older commit" \
+  '[ "$rc" = 0 ] && grep -q "requested_reviewers" "$STUB/curl_calls"'
+
+reset_stubs
+touch "$STUB/reviews_fail"
+out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
+check "ready requests owner review when reading reviews fails" \
+  '[ "$rc" = 0 ] && grep -q "requested_reviewers" "$STUB/curl_calls"'
+
+# Ready skips requesting review for Organization owner or owner-as-author.
+reset_stubs
+printf '{"number":42,"state":"open","draft":false,"node_id":"PR_stub42","head":{"sha":"1111111111111111111111111111111111111111"},"user":{"login":"example-bot"},"base":{"repo":{"owner":{"login":"example-org","type":"Organization"}}},"html_url":"https://github.com/example-org/example-repo/pull/42"}\n' >"$STUB/pr_json"
+out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
+check "ready skips GraphQL when non-draft and skips owner request for Organization" \
+  '[ "$rc" = 0 ] && ! grep -q "graphql" "$STUB/curl_calls" && ! grep -q "requested_reviewers" "$STUB/curl_calls"'
+
+# --- mentat publish comment ---
+for heading in "## Local Claude review of abc: clean" "## Outside review of abc: spec fingerprint none" "## Mentat review of abc" $'\n\n## Local Claude review' $'  \r\n  ## Outside review' $'\n## Mentat review'; do
+  reset_stubs
+  f="$root/heading.md"
+  printf '%s\n\nBody text.\n' "$heading" >"$f"
+  out=$("$mentat" publish comment 42 --body-file "$f" --worktree "$wt" --dry-run 2>&1); rc=$?
+  label=${heading//$'\n'/\\n}
+  label=${label//$'\r'/\\r}
+  check "comment refuses reserved review heading: $label" '[ "$rc" = 1 ] && grep -qi "review heading" <<<"$out"'
+done
+
+reset_stubs
+out=$("$mentat" publish comment 42 --body-file "$body_blank" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "comment refuses blank body" '[ "$rc" = 1 ] && grep -qi "empty\|blank" <<<"$out"'
+
+out=$("$mentat" publish comment 42 --body-file "$body_path" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "comment refuses local home path in body" '[ "$rc" = 1 ] && grep -qi "local path" <<<"$out"'
+
+out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "comment --dry-run succeeds with no API calls" '[ "$rc" = 0 ] && [ ! -f "$STUB/curl_calls" ]'
+
+reset_stubs
+out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "comment posts via REST API and never leaks token" \
+  '[ "$rc" = 0 ] && grep -q "commented on pull request #42" <<<"$out" && grep -qE "^POST	https://api.github.com/repos/example-org/example-repo/issues/42/comments	yes$" "$STUB/curl_calls" && ! grep -qF "$TOKEN" "$STUB/curl_argv" && ! grep -qF "$TOKEN" <<<"$out"'
+
+# --- Regression checks for Codex review findings ---
+reset_stubs
+# 1. Missing hooks dir fails closed on REAL push (not only --dry-run).
+wt_nohook="$root/wt-nohook"
+git clone -q "$bare" "$wt_nohook"
+git -C "$wt_nohook" config user.name "Stub User"
+git -C "$wt_nohook" config user.email "stub@example.invalid"
+git -C "$wt_nohook" remote set-url origin "https://github.com/example-org/example-repo.git"
+git -C "$wt_nohook" remote set-head origin main
+git -C "$wt_nohook" checkout -q -b feat/nohook-real
+printf 'nh\n' >"$wt_nohook/nh.txt"
+git -C "$wt_nohook" add nh.txt
+git -C "$wt_nohook" commit -q -m "clean commit"
+out=$(MENTAT_GIT_HOOKS_DIR="$root/no-such-hooks" "$mentat" publish push feat/nohook-real --worktree "$wt_nohook" 2>&1); rc=$?
+check "real push fails closed when configured hooks directory is missing" '[ "$rc" = 1 ] && grep -qi "hook" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/nohook-real'
+
+# 2. Extra remote.origin.pushurl does not receive pushes.
+extra_bare="$root/bare-extra.git"
+git init -q --bare -b main "$extra_bare"
+git -C "$wt_nohook" remote set-url --add --push origin "$extra_bare"
+out=$("$mentat" publish push feat/nohook-real --worktree "$wt_nohook" 2>&1); rc=$?
+check "real push ignores extra remote.origin.pushurl and pushes only to allowlisted repo" \
+  '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/nohook-real && ! git --git-dir="$extra_bare" show-ref --verify --quiet refs/heads/feat/nohook-real'
+
+# 3. bash -x never leaks the Keychain token to stdout or stderr.
+reset_stubs
+out=$(bash -x "$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "bash -x never leaks the publisher token" '[ "$rc" = 0 ] && ! grep -qF "$TOKEN" <<<"$out"'
+
+# 4. --dry-run does not execute repo-local pre-push hook side effects.
+reset_stubs
+cat >"$wt_nohook/.git/hooks/pre-push" <<'HOOKEOF'
+#!/usr/bin/env bash
+touch "$STUB/local_hook_ran"
+exit 0
+HOOKEOF
+chmod +x "$wt_nohook/.git/hooks/pre-push"
+out=$("$mentat" publish push feat/nohook-real --worktree "$wt_nohook" --dry-run 2>&1); rc=$?
+check "push --dry-run skips repository-local pre-push hook side effects" '[ "$rc" = 0 ] && [ ! -f "$STUB/local_hook_ran" ]'
+
+# 5. status.showUntrackedFiles=no does not hide untracked files from dirty check.
+git -C "$wt_nohook" config status.showUntrackedFiles no
+printf 'hidden\n' >"$wt_nohook/hidden-untracked.txt"
+out=$("$mentat" publish push feat/nohook-real --worktree "$wt_nohook" --dry-run 2>&1); rc=$?
+rm -f "$wt_nohook/hidden-untracked.txt"
+git -C "$wt_nohook" config --unset status.showUntrackedFiles
+check "push refuses untracked file even when status.showUntrackedFiles=no" '[ "$rc" = 1 ] && grep -qi "dirty" <<<"$out"'
+
+# 6. Unreadable private-words fails closed even for a confirmed private repository.
+reset_stubs
+touch "$STUB/repo_private"
+chmod 000 "$LIST"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+chmod 600 "$LIST"
+check "pr fails closed on unreadable private-words even when repo is private" '[ "$rc" = 1 ] && grep -qi "unreadable" <<<"$out" && [ ! -f "$STUB/curl_calls" ]'
+
+# 7. Allowlist rejects malformed owner with dot even when mixed with valid entry.
+reset_stubs
+out=$(MENTAT_PUBLISH_REPOS="example.org/repo, example-org/example-repo" "$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
+check "allowlist rejects malformed owner segment containing dot" '[ "$rc" = 1 ] && grep -qi "invalid entry" <<<"$out"'
+
+# 8. pr reconciles race condition when POST returns 422 after concurrent creation.
+reset_stubs
+printf '[{"number":88,"head":{"ref":"feat/test-branch"},"base":{"ref":"main"},"html_url":"https://github.com/example-org/example-repo/pull/88"}]\n' >"$STUB/race_pr"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "pr reconciles 422 race by updating concurrently created open PR" \
+  '[ "$rc" = 0 ] && grep -q "updated pull request #88" <<<"$out" && grep -qE "^PATCH	https://api.github.com/repos/example-org/example-repo/pulls/88	yes$" "$STUB/curl_calls"'
+
+# 9. comment refuses regular issue numbers (GET /pulls/<N> returns 404).
+reset_stubs
+touch "$STUB/pr_404"
+out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "comment refuses non-PR issue number when GET /pulls/<N> returns 404" \
+  '[ "$rc" = 1 ] && grep -qi "not found" <<<"$out" && ! grep -q "/issues/42/comments" "$STUB/curl_calls"'
+
+# --- Regression checks for outside review findings ---
+wt_fix="$root/wt-fix"
+git clone -q "$bare" "$wt_fix"
+git -C "$wt_fix" config user.name "Stub User"
+git -C "$wt_fix" config user.email "stub@example.invalid"
+git -C "$wt_fix" remote set-url origin "https://github.com/example-org/example-repo.git"
+git -C "$wt_fix" remote set-head origin main
+# new_branch <name>: checks out a new branch from main in $wt_fix with one clean commit.
+new_branch() {
+  git -C "$wt_fix" checkout -q main
+  git -C "$wt_fix" checkout -q -b "$1"
+  printf '%s\n' "$1" >"$wt_fix/branch.txt"
+  git -C "$wt_fix" add branch.txt
+  git -C "$wt_fix" commit -q -m "clean commit"
+}
+other_bare="$root/bare-other.git"
+git init -q --bare -b main "$other_bare"
+
+# 1. A git url rewrite of the push URL is refused, in any config scope.
+reset_stubs
+new_branch feat/rewrite-global
+git config --global "url.git@github.com:.insteadOf" "https://github.com/"
+out=$("$mentat" publish push feat/rewrite-global --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+check "push --dry-run refuses a global HTTPS-to-SSH insteadOf rewrite of the push URL" '[ "$rc" = 1 ] && grep -qi "rewrite" <<<"$out"'
+out=$("$mentat" publish push feat/rewrite-global --worktree "$wt_fix" 2>&1); rc=$?
+git config --global --remove-section "url.git@github.com:"
+check "real push refuses a global HTTPS-to-SSH insteadOf rewrite of the push URL" \
+  '[ "$rc" = 1 ] && grep -qi "rewrite" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/rewrite-global'
+
+reset_stubs
+new_branch feat/rewrite-push
+git -C "$wt_fix" config "url.$other_bare.pushInsteadOf" "https://github.com/example-org/example-repo.git"
+out=$("$mentat" publish push feat/rewrite-push --worktree "$wt_fix" 2>&1); rc=$?
+git -C "$wt_fix" config --remove-section "url.$other_bare"
+check "real push refuses a repository-specific pushInsteadOf rewrite and pushes nowhere" \
+  '[ "$rc" = 1 ] && grep -qi "rewrite" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/rewrite-push && ! git --git-dir="$other_bare" show-ref --verify --quiet refs/heads/feat/rewrite-push'
+
+reset_stubs
+new_branch feat/rewrite-other
+git -C "$wt_fix" config "url.https://github.com/.insteadOf" "git@github.com:"
+git -C "$wt_fix" config "url.ssh://git@git.example.invalid/.pushInsteadOf" "https://git.example.invalid/"
+out=$("$mentat" publish push feat/rewrite-other --worktree "$wt_fix" 2>&1); rc=$?
+git -C "$wt_fix" config --remove-section "url.https://github.com/"
+git -C "$wt_fix" config --remove-section "url.ssh://git@git.example.invalid/"
+check "real push still pushes when configured rewrites do not match the push URL" \
+  '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/rewrite-other'
+
+# 2. push.followTags does not publish reachable annotated tags with the branch.
+reset_stubs
+new_branch feat/follow-tags
+git -C "$wt_fix" tag -a stub-tag-1 -m "stub annotated tag"
+git -C "$wt_fix" config push.followTags true
+out=$("$mentat" publish push feat/follow-tags --worktree "$wt_fix" 2>&1); rc=$?
+git -C "$wt_fix" config --unset push.followTags
+check "real push with push.followTags publishes the branch but no tag" \
+  '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/follow-tags && ! git --git-dir="$bare" show-ref --verify --quiet refs/tags/stub-tag-1'
+
+# push.recurseSubmodules=only does not replace the branch push with a submodule push.
+reset_stubs
+new_branch feat/recurse-only
+git -C "$wt_fix" config push.recurseSubmodules only
+out=$("$mentat" publish push feat/recurse-only --worktree "$wt_fix" 2>&1); rc=$?
+git -C "$wt_fix" config --unset push.recurseSubmodules
+check "real push with push.recurseSubmodules=only still publishes the branch" \
+  '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/recurse-only'
+
+# --dry-run leaves the index alone when a tracked file's timestamp changed but its content did not.
+reset_stubs
+new_branch feat/dry-run-index
+touch -t 202001010000 "$wt_fix/branch.txt"
+index_before=$(cksum <"$wt_fix/.git/index")
+out=$("$mentat" publish push feat/dry-run-index --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+index_after=$(cksum <"$wt_fix/.git/index")
+check "push --dry-run does not rewrite the index after a tracked file is touched" \
+  '[ "$rc" = 0 ] && grep -q "dry-run: would push" <<<"$out" && [ "$index_before" = "$index_after" ]'
+
+# 3. The branch name gets the same public-text check as commit messages.
+reset_stubs
+new_branch feat/StubSecretName-fix
+out=$("$mentat" publish push feat/StubSecretName-fix --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+check "push --dry-run refuses a private word in the branch name without printing it" \
+  '[ "$rc" = 1 ] && grep -qi "branch name" <<<"$out" && grep -qi "private name" <<<"$out" && ! grep -qi "StubSecretName" <<<"$out"'
+touch "$STUB/repo_fail"
+out=$("$mentat" publish push feat/StubSecretName-fix --worktree "$wt_fix" 2>&1); rc=$?
+check "real push refuses a private word in the branch name for a public repository" \
+  '[ "$rc" = 1 ] && grep -qi "branch name" <<<"$out" && ! grep -qi "StubSecretName" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/StubSecretName-fix'
+
+# 4. A long title or body is not read as empty (no pipe into grep -q under pipefail).
+reset_stubs
+body_long="$root/body-long.md"
+title_long="$root/title-long.txt"
+printf 'Long clean body.\n' >"$body_long"
+i=0
+while [ "$i" -lt 2000 ]; do
+  printf 'clean filler line number %s for a long comment body, well past a pipe buffer.\n' "$i"
+  i=$((i + 1))
+done >>"$body_long"
+cp "$body_long" "$title_long"
+out=$("$mentat" publish comment 42 --body-file "$body_long" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "comment accepts a long body" '[ "$rc" = 0 ] && ! grep -qi "empty" <<<"$out"'
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_long" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "pr refuses a long multi-line title as more than one line, not as empty" '[ "$rc" = 1 ] && grep -qi "single line" <<<"$out"'
+
+# Confirm no push or ls-remote went to a GitHub URL the wrapper does not route.
+check "no check reached an unrouted GitHub URL" '[ ! -f "$GIT_NETWORK_LOG" ]'
+
+# Confirm gh was NEVER invoked by any mentat publish command.
+check "mentat publish never invoked gh" '[ ! -f "$STUB/gh_calls" ]'
+
+[ "$failures" -eq 0 ]
