@@ -656,17 +656,17 @@ else
 fi
 
 # hooks.json runs the SessionStart hook once, which is what loads rules.md, and
-# no-merge as its one PreToolUse command, across all its matcher entries.
+# no-merge and no-skipped-hooks as its PreToolUse commands, across all its matcher entries.
 if command -v jq >/dev/null 2>&1; then
   if jq -e '.hooks.SessionStart | length == 1 and (.[0].hooks | length == 1) and (.[0].hooks[0].command | endswith("/hooks/session-start"))' hooks/hooks.json >/dev/null; then
     pass "hooks.json runs hooks/session-start as its one SessionStart command"
   else
     fail "hooks.json must have exactly one SessionStart command, ending in /hooks/session-start"
   fi
-  if jq -e '[.hooks.PreToolUse[].hooks[]] | length == 1 and (.[0].command | endswith("/hooks/no-merge"))' hooks/hooks.json >/dev/null; then
-    pass "hooks.json runs hooks/no-merge as its one PreToolUse command"
+  if jq -e '[.hooks.PreToolUse[].hooks[]] | length == 2 and any(.command | endswith("/hooks/no-merge")) and any(.command | endswith("/hooks/no-skipped-hooks"))' hooks/hooks.json >/dev/null; then
+    pass "hooks.json runs hooks/no-merge and hooks/no-skipped-hooks as its PreToolUse commands"
   else
-    fail "hooks.json must have exactly one PreToolUse command, ending in /hooks/no-merge"
+    fail "hooks.json must have exactly two PreToolUse commands, ending in /hooks/no-merge and /hooks/no-skipped-hooks"
   fi
 else
   fail "jq not installed, SessionStart and PreToolUse wiring not checked"
@@ -870,7 +870,7 @@ if out=$(tests/references-cases.sh 2>&1); then printf '%s\n' "$out"; else printf
 # the ones used here.
 # They run at once, each into its own file, and print whole in this order.
 if command -v jq >/dev/null 2>&1; then
-  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh)
+  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh)
   outs=$(mktemp -d) || exit 1
   pids=()
   # Background jobs ignore Ctrl-C, and so does all they start. Each script runs in its own
@@ -1000,7 +1000,7 @@ fi
 
 # Shell scripts pass shellcheck.
 if command -v shellcheck >/dev/null 2>&1; then
-  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/evals.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh)
+  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/evals.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh)
   if shellcheck "${checked[@]}"; then
     pass "shellcheck ${checked[*]}"
   else
