@@ -58,12 +58,6 @@ One piece of work in the tracker: a Linear issue or a GitHub issue.
 
 Avoid: ticket
 
-## manual check
-
-Something the maintainer tries and reports on that changes nothing, such as a page or a command's output; it holds the pull request back from merge until they report it, or runs after the merge where the spec says so.
-
-Avoid: hand check, hand test
-
 ## manual step
 
 Something only the maintainer can do that changes something, such as a setting, a secret, an install or a sign-in; the work waits until they have done it.
