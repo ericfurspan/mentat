@@ -31,7 +31,7 @@ Reach an external backlog with the tracker's tools by the name AGENTS.md gives. 
 
 ## Marking a wait
 
-Only agreed work waits on the maintainer: mark it waiting, wait block first. A decision for the maintainer that blocks an item's work also gets the mark, on any item. Remove the mark only when no wait or blocking decision remains. With an external backlog, "Ready to merge: #N" (`mentat:review`) starts a merge wait, marked as the adapter says, until #N merges or closes, or work resumes on #N after a hold. When #N merges, do the wait block's steps before marking the item done. A review stop waiting on the maintainer marks the item waiting, its `Now:` line naming the stop, until they answer.
+Only agreed work waits on the maintainer: mark it waiting, wait block first. A decision for the maintainer that blocks an item's work also gets the mark, on any item. Remove the mark only when no wait or blocking decision remains. With an external backlog, "Ready to merge: #N" (`mentat:review`) starts a merge wait, marked as the adapter says, until #N merges or closes, or work resumes on #N after a hold. When #N merges, do any agent-run steps in the wait block before marking the item done. A review stop waiting on the maintainer marks the item waiting, its `Now:` line naming the stop, until they answer.
 
 ## Waits on the maintainer
 
