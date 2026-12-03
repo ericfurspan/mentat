@@ -14,7 +14,7 @@ set -uo pipefail
 
 # shellcheck source=hooks/lib/verdict.sh
 . "${0%/*}/lib/verdict.sh" 2>/dev/null || {
-  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Mentat: no-skipped-hooks could not load hooks/lib/verdict.sh, so it blocks this call."}}'
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Mentat: no-skipped-hooks could not load hooks/lib/verdict.sh, so it blocks this call; fix what any git hook found, or, for a false positive or a skip the maintainer wants, ask the maintainer to run the command themselves."}}'
   exit 0
 }
 
@@ -37,7 +37,8 @@ has() {
 
 check() {
   local cmd joined flat dq sq word val global_flag global_flags sub_flag sub_tail
-  local git_word hooks_key hook_subcmds short_n attached_m_n
+  local git_word hooks_key hook_subcmds short_n attached_m_n cfg_re cfg_matches m rc
+  local no_esc_char no_dash_char
   case "$tool" in
     Bash)
       if ! jq -e '.tool_input.command | type == "string"' >/dev/null 2>&1 <<<"$input"; then
@@ -45,10 +46,42 @@ check() {
       fi
       cmd=$(field '.tool_input.command') ||
         verdict deny "no-skipped-hooks could not read the command, so it blocks this call; $exits"
-      # A backslash-newline continues a line and, as in bash, is removed outright, even
-      # inside a word; every other newline still ends a command.
+      # Join backslash-newline continuations outright (as bash does), and join newlines
+      # inside single or double quotes as spaces so a multiline -m argument does not
+      # hide trailing flags on the closing line, while keeping unquoted newlines separate.
       # awk and tr, not ${cmd//...}, which takes minutes on long input in bash 3.2.
-      joined=$(awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' <<<"$cmd") ||
+      joined=$(awk '
+        function scan(s,    n, i, c, prev) {
+          n = length(s)
+          for (i = 1; i <= n; i++) {
+            c = substr(s, i, 1)
+            if (sq) {
+              if (c == "\047") sq = 0
+            } else if (dq) {
+              if (c == "\\") i++
+              else if (c == "\"") dq = 0
+            } else {
+              if (c == "\\") i++
+              else if (c == "\047") sq = 1
+              else if (c == "\"") dq = 1
+              else if (c == "#" && (i == 1 || prev ~ /[[:space:];&|()<>]/)) break
+            }
+            prev = c
+          }
+        }
+        {
+          cont = sub(/\\$/, "")
+          buf = buf $0
+          if (cont) next
+          if (sq || dq || buf ~ /["\047]/) scan(buf)
+          if (sq || dq) printf "%s ", buf
+          else printf "%s\n", buf
+          buf = ""
+        }
+        END {
+          if (buf != "" || sq || dq) printf "%s\n", buf
+        }
+      ' <<<"$cmd") ||
         verdict deny "no-skipped-hooks could not read the command, so it blocks this call; $exits"
       flat=$(tr '\n' ' ' <<<"$joined") ||
         verdict deny "no-skipped-hooks could not read the command, so it blocks this call; $exits"
@@ -58,15 +91,17 @@ check() {
         verdict pass
       fi
 
-      dq='"[^"]*"'
+      dq='"(\\.|[^"\])*"'
       sq="'[^']*'"
-      word="([^[:space:]\"';&|()\`<>]|$dq|$sq)"
-      val="([^-[:space:]\"';&|()\`<>]|$dq|$sq)$word*"
-      global_flag="(-[^-[:space:]\"';&|()\`<>]*[Cc]([[:space:]]+$val|$word*)|--(git-dir|work-tree|namespace|exec-path|config-env|super-prefix|list-cmds)(=$word*|[[:space:]]+$val)|-[^-[:space:]\"';&|()\`<>]$word*|--$word+)"
-      global_flags="([[:space:]]+$global_flag)*"
-      sub_flag="(-|--$word+|-[^-[:space:]\"';&|()\`<>]$word*)"
-      sub_tail="([[:space:]]+($sub_flag|$val))*"
-      hooks_key="[\"']?core[\"']?\\.[\"']?hooksPath[\"']?"
+      no_esc_char='[^[:space:]\"'\'';&|()`<>]'
+      no_dash_char='[^-[:space:]\"'\'';&|()`<>]'
+      word="(\\\\.|${no_esc_char}|${dq}|${sq})"
+      val="(\\\\.|${no_dash_char}|${dq}|${sq})${word}*"
+      global_flag="(-${no_dash_char}*[Cc]([[:space:]]+${val}|${word}*)|--(git-dir|work-tree|namespace|exec-path|config-env|super-prefix|list-cmds|attr-source)(=${word}*|[[:space:]]+${val})|-${no_dash_char}${word}*|--${word}+)"
+      global_flags="([[:space:]]+${global_flag})*"
+      sub_flag="(-|--${word}+|-${no_dash_char}${word}*)"
+      sub_tail="([[:space:]]+(${sub_flag}|${val}))*"
+      hooks_key='["'\'']?core["'\'']?\.["'\'']?hooksPath["'\'']?'
 
       # 1.b: one-command hooks-path override in a call holding a git word.
       if has "(^|[[:space:];&|()\"'])(-c[[:space:]]*|-[[:alnum:]]*c|--config-env(=|[[:space:]]+))${hooks_key}(=|[[:space:]]|\$)" "$joined" -i; then
@@ -75,18 +110,31 @@ check() {
       if has "(^|[^[:alnum:]_])(GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS)=" "$joined"; then
         verdict deny "$skip"
       fi
-      if has "(^|[[:space:];&|()])env([[:space:]]+$word+)*[[:space:]]+${hooks_key}=" "$joined" -i ||
+      if has "(^|[[:space:];&|()])env([[:space:]]+${word}+)*[[:space:]]+${hooks_key}=" "$joined" -i ||
          has "(^|[[:space:];&|()])GIT_CONFIG_KEY_[0-9]+=${hooks_key}([[:space:];&|()]|\$)" "$joined" -i; then
         verdict deny "$skip"
       fi
-      if has "(^|[[:space:];&|()])(unset([[:space:]]+-[fv]+)*([[:space:]]+[[:alnum:]_]+)*[[:space:]]+|env([[:space:]]+$word+)*[[:space:]]+(-[[:alpha:]]*u[[:space:]]*|--unset(=|[[:space:]]+)))[\"']?(GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS)[\"']?([^[:alnum:]_]|$)" "$joined" ||
-         has "(^|[[:space:];&|()])(unset([[:space:]]+-[fv]+)*([[:space:]]+[[:alnum:]_]+)*[[:space:]]+|env([[:space:]]+$word+)*[[:space:]]+(-[[:alpha:]]*u[[:space:]]*|--unset(=|[[:space:]]+)))${hooks_key}([^[:alnum:]_.-]|$)" "$joined" -i; then
+      if has "((^|[;&|()])([[:space:]]*(builtin|command))?[[:space:]]*unset([[:space:]]+-[fv]+)*([[:space:]]+[[:alnum:]_]+)*[[:space:]]+|(^|[[:space:];&|()])env([[:space:]]+${word}+)*[[:space:]]+(-[[:alpha:]]*u[[:space:]]*|--unset(=|[[:space:]]+)))[\"']?(GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS)[\"']?([^[:alnum:]_]|$)" "$joined" ||
+         has "((^|[;&|()])([[:space:]]*(builtin|command))?[[:space:]]*unset([[:space:]]+-[fv]+)*([[:space:]]+[[:alnum:]_]+)*[[:space:]]+|(^|[[:space:];&|()])env([[:space:]]+${word}+)*[[:space:]]+(-[[:alpha:]]*u[[:space:]]*|--unset(=|[[:space:]]+)))${hooks_key}([^[:alnum:]_.-]|$)" "$joined" -i; then
         verdict deny "$skip"
       fi
 
-      # 1.f: git config setting core.hooksPath to /dev/null or an empty value.
-      if has "(^|[^[:alnum:]_.-])git${global_flags}[[:space:]]+config([[:space:]]+$sub_flag([[:space:]]+$val)?)*([[:space:]]+set([[:space:]]+$sub_flag([[:space:]]+$val)?)*)?[[:space:]]+${hooks_key}[[:space:]]+([\"']?/dev/null/?[\"']?|\"[[:space:]]*\"|'[[:space:]]*')([[:space:];&|()]|\$)" "$joined" -i; then
-        verdict deny "$skip"
+      # 1.f: git config setting core.hooksPath to /dev/null or an empty value
+      # (allowing --get/--unset/get/unset and other non-writing modes).
+      cfg_re="(^|[^[:alnum:]_.-])git${global_flags}[[:space:]]+config([[:space:]]+(${sub_flag}|${val}))*[[:space:]]+${hooks_key}[[:space:]]+([\"']?/dev/null/?[\"']?|\"[[:space:]]*\"|'[[:space:]]*')([[:space:];&|()]|\$)"
+      cfg_matches=$(grep -Eio -- "$cfg_re" <<<"$joined")
+      rc=$?
+      if [ "$rc" -gt 1 ]; then
+        verdict deny "no-skipped-hooks failed to inspect the command, so it blocks this call; $exits"
+      fi
+      if [ "$rc" -eq 0 ]; then
+        while IFS= read -r m; do
+          [ -n "$m" ] || continue
+          if ! has '(^|[[:space:]])(--(get(-all|-regexp|-urlmatch|-color|-colorbool)?|unset(-all)?|list|edit|rename-section|remove-section)|-[[:alpha:]]*[le])([=[:space:]]|$)' "$m" -i &&
+             ! has "(^|[^[:alnum:]_.-])git${global_flags}[[:space:]]+config[[:space:]]+(get|unset|list|edit|rename-section|remove-section)([[:space:]]|\$)" "$m" -i; then
+            verdict deny "$skip"
+          fi
+        done <<<"$cfg_matches"
       fi
 
       # 1.a & 1.c: hook-running git command with --no-verify anywhere in the call.
@@ -97,8 +145,8 @@ check() {
       fi
 
       # 1.e: git commit or git am with a short-flag cluster holding n (including -mnew).
-      attached_m_n="(-[^-[:space:]\"';&|()\`<>]*m[^-[:space:]\"';&|()\`<>]*n|-[^-[:space:]\"';&|()\`<>]*m$word*(n|\"[^\"]*n[^\"]*\"|'[^']*n[^']*'))"
-      short_n="(-[^-[:space:]\"';&|()\`<>]*n|-[^-[:space:]\"';&|()\`<>]$word*(n|\"[^\"]*n[^\"]*\"|'[^']*n[^']*'))"
+      attached_m_n="(-${no_dash_char}*m${no_dash_char}*n|-${no_dash_char}*m${word}*(n|\"(\\\\.|[^\"\\])*n(\\\\.|[^\"\\])*\"|'[^']*n[^']*'))"
+      short_n="(-${no_dash_char}*n|-${no_dash_char}${word}*(n|\"(\\\\.|[^\"\\])*n(\\\\.|[^\"\\])*\"|'[^']*n[^']*'))"
       if has "(^|[^[:alnum:]_.-])git${global_flags}[[:space:]]+(commit|am)${sub_tail}[[:space:]]+${attached_m_n}" "$joined"; then
         verdict deny "$attached_msg"
       fi

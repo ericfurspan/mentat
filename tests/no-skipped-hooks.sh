@@ -40,6 +40,10 @@ git pull --no-verify
 git rebase --no-verify main
 git am --no-verify patch.mbox
 git -C repo commit --no-verify -m "msg"
+git -C my\ repo commit --no-verify -m "msg"
+git -C my\ repo commit -m "mention --no-verify"
+git --attr-source HEAD commit --no-verify -m "msg"
+git --attr-source HEAD commit -m "mention --no-verify"
 git -c user.name="A B" --no-pager push --no-verify
 git --git-dir=/tmp/r am --no-verify
 git --git-dir /tmp/r commit --no-verify -m "x"
@@ -110,11 +114,19 @@ git config CORE.HOOKSPATH /dev/null
 git config "core.hooksPath" ""
 git config set core.hooksPath /dev/null
 git -C repo config core.hooksPath ""
+git config --unset core.hooksPath /dev/null && git config core.hooksPath ""
+git config --file /tmp/get core.hooksPath /dev/null
 DENY
 
 # Multi-line commands and backslash-newline continuations.
 cmd=$(printf 'git push\ngh pr create --body "mention --no-verify"')
 check "denies git push followed on next line by --no-verify text" '[ "$(decision Bash "$cmd")" = deny ]'
+cmd=$(printf 'git commit -m "line 1\nline 2" -n')
+check "denies git commit -n after multiline double-quoted -m" '[ "$(decision Bash "$cmd")" = deny ]'
+cmd=$(printf "git commit -m 'line 1\nline 2' -n")
+check "denies git commit -n after multiline single-quoted -m" '[ "$(decision Bash "$cmd")" = deny ]'
+cmd=$(printf 'git commit -m "she said \\"hi\\"\nline 2" -n')
+check "denies git commit -n after multiline -m with escaped quotes" '[ "$(decision Bash "$cmd")" = deny ]'
 cmd=$(printf 'git -C repo \\\ncommit --no-verify -m "x"')
 check "denies git commit --no-verify split by backslash-newline" '[ "$(decision Bash "$cmd")" = deny ]'
 cmd=$(printf 'git co\\\nmmit -n')
@@ -188,7 +200,14 @@ git config core.hooksPath /valid/dir
 git config --local core.hooksPath .githooks
 git config core.hooksPath
 git config --get core.hooksPath
+git config --get core.hooksPath /dev/null
+git config --get-all core.hooksPath /dev/null
 git config --unset core.hooksPath
+git config --unset core.hooksPath /dev/null
+git config --unset-all core.hooksPath /dev/null
+git config get core.hooksPath /dev/null
+git config unset core.hooksPath
+git config unset core.hooksPath /dev/null
 git -c user.name="Alice" commit -m "ok"
 git grep core.hooksPath
 git grep GIT_CONFIG_COUNT
@@ -199,6 +218,8 @@ cmd=$(printf 'git\ncommit --no-verify')
 check "passes git and commit on separate lines" '[ "$(output Bash "$cmd")" = "{}" ]'
 cmd=$(printf 'git commit -a\ngrep -n foo bar')
 check "passes git commit -a followed on next line by grep -n" '[ "$(output Bash "$cmd")" = "{}" ]'
+cmd=$(printf "# don't\ngit commit -a\ngrep -n foo bar")
+check "passes comment apostrophe before git commit -a and grep -n" '[ "$(output Bash "$cmd")" = "{}" ]'
 
 # Deny reasons give both exits, plus -F/--body-file for --no-verify and separate -m/-F for -mnew.
 r_nv=$(reason Bash 'git commit -m "mention --no-verify"')
