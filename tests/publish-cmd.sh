@@ -17,6 +17,8 @@ check() { if eval "$2"; then printf 'PASS: publish-cmd %s\n' "$1"; else printf '
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 export HOME="$root/stub home" STUB="$root/stub" TMPDIR="$root/tmp"
+export GIT_CONFIG_GLOBAL="$root/gitconfig" GIT_CONFIG_NOSYSTEM=1
+: >"$GIT_CONFIG_GLOBAL"
 LIST="$HOME/.config/mentat/private-words"
 ALLOWLIST="$HOME/.config/mentat/publish-repos"
 TOKEN="stub-publish-secret-token-9876543210"
@@ -30,9 +32,10 @@ exit 99
 STUBEOF
 chmod +x "$root/bin/gh"
 
-# Stub gitleaks: fails only when $STUB/gitleaks_fail exists.
+# Stub gitleaks: records calls and fails only when $STUB/gitleaks_fail exists.
 cat >"$root/bin/gitleaks" <<'STUBEOF'
 #!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB/gitleaks_calls"
 if [ -f "$STUB/gitleaks_fail" ]; then
   printf 'stub-gitleaks: secret finding\n'
   exit 1
@@ -345,10 +348,19 @@ touch "$STUB/gitleaks_fail"
 out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
 check "push refuses when Mentat pre-push hook (gitleaks) fails" '[ "$rc" = 1 ] && grep -qi "gitleaks\|pre-push\|refused" <<<"$out"'
 
-# Missing hooks directory fails closed.
+# Missing or non-executable Mentat pre-push hook fails closed (--dry-run).
 reset_stubs
-out=$(MENTAT_GIT_HOOKS_DIR="$root/no-such-hooks" "$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
-check "push fails closed when configured hooks directory is missing" '[ "$rc" = 1 ] && grep -qi "hook" <<<"$out"'
+mentat_copy="$root/mentat-copy"
+mkdir -p "$mentat_copy"
+cp -R "$root_dir/bin" "$root_dir/lib" "$root_dir/git-hooks" "$mentat_copy/"
+mv "$mentat_copy/git-hooks/hooks/pre-push" "$root/pre-push.orig"
+out=$("$mentat_copy/bin/mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+check "push --dry-run fails closed when Mentat pre-push hook is missing" '[ "$rc" = 1 ] && grep -qi "hook" <<<"$out"'
+mv "$root/pre-push.orig" "$mentat_copy/git-hooks/hooks/pre-push"
+chmod -x "$mentat_copy/git-hooks/hooks/pre-push"
+out=$("$mentat_copy/bin/mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+chmod +x "$mentat_copy/git-hooks/hooks/pre-push"
+check "push --dry-run fails closed when Mentat pre-push hook is not executable" '[ "$rc" = 1 ] && grep -qi "hook" <<<"$out"'
 
 # Public-text check on outgoing commit messages.
 wt_priv="$root/wt-priv"
@@ -526,7 +538,7 @@ check "comment posts via REST API and never leaks token" \
 
 # --- Regression checks for Codex review findings ---
 reset_stubs
-# 1. Missing hooks dir fails closed on REAL push (not only --dry-run).
+# 1. Missing or non-executable Mentat pre-push hook fails closed on REAL push (not only --dry-run).
 wt_nohook="$root/wt-nohook"
 git clone -q "$bare" "$wt_nohook"
 git -C "$wt_nohook" config user.name "Stub User"
@@ -537,8 +549,14 @@ git -C "$wt_nohook" checkout -q -b feat/nohook-real
 printf 'nh\n' >"$wt_nohook/nh.txt"
 git -C "$wt_nohook" add nh.txt
 git -C "$wt_nohook" commit -q -m "clean commit"
-out=$(MENTAT_GIT_HOOKS_DIR="$root/no-such-hooks" "$mentat" publish push feat/nohook-real --worktree "$wt_nohook" 2>&1); rc=$?
-check "real push fails closed when configured hooks directory is missing" '[ "$rc" = 1 ] && grep -qi "hook" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/nohook-real'
+mv "$mentat_copy/git-hooks/hooks/pre-push" "$root/pre-push.orig"
+out=$("$mentat_copy/bin/mentat" publish push feat/nohook-real --worktree "$wt_nohook" 2>&1); rc=$?
+check "real push fails closed when Mentat pre-push hook is missing" '[ "$rc" = 1 ] && grep -qi "hook" <<<"$out" && [ ! -f "$STUB/security_calls" ] && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/nohook-real'
+mv "$root/pre-push.orig" "$mentat_copy/git-hooks/hooks/pre-push"
+chmod -x "$mentat_copy/git-hooks/hooks/pre-push"
+out=$("$mentat_copy/bin/mentat" publish push feat/nohook-real --worktree "$wt_nohook" 2>&1); rc=$?
+chmod +x "$mentat_copy/git-hooks/hooks/pre-push"
+check "real push fails closed when Mentat pre-push hook is not executable" '[ "$rc" = 1 ] && grep -qi "hook" <<<"$out" && [ ! -f "$STUB/security_calls" ] && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/nohook-real'
 
 # 2. Extra remote.origin.pushurl does not receive pushes.
 extra_bare="$root/bare-extra.git"
@@ -702,6 +720,87 @@ out=$("$mentat" publish comment 42 --body-file "$body_long" --worktree "$wt" --d
 check "comment accepts a long body" '[ "$rc" = 0 ] && ! grep -qi "empty" <<<"$out"'
 out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_long" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
 check "pr refuses a long multi-line title as more than one line, not as empty" '[ "$rc" = 1 ] && grep -qi "single line" <<<"$out"'
+
+# 5. mentat publish push ignores MENTAT_GIT_HOOKS_DIR and core.hooksPath overrides
+# (GIT_CONFIG_* and global git config) and always runs Mentat's own pre-push hook.
+fake_hooks="$root/fake-hooks"
+mkdir -p "$fake_hooks/hooks"
+cat >"$fake_hooks/hooks/pre-push" <<'HOOKEOF'
+#!/usr/bin/env bash
+touch "$STUB/fake_hook_ran"
+exit 0
+HOOKEOF
+chmod +x "$fake_hooks/hooks/pre-push"
+: >"$fake_hooks/own-hook.sh"
+
+new_branch feat/ignore-hooks-dir
+reset_stubs
+out=$(MENTAT_GIT_HOOKS_DIR="$fake_hooks" "$mentat" publish push feat/ignore-hooks-dir --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+check "push --dry-run ignores MENTAT_GIT_HOOKS_DIR fake hook and runs Mentat's pre-push hook" \
+  '[ "$rc" = 0 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ]'
+reset_stubs
+touch "$STUB/gitleaks_fail"
+out=$(MENTAT_GIT_HOOKS_DIR="$fake_hooks" "$mentat" publish push feat/ignore-hooks-dir --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+check "push --dry-run still fails via Mentat's pre-push hook when MENTAT_GIT_HOOKS_DIR points at passing fake hook" \
+  '[ "$rc" = 1 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ] && grep -qi "gitleaks\|pre-push\|refused" <<<"$out"'
+reset_stubs
+touch "$STUB/gitleaks_fail"
+out=$(MENTAT_GIT_HOOKS_DIR="$fake_hooks" "$mentat" publish push feat/ignore-hooks-dir --worktree "$wt_fix" 2>&1); rc=$?
+check "real push still fails via Mentat's pre-push hook when MENTAT_GIT_HOOKS_DIR points at passing fake hook" \
+  '[ "$rc" = 1 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ] && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/ignore-hooks-dir'
+reset_stubs
+out=$(MENTAT_GIT_HOOKS_DIR="$fake_hooks" "$mentat" publish push feat/ignore-hooks-dir --worktree "$wt_fix" 2>&1); rc=$?
+check "real push ignores MENTAT_GIT_HOOKS_DIR fake hook and runs Mentat's pre-push hook" \
+  '[ "$rc" = 0 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/ignore-hooks-dir'
+
+new_branch feat/ignore-git-config
+reset_stubs
+out=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$fake_hooks/hooks" "$mentat" publish push feat/ignore-git-config --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+check "push --dry-run ignores GIT_CONFIG_* core.hooksPath fake hook and runs Mentat's pre-push hook" \
+  '[ "$rc" = 0 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ]'
+reset_stubs
+touch "$STUB/gitleaks_fail"
+out=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$fake_hooks/hooks" "$mentat" publish push feat/ignore-git-config --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+check "push --dry-run still fails via Mentat's pre-push hook when GIT_CONFIG_* core.hooksPath points at passing fake hook" \
+  '[ "$rc" = 1 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ] && grep -qi "gitleaks\|pre-push\|refused" <<<"$out"'
+reset_stubs
+touch "$STUB/gitleaks_fail"
+out=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$fake_hooks/hooks" "$mentat" publish push feat/ignore-git-config --worktree "$wt_fix" 2>&1); rc=$?
+check "real push still fails via Mentat's pre-push hook when GIT_CONFIG_* core.hooksPath points at passing fake hook" \
+  '[ "$rc" = 1 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ] && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/ignore-git-config'
+reset_stubs
+out=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$fake_hooks/hooks" "$mentat" publish push feat/ignore-git-config --worktree "$wt_fix" 2>&1); rc=$?
+check "real push ignores GIT_CONFIG_* core.hooksPath fake hook and runs Mentat's pre-push hook" \
+  '[ "$rc" = 0 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/ignore-git-config'
+
+new_branch feat/ignore-global-hooks
+git config --global core.hooksPath "$fake_hooks/hooks"
+check "global core.hooksPath test fixture is configured in isolated GIT_CONFIG_GLOBAL" \
+  '[ "$(git config --global --get core.hooksPath 2>/dev/null)" = "$fake_hooks/hooks" ]'
+reset_stubs
+out=$("$mentat" publish push feat/ignore-global-hooks --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+check "push --dry-run ignores global core.hooksPath fake hook and runs Mentat's pre-push hook" \
+  '[ "$rc" = 0 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ]'
+reset_stubs
+out=$("$mentat" publish push feat/ignore-global-hooks --worktree "$wt_fix" 2>&1); rc=$?
+git config --global --unset core.hooksPath
+check "real push ignores global core.hooksPath fake hook and runs Mentat's pre-push hook" \
+  '[ "$rc" = 0 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/ignore-global-hooks'
+
+# 6. Config-defined pre-push hooks (hook.<name>.event = pre-push) are refused.
+new_branch feat/reject-config-hook
+reset_stubs
+out=$(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.fake.event GIT_CONFIG_VALUE_0=pre-push GIT_CONFIG_KEY_1=hook.fake.command GIT_CONFIG_VALUE_1="$fake_hooks/hooks/pre-push" "$mentat" publish push feat/reject-config-hook --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+check "push --dry-run refuses config-defined pre-push hook (hook.<name>.event)" \
+  '[ "$rc" = 1 ] && [ ! -f "$STUB/fake_hook_ran" ] && grep -qi "pre-push hook" <<<"$out"'
+reset_stubs
+out=$(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.fake.event GIT_CONFIG_VALUE_0=pre-push GIT_CONFIG_KEY_1=hook.fake.command GIT_CONFIG_VALUE_1="$fake_hooks/hooks/pre-push" "$mentat" publish push feat/reject-config-hook --worktree "$wt_fix" 2>&1); rc=$?
+check "real push refuses config-defined pre-push hook without loading token or pushing" \
+  '[ "$rc" = 1 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ ! -f "$STUB/security_calls" ] && grep -qi "pre-push hook" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/reject-config-hook'
+reset_stubs
+out=$(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.other.event GIT_CONFIG_VALUE_0=pre-commit GIT_CONFIG_KEY_1=hook.other.command GIT_CONFIG_VALUE_1="$fake_hooks/hooks/pre-push" "$mentat" publish push feat/reject-config-hook --worktree "$wt_fix" 2>&1); rc=$?
+check "real push allows unrelated config-defined hook event (pre-commit)" \
+  '[ "$rc" = 0 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/reject-config-hook'
 
 # Confirm no push or ls-remote went to a GitHub URL the wrapper does not route.
 check "no check reached an unrouted GitHub URL" '[ ! -f "$GIT_NETWORK_LOG" ]'

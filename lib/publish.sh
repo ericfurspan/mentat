@@ -321,19 +321,18 @@ publish_read_body() {
   pub_body=$raw
 }
 
-# Locates Mentat's installed git hooks folder into pub_hooks_dir (fail closed if missing
-# or not a Mentat copy). Called directly (not in a subshell) so die exits immediately.
+# Resolves the running Mentat's own git hooks folder (from bin/mentat's root) into
+# pub_hooks_dir, ignoring MENTAT_GIT_HOOKS_DIR and any configured core.hooksPath
+# (GIT_CONFIG_* included), and fails closed if missing or not a Mentat copy. Called
+# directly (not in a subshell) so die exits immediately.
 publish_resolve_hooks_dir() {
   local h=""
   pub_hooks_dir=""
-  if [ -n "${MENTAT_GIT_HOOKS_DIR:-}" ]; then
-    h="${MENTAT_GIT_HOOKS_DIR%/}/hooks"
-  elif h=$(git_hooks_path 2>/dev/null) && git_hooks_copy "${h%/*}"; then
-    :
-  else
-    h="${root:-${MENTAT_ROOT:-}}/git-hooks/hooks"
+  # shellcheck disable=SC2154 # root, Mentat's folder, is set by bin/mentat.
+  if [ -n "${root:-}" ]; then
+    h="${root%/}/git-hooks/hooks"
   fi
-  if [ -z "$h" ] || [ ! -x "$h/pre-push" ] || ! git_hooks_copy "${h%/*}"; then
+  if [ -z "$h" ] || [ ! -f "$h/pre-push" ] || [ ! -x "$h/pre-push" ] || ! git_hooks_copy "${h%/*}"; then
     die "Mentat's git pre-push hook is missing or not executable (${h:-unset}); nothing pushed" 1
   fi
   pub_hooks_dir=$h
@@ -350,6 +349,19 @@ publish_check_no_rewrite() {
       "$value"*) die "git config has a url rewrite (insteadOf or pushInsteadOf) that changes $url; remove it to use mentat publish push; nothing pushed" 1 ;;
     esac
   done < <(git -C "$pub_wt" config -z --get-regexp '^url\..*\.(insteadof|pushinsteadof)$' 2>/dev/null)
+}
+
+# Refuses when any git config scope of $pub_wt defines a config-based pre-push hook
+# (hook.<name>.event = pre-push): Git 2.54+ runs those hooks during git push even when
+# core.hooksPath is pinned to Mentat's own hooks folder.
+publish_check_no_config_hooks() {
+  local entry value
+  while IFS= read -r -d '' entry; do
+    value=${entry#*$'\n'}
+    if [ "$value" = pre-push ]; then
+      die "git config defines a config-based pre-push hook (hook.<name>.event); remove it to use mentat publish push; nothing pushed" 1
+    fi
+  done < <(git -C "$pub_wt" config -z --get-regexp '^hook\..*\.event$' 2>/dev/null)
 }
 
 publish_push() {
@@ -400,6 +412,7 @@ publish_push() {
   lsha=$(git -C "$pub_wt" rev-parse --verify -q "refs/heads/$branch") || die "could not resolve $branch in $pub_wt; nothing pushed" 1
 
   publish_check_no_rewrite "https://github.com/$pub_repo.git"
+  publish_check_no_config_hooks
   publish_check_text "$pub_repo" "$dry_run" "branch name" "$branch"
 
   if [ "$dry_run" = yes ]; then
