@@ -64,7 +64,3 @@ Replace `-h` with `-l` and drop the final `wc` to list a commit's files.
 Part of the drop is text moved into the `mentat` command ([decision record 0005](adr/0005-deterministic-checks-live-in-the-mentat-command.md)), and not all of it comes from the rewrite stages.
 
 These counts measure text size, not behavior. They are not the session-start budget `tests/run` checks (`word_budget`), which counts what loads with every module on: `rules.md` and the skill and agent descriptions that load.
-
-## Behavior evals
-
-[`evals/baseline.md`](../evals/baseline.md) records commit `18e40dc`: ten cases, two runs, every case 3 of 3 in each, model `claude-opus-5-5`, judge `claude-haiku-5-5`. It keeps no without-plugin numbers, and the cases leave out modules, behavior over several turns and anything that needs a shell ([evals/README.md](../evals/README.md)).
