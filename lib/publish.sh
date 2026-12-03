@@ -7,7 +7,8 @@
 . "${BASH_SOURCE[0]%/*}/public-text-match.sh" || return 1
 
 PRIVATE_WORDS="$HOME/.config/mentat/private-words"
-PUBLISH_KEYCHAIN_SERVICE="${MENTAT_PUBLISH_KEYCHAIN_SERVICE:-mentat-publish-github}"
+PUBLISH_REPOS="$HOME/.config/mentat/publish-repos"
+PUBLISH_KEYCHAIN_SERVICE="mentat-publish-github"
 
 # Prints the category of the first hit in text $1, or returns 1 with none. Each line
 # of the word list is a fixed string, ignoring case. A line starting with exact:
@@ -218,27 +219,44 @@ publish_resolve_repo() {
   pub_owner=$owner pub_repo="$owner/$name"
 }
 
-# Enforces MENTAT_PUBLISH_REPOS (fails closed when unset, empty, invalid or unlisted).
+# Enforces ~/.config/mentat/publish-repos (fails closed when missing, unreadable, empty,
+# invalid or unlisted).
 publish_check_allowlist() {
-  local repo=$1 raw=${MENTAT_PUBLISH_REPOS:-} want_lc entry entry_lc o r count=0 matched=no
-  [ -n "$raw" ] || die "MENTAT_PUBLISH_REPOS is not set; mentat publish refuses every repository until an allowlist is configured" 1
+  local repo=$1 want_lc raw entry entry_lc o r count=0 matched=no cr=$'\r'
+  # shellcheck disable=SC2088 # Display path in user-facing error messages, not expanded
+  local allow_label='~/.config/mentat/publish-repos'
+  [ -n "${HOME:-}" ] || die "$allow_label cannot be read because HOME is unset; mentat publish refuses every repository" 1
+  { [ -e "$PUBLISH_REPOS" ] || [ -L "$PUBLISH_REPOS" ]; } ||
+    die "$allow_label is missing; mentat publish refuses every repository until an allowlist is configured" 1
+  [ -f "$PUBLISH_REPOS" ] && [ -r "$PUBLISH_REPOS" ] ||
+    die "$allow_label is unreadable; mentat publish refuses every repository" 1
+  raw=$(cat "$PUBLISH_REPOS" 2>/dev/null && printf x) ||
+    die "$allow_label is unreadable; mentat publish refuses every repository" 1
+  raw=${raw%x}
   want_lc=$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')
-  while IFS= read -r entry; do
-    [ -n "$entry" ] || continue
+  while IFS= read -r entry || [ -n "$entry" ]; do
+    entry=${entry%"$cr"}
+    case "$entry" in
+      *[![:space:]]*) ;;
+      *) continue ;;
+    esac
+    case "$entry" in
+      '#'*) continue ;;
+    esac
     count=$((count + 1))
     case "$entry" in
-      */*/* | */ | /*) die "MENTAT_PUBLISH_REPOS contains an invalid entry ($entry); use exact owner/repo names" 1 ;;
+      */*/* | */ | /*) die "$allow_label contains an invalid entry ($entry); use exact owner/repo names" 1 ;;
       */*) o=${entry%%/*} r=${entry#*/} ;;
-      *) die "MENTAT_PUBLISH_REPOS contains an invalid entry ($entry); use exact owner/repo names" 1 ;;
+      *) die "$allow_label contains an invalid entry ($entry); use exact owner/repo names" 1 ;;
     esac
     if ! publish_valid_owner "$o" || ! publish_valid_repo_name "$r"; then
-      die "MENTAT_PUBLISH_REPOS contains an invalid entry ($entry); use exact owner/repo names" 1
+      die "$allow_label contains an invalid entry ($entry); use exact owner/repo names" 1
     fi
     entry_lc=$(printf '%s' "$entry" | tr '[:upper:]' '[:lower:]')
     if [ "$entry_lc" = "$want_lc" ]; then matched=yes; fi
-  done < <(tr ', \t\r' '\n' <<<"$raw")
-  [ "$count" -gt 0 ] || die "MENTAT_PUBLISH_REPOS is empty; mentat publish refuses every repository until an allowlist is configured" 1
-  [ "$matched" = yes ] || die "repository $repo is not in MENTAT_PUBLISH_REPOS; nothing published" 1
+  done <<<"$raw"
+  [ "$count" -gt 0 ] || die "$allow_label is empty; mentat publish refuses every repository until an allowlist is configured" 1
+  [ "$matched" = yes ] || die "repository $repo is not in $allow_label; nothing published" 1
 }
 
 # Runs the strict public-text matcher on $4 (described by $3) for repository $1.

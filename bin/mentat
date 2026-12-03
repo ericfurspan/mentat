@@ -179,8 +179,8 @@
 #     1 some left out, 2 a commit cannot be read or git failed (git 2.38 or later is
 #     needed; nothing on stdout), 64 usage.
 #   mentat publish push <branch> --worktree <path> [--dry-run]  Pushes a clean
-#     non-default branch to an allowlisted GitHub repository (MENTAT_PUBLISH_REPOS) using
-#     the dedicated Keychain publisher token (MENTAT_PUBLISH_KEYCHAIN_SERVICE), after
+#     non-default branch to an allowlisted GitHub repository (~/.config/mentat/publish-repos)
+#     using the dedicated Keychain publisher token (mentat-publish-github), after
 #     enforcing fast-forward only, Mentat's installed git pre-push hook (gitleaks and
 #     default-branch check) and the strict public-text check on outgoing commit messages
 #     and the branch name. It pushes the branch alone, no tags, and refuses when a git

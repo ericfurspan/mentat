@@ -18,6 +18,7 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 export HOME="$root/stub home" STUB="$root/stub" TMPDIR="$root/tmp"
 LIST="$HOME/.config/mentat/private-words"
+ALLOWLIST="$HOME/.config/mentat/publish-repos"
 TOKEN="stub-publish-secret-token-9876543210"
 mkdir -p "$STUB" "$root/bin" "$TMPDIR" "$HOME/.config/mentat" "$root/bare/example-org" "$root/files with spaces"
 
@@ -229,6 +230,8 @@ reset_stubs() {
   rm -f "$STUB"/*
   printf '# comment\n\nStubSecretName\nexact:StubExactName\n' >"$LIST"
   chmod 600 "$LIST"
+  printf 'example-org/example-repo\n' >"$ALLOWLIST"
+  chmod 600 "$ALLOWLIST"
 }
 reset_stubs
 
@@ -249,28 +252,48 @@ printf '   \n\n' >"$body_blank"
 # --- Usage errors (exit 64) ---
 for args in "" "bogus" "push" "push feat/test-branch" "push --worktree x" "pr --head feat/test-branch" "edit abc --body-file x" "edit 42" "ready" "ready abc" "comment 42"; do
   # shellcheck disable=SC2086
-  out=$(MENTAT_PUBLISH_REPOS="example-org/example-repo" "$mentat" publish $args 2>&1); rc=$?
+  out=$("$mentat" publish $args 2>&1); rc=$?
   check "usage error exits 64: mentat publish ${args:-<none>}" '[ "$rc" = 64 ]'
 done
 
 # --- Allowlist enforcement (fails closed) ---
 reset_stubs
-out=$(env -u MENTAT_PUBLISH_REPOS "$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
-check "push refuses when MENTAT_PUBLISH_REPOS is unset" '[ "$rc" = 1 ] && grep -qi "MENTAT_PUBLISH_REPOS" <<<"$out"'
+rm -f "$ALLOWLIST"
+out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+check "push refuses when publish-repos file is missing" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out" && ! grep -q "MENTAT_PUBLISH_REPOS" <<<"$out"'
 
-out=$(MENTAT_PUBLISH_REPOS="" "$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
-check "pr refuses when MENTAT_PUBLISH_REPOS is empty" '[ "$rc" = 1 ] && grep -qi "MENTAT_PUBLISH_REPOS" <<<"$out"'
+reset_stubs
+chmod 000 "$ALLOWLIST"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+chmod 600 "$ALLOWLIST"
+check "pr refuses when publish-repos file is unreadable" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out" && ! grep -q "MENTAT_PUBLISH_REPOS" <<<"$out"'
 
-out=$(MENTAT_PUBLISH_REPOS="other-org/other-repo" "$mentat" publish edit 42 --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
-check "edit refuses unlisted repository" '[ "$rc" = 1 ] && grep -qi "not in MENTAT_PUBLISH_REPOS" <<<"$out"'
+: >"$ALLOWLIST"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "pr refuses when publish-repos file is empty" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out" && ! grep -q "MENTAT_PUBLISH_REPOS" <<<"$out"'
 
-out=$(MENTAT_PUBLISH_REPOS="example-org/*" "$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
-check "ready refuses wildcard in MENTAT_PUBLISH_REPOS" '[ "$rc" = 1 ] && grep -qi "MENTAT_PUBLISH_REPOS" <<<"$out"'
+printf '# comment\n\n   \n' >"$ALLOWLIST"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "pr refuses when publish-repos file has only comments and blank lines" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out"'
 
-out=$(MENTAT_PUBLISH_REPOS="other-org/repo, EXAMPLE-ORG/EXAMPLE-REPO" "$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
-check "allowlist accepts comma-separated case-insensitive match" '[ "$rc" = 0 ]'
+printf 'other-org/other-repo\n' >"$ALLOWLIST"
+out=$("$mentat" publish edit 42 --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "edit refuses unlisted repository" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out" && ! grep -q "MENTAT_PUBLISH_REPOS" <<<"$out"'
 
-export MENTAT_PUBLISH_REPOS="example-org/example-repo"
+out=$(MENTAT_PUBLISH_REPOS="example-org/example-repo" "$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+check "push ignores MENTAT_PUBLISH_REPOS override when file does not list repository" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out" && ! grep -q "MENTAT_PUBLISH_REPOS" <<<"$out"'
+
+printf 'example-org/*\n' >"$ALLOWLIST"
+out=$("$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
+check "ready refuses wildcard in publish-repos file" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out"'
+
+printf 'other-org/repo, example-org/example-repo\n' >"$ALLOWLIST"
+out=$("$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
+check "ready refuses comma-separated entries on one line in publish-repos file" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out"'
+
+printf '# allowed repositories\n\nother-org/repo\nEXAMPLE-ORG/EXAMPLE-REPO\n' >"$ALLOWLIST"
+out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "allowlist ignores comments and blank lines and matches case-insensitively" '[ "$rc" = 0 ]'
 
 # --- mentat publish push ---
 reset_stubs
@@ -362,14 +385,15 @@ out=$("$mentat" publish push feat/test-branch --worktree "$wt" 2>&1); rc=$?
 check "real push succeeds, updates remote branch, uses default Keychain service, and never leaks token" \
   '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/test-branch && grep -qxF "mentat-publish-github" "$STUB/security_services" && ! grep -qF "$TOKEN" <<<"$out"'
 
-# Custom Keychain service via MENTAT_PUBLISH_KEYCHAIN_SERVICE.
+# Fixed Keychain service ignores MENTAT_PUBLISH_KEYCHAIN_SERVICE override.
 reset_stubs
-printf 'custom-publish-svc\n' >"$STUB/expected_service"
+printf 'mentat-publish-github\n' >"$STUB/expected_service"
 printf 'second\n' >>"$wt/change.txt"
 git -C "$wt" add change.txt
 git -C "$wt" commit -q -m "second clean commit"
 out=$(MENTAT_PUBLISH_KEYCHAIN_SERVICE="custom-publish-svc" "$mentat" publish push feat/test-branch --worktree "$wt" 2>&1); rc=$?
-check "push uses custom MENTAT_PUBLISH_KEYCHAIN_SERVICE" '[ "$rc" = 0 ] && grep -qxF "custom-publish-svc" "$STUB/security_services"'
+check "push ignores MENTAT_PUBLISH_KEYCHAIN_SERVICE and uses fixed Keychain service" \
+  '[ "$rc" = 0 ] && grep -qxF "mentat-publish-github" "$STUB/security_services" && ! grep -qxF "custom-publish-svc" "$STUB/security_services"'
 
 # Non-fast-forward refusal (both dry-run and real push).
 reset_stubs
@@ -554,8 +578,9 @@ check "pr fails closed on unreadable private-words even when repo is private" '[
 
 # 7. Allowlist rejects malformed owner with dot even when mixed with valid entry.
 reset_stubs
-out=$(MENTAT_PUBLISH_REPOS="example.org/repo, example-org/example-repo" "$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
-check "allowlist rejects malformed owner segment containing dot" '[ "$rc" = 1 ] && grep -qi "invalid entry" <<<"$out"'
+printf 'example.org/repo\nexample-org/example-repo\n' >"$ALLOWLIST"
+out=$("$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
+check "allowlist rejects malformed owner segment containing dot" '[ "$rc" = 1 ] && grep -qi "invalid entry" <<<"$out" && grep -qF "~/.config/mentat/publish-repos" <<<"$out"'
 
 # 8. pr reconciles race condition when POST returns 422 after concurrent creation.
 reset_stubs
