@@ -31,13 +31,13 @@ Reach an external backlog with the tracker's tools by the name AGENTS.md gives. 
 
 ## Marking a wait
 
-Only agreed work waits on the maintainer: mark it waiting, wait block first. A decision for the maintainer that blocks an item's work also gets the mark, on any item. Remove the mark only when no wait or blocking decision remains. With an external backlog, "Ready to merge: #N" (`mentat:review`) starts a merge wait, marked as the adapter says, until #N merges or closes, or work resumes on #N after a hold. When #N merges, do the wait block's steps before marking the item done, except that a manual check the spec marks as after the merge keeps it waiting (`../review/after-ready.md`) until the maintainer reports each result, a failed one first filed as a follow-up. A review stop waiting on the maintainer marks the item waiting, its `Now:` line naming the stop, until they answer.
+Only agreed work waits on the maintainer: mark it waiting, wait block first. A decision for the maintainer that blocks an item's work also gets the mark, on any item. Remove the mark only when no wait or blocking decision remains. With an external backlog, "Ready to merge: #N" (`mentat:review`) starts a merge wait, marked as the adapter says, until #N merges or closes, or work resumes on #N after a hold. When #N merges, do the wait block's steps before marking the item done. A review stop waiting on the maintainer marks the item waiting, its `Now:` line naming the stop, until they answer.
 
 ## Waits on the maintainer
 
-A wait on a manual check or manual step goes at the top of its item, else right below its pull request's Status line, else in a new item: a heading saying it waits on the maintainer, then numbered steps, how many first. With the wait on an item, the pull request carries one line below its Status line saying the steps are on the backlog item, naming neither the workspace nor the item.
+A wait on a manual step goes at the top of its item, else right below its pull request's Status line, else in a new item: a heading saying it waits on the maintainer, then numbered steps, how many first. With the wait on an item, the pull request carries one line below its Status line saying the steps are on the backlog item, naming neither the workspace nor the item.
 
-Each step is written as `records.md` "Wait steps" says. A manual check's step: when the session can read the check's output and the spec gives a pass condition that needs no taste, the maintainer only runs it and the session judges the output against that condition; otherwise the step says where the output appears, any known wait and what passing looks like. In the first case, for a list of items, the step states that condition in full and says the session checks each item against it with its own read-only commands, not the listing tool's word, and counts them by command: it reports how many passed, each failing item as a failed check, and each item it cannot check with its risk and a recommendation, and asks any go-ahead for the action separately. A visual or subjective check stays the maintainer's to judge.
+Each step is written as `records.md` "Wait steps" says.
 
 The steps go in full in the last message of the turn that first leaves the wait (`mentat:plan` "Decisions"), saying the work waits on the maintainer, and likewise in an implementation run's final message; later turns repeat them only when asked. GitHub records: `github.md`.
 
@@ -45,8 +45,8 @@ The steps go in full in the last message of the turn that first leaves the wait 
 
 In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build` or `mentat:review`, the turn that resolves the handoff ends with exactly one of these as its last line, once per turn:
 
-- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), a manual check before the merge to act on when the maintainer reports, an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>) and say so here."
-- "You can close or archive this session." otherwise. A manual check after the merge runs in a new session and does not keep this one open.
+- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>) and say so here."
+- "You can close or archive this session." otherwise.
 
 No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running, or with no Mentat skill running. Only the maintainer's chat gets it; the `mentat:builder` and `mentat:plan-checker` subagents keep their own reply formats.
 
@@ -68,11 +68,11 @@ Where the adapter says; every skill that reads, writes or fingerprints a spec ta
 
 When the maintainer agrees, with either Agree answer to `mentat:plan`'s agreement question, do all of this before its branch is cut. A chat request has no item yet: first create one in Claude Code's words.
 
-- Write the spec: one sentence of intent; numbered requirements, each checkable in one or two lines and each may name the entry point it is tested through; and "Out of scope:", scaled to the change. The pull request's requirement table cites each by number; one the maintainer checks says so, and "after the merge" when it takes effect only once merged. Reviewers read it in public, so it is public-safe (`records.md`) and names neither the workspace nor the item; a requirement that cannot be public goes to the maintainer.
+- Write the spec: one sentence of intent; numbered requirements, each checkable in one or two lines and each may name the entry point it is tested through; and "Out of scope:", scaled to the change (a manual step only the maintainer can do after the merge is named there as done in its own item). The pull request's requirement table cites each by number. Reviewers read it in public, so it is public-safe (`records.md`) and names neither the workspace nor the item; a requirement that cannot be public goes to the maintainer.
 - On an item created here, write the plan check and second opinion records kept for it.
 - Record the fingerprint: read the spec back from the tracker, which may re-serialize Markdown, save that body to a temporary file and run `mentat fingerprint <file>`, never on the text written. Record it, citing the agreement, in the agent records. Record it again whenever an agreed change of scope rewrites the spec.
 - Scope triage merged into a Todo item joins the spec only once agreed through `mentat:plan`; if the item ends without that, it goes to the Inbox as one entry naming the item.
-- Move the item to Todo on agreement, to In Progress when the branch exists, and to Done when the pull request merges or, with manual checks after the merge, once each result is reported. Link the pull request from the item.
+- Move the item to Todo on agreement, to In Progress when the branch exists, and to Done when the pull request merges. Link the pull request from the item.
 
 ## Titles
 

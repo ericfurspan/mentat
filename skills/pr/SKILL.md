@@ -5,7 +5,7 @@ user-invocable: false
 ---
 
 1. Read the diff and the spec, not from memory: before the pull request exists, `git diff <remote>/<base>...HEAD` after fetching; after, `gh pr diff <pr>`. Read the spec where `mentat:backlog` "Where the spec lives" says (with GitHub issues, `gh issue view <issue>`). With an external backlog, never name the backlog's workspace or item in the body.
-2. Use the repository's pull request template if it has one: its summary section takes the Summary, its test section the Test plan and any See it line; the Status line goes first in the body, moved from wherever the template puts it, with any wait right below it; Decisions and Risks always goes under its own `## Decisions and Risks` heading, whatever risk or decision section the template has, since `mentat status` reads that heading; add Review details and `Closes #` (or `Refs #`) only where it has no place for them. Otherwise use the template below. Where the repository has a `GLOSSARY.md`, use its terms. Titles follow Conventional Commits; the title and body follow `records.md` in `mentat:backlog`'s folder. Open a normal pull request by default. Pass the body to `gh pr create` and `gh pr edit` with `--body-file`, naming a file written in an earlier call.
+2. Use the repository's pull request template if it has one: its summary section takes the Summary, its test section the Test plan and any See it line; the Status line goes first in the body, moved from wherever the template puts it, with any wait right below it; Decisions and Risks always goes under its own `## Decisions and Risks` heading, whatever risk or decision section the template has, since `mentat status` reads that heading; add Review details and `Closes #` only where it has no place for them. Otherwise use the template below. Where the repository has a `GLOSSARY.md`, use its terms. Titles follow Conventional Commits; the title and body follow `records.md` in `mentat:backlog`'s folder. Open a normal pull request by default. Pass the body to `gh pr create` and `gh pr edit` with `--body-file`, naming a file written in an earlier call.
 3. The Summary's opening sentence says what changes for the maintainer, in plain words, in about 25 words at most, with no file path, command or flag: the intent sentence the reviewers compare their own against. The second says why, the problem it fixes for the maintainer, in the same plain words. If you cannot state the change in one sentence, ask the maintainer before opening the pull request.
 4. Every claim matches the diff on the head commit, and an "agreed" or "agreed by default" mark matches the spec or the maintainer's decisions line it rests on. After every push, rewrite the Status line, the Test plan and the `Head:` line for the new head; when the push changes what the diff does, update the rest too.
 5. Rewrite the Status line, Decisions and Risks and the Test plan's results in place whenever the body is updated and whenever the review loop stops (`mentat:review`), so they say where things stand now. A wait on the maintainer goes right below the Status line, as `mentat:backlog` "Waits on the maintainer" says: with a backlog item, only its one line saying the steps are on the item; with none, the wait itself.
@@ -31,7 +31,7 @@ user-invocable: false
 
 **See it:** <only when there is something to try: a command, a URL or a repository-relative path; never a local machine path>
 
-Closes #<issue, with GitHub issues; Refs # in its place when the spec marks a manual check as after the merge; none with an external backlog>
+Closes #<issue, with GitHub issues; none with an external backlog>
 
 <details>
 <summary>Review details</summary>
@@ -39,11 +39,11 @@ Closes #<issue, with GitHub issues; Refs # in its place when the spec marks a ma
 Head: <commit>
 
 <One line per blocking finding fixed or answered: reviewer, head, the finding, and its fix commit (for instruction text, with the passage it replaced or tightened, or the case it adds text for) or its reason, such as settled by the maintainer.>
-<Each completed manual check, who ran it and what was seen; the line of each review stop that asks the maintainer and each budget-spent stop, kept from when it asks and `pending` until answered (`../review/stop.md` "Durable pause").>
+<Each requirement checked by hand, who checked it and what was seen; the line of each review stop that asks the maintainer and each budget-spent stop, kept from when it asks and `pending` until answered (`../review/stop.md` "Durable pause").>
 
 | Requirement | Check | Observed |
 |---|---|---|
-| <number> | <the check that covers it> | <what was observed; a check that failed before the fix and passed after gives both, from the implementer's report; a manual check says who ran it and what was seen> |
+| <number> | <the check that covers it> | <what was observed; a check that failed before the fix and passed after gives both, from the implementer's report; one checked by hand says who checked it and what was seen> |
 
 </details>
 ```
@@ -65,8 +65,7 @@ A risk line, aiming at about 12 words without dropping what this skill or a revi
 - a changed hook, CI workflow or agent instruction file whose behavior changes, with the reason it deserves a look;
 - anything in the diff beyond the request;
 - a blocking finding left unfixed or answered instead of fixed;
-- a review that did not cover the head or the current spec, or a reviewer that was incomplete: a fast track, a head not reviewed, or outside reviewers unknown (`mentat reviewers`); where they are on, an outside review of the head that failed or was held, or a listed reviewer that did not finish; never a review by Claude alone where outside reviewers are off;
-- a manual check still open.
+- a review that did not cover the head or the current spec, or a reviewer that was incomplete: a fast track, a head not reviewed, or outside reviewers unknown (`mentat reviewers`); where they are on, an outside review of the head that failed or was held, or a listed reviewer that did not finish; never a review by Claude alone where outside reviewers are off.
 
 A decision's safety effect, or another consequence listed above, still gets its own risk line. Leave out a revert that fully undoes the change, and say nothing about hooks, workflows or instruction files when none changed in behavior.
 

@@ -30,7 +30,7 @@ An item's type is one of the team's labels `Bug`, `Feature` or `Improvement`; th
 
 For `mentat:backlog` "Marking a wait": the mark, in any stage, is the `Waiting on you` label with the item assigned to the project's lead, for the lead's "My issues" list, naming no user; a merge wait is marked as below instead. Remove the label once no wait block, review stop or blocking decision remains; clear the assignee, if still the lead, once none of those and no merge wait remains.
 
-Merge wait: "Ready to merge: #N" sets In Review, assigns the lead and writes #N's full URL in the `Now:` line, adding no label; a label another wait needs, such as a manual check after the merge, stays. Unable to set In Review (no such status, or the write fails), tell the maintainer and mark the merge wait no other way. Every end of the merge wait but Done sets In Progress; when #N merges with nothing left, the session marks the item Done itself.
+Merge wait: "Ready to merge: #N" sets In Review, assigns the lead and writes #N's full URL in the `Now:` line, adding no label; a label another wait needs stays. Unable to set In Review (no such status, or the write fails), tell the maintainer and mark the merge wait no other way. Every end of the merge wait but Done sets In Progress; when #N merges with nothing left, the session marks the item Done itself.
 
 ## Pull request and issue references
 
@@ -62,18 +62,17 @@ Name the item's branch as Linear suggests, its lowercase identifier as its own s
 
 ## GitHub integration
 
-Warning for the maintainer: Linear's GitHub integration can post an item's description, wait block included, to GitHub. The maintainer sets its "Comments in GitHub" to leave descriptions out and turns it off for public repositories; agents do not change it. Mentat does not rely on it: "Waits left open" undoes its move to Done at merge for an item still waiting on a manual check, and its review-request automation, if on, can set In Review before Ready.
+Warning for the maintainer: Linear's GitHub integration can post an item's description, wait block included, to GitHub. The maintainer sets its "Comments in GitHub" to leave descriptions out and turns it off for public repositories; agents do not change it. Mentat does not rely on it, and its review-request automation, if on, can set In Review before Ready.
 
 ## Waits left open
 
 A session listing this project to choose or plan work reads each open item's wait and clears the ended ones, except in `mentat:plan`'s read, typed or not, or while copying a spec for a review. A skill that forbids writes reads them the same way, changes nothing, and names each item that looks done "may be done".
 
-1. Set back to In Progress each Done item (never Canceled or Duplicate) still labeled `Waiting on you` with a wait block holding a manual check after the merge, which the GitHub integration can move to Done at merge.
-2. Merge wait: for each In Review item, and each item just set back whose `Now:` line holds a pull request's full URL, read that pull request with `gh pr view` in its repository. An In Review item with no such URL is left unchanged and named.
+1. Merge wait: for each In Review item whose `Now:` line holds a pull request's full URL, read that pull request with `gh pr view` in its repository. An In Review item with no such URL is left unchanged and named.
    - Merged, or closed without merging: make only the item update `after-ready.md` in `mentat:review`'s folder gives for that case, the wait block's steps included after a merge. After a merge, run the repository's own post-merge steps unless the session can establish that they ran, and go on with the listing.
    - Still open, or the lookup fails: leave the item unchanged.
-3. Manual wait: for each open item with a wait block, no merge wait and no linked pull request still open, read its comments.
-   - A comment reporting the wait's `Ends when` result ends it: remove the block, and the label and assignee as "Marking a wait" says. Comments reporting each manual check after the merge, pass or fail, end it and mark the item done, each failed one first filed as a follow-up.
+2. Manual wait: for each open item with a wait block, no merge wait and no linked pull request still open, read its comments.
+   - A comment reporting the wait's `Ends when` result ends it: remove the block, and the label and assignee as "Marking a wait" says.
    - A comment that only may report it, or a later report on a block with no `Ends when` line, leaves the item unchanged, named "may be done" with the comment's date.
    - An item whose linked pull request is still open is left for `mentat:review`, named "may be done" the same way when a comment may report its result.
 

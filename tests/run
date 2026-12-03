@@ -130,7 +130,7 @@ plugins/mentat-linear/skills/triage/SKILL.md|Report|saying for an item with a de
 plugins/mentat-linear/skills/triage/SKILL.md|Ask|asked when its item is planned, not in a planning session of the item's own
 skills/backlog/SKILL.md|Ending a session|the turn that resolves the handoff ends with exactly one of these as its last line, once per turn
 skills/backlog/SKILL.md|Ending a session|- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open
-skills/backlog/SKILL.md|Ending a session|- "You can close or archive this session." otherwise. A manual check after the merge runs in a new session and does not keep this one open.
+skills/backlog/SKILL.md|Ending a session|- "You can close or archive this session." otherwise.
 skills/backlog/SKILL.md|Ending a session|No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running
 skills/review/SKILL.md|Final check|one line each, then the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's). Stop.
 skills/build/SKILL.md||Its last line is the one \`mentat:backlog\` "Ending a session" gives, one line for the whole message. Then end.
@@ -139,9 +139,7 @@ skills/review/after-ready.md||tell the maintainer the new head was not reviewed,
 skills/review/after-ready.md||The session line is the last line \`mentat:backlog\` "Ending a session" gives.
 skills/review/after-ready.md||as \`../build/SKILL.md\` "Held items" says; that turn says its branch is kept until the maintainer says to drop it and ends with the session line.
 skills/review/after-ready.md||say so in one line (for a closed #N, that it closed without merging and its branch is kept until the maintainer says to drop it), then the session line, and change nothing
-skills/review/after-ready.md||adds and the session line; otherwise report in one line.
 skills/review/after-ready.md||with no session line on the merge report when held items start or blocked pull requests resume, the run's final message carrying it; when none do, or with no such run, end with the session line.
-skills/review/ready-gate.md||the chat reply gives the wait's steps in full, as that section says, its last line the one \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's).
 skills/review/ready-gate.md||and tell the maintainer which and why instead, its last line the one \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's); once it reads otherwise
 skills/review/SKILL.md|When the loop ends|Then tell the maintainer, ending with the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's).
 skills/review/stop.md|The question|The turn that carries out a close says its branch is kept until the maintainer says to drop it and ends with the last line \`mentat:backlog\` "Ending a session" gives.
@@ -186,9 +184,8 @@ skills/backlog/records.md|Decision lines|With GitHub issues it is in Claude Code
 skills/backlog/records.md|Decision lines|An option the maintainer did not choose in answering a decision is not by itself an objection; an objection recorded as the paragraph above says stays one, with or without a reason.
 skills/plan/SKILL.md||and no objection of the maintainer's recorded for the work (\`../backlog/records.md\` "Decision lines"), such as fixing a typo)
 skills/plan/SKILL.md|Small requests|gets steps 1 and 2 and a one-line view
-skills/plan/SKILL.md|Small requests|a one-line view with any manual-check offer or fast track (step 5)
-skills/plan/SKILL.md|Small requests|\`manual-check.md\` read first
-skills/plan/SKILL.md|Steps|Manual check: as \`manual-check.md\` says.
+skills/plan/SKILL.md|Small requests|a one-line view with any fast track (step 5)
+skills/plan/SKILL.md|Steps|Manual steps: ask the maintainer to try nothing before or after the merge; what no session tool can check before the merge is left to the maintainer's own look before merging and to normal work, where a failure is filed as a bug.
 skills/plan/SKILL.md|Small requests|answered \`Agree and start\`, \`Agree, build later\` or \`Not now\`, ordered and any objection recorded as step 7 says, and the agreement recorded as step 8 says.
 skills/plan/SKILL.md|Steps|or on an item its work moved from (\`../backlog/records.md\` "Decision lines"), with how the plan meets it or why not.
 skills/plan/SKILL.md|Steps|each maintainer objection and how the plan meets it or why not, crediting them throughout only with what their words, in the session or on the item, or their recorded answers and objections hold;
@@ -200,10 +197,9 @@ skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree and start\`)
 skills/plan/SKILL.md|Steps|Ask only the maintainer's decisions, as "Decisions" says, and record each answer as a decisions line on the item (\`mentat:backlog\` "Item shape"), at step 8 when the request has none yet, and post the answer reply to the open maintainer comments it answered (\`mentat:backlog\` "Reading an item").
 skills/plan/SKILL.md|Steps|as \`mentat:backlog\` "Agreement" says, posting the answer reply (step 4) to the open maintainer comments the agreement question answered, adding a decisions line for each answer and objection not yet on the item,
 skills/plan/SKILL.md|Steps|Settle each point (\`mentat:backlog\` "Replies in chat"); for a situation list, a situation the check names as missing or conflicting, and each situation an adopted change adds, is decided and listed before agreement, with no second check.
-skills/plan/manual-check.md||only for what neither the session nor the implementer can run and judge with its own tools before the merge, such as taste, the maintainer's own accounts or devices, an outside service a session cannot reach, or a change that works only once merged, and that the maintainer can do in one sitting
-skills/plan/manual-check.md||A check the session or implementer runs instead goes in the requirement it checks, naming who runs it by hand and what passing looks like.
-skills/plan/manual-check.md||A step outside the repository that the maintainer does or approves, such as a change in an app's settings, is not itself a manual check: the requirement states the end state, which the main session checks with its own tools where they reach it, else it is a manual check; the step is done after agreement by the main session, or, where \`rules.md\` "What agents never do" keeps it from agents or no session tool can do it, as a manual step of the maintainer's wait.
-skills/plan/manual-check.md||A check over a list of items that commands can check, such as what a command would delete, names the condition each item must meet, or the requirements that state it.
+skills/plan/SKILL.md|Steps|A check the session or implementer runs goes in the requirement it checks, naming who runs it by hand and what passing looks like.
+skills/plan/SKILL.md|Steps|A step outside the repository that the maintainer does or approves, such as a change in an app's settings, states its end state in a requirement, which the main session checks with its own tools where they reach it, and is done after agreement by the main session, or, where \`rules.md\` "What agents never do" keeps it from agents or no session tool can do it, as a manual step of the maintainer's wait.
+skills/plan/SKILL.md|Steps|A check over a list of items names the condition each item must meet, and the session checks each item against it with its own read-only commands, not the listing tool's word, reports how many passed, each that failed and each it cannot check (with its risk and a recommendation), and asks any go-ahead for the action separately.
 skills/plan/session.md||Write to the backlog only what \`SKILL.md\` records for answers and agreements given here
 skills/plan/session.md||each call the session settles, logged on its item (\`SKILL.md\` "Decisions"), a fold's lines
 skills/plan/SKILL.md|Decisions|Read \`decisions.md\`, again after a compaction or resume, and follow it (its "Recommendations" section included).
@@ -219,8 +215,6 @@ skills/review/ready-gate.md||Otherwise, move each decision in any open "Decision
 skills/review/ready-gate.md||a write that fails twice does not hold back the Ready line, and the Ready message then adds a sentence quoting each such decision word for word as not moved
 skills/backlog/SKILL.md|Reading an item|A read to plan an item also reads the decisions lines of each item whose work moved to it, as the item names it.
 skills/backlog/SKILL.md|Reading an item|and the older spec fingerprint, advice, assumptions list, second-opinion settlement and plan check record comments and an older comment copying a hand-made item's original text), is not theirs;
-skills/backlog/SKILL.md|Waits on the maintainer|In the first case, for a list of items, the step states that condition in full and says the session checks each item against it with its own read-only commands, not the listing tool's word, and counts them by command
-skills/backlog/SKILL.md|Waits on the maintainer|it reports how many passed, each failing item as a failed check, and each item it cannot check with its risk and a recommendation, and asks any go-ahead for the action separately.
 skills/backlog/records.md|Agent records|Every reader takes a record from this comment, else from the older comments as "Older items" says.
 skills/backlog/records.md|Older items|Until it exists, those older comments count, the latest of each standing; once it exists, only it counts for these records.
 skills/backlog/records.md|Reply block|A round ending in \`mentat:plan\` steps 6 and 7 prints nothing; there the maintainer's \`Show the full proposal\` prints every round's block
@@ -502,7 +496,7 @@ fi
 # rules.md, skills/ or a module's skills/ writes a /mentat: or /mentat-<module>: command with an
 # item argument (a placeholder ending in id or ids, such as <id> or <item id>, or an id such as ABC-12 or #12), or a Plan or Build paste line with one,
 # fenced or inline. Naming a command the maintainer may type, with no argument, stays allowed, and so
-# do manual-check commands such as mentat, claude or gh ones.
+# do wait-step commands such as mentat, claude or gh ones.
 # handed_commands <file>...: prints file:line for each such command or paste line.
 handed_commands() {
   grep -H -n -E -e '/mentat(-[a-z-]+)?:[a-z-]+[[:blank:]]+(<[^>]*ids?>|[A-Z][A-Z0-9]*-[0-9]+|#[0-9]+)' \
@@ -518,9 +512,9 @@ printf '%s\n' 'A typed `/mentat:build` starts a run.' 'Typed `/mentat:plan` with
   'Answered "Plan them in this order" or "Not now".' 'Run `mentat fingerprint <file> <recorded>`.' \
   'Run `claude plugin update mentat@mentat --scope user`.' >"$handed_fixture/allowed.md"
 if [ "$(handed_commands "$handed_fixture/handed.md" "$handed_fixture/allowed.md" | sed "s|^$handed_fixture/||" | tr '\n' ' ')" = "handed.md:1 handed.md:2 handed.md:3 handed.md:4 handed.md:6 handed.md:8 handed.md:9 " ]; then
-  pass "the handed-command check finds a command with an item argument and a paste line, fenced or inline, and passes a bare command name and manual-check commands"
+  pass "the handed-command check finds a command with an item argument and a paste line, fenced or inline, and passes a bare command name and wait-step commands"
 else
-  fail "the handed-command check must find each command with an item argument and each paste line, and pass a bare command name and manual-check commands"
+  fail "the handed-command check must find each command with an item argument and each paste line, and pass a bare command name and wait-step commands"
 fi
 rm -rf "$handed_fixture"
 handed=$( { printf '%s\n' rules.md; git ls-files -- skills 'plugins/*/skills/*'; } | while IFS= read -r f; do handed_commands "$f"; done | tr '\n' ' ')
@@ -838,19 +832,18 @@ if [ "$size" -lt 15000 ]; then
 else
   fail "$f is $size characters (limit 15000)"
 fi
-# The manual-check and decisions texts the planning skill points to keep a skill's limit.
-for f in skills/plan/manual-check.md skills/plan/decisions.md; do
-  if [ ! -f "$f" ]; then
-    fail "$f is missing"
+# The decisions text the planning skill points to keeps a skill's limit.
+f=skills/plan/decisions.md
+if [ ! -f "$f" ]; then
+  fail "$f is missing"
+else
+  size=$(wc -c < "$f" | tr -d ' ')
+  if [ "$size" -lt 15000 ]; then
+    pass "$f is $size characters (limit 15000)"
   else
-    size=$(wc -c < "$f" | tr -d ' ')
-    if [ "$size" -lt 15000 ]; then
-      pass "$f is $size characters (limit 15000)"
-    else
-      fail "$f is $size characters (limit 15000)"
-    fi
+    fail "$f is $size characters (limit 15000)"
   fi
-done
+fi
 # The fast-track and outside-review texts the review skill points to keep a skill's limit.
 for f in skills/review/fast-track.md skills/review/outside.md; do
   size=$(wc -c < "$f" | tr -d ' ')
