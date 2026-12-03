@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# PreToolUse hook: agents never skip git hooks. A hook-running git command
+# (commit, push, merge, pull, rebase or am, with any global flags) paired with
+# --no-verify anywhere in the call; a one-command hooks-path override in a call
+# holding a git word (-c core.hooksPath=..., --config-env=core.hooksPath=...,
+# or an assignment or unset naming core.hooksPath, GIT_CONFIG_COUNT or
+# GIT_CONFIG_PARAMETERS); git commit or git am with a short-flag cluster
+# holding n (-n, -an, -mnew); and git config setting core.hooksPath to
+# /dev/null or an empty value are denied. It follows the contract in
+# hooks/lib/verdict.sh, so it fails closed. This is a net for common mistakes,
+# not a security boundary: other routes exist.
+# shellcheck disable=SC2329 # run_hook calls check.
+set -uo pipefail
+
+# shellcheck source=hooks/lib/verdict.sh
+. "${0%/*}/lib/verdict.sh" 2>/dev/null || {
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Mentat: no-skipped-hooks could not load hooks/lib/verdict.sh, so it blocks this call."}}'
+  exit 0
+}
+
+exits="fix what the hook found, or, for a false positive or a skip the maintainer wants, ask the maintainer to run the command themselves."
+skip="agents never skip git hooks; $exits"
+no_verify_msg="$skip If this command only mentions --no-verify in its text, such as a commit message or pull request body, pass that text through a file written in an earlier call (-F or --body-file)."
+attached_msg="$skip If a message is attached to its flag, give the message apart (-m \"...\") or through -F."
+
+# has <regex> <text> [grep flags...]: 0 on match, 1 on no match; denies on grep error.
+has() {
+  local re=$1 text=$2 rc
+  shift 2
+  grep -Eq "$@" -- "$re" <<<"$text"
+  rc=$?
+  if [ "$rc" -gt 1 ]; then
+    verdict deny "no-skipped-hooks failed to inspect the command, so it blocks this call; $exits"
+  fi
+  return "$rc"
+}
+
+check() {
+  local cmd joined flat dq sq word val global_flag global_flags sub_flag sub_tail
+  local git_word hooks_key hook_subcmds short_n attached_m_n
+  case "$tool" in
+    Bash)
+      if ! jq -e '.tool_input.command | type == "string"' >/dev/null 2>&1 <<<"$input"; then
+        verdict deny "no-skipped-hooks could not read the command, so it blocks this call; $exits"
+      fi
+      cmd=$(field '.tool_input.command') ||
+        verdict deny "no-skipped-hooks could not read the command, so it blocks this call; $exits"
+      # A backslash-newline continues a line and, as in bash, is removed outright, even
+      # inside a word; every other newline still ends a command.
+      # awk and tr, not ${cmd//...}, which takes minutes on long input in bash 3.2.
+      joined=$(awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' <<<"$cmd") ||
+        verdict deny "no-skipped-hooks could not read the command, so it blocks this call; $exits"
+      flat=$(tr '\n' ' ' <<<"$joined") ||
+        verdict deny "no-skipped-hooks could not read the command, so it blocks this call; $exits"
+
+      git_word='(^|[^[:alnum:]_.-])git([^[:alnum:]_.-]|$)'
+      if ! has "$git_word" "$flat"; then
+        verdict pass
+      fi
+
+      dq='"[^"]*"'
+      sq="'[^']*'"
+      word="([^[:space:]\"';&|()\`<>]|$dq|$sq)"
+      val="([^-[:space:]\"';&|()\`<>]|$dq|$sq)$word*"
+      global_flag="(-[^-[:space:]\"';&|()\`<>]*[Cc]([[:space:]]+$val|$word*)|--(git-dir|work-tree|namespace|exec-path|config-env|super-prefix|list-cmds)(=$word*|[[:space:]]+$val)|-[^-[:space:]\"';&|()\`<>]$word*|--$word+)"
+      global_flags="([[:space:]]+$global_flag)*"
+      sub_flag="(-|--$word+|-[^-[:space:]\"';&|()\`<>]$word*)"
+      sub_tail="([[:space:]]+($sub_flag|$val))*"
+      hooks_key="[\"']?core[\"']?\\.[\"']?hooksPath[\"']?"
+
+      # 1.b: one-command hooks-path override in a call holding a git word.
+      if has "(^|[[:space:];&|()\"'])(-c[[:space:]]*|-[[:alnum:]]*c|--config-env(=|[[:space:]]+))${hooks_key}(=|[[:space:]]|\$)" "$joined" -i; then
+        verdict deny "$skip"
+      fi
+      if has "(^|[^[:alnum:]_])(GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS)=" "$joined"; then
+        verdict deny "$skip"
+      fi
+      if has "(^|[[:space:];&|()])env([[:space:]]+$word+)*[[:space:]]+${hooks_key}=" "$joined" -i ||
+         has "(^|[[:space:];&|()])GIT_CONFIG_KEY_[0-9]+=${hooks_key}([[:space:];&|()]|\$)" "$joined" -i; then
+        verdict deny "$skip"
+      fi
+      if has "(^|[[:space:];&|()])(unset([[:space:]]+-[fv]+)*([[:space:]]+[[:alnum:]_]+)*[[:space:]]+|env([[:space:]]+$word+)*[[:space:]]+(-[[:alpha:]]*u[[:space:]]*|--unset(=|[[:space:]]+)))[\"']?(GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS)[\"']?([^[:alnum:]_]|$)" "$joined" ||
+         has "(^|[[:space:];&|()])(unset([[:space:]]+-[fv]+)*([[:space:]]+[[:alnum:]_]+)*[[:space:]]+|env([[:space:]]+$word+)*[[:space:]]+(-[[:alpha:]]*u[[:space:]]*|--unset(=|[[:space:]]+)))${hooks_key}([^[:alnum:]_.-]|$)" "$joined" -i; then
+        verdict deny "$skip"
+      fi
+
+      # 1.f: git config setting core.hooksPath to /dev/null or an empty value.
+      if has "(^|[^[:alnum:]_.-])git${global_flags}[[:space:]]+config([[:space:]]+$sub_flag([[:space:]]+$val)?)*([[:space:]]+set([[:space:]]+$sub_flag([[:space:]]+$val)?)*)?[[:space:]]+${hooks_key}[[:space:]]+([\"']?/dev/null/?[\"']?|\"[[:space:]]*\"|'[[:space:]]*')([[:space:];&|()]|\$)" "$joined" -i; then
+        verdict deny "$skip"
+      fi
+
+      # 1.a & 1.c: hook-running git command with --no-verify anywhere in the call.
+      hook_subcmds="(commit|push|merge|pull|rebase|am)"
+      if has "(^|[^[:alnum:]_.-])git${global_flags}[[:space:]]+${hook_subcmds}([[:space:];&|<>()]|\$)" "$joined" &&
+         has '(^|[^[:alnum:]_.-])--no-verify([^[:alnum:]_-]|$)' "$flat"; then
+        verdict deny "$no_verify_msg"
+      fi
+
+      # 1.e: git commit or git am with a short-flag cluster holding n (including -mnew).
+      attached_m_n="(-[^-[:space:]\"';&|()\`<>]*m[^-[:space:]\"';&|()\`<>]*n|-[^-[:space:]\"';&|()\`<>]*m$word*(n|\"[^\"]*n[^\"]*\"|'[^']*n[^']*'))"
+      short_n="(-[^-[:space:]\"';&|()\`<>]*n|-[^-[:space:]\"';&|()\`<>]$word*(n|\"[^\"]*n[^\"]*\"|'[^']*n[^']*'))"
+      if has "(^|[^[:alnum:]_.-])git${global_flags}[[:space:]]+(commit|am)${sub_tail}[[:space:]]+${attached_m_n}" "$joined"; then
+        verdict deny "$attached_msg"
+      fi
+      if has "(^|[^[:alnum:]_.-])git${global_flags}[[:space:]]+(commit|am)${sub_tail}[[:space:]]+${short_n}" "$joined"; then
+        verdict deny "$skip"
+      fi
+
+      verdict pass
+      ;;
+    *)
+      verdict pass
+      ;;
+  esac
+}
+
+run_hook check
