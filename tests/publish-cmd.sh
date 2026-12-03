@@ -17,6 +17,8 @@ check() { if eval "$2"; then printf 'PASS: publish-cmd %s\n' "$1"; else printf '
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 export HOME="$root/stub home" STUB="$root/stub" TMPDIR="$root/tmp"
+export GIT_CONFIG_GLOBAL="$root/gitconfig" GIT_CONFIG_NOSYSTEM=1
+: >"$GIT_CONFIG_GLOBAL"
 LIST="$HOME/.config/mentat/private-words"
 ALLOWLIST="$HOME/.config/mentat/publish-repos"
 TOKEN="stub-publish-secret-token-9876543210"
@@ -773,6 +775,8 @@ check "real push ignores GIT_CONFIG_* core.hooksPath fake hook and runs Mentat's
 
 new_branch feat/ignore-global-hooks
 git config --global core.hooksPath "$fake_hooks/hooks"
+check "global core.hooksPath test fixture is configured in isolated GIT_CONFIG_GLOBAL" \
+  '[ "$(git config --global --get core.hooksPath 2>/dev/null)" = "$fake_hooks/hooks" ]'
 reset_stubs
 out=$("$mentat" publish push feat/ignore-global-hooks --worktree "$wt_fix" --dry-run 2>&1); rc=$?
 check "push --dry-run ignores global core.hooksPath fake hook and runs Mentat's pre-push hook" \
@@ -782,6 +786,21 @@ out=$("$mentat" publish push feat/ignore-global-hooks --worktree "$wt_fix" 2>&1)
 git config --global --unset core.hooksPath
 check "real push ignores global core.hooksPath fake hook and runs Mentat's pre-push hook" \
   '[ "$rc" = 0 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/ignore-global-hooks'
+
+# 6. Config-defined pre-push hooks (hook.<name>.event = pre-push) are refused.
+new_branch feat/reject-config-hook
+reset_stubs
+out=$(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.fake.event GIT_CONFIG_VALUE_0=pre-push GIT_CONFIG_KEY_1=hook.fake.command GIT_CONFIG_VALUE_1="$fake_hooks/hooks/pre-push" "$mentat" publish push feat/reject-config-hook --worktree "$wt_fix" --dry-run 2>&1); rc=$?
+check "push --dry-run refuses config-defined pre-push hook (hook.<name>.event)" \
+  '[ "$rc" = 1 ] && [ ! -f "$STUB/fake_hook_ran" ] && grep -qi "pre-push hook" <<<"$out"'
+reset_stubs
+out=$(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.fake.event GIT_CONFIG_VALUE_0=pre-push GIT_CONFIG_KEY_1=hook.fake.command GIT_CONFIG_VALUE_1="$fake_hooks/hooks/pre-push" "$mentat" publish push feat/reject-config-hook --worktree "$wt_fix" 2>&1); rc=$?
+check "real push refuses config-defined pre-push hook without loading token or pushing" \
+  '[ "$rc" = 1 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ ! -f "$STUB/security_calls" ] && grep -qi "pre-push hook" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/reject-config-hook'
+reset_stubs
+out=$(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.other.event GIT_CONFIG_VALUE_0=pre-commit GIT_CONFIG_KEY_1=hook.other.command GIT_CONFIG_VALUE_1="$fake_hooks/hooks/pre-push" "$mentat" publish push feat/reject-config-hook --worktree "$wt_fix" 2>&1); rc=$?
+check "real push allows unrelated config-defined hook event (pre-commit)" \
+  '[ "$rc" = 0 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/reject-config-hook'
 
 # Confirm no push or ls-remote went to a GitHub URL the wrapper does not route.
 check "no check reached an unrouted GitHub URL" '[ ! -f "$GIT_NETWORK_LOG" ]'

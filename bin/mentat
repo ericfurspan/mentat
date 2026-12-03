@@ -185,7 +185,8 @@
 #     git-hooks/hooks folder, ignoring MENTAT_GIT_HOOKS_DIR and any configured
 #     core.hooksPath; gitleaks and default-branch check) and the strict public-text check
 #     on outgoing commit messages and the branch name. It pushes the branch alone, no tags,
-#     and refuses when a git url insteadOf or pushInsteadOf rewrite would change the push URL.
+#     and refuses when a git url insteadOf or pushInsteadOf rewrite would change the push URL
+#     or when git config defines a config-based pre-push hook (hook.<name>.event).
 #   mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run]
 #     Creates a pull request (or updates an existing open one for the same head and base)
 #     in an allowlisted repository via GitHub's REST API, after running the strict
