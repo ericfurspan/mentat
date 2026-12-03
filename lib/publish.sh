@@ -222,7 +222,7 @@ publish_resolve_repo() {
 # Enforces ~/.config/mentat/publish-repos (fails closed when missing, unreadable, empty,
 # invalid or unlisted).
 publish_check_allowlist() {
-  local repo=$1 want_lc raw entry entry_lc o r count=0 matched=no cr=$'\r'
+  local repo=$1 want_lc raw raw_bytes clean_bytes entry entry_lc o r count=0 matched=no cr=$'\r'
   # shellcheck disable=SC2088 # Display path in user-facing error messages, not expanded
   local allow_label='~/.config/mentat/publish-repos'
   [ -n "${HOME:-}" ] || die "$allow_label cannot be read because HOME is unset; mentat publish refuses every repository" 1
@@ -230,6 +230,12 @@ publish_check_allowlist() {
     die "$allow_label is missing; mentat publish refuses every repository until an allowlist is configured" 1
   [ -f "$PUBLISH_REPOS" ] && [ -r "$PUBLISH_REPOS" ] ||
     die "$allow_label is unreadable; mentat publish refuses every repository" 1
+  raw_bytes=$(wc -c <"$PUBLISH_REPOS" 2>/dev/null) ||
+    die "$allow_label is unreadable; mentat publish refuses every repository" 1
+  clean_bytes=$(LC_ALL=C tr -d '\0' <"$PUBLISH_REPOS" 2>/dev/null | wc -c) ||
+    die "$allow_label is unreadable; mentat publish refuses every repository" 1
+  [ "${raw_bytes//[[:space:]]/}" = "${clean_bytes//[[:space:]]/}" ] ||
+    die "$allow_label contains NUL bytes; use exact owner/repo names" 1
   raw=$(cat "$PUBLISH_REPOS" 2>/dev/null && printf x) ||
     die "$allow_label is unreadable; mentat publish refuses every repository" 1
   raw=${raw%x}

@@ -291,6 +291,10 @@ printf 'other-org/repo, example-org/example-repo\n' >"$ALLOWLIST"
 out=$("$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
 check "ready refuses comma-separated entries on one line in publish-repos file" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out"'
 
+printf 'e\0x\0a\0m\0p\0l\0e\0-\0o\0r\0g\0/\0e\0x\0a\0m\0p\0l\0e\0-\0r\0e\0p\0o\0\n\0' >"$ALLOWLIST"
+out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
+check "push refuses NUL bytes (such as UTF-16LE) in publish-repos file" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out"'
+
 printf '# allowed repositories\n\nother-org/repo\nEXAMPLE-ORG/EXAMPLE-REPO\n' >"$ALLOWLIST"
 out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
 check "allowlist ignores comments and blank lines and matches case-insensitively" '[ "$rc" = 0 ]'
