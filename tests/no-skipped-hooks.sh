@@ -111,6 +111,7 @@ git config --global core.hooksPath ""
 git config core.hooksPath ""
 git config core.hooksPath ''
 git config CORE.HOOKSPATH /dev/null
+git config CORE.HOOKSPATH /DEV/NULL
 git config "core.hooksPath" ""
 git config set core.hooksPath /dev/null
 git -C repo config core.hooksPath ""
@@ -202,6 +203,7 @@ git config core.hooksPath
 git config --get core.hooksPath
 git config --get core.hooksPath /dev/null
 git config --get-all core.hooksPath /dev/null
+git config --get-all CORE.HOOKSPATH /DEV/NULL
 git config --unset core.hooksPath
 git config --unset core.hooksPath /dev/null
 git config --unset-all core.hooksPath /dev/null
@@ -213,6 +215,28 @@ git grep core.hooksPath
 git grep GIT_CONFIG_COUNT
 git log -S GIT_CONFIG_PARAMETERS
 PASS
+
+# macOS grep used to crash intermittently while extracting this allowed config command.
+concurrent_config_reads_pass() {
+  local input_file="$root_tmp/config-read.json" i pid blocked=0
+  local pids=()
+  jq -n '{tool_name: "Bash", tool_input: {command: "git config --get-all core.hooksPath /dev/null"}}' >"$input_file" || return 1
+  for ((i = 0; i < 120; i++)); do
+    "$hook" <"$input_file" >"$root_tmp/config-read-$i" &
+    pids+=("$!")
+  done
+  for i in "${!pids[@]}"; do
+    pid=${pids[$i]}
+    if ! wait "$pid" || [ "$(<"$root_tmp/config-read-$i")" != "{}" ]; then
+      blocked=$((blocked + 1))
+    fi
+  done
+  if [ "$blocked" -gt 0 ]; then
+    printf '%s of %s concurrent config reads failed\n' "$blocked" "${#pids[@]}"
+    return 1
+  fi
+}
+check "passes all 120 concurrent config reads" 'concurrent_config_reads_pass'
 
 cmd=$(printf 'git\ncommit --no-verify')
 check "passes git and commit on separate lines" '[ "$(output Bash "$cmd")" = "{}" ]'

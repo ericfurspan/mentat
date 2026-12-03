@@ -37,7 +37,7 @@ has() {
 
 check() {
   local cmd joined flat dq sq word val global_flag global_flags sub_flag sub_tail
-  local git_word hooks_key hook_subcmds short_n attached_m_n cfg_re cfg_matches m rc
+  local git_word hooks_key hook_subcmds short_n attached_m_n cfg_re cfg_input cfg_matches m rc
   local no_esc_char no_dash_char
   case "$tool" in
     Bash)
@@ -101,7 +101,7 @@ check() {
       global_flags="([[:space:]]+${global_flag})*"
       sub_flag="(-|--${word}+|-${no_dash_char}${word}*)"
       sub_tail="([[:space:]]+(${sub_flag}|${val}))*"
-      hooks_key='["'\'']?core["'\'']?\.["'\'']?hooksPath["'\'']?'
+      hooks_key='["'\'']?core["'\'']?\.["'\'']?hookspath["'\'']?'
 
       # 1.b: one-command hooks-path override in a call holding a git word.
       if has "(^|[[:space:];&|()\"'])(-c[[:space:]]*|-[[:alnum:]]*c|--config-env(=|[[:space:]]+))${hooks_key}(=|[[:space:]]|\$)" "$joined" -i; then
@@ -121,8 +121,12 @@ check() {
 
       # 1.f: git config setting core.hooksPath to /dev/null or an empty value
       # (allowing --get/--unset/get/unset and other non-writing modes).
+      # macOS grep can segfault with -i and -o together on this pattern.
+      # Fold case before extracting each match with case-sensitive grep.
       cfg_re="(^|[^[:alnum:]_.-])git${global_flags}[[:space:]]+config([[:space:]]+(${sub_flag}|${val}))*[[:space:]]+${hooks_key}[[:space:]]+([\"']?/dev/null/?[\"']?|\"[[:space:]]*\"|'[[:space:]]*')([[:space:];&|()]|\$)"
-      cfg_matches=$(grep -Eio -- "$cfg_re" <<<"$joined")
+      cfg_input=$(tr '[:upper:]' '[:lower:]' <<<"$joined") ||
+        verdict deny "no-skipped-hooks failed to inspect the command, so it blocks this call; $exits"
+      cfg_matches=$(grep -Eo -- "$cfg_re" <<<"$cfg_input")
       rc=$?
       if [ "$rc" -gt 1 ]; then
         verdict deny "no-skipped-hooks failed to inspect the command, so it blocks this call; $exits"
