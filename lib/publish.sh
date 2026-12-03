@@ -321,19 +321,18 @@ publish_read_body() {
   pub_body=$raw
 }
 
-# Locates Mentat's installed git hooks folder into pub_hooks_dir (fail closed if missing
-# or not a Mentat copy). Called directly (not in a subshell) so die exits immediately.
+# Resolves the running Mentat's own git hooks folder (from bin/mentat's root) into
+# pub_hooks_dir, ignoring MENTAT_GIT_HOOKS_DIR and any configured core.hooksPath
+# (GIT_CONFIG_* included), and fails closed if missing or not a Mentat copy. Called
+# directly (not in a subshell) so die exits immediately.
 publish_resolve_hooks_dir() {
   local h=""
   pub_hooks_dir=""
-  if [ -n "${MENTAT_GIT_HOOKS_DIR:-}" ]; then
-    h="${MENTAT_GIT_HOOKS_DIR%/}/hooks"
-  elif h=$(git_hooks_path 2>/dev/null) && git_hooks_copy "${h%/*}"; then
-    :
-  else
-    h="${root:-${MENTAT_ROOT:-}}/git-hooks/hooks"
+  # shellcheck disable=SC2154 # root, Mentat's folder, is set by bin/mentat.
+  if [ -n "${root:-}" ]; then
+    h="${root%/}/git-hooks/hooks"
   fi
-  if [ -z "$h" ] || [ ! -x "$h/pre-push" ] || ! git_hooks_copy "${h%/*}"; then
+  if [ -z "$h" ] || [ ! -f "$h/pre-push" ] || [ ! -x "$h/pre-push" ] || ! git_hooks_copy "${h%/*}"; then
     die "Mentat's git pre-push hook is missing or not executable (${h:-unset}); nothing pushed" 1
   fi
   pub_hooks_dir=$h
