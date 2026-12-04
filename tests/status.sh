@@ -23,6 +23,7 @@ case "$*" in
   "api user --jq .login") echo mentat-bot ;;
   "pr view 7 --json headRefOid --jq .headRefOid") cat "$STUB/head" ;;
   "api --paginate repos/owner/repo/issues/7/comments") [ -f "$STUB/no_comments" ] && exit 1; cat "$STUB/comments" ;;
+  "api --paginate repos/owner/repo/pulls/7/commits") [ -f "$STUB/no_commits" ] && exit 1; cat "$STUB/commits" ;;
   "api --paginate repos/owner/repo/commits/$(cat "$STUB/head")/check-runs") cat "$STUB/checks" ;;
   "api repos/owner/repo --jq .owner.type") [ -f "$STUB/no_owner" ] && exit 1; cat "$STUB/owner_type" ;;
   "pr view 7 --json author,reviews") [ -f "$STUB/no_reviews" ] && exit 1; jq '{author, reviews}' "$STUB/pr" ;;
@@ -51,6 +52,7 @@ printf 'Something else.\n' >"$root/work dir/other request.md"
 # description, as gh prints it with --jq .body, has no "Decisions and Risks" section.
 reset() {
   rm -f "$STUB"/*; printf '%s\n' "$H" >"$STUB/head"; echo '[]' >"$STUB/comments"; echo '{"check_runs": []}' >"$STUB/checks"
+  commits "$OLD" "$H"
   echo User >"$STUB/owner_type"; echo '{"author": {"login": "mentat-bot"}, "reviews": [], "reviewRequests": []}' >"$STUB/pr"
   printf '**Status:** In review\n\n## Summary\n\nA change.\n\n## Decisions\n\n- A choice (agreed)\n' >"$STUB/body"
 }
@@ -60,6 +62,25 @@ review() { pr_set --arg u "$1" --arg s "$2" --arg c "$3" '.reviews += [{author: 
 # request <login>: adds a requested reviewer; request_team <slug> a requested team.
 request() { pr_set --arg u "$1" '.reviewRequests += [{__typename: "User", login: $u}]'; }
 request_team() { pr_set --arg t "$1" '.reviewRequests += [{__typename: "Team", name: $t, slug: $t}]'; }
+# commits <sha>...: the pull request's commits, each the parent of the next, as GitHub lists them.
+commits() {
+  local all="[]" c p=0000000000000000000000000000000000000000
+  for c in "$@"; do all=$(jq --arg s "$c" --arg p "$p" '. + [{sha: $s, parents: [{sha: $p}]}]' <<<"$all"); p=$c; done
+  printf '%s\n' "$all" >"$STUB/commits"
+}
+# built_by <login> <head> <names> <commit>...: a build record, as lib/build-record.sh writes it.
+built_by() {
+  local by=$1 head=$2 names=$3 body c
+  shift 3
+  body="## Build record of $head
+
+- Built by: $names
+- Range: main..$head (from the base of the pull request)
+- Commits ($#):"
+  for c in "$@"; do body="$body
+  - $c"; done
+  comment "$by" "$body"
+}
 # comment <login> <body>: adds a comment, oldest first.
 comment() { jq --arg u "$1" --arg b "$2" '. + [{user: {login: $u}, body: $b}]' "$STUB/comments" >"$STUB/c.tmp" && mv "$STUB/c.tmp" "$STUB/comments"; }
 # checks <status> <conclusion> ...: the head's check runs, one pair each.
@@ -102,11 +123,15 @@ REVIEW RESULT: FINDINGS
   comment "${OUTSIDE_BY:-mentat-bot}" "$body"
 }
 run() { (cd "$root/work dir" && "$mentat" status "$@" >"$STUB/out" 2>"$STUB/err"); echo $?; }
-line() { [ "$(cat "$STUB/out")" = "$1" ]; }
+# line <text>: the first line is <text>, and the one other line is the built line.
+line() { [ "$(sed -n 1p "$STUB/out")" = "$1" ] && [ "$(wc -l <"$STUB/out" | tr -d ' ')" = 2 ] && [ "$(sed -n '2s/^\(built: \).*/\1/p' "$STUB/out")" = "built: " ]; }
+# built <text>: the second and last line is "built: <text>".
+built() { [ "$(sed -n 2p "$STUB/out")" = "built: $1" ] && [ "$(wc -l <"$STUB/out" | tr -d ' ')" = 2 ]; }
 read_only() { [ ! -f "$STUB/writes" ] && [ -z "$(find "$root/work dir" -newer "$STUB/head" -print -quit)" ]; }
 
 reset; rc=$(run 7)
 check "with no reviews prints one line: 0 of 3 reviewed heads, no review yet, no outside review, no CI" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 0 of 3, head reviewed: no (no review yet), outside: none, ci: none, owner review: not requested, calls section: missing"'
+check "with no build records the built line says so" 'built "no build records"'
 check "reads only: posts, edits and pushes nothing" 'read_only && ! grep -qv -e "^repo view " -e "^api user " -e "^pr view 7 " -e "^api --paginate repos/owner/repo/" -e "^api repos/owner/repo --jq " "$STUB/calls"'
 
 # The outside field: the latest outside review on the last head Claude reviewed, each listed
@@ -251,6 +276,24 @@ reset; : >"$STUB/body"; rc=$(run 7)
 check "calls section: an empty description is missing" '[ "$rc" = 0 ] && line "$NONE, owner review: not requested, calls section: missing"'
 reset; touch "$STUB/no_body"; rc=$(run 7)
 check "calls section: a description that cannot be read is unknown, and the rest of the line is as it was (exit 0)" '[ "$rc" = 0 ] && line "$NONE, owner review: not requested, calls section: unknown (could not read the description)"'
+
+# The built line: each name's count of the pull request's commits, from this account's build
+# records, then the commits no record covers. A read of the commits that fails makes it unknown.
+X1=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+X2=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+X3=cccccccccccccccccccccccccccccccccccccccc
+reset; commits "$X1" "$X2" "$X3" "$H"; built_by mentat-bot "$X2" claude "$X1" "$X2"; built_by mentat-bot "$H" "alpha, maintainer" "$X3" "$H"; rc=$(run 7)
+check "built: each name's commit count, several names on one record" '[ "$rc" = 0 ] && line "$NONE, owner review: not requested, calls section: missing" && built "claude: 2, alpha: 2, maintainer: 2"'
+reset; commits "$X1" "$X2" "$X3" "$H"; built_by mentat-bot "$X2" claude "$X1" "$X2"; rc=$(run 7)
+check "built: the commits no record covers, by short id" '[ "$rc" = 0 ] && built "claude: 2; not covered: ccccccc, 2222222"'
+reset; commits "$X1" "$H"; built_by someone-else "$H" alpha "$X1" "$H"; built_by mentat-bot "$H" claude "$H"; rc=$(run 7)
+check "built: a record by another account is not read" '[ "$rc" = 0 ] && built "claude: 1; not covered: aaaaaaa"'
+reset; commits "$X1" "$H"; built_by mentat-bot "$H" claude "$X1" "$H"; built_by mentat-bot "$H" maintainer "$H"; rc=$(run 7)
+check "built: a commit two records cover counts once for each name either gives" '[ "$rc" = 0 ] && built "claude: 2, maintainer: 1"'
+reset; commits "$X1" "$H"; built_by mentat-bot "$X3" claude "$X3"; rc=$(run 7)
+check "built: a record whose commits were rewritten away covers none of the commits now" '[ "$rc" = 0 ] && built "no recorded commits; not covered: aaaaaaa, 2222222"'
+reset; built_by mentat-bot "$H" claude "$H"; touch "$STUB/no_commits"; rc=$(run 7)
+check "built: commits that cannot be read are unknown, and the first line is as it was (exit 0)" '[ "$rc" = 0 ] && line "$NONE, owner review: not requested, calls section: missing" && built "unknown (could not read the commits)"'
 
 reset; rc=$(run 7 --request "$root/no such file.md")
 check "--request with a missing file cannot read (exit 1) and reads nothing from GitHub" '[ "$rc" = 1 ] && grep -q "could not read the agreed request file" "$STUB/err" && [ ! -f "$STUB/calls" ]'

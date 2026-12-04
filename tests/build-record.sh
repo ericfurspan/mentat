@@ -2,8 +2,8 @@
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
 # Behavior tests for `mentat build-record`, run through bin/mentat with a stub gh that
-# answers its reads from files and records each comment it posts. Prints PASS/FAIL per
-# case; exits 1 on any FAIL.
+# answers its reads from files and records each comment it posts, which mentat status then
+# reads back. Prints PASS/FAIL per case; exits 1 on any FAIL.
 set -uo pipefail
 
 mentat="$(cd "$(dirname "$0")/.." && pwd)/bin/mentat"
@@ -128,6 +128,11 @@ for args in "" "7" "7 --head $D" "7 claude" "x --head $D claude" "7 --head ${D:0
   eval "rc=\$(run $args)"
   check "usage error (exit 64), nothing read: mentat build-record $args" '[ "$rc" = 64 ] && grep -q "usage: mentat build-record <pull request number> --head <commit> <name>\.\.\." "$STUB/err" && [ ! -f "$STUB/calls" ]'
 done
+
+# mentat status reads back what was posted.
+reset; printf '%s\n' "$B" >"$STUB/head"; rc=$(run 7 --head "$B" claude); printf '%s\n' "$D" >"$STUB/head"; rm -f "$STUB/head_reads"; rc2=$(run 7 --head "$D" alpha maintainer)
+(cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err")
+check "mentat status counts the posted records" '[ "$rc" = 0 ] && [ "$rc2" = 0 ] && [ "$(sed -n 2p "$STUB/out")" = "built: claude: 2, alpha: 2, maintainer: 2" ]'
 
 if [ "$failures" -gt 0 ]; then
   exit 1
