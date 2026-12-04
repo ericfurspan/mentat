@@ -222,9 +222,15 @@ fi
 # branch, or instead of running it. The index then matches the branch either way.
 real_git=$(env -i PATH="$fixed" /bin/bash --noprofile --norc -c 'command -v git') || exit 1
 mkdir -p "$tmp/term"
-interrupt() { # <after | before>
-  printf '#!/bin/bash\nfor a; do [ "$a" != commit ] || { %s; kill -TERM "$PPID"; exit "$rc"; }; done\nexec %s "$@"\n' \
-    "$([ "$1" = after ] && printf '%q "$@"; rc=$?' "$real_git" || printf 'rc=1')" "$(printf '%q' "$real_git")" >"$tmp/term/git"
+interrupt() { # <after | before | fail (the real git commit, then exit 1 with no interrupt)>
+  local act
+  case "$1" in
+    after) act="$(printf '%q' "$real_git") \"\$@\"; rc=\$?; kill -TERM \"\$PPID\"" ;;
+    before) act='rc=1; kill -TERM "$PPID"' ;;
+    fail) act="$(printf '%q' "$real_git") \"\$@\"; rc=1" ;;
+  esac
+  printf '#!/bin/bash\nfor a; do [ "$a" != commit ] || { %s; exit "$rc"; }; done\nexec %s "$@"\n' \
+    "$act" "$(printf '%q' "$real_git")" >"$tmp/term/git"
   chmod +x "$tmp/term/git"
   run_path=$tmp/term:$tmp/stub:$fixed
   run "interrupted"
@@ -238,6 +244,10 @@ fresh; printf 'x\n' >"$wt/f.txt"
 before=$(state)
 interrupt before
 check "c: an interrupt before git commit moved the branch leaves the index and branch as they were" '[ "$rc" = 143 ] && [ "$(state)" = "$before" ]'
+fresh; printf 'x\n' >"$wt/f.txt"
+h=$(git -C "$wt" rev-parse HEAD)
+interrupt fail
+check "c: git commit failing after it moved the branch says so and leaves the index holding the commit" '[ "$rc" = 1 ] && grep -q "^mentat-git: git commit failed after it moved the branch" "$tmp/out" && [ "$(git -C "$wt" rev-parse HEAD^)" = "$h" ] && [ -z "$(git -C "$wt" status --porcelain --untracked-files=no)" ] && [ ! -e "$gitdir/index.lock" ]'
 rm -rf "$tmp/term"
 
 # d. Unsafe targets.

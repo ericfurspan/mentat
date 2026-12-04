@@ -21,11 +21,10 @@ mg_usage="usage: mentat-git commit <worktree> (the message on standard input)"
 
 mg_tmp="" mg_lock="" mg_ref="" mg_start=""
 # mg_moved: whether the branch mg_ref names has moved past mg_start, where it stood just
-# before git commit (empty for a branch with no commit yet).
+# before git commit (empty for a branch with no commit yet). Not when it cannot be read.
 mg_moved() {
   local now
-  now=$(mg_git rev-parse -q --verify "$mg_ref" 2>/dev/null) || now=""
-  [ "$now" != "$mg_start" ]
+  now=$(mg_git rev-parse -q --verify "$mg_ref" 2>/dev/null) && [ -n "$now" ] && [ "$now" != "$mg_start" ]
 }
 # mg_cleanup: removes the lock and the temporary folder, with interrupts ignored. Once git
 # commit has moved the branch, it first installs the index staged for that commit, so an

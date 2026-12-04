@@ -9,7 +9,8 @@
 #     repository's ignore rules and the user's global ignore file allow, with the message on
 #     standard input (64 KiB at most), through Mentat's own git hooks. 0 committed, or
 #     nothing to commit (nothing changed), 1 refused or failed (nothing committed, the
-#     index and branch as they were), 64 usage. lib/mentat-git.sh says what it refuses.
+#     index and branch as they were, unless git commit moved the branch, when the index
+#     matches it), 64 usage. lib/mentat-git.sh says what it refuses.
 # The line above starts it with no environment but a fixed PATH, before any shell or
 # startup file runs, so nothing the caller sets takes effect: not PATH, HOME, TMPDIR,
 # BASH_ENV, exported shell functions or GIT_ variables. It reads the list from the
