@@ -250,7 +250,8 @@ status() {
   fi
   # The head is reviewed when any reviewer finished a review of it: a Local Claude review other
   # than incomplete, or an outside review with a finished reviewer. The latest such comment gives
-  # the spec fingerprint. With none, the last Local Claude review is reported as before.
+  # the spec fingerprint. With none, head reviewed names the last commit a Local Claude review
+  # finished on and spec: says no review yet, since an older head's spec is not the head's.
   head_fp="" head_done=no
   # A local line is "local <sha> <result> <fingerprint>", an outside line "outside <sha> <fingerprint> <names> <results>".
   while read -r kind sha ofp names results; do
@@ -269,7 +270,7 @@ status() {
   else ci=passed; fi
   out="head ${head:0:7}, reviewed heads $reviewed_heads of $REVIEW_HEAD_LIMIT, head reviewed: $reviewed, outside: $outside, ci: $ci"
   if [ -n "$request_file" ]; then
-    if [ "$head_done" = no ] && [ -z "$last" ]; then out="$out, spec: no review yet"
+    if [ "$head_done" = no ]; then out="$out, spec: no review yet"
     elif [ "$last_fp" = "$fp" ]; then out="$out, spec: matches"
     else out="$out, spec: differs (last review ${last_fp:-none}, file $fp)"; fi
   fi
