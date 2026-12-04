@@ -728,14 +728,15 @@ check "k: a failed checkout leaves no .claude folder the run made" 'wrefused "co
 # first on PATH runs the real one, then exits 1 or sends TERM. mentat-git itself removes all
 # git made.
 mkdir -p "$tmp/term"
-wbreak() { # <fail | term> <branch>
-  local act g
+wbreak() { # <fail | term | hide (git lists no branch, as when one is made meanwhile)> <branch>
+  local act g word=add
   g=$(printf '%q' "$real_git")
   case "$1" in
     fail) act="$g \"\$@\"; rc=1" ;;
     term) act="$g \"\$@\"; rc=\$?; kill -TERM \"\$PPID\"" ;;
+    hide) act="rc=0" word=for-each-ref ;;
   esac
-  printf '#!/bin/bash\nfor a; do [ "$a" != add ] || { %s; exit "$rc"; }; done\nexec %s "$@"\n' "$act" "$g" >"$tmp/term/git"
+  printf '#!/bin/bash\nfor a; do [ "$a" != %s ] || { %s; exit "$rc"; }; done\nexec %s "$@"\n' "$word" "$act" "$g" >"$tmp/term/git"
   chmod +x "$tmp/term/git"
   run_path=$tmp/term:$tmp/stub:$fixed
   wrun "$2"
@@ -750,6 +751,14 @@ check "k: git worktree add failing after it made an existing branch's worktree l
 fresh; before=$(wstate)
 wbreak term new
 check "k: an interrupt once git worktree add made the worktree leaves nothing behind" '[ "$rc" = 143 ] && [ ! -s "$tmp/stdout" ] && [ "$(wstate)" = "$before" ]'
+# A branch made by another command after mentat-git found no branch of that name is never
+# deleted: not when the run is then refused, nor when it cannot make the branch itself.
+fresh; git -C "$repo" branch free main && mkdir "$repo/.claude/worktrees/free"; before=$(wstate)
+wbreak hide free
+check "k: a refusal after another command made the branch leaves that branch" 'wrefused "already exists"'
+fresh; git -C "$repo" branch free main; before=$(wstate)
+wbreak hide free
+check "k: a branch another command made meanwhile, at the same commit, is left as it was" 'wrefused "could not make the branch free"'
 rm -rf "$tmp/term"
 
 # f. A hostile caller's environment, through the entry file. The real account's list

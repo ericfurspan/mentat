@@ -49,7 +49,8 @@ mg_unmake() {
       [ "$line" != "$mg_new_wt/.git" ] || rm -rf -- "${rec%/gitdir}"
     done
   fi
-  if [ -n "$mg_new_ref" ]; then
+  # Only with the commit it was made at: an empty old value would delete it unchecked.
+  if [ -n "$mg_new_ref" ] && [ -n "$mg_new_oid" ]; then
     mg_git update-ref -d "$mg_new_ref" "$mg_new_oid" 2>/dev/null ||
       ! mg_git rev-parse -q --verify "$mg_new_ref" >/dev/null 2>&1 ||
       printf 'mentat-git: could not delete the branch %s it made\n' "${mg_new_ref#refs/heads/}" >&2
@@ -60,7 +61,7 @@ mg_unmake() {
     rest=${rest#*"$nl"}
     rmdir -- "$d" 2>/dev/null
   done
-  mg_new_wt="" mg_new_ref="" mg_new_dirs=""
+  mg_new_wt="" mg_new_ref="" mg_new_oid="" mg_new_dirs=""
 }
 # mg_ours: whether the branch mg_ref names now points at this run's own commit: one whose
 # first parent is mg_start, where the branch stood just before git commit (no parent for a
@@ -510,7 +511,7 @@ mg_commit() {
 mg_lower() { tr '[:upper:]' '[:lower:]'; }
 
 mg_worktree() {
-  local home=$1 repo=$2 branch=$3 name lower refs n oid rec p nl=$'\n'
+  local home=$1 repo=$2 branch=$3 name lower refs n oid rec p new=no nl=$'\n'
   case "$repo" in /*) ;; *) mg_die "the repository must be an absolute path; nothing changed" ;; esac
   while :; do case "$repo" in ?*/) repo=${repo%/} ;; *) break ;; esac; done
   mg_repo "$home" "$repo"
@@ -538,7 +539,7 @@ mg_worktree() {
       mg_die "$branch is checked out in a worktree of $repo already; nothing changed"
   else
     [ "$n" -eq 0 ] || mg_die "$branch differs only in case from an existing branch; nothing changed"
-    mg_new_ref=refs/heads/$branch
+    new=yes
   fi
 
   # Each folder on the way must be one, not a symlink; one that is missing is made. The
@@ -563,14 +564,16 @@ mg_worktree() {
   mkdir -- "$p" || mg_die "could not make $repo/$p; nothing changed"
   mg_new_wt=$repo/$p
 
+  # A new branch is made only where no branch of that name is (the empty old value), with no
+  # upstream, so a branch another command made meanwhile is never taken over or deleted.
+  if [ "$new" = yes ]; then
+    mg_git update-ref -m "mentat-git worktree: from origin/$mg_def" "refs/heads/$branch" "$oid" "" 2>/dev/null ||
+      mg_die "git could not make the branch $branch (another command may have made it); nothing made"
+    mg_new_ref=refs/heads/$branch mg_new_oid=$oid
+  fi
   # git's own output and the hooks' go to standard error; standard output holds the path.
-  if [ -z "$mg_new_ref" ]; then
-    mg_git worktree add -q -- "$mg_new_wt" "$branch" >&2
-  else
-    mg_new_oid=$oid
-    mg_git worktree add -q --no-track -b "$branch" -- "$mg_new_wt" "$oid" >&2
-  fi || mg_die "git could not make the worktree $mg_new_wt; nothing made"
-  mg_new_wt="" mg_new_ref="" mg_new_dirs=""
+  mg_git worktree add -q -- "$mg_new_wt" "$branch" >&2 || mg_die "git could not make the worktree $mg_new_wt; nothing made"
+  mg_new_wt="" mg_new_ref="" mg_new_oid="" mg_new_dirs=""
   mg_cleanup
   printf '%s\n' "$repo/$p"
 }
