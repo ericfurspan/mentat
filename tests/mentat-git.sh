@@ -1046,6 +1046,10 @@ for u in https://someone:invented-token-123@example.com/invented-owner/invented-
 done
 fsecret 'git -C "$repo" config "url.https://someone:invented-token-123@example.com/.insteadOf" https://github.com/' "a url rewrite of github.com to a URL with credentials" "config rewrites https://github.com/invented-owner/invented-repo.git"
 fsecret 'git -C "$repo" config "credential.https://someone:invented-token-123@example.com.helper" "!$prog"' "a credential helper for a URL with credentials" "can run a program (credential.<url>.helper)"
+# A rewrite of origin's URL as configured, before git rewrites it.
+for u in git@github.com:invented-owner/invented-repo.git ssh://git@github.com/invented-owner/invented-repo; do
+  fsecret 'git -C "$repo" config remote.origin.url "$u" && git -C "$repo" config "url.https://someone:invented-token-123@example.com/.insteadOf" "${u%%github.com*}github.com"' "a url rewrite of an origin of $u" "config rewrites origin's URL with a url.<base>.insteadOf or pushInsteadOf in $common/config"
+done
 frefuse : "no --agent" "usage: .*mentat-git fetch --agent <name>" codex
 frefuse : "--agent with no name" "usage: .*mentat-git fetch --agent <name>" --agent
 frefuse : "an extra argument" "usage: .*mentat-git fetch --agent <name>" --agent codex extra

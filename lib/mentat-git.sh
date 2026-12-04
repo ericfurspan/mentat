@@ -689,7 +689,7 @@ mg_valid_agent() {
 # in the repository's config read as data, taking https://github.com/, ssh://git@github.com/
 # and git@github.com: URLs as mentat publish does. Refuses any other origin, and a
 # url.<base>.insteadOf or pushInsteadOf in the repository's config whose base starts the
-# https URL fetched, as git would rewrite even that explicit URL.
+# https URL fetched, as git would rewrite even that explicit URL, or origin's URL as configured.
 mg_slug=""
 mg_origin() {
   local url rest owner name f entries entry bad
@@ -722,6 +722,9 @@ mg_origin() {
       [ -n "$entry" ] || continue
       case "https://github.com/$mg_slug.git" in "${entry#*$'\t'}"*)
         mg_die "the repository's config rewrites https://github.com/$mg_slug.git with a url.<base>.insteadOf or pushInsteadOf in $f; nothing fetched" ;;
+      esac
+      case "$url" in "${entry#*$'\t'}"*)
+        mg_die "the repository's config rewrites origin's URL with a url.<base>.insteadOf or pushInsteadOf in $f; nothing fetched" ;;
       esac
     done <<<"$entries"
   done
