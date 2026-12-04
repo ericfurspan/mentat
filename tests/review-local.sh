@@ -40,6 +40,7 @@ echo dirty >"$root/work/README"
 # read on), and a file named push_on_ci holds a head to switch to when CI is read;
 # pr comment records the body, or fails when comment_fails exists, and adds it to
 # the comments mentat status reads, as this account's; reading them fails when comments_fail exists.
+# The pull request's commits are $STUB/commits.json, else its head alone.
 cat >"$root/tools/bin/gh" <<'STUBEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB/calls"
@@ -76,6 +77,7 @@ case "$1 $2" in
         [ -f "$STUB/push_on_ci" ] && cp "$STUB/push_on_ci" "$STUB/head"
         if [ "$n" -ge 2 ] && [ -f "$STUB/check_runs_later.json" ]; then cat "$STUB/check_runs_later.json"; else cat "$STUB/check_runs.json"; fi ;;
       */comments) [ -f "$STUB/comments_fail" ] && exit 1; cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]' ;;
+      */pulls/*/commits) cat "$STUB/commits.json" 2>/dev/null || jq -n --arg h "$(cat "$STUB/head")" '[{sha: $h, parents: [{sha: "0000000000000000000000000000000000000000"}]}]' ;;
       *) exit 99 ;;
     esac ;;
   "api user") echo agent-bot ;;
@@ -847,6 +849,63 @@ reset; mkdir -p "${REC%/*}" && echo "2026-01-01T00:00:00Z fail owner/repo#5 earl
 check "another run's ok line after this run's failure still leaves this run the second in a row" '[ "$(raced "2026-01-01T00:00:02Z ok owner/repo#9 other-run")" = "Claude has failed 2 times in a row (owner/repo#5, owner/repo#7)" ]'
 reset; mkdir -p "${REC%/*}" && echo "2026-01-01T00:00:00Z fail owner/repo#5 earlier-run" >"$REC"
 check "another run's failure after this run's failure is not counted in this run's raise" '[ "$(raced "2026-01-01T00:00:02Z fail owner/repo#9 other-run")" = "Claude has failed 2 times in a row (owner/repo#5, owner/repo#7)" ]'
+reset
+
+# Only agents that did not build the newest changes review them. Claude may review a head
+# only when no build record names claude for its round; with outside reviewers listed, a
+# commit no record covers leaves it no review. Otherwise it exits 8 after the CI wait and
+# the moved-head check, and a spent budget then waits for CI too and exits 8, not 7;
+# either runs and posts nothing. main_settings
+# <json> sets main's .claude/settings.json on origin; record <names> adds this account's
+# build record naming <names> for the head.
+main_settings() {
+  (cd "$root/seed" && git checkout -q main && mkdir -p .claude && printf '%s\n' "$1" >.claude/settings.json &&
+    git add .claude/settings.json && git commit -qm settings && git push -q "$root/origin.git" main && git checkout -q -) || exit 1
+}
+record() { mine "## Build record of $H
+
+- Built by: $1
+- Range: $BASE..$H (from the base of the pull request)
+- Commits (1):
+  - $H"; }
+not_run() { # $1 the reason after "not run: "
+  [ "$rc" = 8 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -q check-runs "$STUB/calls" &&
+    [ "$(cat "$STUB/out")" = "mentat: not run: $1; nothing was posted" ]
+}
+main_settings '{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":"codex"}}'
+reset; record claude; rc=$(run)
+check "situation a: Claude built the round with Codex listed: not run (exit 8) after the CI wait, naming the commit it built" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+reset; record codex; rc=$(run)
+check "situation b: Codex built the round: Claude reviews and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+reset; record "claude, codex"; rc=$(run)
+check "situation e: Claude and Codex both built the round: Claude does not run (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+reset; rc=$(run)
+check "situation h: Codex listed and a commit no record covers: Claude does not run (exit 8), and the commit is named" 'not_run "no build record covers ${H:0:7}, in the whole pull request"'
+reset; record claude; runs completed '"failure"' >"$STUB/check_runs.json"; rc=$(run)
+check "failed CI (exit 4) outranks Claude's builder skip" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls"'
+reset; record claude; echo "$SHA1" >"$STUB/moved_head"; rc=$(run)
+check "a moved head (exit 3) outranks Claude's builder skip" '[ "$rc" = 3 ] && ! posted && ! grep -qx claude "$STUB/calls"'
+reset; record claude; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA3: blocking, spec fingerprint none"; rc=$(run)
+check "Claude's builder skip (exit 8) outranks a spent budget (exit 7)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+main_settings '{}'
+reset; record claude; rc=$(run)
+check "situation f: outside reviewers off: Claude reviews its own build and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+main_settings '{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":""}}'
+reset; rc=$(run)
+check "situation f: none listed: Claude reviews with no build record and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+main_settings 'not json'
+reset; record claude; rc=$(run)
+check "situation g: outside reviewers unknown: Claude does not run on a round a record says it built (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+reset; rc=$(run)
+check "situation g: outside reviewers unknown: Claude runs when no record names it" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+reset; jq -n --arg a "$SHA1" --arg b "$SHA2" --arg c "$SHA3" --arg h "$H" '[{sha: $a, parents: [{sha: "0000000000000000000000000000000000000000"}]}, {sha: $b, parents: [{sha: $a}]}, {sha: $c, parents: [{sha: $b}]}, {sha: $h, parents: [{sha: $c}]}]' >"$STUB/commits.json"
+record maintainer
+for s in "$SHA1" "$SHA2" "$SHA3"; do mine "## Outside review of $s: spec fingerprint none, reviewers codex
+
+- codex: blocking"; done
+rc=$(run)
+check "situation g: outside reviewers unknown: finished outside reviews do not count toward the budget, so Claude runs" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+main_settings '{}'
 reset
 
 [ "$failures" -eq 0 ]
