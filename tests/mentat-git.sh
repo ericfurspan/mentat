@@ -222,12 +222,17 @@ fi
 # branch, or instead of running it. The index then matches the branch either way.
 real_git=$(env -i PATH="$fixed" /bin/bash --noprofile --norc -c 'command -v git') || exit 1
 mkdir -p "$tmp/term"
-interrupt() { # <after | before | fail (the real git commit, then exit 1 with no interrupt)>
-  local act
+interrupt() { # <after | before | fail (the real git commit, then exit 1 with no interrupt) | moved>
+  # moved: the real git commit, then, with no interrupt, another git command moves the
+  # branch to a commit of its own (a child of where it stood, with that commit's tree) and
+  # records it in $tmp/term/moved.
+  local act g
+  g=$(printf '%q' "$real_git")
   case "$1" in
-    after) act="$(printf '%q' "$real_git") \"\$@\"; rc=\$?; kill -TERM \"\$PPID\"" ;;
+    after) act="$g \"\$@\"; rc=\$?; kill -TERM \"\$PPID\"" ;;
     before) act='rc=1; kill -TERM "$PPID"' ;;
-    fail) act="$(printf '%q' "$real_git") \"\$@\"; rc=1" ;;
+    fail) act="$g \"\$@\"; rc=1" ;;
+    moved) act="$g \"\$@\"; rc=\$?; s=\$($g rev-parse HEAD) && c=\$(GIT_AUTHOR_NAME=Other GIT_AUTHOR_EMAIL=other@example.test GIT_COMMITTER_NAME=Other GIT_COMMITTER_EMAIL=other@example.test $g commit-tree \"\$s^{tree}\" -p \"\$s\" -m other) && $g update-ref HEAD \"\$c\" && printf '%s\\n' \"\$c\" >$(printf '%q' "$tmp/term/moved")" ;;
   esac
   printf '#!/bin/bash\nfor a; do [ "$a" != commit ] || { %s; exit "$rc"; }; done\nexec %s "$@"\n' \
     "$act" "$(printf '%q' "$real_git")" >"$tmp/term/git"
@@ -248,7 +253,28 @@ fresh; printf 'x\n' >"$wt/f.txt"
 h=$(git -C "$wt" rev-parse HEAD)
 interrupt fail
 check "c: git commit failing after it moved the branch says so and leaves the index holding the commit" '[ "$rc" = 1 ] && grep -q "^mentat-git: git commit failed after it moved the branch" "$tmp/out" && [ "$(git -C "$wt" rev-parse HEAD^)" = "$h" ] && [ -z "$(git -C "$wt" status --porcelain --untracked-files=no)" ] && [ ! -e "$gitdir/index.lock" ]'
+# The hook refuses a secret while another git command moves the branch: the staged index is
+# not this run's commit, so the index stays as it was and the branch as that command left it.
+fresh; printf 'token = stubmatchedtext\n' >"$wt/secret file.txt"
+idx=$(shasum "$gitdir/index")
+interrupt moved
+check "c: a refused commit while another command moved the branch leaves the index as it was and the branch where that command put it" '[ "$rc" = 1 ] && grep -q "commit refused: gitleaks flags a likely secret" "$tmp/out" && grep -q "^mentat-git: the commit was refused; nothing committed.*another git command moved the branch" "$tmp/out" && [ -s "$tmp/term/moved" ] && [ "$(git -C "$wt" rev-parse HEAD)" = "$(cat "$tmp/term/moved")" ] && [ "$(shasum "$gitdir/index")" = "$idx" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ] && [ ! -e "$gitdir/index.lock" ]'
+# The same once git commit made its commit: the branch no longer points at it, so the
+# index stays as it was.
+fresh; printf 'x\n' >"$wt/f.txt"
+idx=$(shasum "$gitdir/index")
+interrupt moved
+check "c: a commit made while another command then moved the branch says so and leaves the index as it was" '[ "$rc" = 1 ] && grep -q "^mentat-git: git commit made its commit, but another git command has moved the branch since" "$tmp/out" && [ "$(git -C "$wt" rev-parse HEAD)" = "$(cat "$tmp/term/moved")" ] && [ "$(shasum "$gitdir/index")" = "$idx" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ] && [ ! -e "$gitdir/index.lock" ]'
 rm -rf "$tmp/term"
+# A merge in progress in the worktree commits as git commit makes it, with two parents; it is
+# still this run's own commit, so the index then holds it.
+fresh
+git -C "$repo" branch side main && git -C "$repo" worktree add -q "$tmp/r/side" side || exit 1
+printf 's\n' >"$tmp/r/side/s.txt" && git -C "$tmp/r/side" add -A && git -C "$tmp/r/side" commit -q -m side || exit 1
+git -C "$wt" merge -q --no-ff --no-commit side >/dev/null 2>&1 || exit 1
+h=$(git -C "$wt" rev-parse HEAD)
+run "merge side"
+check "a: a merge in progress commits with both parents, and the index holds the commit" '[ "$rc" = 0 ] && [ "$(git -C "$wt" rev-parse HEAD^1)" = "$h" ] && [ "$(git -C "$wt" rev-parse HEAD^2)" = "$(git -C "$repo" rev-parse side)" ] && in_head s.txt && [ -z "$(git -C "$wt" status --porcelain --untracked-files=no)" ]'
 
 # d. Unsafe targets.
 fresh; printf 'x\n' >"$wt/f.txt"; before=$(state)

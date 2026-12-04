@@ -11,7 +11,8 @@
 #     rules and the user's global ignore file allow, and commits it with the message read
 #     from standard input, through Mentat's own git hooks. 0 committed, or nothing to
 #     commit (nothing changed); 1 refused or failed (the index and branch as they were,
-#     unless git commit moved the branch, when the index matches it); 64 usage. An
+#     unless git commit moved the branch to its own commit, when the index matches it, or
+#     another git command moved the branch, when the index is as it was); 64 usage. An
 #     interrupt leaves them the same way.
 
 mg_message_max=65536
@@ -19,19 +20,24 @@ mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
 mg_hooks=$mg_root/git-hooks/hooks
 mg_usage="usage: mentat-git commit <worktree> (the message on standard input)"
 
-mg_tmp="" mg_lock="" mg_ref="" mg_start=""
-# mg_moved: whether the branch mg_ref names has moved past mg_start, where it stood just
-# before git commit (empty for a branch with no commit yet). Not when it cannot be read.
-mg_moved() {
-  local now
-  now=$(mg_git rev-parse -q --verify "$mg_ref" 2>/dev/null) && [ -n "$now" ] && [ "$now" != "$mg_start" ]
+mg_tmp="" mg_lock="" mg_ref="" mg_start="" mg_tree=""
+# mg_ours: whether the branch mg_ref names now points at this run's own commit: one whose
+# first parent is mg_start, where the branch stood just before git commit (no parent for a
+# branch with no commit yet; a merge in progress adds others), and whose tree is mg_tree,
+# the staged index's. Not when the branch cannot be read, or another git command has moved it.
+mg_ours() {
+  local now first
+  now=$(mg_git rev-parse -q --verify "$mg_ref^{commit}" 2>/dev/null) && [ -n "$now" ] || return 1
+  first=$(mg_git rev-parse -q --verify "$now^1" 2>/dev/null) || first=""
+  [ "$first" = "$mg_start" ] && [ "$(mg_git rev-parse -q --verify "$now^{tree}" 2>/dev/null)" = "$mg_tree" ]
 }
 # mg_cleanup: removes the lock and the temporary folder, with interrupts ignored. Once git
-# commit has moved the branch, it first installs the index staged for that commit, so an
-# interrupt never leaves the index behind the branch; before that, it throws it away.
+# commit has moved the branch to this run's own commit, it first installs the index staged
+# for that commit, so an interrupt never leaves the index behind the branch; otherwise it
+# throws it away.
 mg_cleanup() {
   trap '' INT TERM HUP
-  if [ -n "$mg_lock" ] && [ -n "$mg_ref" ] && [ -f "$mg_tmp/index" ] && mg_moved; then
+  if [ -n "$mg_lock" ] && [ -n "$mg_ref" ] && [ -f "$mg_tmp/index" ] && mg_ours; then
     mv -f "$mg_tmp/index" "$mg_gitdir/index" ||
       printf 'mentat-git: committed, but the worktree'"'"'s index could not be updated (run git reset in %s)\n' "$mg_wt" >&2
   fi
@@ -410,12 +416,20 @@ mg_commit() {
     *) mg_die "git could not compare the staged changes; nothing changed" ;;
   esac
   # From here mg_cleanup, on any exit or interrupt, installs the staged index once the
-  # branch has moved, and throws it away while it has not.
+  # branch points at this run's own commit, and throws it away while it does not.
+  mg_tree=$(mg_git write-tree) || mg_die "git could not write the staged tree; the index and branch are as they were"
   mg_start=$(mg_git rev-parse -q --verify "refs/heads/$branch") || mg_start=""
   mg_ref=refs/heads/$branch
   if ! mg_git commit -F "$msg"; then
-    mg_moved || mg_die "the commit was refused; nothing committed, and the index and branch are as they were"
-    mg_die "git commit failed after it moved the branch to a new commit; the worktree's index is updated to match it"
+    ! mg_ours || mg_die "git commit failed after it moved the branch to its new commit; the worktree's index is updated to match it"
+    d=$(mg_git rev-parse -q --verify "$mg_ref" 2>/dev/null) || d=""
+    [ "$d" = "$mg_start" ] ||
+      mg_die "the commit was refused; nothing committed, and the index is as it was, but another git command moved the branch meanwhile"
+    mg_die "the commit was refused; nothing committed, and the index and branch are as they were"
+  fi
+  if ! mg_ours; then
+    mg_ref=""
+    mg_die "git commit made its commit, but another git command has moved the branch since, so the worktree's index is left as it was"
   fi
   if ! mv -f "$mg_tmp/index" "$mg_gitdir/index"; then
     mg_ref=""
