@@ -18,7 +18,7 @@
 # commit), review_prev_head, review_fallback_why, data (the folder holding the diff and
 # the commit log) and the prompt parts (review_body); for a second opinion the prompt's body in $res/body. Each run's results
 # are files in $res named for the reviewer: display, why (did not finish, in public-safe
-# words), local (what only the maintainer reads, such as a kept log's path), raise (the
+# words), local (what only the maintainer reads, such as a failure's cause), raise (the
 # line that tells the maintainer now), skipped, reply, final, meta and secs.
 
 # Whether this module ships reviewer $1. The name was checked as lowercase letters, digits
@@ -44,7 +44,7 @@ adapter_list() {
 
 # Ends a runner: the reviewer did not finish, for reason $1, which is posted and so names
 # no local path and holds no tool output. $2, optional, is what only the maintainer reads,
-# such as where a kept log is. $3: empty, a failure of the reviewer's own that counts in
+# such as a failure's cause. $3: empty, a failure of the reviewer's own that counts in
 # its failures in a row (lib/shared.sh reviewer_failed); none, not counted. Only a review
 # counts; a second opinion never does.
 adapter_fail() { # $1 public reason, $2 local detail, $3 empty or none

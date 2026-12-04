@@ -56,7 +56,7 @@
 #     <commit>) for one a build record names for the head's round, which never starts, as
 #     exit 8 of mentat review says), while the head has not moved. A reviewer that is missing, signed out,
 #     refused, timed out or failed did not finish and blocks nothing; what only the
-#     maintainer reads, such as a kept log's path, goes to stderr. 0 no blocking findings
+#     maintainer reads, such as a failure's cause, goes to stderr. 0 no blocking findings
 #     (or none finished), 2 blocking findings, 1 not reviewed (an error, such as a failed
 #     post), 3 the head moved, 4 CI did not pass, 6 outside reviewers are not on here or
 #     none is listed, 7 review budget or same-head duplicate cap reached, 8 no listed
