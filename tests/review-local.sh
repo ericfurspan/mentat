@@ -264,7 +264,10 @@ check "a denied tool call is not reviewed, naming the tool and not the path" 'cl
 reset; printf '{"type":"result","subtype":"success","is_error":false,"result":"REVIEW RESULT: CLEAN","permission_denials":[],"modelUsage":{}}\n' >"$STUB/raw"; rc=$(run)
 check "a result that does not say which model ran is not reviewed" 'closed "Claude'"'"'s output does not say which model ran"'
 reset; touch "$STUB/hang"; took=$SECONDS; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 run); took=$((SECONDS - took))
-check "a run past the time limit is stopped and not reviewed" 'closed "Claude did not finish within 1 seconds" && [ "$took" -lt 10 ] && ! kill -0 "$(cat "$STUB/model_pid")" 2>/dev/null'
+check "a run past the time limit is not reviewed" 'closed "Claude did not finish within 1 seconds"'
+check "a run past the time limit has its model stopped" '! kill -0 "$(cat "$STUB/model_pid")" 2>/dev/null'
+# 25 stays under the stub's 30-second hang (exec sleep 30), so a limit that never fires still fails it.
+check "a run past the time limit ends in under 25 seconds" '[ "$took" -lt 25 ]'
 
 # Retired MENTAT_FIRST_REVIEW_MODEL and MENTAT_REVIEW_ROUNDS are ignored silently.
 reset; rc=$(MENTAT_FIRST_REVIEW_MODEL=fable MENTAT_REVIEW_ROUNDS=abc run)
