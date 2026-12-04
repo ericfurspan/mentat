@@ -195,6 +195,7 @@ skills/build/SKILL.md||A run that compacted or resumed mid-run goes first to \`h
 plugins/mentat-lead/skills/lead/SKILL.md|Taking over|Every check passed: go on from the record's next step, leading as "Leading" says.
 plugins/mentat-lead/skills/lead/SKILL.md|Taking over|name what was found to the maintainer and act on that item only on their word, going on as above.
 plugins/mentat-lead/skills/lead/SKILL.md|Taking over|A changed spec sends the item to planning (\`mentat:plan\`); else \`spec: differs\`, to \`mentat:review\`, after the Hold question if Ready.
+plugins/mentat-lead/skills/lead/SKILL.md|Taking over|run \`gh pr view <URL> --json headRefOid,state\` and, where \`mentat:review\` "Spec" applies, \`mentat status <N> --request <file>\`, else report the record and stop.
 skills/build/SKILL.md||or a branch of an item this session took over (\`helpers.md\` "Recovery"), does not alone leave its item out
 skills/build/SKILL.md||exit 1 means the branch exists, which is the lock, so skip the item unless it is this run's own unfinished one or one this session took over
 skills/build/SKILL.md|Held items|When this session cannot tell from its own record (for an item it took over, its hand-over record, as \`helpers.md\` "Recovery" says) which items it held, or what step 3 read for them, none starts.
