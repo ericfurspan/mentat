@@ -37,7 +37,7 @@ Then start Claude Code there and ask for a change.
 
 **Plan.** Claude answers a change request with a short spec, not code, and implements nothing until the spec is agreed. Once you agree, Claude files it as GitHub issue #42. Answer `Agree and start` and it implements it in the same conversation; answer `Agree, build later` and ask for it in plain words, or type `/mentat:build` with its id, when you want it.
 
-**Implement and review.** An implementer agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43, and a fresh Claude session that did not write the code reviews it. The main session picks the findings worth fixing, an implementer fixes them, and the review runs again, until nothing blocking is left or three versions of the pull request have been reviewed.
+**Implement and review.** An implementer agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43, and fresh agents that did not implement its newest changes review it; with no outside reviewer on, a fresh Claude session reviews even changes Claude implemented. The main session picks the findings worth fixing, an implementer fixes them, and the review runs again, until nothing blocking is left or three versions of the pull request have been reviewed.
 
 **Ship.** When the pull request is ready, Claude reports `🔔 Ready to merge: #43 (#42)`. Merge it on GitHub, which closes issue #42. Mentat's rules forbid agents to merge. After the merge, tell Claude, and it deletes the branch.
 
@@ -45,7 +45,7 @@ Then start Claude Code there and ask for a change.
 
 Install any of these with `claude plugin install <module>@mentat`:
 
-- `mentat-reviewers`: Codex, OpenAI's coding agent, reviews each pull request too, and can give second opinions on plans. Needs [setup](docs/setup.md#outside-reviews).
+- `mentat-reviewers`: Codex, OpenAI's coding agent, reviews each pull request too, except changes it implemented, and can give second opinions on plans. Needs [setup](docs/setup.md#outside-reviews).
 - `mentat-lead`: "grill me" starts an interview on a plan, one decision at a time; `lead` hands a repository's agreed work from one agent to another, checked with `mentat takeover`.
 - `mentat-linear`: keeps planned work in Linear instead of GitHub issues ([setup](docs/settings.md#agentsmd-lines)); `/mentat-linear:triage` walks through new ideas one at a time.
 - `mentat-public-text`: blocks agent posts to GitHub that contain the home folder path or words marked private.
