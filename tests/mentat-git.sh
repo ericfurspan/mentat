@@ -641,6 +641,41 @@ wrun free
 check "i: an existing branch's worktree is made on it, exit 0" 'made free free'
 check "i: the existing branch is as it was, its upstream setting kept" '[ "$(git -C "$repo" rev-parse free)" = "$o" ] && [ "$(git -C "$repo" config branch.free.merge)" = refs/heads/free ]'
 
+# p. worktree --agent <name>: the worktree's own record in the git directory names the agent
+# and the branch it was made for, which mentat-git publish requires; with no --agent there is
+# no such record.
+# warun <branch> <arguments after the branch>...: mentat_git worktree with those arguments.
+warun() {
+  (cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" worktree "$@"' _ "$root" "$home" "$@") \
+    </dev/null >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+# agent_record <folder name>: the agent record in the worktree's own record folder.
+agent_record() { cat "$(git -C "$repo/.claude/worktrees/$1" rev-parse --absolute-git-dir)/mentat-agent" 2>/dev/null; }
+fresh
+warun feat/new --agent codex
+check "p: worktree --agent makes the worktree, its path printed alone" 'made feat/new feat-new'
+check "p: worktree --agent records the agent and the branch in the worktree's record in the git directory" '[ "$(agent_record feat-new)" = "$(printf "agent codex\nbranch refs/heads/feat/new")" ]'
+fresh
+git -C "$repo" branch free main || exit 1
+warun free --agent antigravity.1
+check "p: worktree --agent on an existing branch records the agent and that branch" 'made free free && [ "$(agent_record free)" = "$(printf "agent antigravity.1\nbranch refs/heads/free")" ]'
+fresh
+wrun feat/new
+check "p: worktree with no --agent makes no agent record" 'made feat/new feat-new && [ -z "$(agent_record feat-new)" ] && [ ! -e "$common/worktrees/feat-new/mentat-agent" ]'
+fresh
+before=$(wstate)
+warun feat/new --agent "../codex"
+check "p: worktree --agent with an invalid name refuses, nothing made" 'wrefused "../codex is not a valid agent name"'
+for a in "--agent" "codex" "--agent codex extra" "--other codex"; do
+  fresh
+  before=$(wstate)
+  # shellcheck disable=SC2086 # Each case is its words.
+  warun feat/new $a
+  check "p: worktree feat/new $a prints its usage and exits 64, nothing made" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch> \[--agent <name>\] (from inside the repository)" "$tmp/out" && [ "$(wstate)" = "$before" ]'
+done
+
 # j. Refused, nothing made.
 wrefuse() { # <setup> <branch> <what is refused> <message> [current folder]
   local why=$4
@@ -792,7 +827,7 @@ check "k: a failed checkout leaves no .claude folder the run made" 'wrefused "co
 # git made.
 mkdir -p "$tmp/term"
 # The swaps are a sandbox's: it can write the main checkout (.claude included), not .git.
-wbreak() { # <fail | term | hide (git lists no branch, as when one is made meanwhile) | swap-after | swap-before | plant> <branch>
+wbreak() { # <fail | term | hide (git lists no branch, as when one is made meanwhile) | swap-after | swap-before | plant> <branch> [agent, run with worktree --agent]
   local act g word=add w swap
   g=$(printf '%q' "$real_git")
   w=$(printf '%q' "$repo/.claude/worktrees")
@@ -817,7 +852,7 @@ wbreak() { # <fail | term | hide (git lists no branch, as when one is made meanw
   printf '#!/bin/bash\nfor a; do [ "$a" != %s ] || { %s; exit "$rc"; }; done\nexec %s "$@"\n' "$word" "$act" "$g" >"$tmp/term/git"
   chmod +x "$tmp/term/git"
   run_path=$tmp/term:$tmp/stub:$fixed
-  wrun "$2"
+  if [ -n "${3-}" ]; then warun "$2" --agent "$3"; else wrun "$2"; fi
   run_path=$tmp/stub:$fixed
 }
 fresh; before=$(wstate)
@@ -855,6 +890,10 @@ check "j: the worktrees folder swapped for a symlink before the cleanup removes 
 fresh; mkdir "$tmp/r/outside"
 wbreak swap-before new
 check "j: the worktrees folder swapped for a symlink during git worktree add writes nothing outside" '[ ! -e "$tmp/r/outside/new" ] && [ -z "$(ls -A "$tmp/r/outside")" ] && unmade && grep -q "^mentat-git: .*changed while the worktree was made" "$tmp/out" && [ ! -e "$repo/.claude/real wts/new" ]'
+# The same with --agent, failing after the agent record is written: no record is left.
+fresh; mkdir "$tmp/r/outside"
+wbreak swap-before new codex
+check "p: worktree --agent failing after its records were written leaves no agent record" 'unmade && grep -q "^mentat-git: .*changed while the worktree was made" "$tmp/out" && [ -z "$(find "$common" -name mentat-agent)" ]'
 fresh; mkdir -p "$tmp/r/outside/new"
 wbreak plant new
 check "j: a symlink to an outside folder put at the worktree's name during git worktree add writes nothing outside" '[ -z "$(ls -A "$tmp/r/outside/new")" ] && [ -L "$repo/.claude/worktrees/new" ] && unmade && grep -q "^mentat-git: could not put the worktree in place" "$tmp/out"'
@@ -1137,7 +1176,7 @@ check "f: the entry file refuses a relative path" '[ "$rc" = 1 ] && grep -q "mus
 "$entry" commit >"$tmp/out" 2>&1; rc=$?
 check "f: the entry file prints its usage and exits 64 with no worktree" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: mentat-git commit <worktree>" "$tmp/out"'
 (cd "$repo" && exec "$entry" worktree "$repo" new) </dev/null >"$tmp/out" 2>&1; rc=$?
-check "f: the entry file prints its usage and exits 64 for worktree given a repository and a branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch> (from inside the repository)" "$tmp/out"'
+check "f: the entry file prints its usage and exits 64 for worktree given a repository and a branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch> \\[--agent <name>\\] (from inside the repository)" "$tmp/out"'
 (cd "$repo" && exec "$entry" worktree) </dev/null >"$tmp/out" 2>&1; rc=$?
 check "f: the entry file prints its usage and exits 64 for worktree with no branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch>" "$tmp/out"'
 # o. fetch's --agent, through the entry file: refused before the list is read.

@@ -14,11 +14,13 @@
 #     unless git commit moved the branch to its own commit, when the index matches it, or
 #     another git command moved the branch, when the index is as it was); 64 usage. An
 #     interrupt leaves them the same way.
-#   worktree <branch>  Makes <repository>/.claude/worktrees/<name>, <name> the branch with
+#   worktree <branch> [--agent <name>]  Makes <repository>/.claude/worktrees/<name>, <name> the branch with
 #     each / made -, on the branch when it is a local branch checked out nowhere, else on a
 #     new branch with no upstream from origin's default branch as last fetched, through
 #     Mentat's own git hooks; <repository> is the one listed main checkout that is the
-#     current folder or holds it, found by path alone. Prints
+#     current folder or holds it, found by path alone. With --agent, the worktree's own
+#     record in the git directory names the agent and the branch it was made for, which
+#     publish requires. Prints
 #     the worktree's path: 0 made; 1 refused or failed (nothing made: no folder, record or
 #     new branch, an existing branch as it was), also on an interrupt; 64 usage.
 #   fetch --agent <name>  Fetches the branches of origin's github.com repository over HTTPS
@@ -33,7 +35,9 @@ mg_message_max=65536
 mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
 mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
-mg_usage="usage: mentat-git commit <worktree> (the message on standard input), or mentat-git worktree <branch> (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository)"
+# The file in a worktree's own record folder that names the agent it was made for.
+mg_agent_file=mentat-agent
+mg_usage="usage: mentat-git commit <worktree> (the message on standard input), or mentat-git worktree <branch> [--agent <name>] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository)"
 
 mg_tmp="" mg_lock="" mg_ref="" mg_start="" mg_tree=""
 # What a worktree run has made so far, which mg_cleanup removes unless it succeeded. git
@@ -558,7 +562,7 @@ mg_commit() {
 mg_lower() { tr '[:upper:]' '[:lower:]'; }
 
 mg_worktree() {
-  local home=$1 branch=$2 repo here name lower refs n oid rec p id line held top new=no
+  local home=$1 branch=$2 agent=${3:-} repo here name lower refs n oid rec p id line held top new=no
   # The repository is the listed main checkout the current folder is, or is in, by its
   # path alone: nothing in the folder (no .git file) is read to find it.
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
@@ -647,6 +651,12 @@ mg_worktree() {
     *) printf '../../../.claude/worktrees/%s/.git\n' "$name" >"$rec/gitdir" &&
          printf 'gitdir: ../../../.git/worktrees/%s\n' "$mg_new_id" >"$mg_new_tmpwt/.git" ;;
   esac || mg_die "could not record where the worktree $repo/.claude/worktrees/$name goes; nothing made"
+  # The agent it is made for, and its branch, in its own record folder, which mentat-git
+  # publish requires and which goes with the record (mg_unmake, git worktree remove).
+  if [ -n "$agent" ]; then
+    printf 'agent %s\nbranch refs/heads/%s\n' "$agent" "$branch" >"$rec/$mg_agent_file" ||
+      mg_die "could not record the agent $agent for the worktree $repo/.claude/worktrees/$name; nothing made"
+  fi
 
   # The rename: mv into the held folder (.) moves the source to ./<its name> with one
   # rename(2), which follows no symlink there and fails where anything but an empty folder
@@ -833,8 +843,10 @@ mentat_git() {
       [ $# -eq 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
       mg_commit "$home" "$2" ;;
     worktree)
-      [ $# -eq 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
-      mg_worktree "$home" "$2" ;;
+      { [ $# -eq 2 ] || { [ $# -eq 4 ] && [ "$3" = --agent ] && [ -n "$4" ]; }; } && [ -n "$2" ] || mg_die "$mg_usage" 64
+      [ $# -eq 2 ] || mg_valid_agent "$4" ||
+        mg_die "$4 is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
+      mg_worktree "$home" "$2" "${4:-}" ;;
     fetch)
       [ $# -eq 3 ] && [ "$2" = --agent ] && [ -n "$3" ] || mg_die "$mg_usage" 64
       mg_valid_agent "$3" ||
