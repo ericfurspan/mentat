@@ -712,17 +712,48 @@ check "j: the user's global hooks, filters and fsmonitor run nothing on checkout
 # GIT_DIR or GIT_WORK_TREE), never runs the repository's own hook.
 fresh
 cp "$tmp/stub/mark" "$common/hooks/post-checkout"
-postco() {
+postco() { # <"" (MENTAT_OWN_HOOK unset) | pinned> [folder the hook runs in]
   env -i PATH="$tmp/stub:$fixed" /bin/bash --noprofile --norc -c '
     . "$1/lib/mentat-git.sh" && mg_common=$2 mg_gitdir=$2 && mg_env && cd "$3" && [ -n "$4" ] || unset MENTAT_OWN_HOOK
     unset GIT_DIR GIT_WORK_TREE
-    "$mg_hooks/post-checkout" 0 0 1' _ "$root" "$common" "$wt" "$1" >"$tmp/out" 2>&1
+    "$mg_hooks/post-checkout" 0 0 1' _ "$root" "$common" "${2-$wt}" "$1" >"$tmp/out" 2>&1
 }
 postco ""
 check "j: (the check below can see a chained post-checkout hook)" '[ -e "$marker" ]'
 rm -f "$marker"
 postco pinned
 check "j: Mentat's post-checkout hook under mentat-git never runs the repository's own" 'no_marker && [ -z "$(ls -A "$common" | grep mentat-git)" ]'
+
+# What the case below rests on: git worktree add runs post-checkout in the new folder, with
+# GIT_DIR and GIT_WORK_TREE unset, so a hook finds the git folder from the folder's .git.
+fresh
+mkdir "$tmp/r/probe hooks"
+printf '#!/bin/sh\n{ pwd -P; printf "%%s|%%s\\n" "${GIT_DIR-unset}" "${GIT_WORK_TREE-unset}"; } >%s\n' "$(printf '%q' "$tmp/r/probe.out")" >"$tmp/r/probe hooks/post-checkout"
+chmod +x "$tmp/r/probe hooks/post-checkout"
+git -C "$repo" -c core.hooksPath="$tmp/r/probe hooks" worktree add -q -b probe "$tmp/r/probe wt" main >/dev/null 2>&1
+check "j: (git runs post-checkout for worktree add in the new folder, with no GIT_DIR or GIT_WORK_TREE)" '[ "$(cat "$tmp/r/probe.out" 2>/dev/null)" = "$(printf "%s\nunset|unset" "$tmp/r/probe wt")" ]'
+
+# The new folder's .git, which a sandbox can rewrite, names a git folder the sandbox made,
+# whose common folder holds a post-checkout hook: under mentat-git, Mentat's hook reads
+# neither and runs nothing, while plain git still chains as before.
+evil() {
+  fresh
+  mkdir -p "$tmp/r/evil/common/hooks" "$tmp/r/evil/gd" "$tmp/r/new wt" || exit 1
+  cp "$tmp/stub/mark" "$tmp/r/evil/common/hooks/post-checkout"
+  printf '../common\n' >"$tmp/r/evil/gd/commondir"
+  printf 'gitdir: %s\n' "$tmp/r/evil/gd" >"$tmp/r/new wt/.git"
+}
+evil
+postco "" "$tmp/r/new wt"
+check "j: (the check below can see a hook the folder's .git leads to)" '[ -e "$marker" ]'
+evil
+postco pinned "$tmp/r/new wt"
+check "j: under mentat-git, Mentat's post-checkout hook never follows a sandbox-written .git to a hook" 'no_marker'
+# MENTAT_GIT_COMMON alone, with no MENTAT_OWN_HOOK entry, skips nothing for plain git.
+fresh
+cp "$tmp/stub/mark" "$common/hooks/post-checkout"
+(cd "$wt" && env -i PATH="$fixed" MENTAT_GIT_COMMON="$common" /bin/bash --noprofile --norc "$root/git-hooks/hooks/post-checkout" 0 0 1) >"$tmp/out" 2>&1
+check "j: MENTAT_GIT_COMMON alone does not skip the repository's own hook for plain git" '[ -e "$marker" ]'
 
 # k. Checkout fails midway (a file's object is missing), after git made the folder, the
 # record and any new branch: nothing is left behind, and an existing branch is as it was.

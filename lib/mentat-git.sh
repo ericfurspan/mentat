@@ -272,7 +272,9 @@ mg_env() {
   for h in "$mg_hooks"/*; do
     MENTAT_OWN_HOOK="${MENTAT_OWN_HOOK:+$MENTAT_OWN_HOOK$nl}${h##*/} $mg_common"
   done
-  export MENTAT_OWN_HOOK
+  # So no hook reads a file in a folder the sandbox can write to find the git folder or a
+  # hook (git-hooks/own-hook.sh).
+  export MENTAT_OWN_HOOK MENTAT_GIT_COMMON=$mg_common
 }
 
 # mg_config <file> <key> [--type=path]: sets mg_val to the last value of <key> in the

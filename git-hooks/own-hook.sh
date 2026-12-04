@@ -33,6 +33,14 @@ own_git_dir() {
 own_hook() {
   local name=$1 gitdir common="" dir="" key nl=$'\n'
   shift
+  # Under mentat-git, a boundary a sandbox crosses, git may run a hook in a folder whose .git
+  # the sandbox can rewrite (post-checkout for git worktree add, with no GIT_DIR). mentat-git
+  # names its trusted git common dir in MENTAT_GIT_COMMON and lists each hook with it in
+  # MENTAT_OWN_HOOK, so such a hook skips here before reading any file to find a git
+  # folder. A caller skips this way only as MENTAT_OWN_HOOK lets one skip already.
+  if [ -n "${MENTAT_GIT_COMMON:-}" ]; then
+    case "$nl${MENTAT_OWN_HOOK:-}$nl" in *"$nl$name $MENTAT_GIT_COMMON$nl"*) exit 0 ;; esac
+  fi
   gitdir=$(own_git_dir) || {
     printf 'Mentat: %s refused: the repository folder could not be found, so its own %s hook could not run.\n' "$name" "$name" >&2
     exit 1
