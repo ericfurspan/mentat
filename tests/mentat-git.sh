@@ -252,6 +252,29 @@ before=$(state)
 run "m"
 check "d: a .git file not matching the repository's records refuses" 'refused "does not match the repository.s record"'
 
+# The .git file swapped for a symlink to an outside file holding the right line, after it
+# was checked and before it was read: a head put first on PATH swaps it on its first run,
+# which reads the repository's records just before the .git file.
+fresh; printf 'x\n' >"$wt/f.txt"
+cp "$wt/.git" "$tmp/r/outside git"
+mkdir -p "$tmp/swap"
+q_done=$(printf '%q' "$tmp/swap/done") q_git=$(printf '%q' "$wt/.git") q_out=$(printf '%q' "$tmp/r/outside git")
+printf '#!/bin/bash\nif [ ! -e %s ]; then : >%s; /bin/rm -f %s && /bin/ln -s %s %s; fi\nexec /usr/bin/head "$@"\n' \
+  "$q_done" "$q_done" "$q_git" "$q_out" "$q_git" >"$tmp/swap/head"
+chmod +x "$tmp/swap/head"
+before=$(state)
+run_path=$tmp/swap:$tmp/stub:$fixed
+run "m"
+run_path=$tmp/stub:$fixed
+check "d: a .git file swapped for a symlink to an outside file between its check and its read refuses" '[ -e "$tmp/swap/done" ] && [ -L "$wt/.git" ] && refused "is not a regular file of its own"'
+rm -rf "$tmp/swap"
+
+fresh; printf 'x\n' >"$wt/f.txt"
+cp "$wt/.git" "$tmp/r/outside git" && rm "$wt/.git" && ln "$tmp/r/outside git" "$wt/.git"
+before=$(state)
+run "m"
+check "d: a .git file hard-linked to an outside file refuses" 'refused "is not a regular file of its own"'
+
 fresh; printf 'x\n' >"$wt/f.txt"
 mkdir -p "$tmp/r/elsewhere"
 git init -q "$tmp/r/elsewhere/fake"

@@ -68,6 +68,24 @@ mg_first_line() {
   printf '%s\n' "$line"
 }
 
+# mg_dotgit_line: prints the first line of the worktree's .git file (in the current folder),
+# read only through one opened descriptor that is that same regular file with one link: its
+# device, inode, type and link count (fstat, through stat with no file argument) must be
+# those of .git seen without following links. So a .git swapped for a symlink or a hard
+# link to a file outside the worktree is refused, reading nothing more. Prints an empty
+# line for an empty file; returns 1 when it is not that file.
+mg_dotgit_line() {
+  local opened named line=""
+  # shellcheck disable=SC2094 # .git is only read: through the descriptor, and stat on its name.
+  {
+    opened=$(stat -f '%d %i %HT %l' <&3) && named=$(stat -f '%d %i %HT %l' .git) &&
+      [ "$opened" = "$named" ] || return 1
+    case "$opened" in *' Regular File 1') ;; *) return 1 ;; esac
+    IFS= read -r line < <(head -c 4096 <&3) || :
+  } 2>/dev/null 3<.git || return 1
+  printf '%s\n' "$line"
+}
+
 # mg_target <account home> <worktree>: checks the worktree and enters it. Sets mg_repo
 # (the main checkout), mg_common (its git directory), mg_gitdir (the worktree's own git
 # directory, found from the repository's records) and mg_wt. The worktree must be
@@ -110,7 +128,8 @@ mg_target() {
   done
   [ -n "$id" ] || mg_die "$repo has no worktree record for $wt; nothing changed"
   gd=$repo/.git/worktrees/$id
-  line=$(mg_first_line .git) || line=""
+  line=$(mg_dotgit_line) ||
+    mg_die "$wt/.git is not a regular file of its own (a symlink, a hard link, or swapped while it was read); nothing changed"
   case "$line" in "gitdir: "?*) p=${line#gitdir: } ;; *) mg_die "$wt/.git does not name a git folder; nothing changed" ;; esac
   d=$(mg_resolve "$wt" "$p") && [ "$d" = "$gd" ] ||
     mg_die "$wt/.git does not match the repository's record for it; nothing changed"
