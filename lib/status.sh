@@ -213,7 +213,7 @@ status() {
     if [ ! -f "$request_file" ] || [ ! -r "$request_file" ] || ! request=$(cat "$request_file"); then
       die "could not read the agreed request file: $request_file"
     fi
-    printf '%s' "$request" | grep -q '[^[:space:]]' || die "the agreed request file is empty: $request_file"
+    case "$request" in *[![:space:]]*) ;; *) die "the agreed request file is empty: $request_file" ;; esac
     if ! fp=$(request_fingerprint "$request") || [ -z "$fp" ]; then die "could not fingerprint the agreed request"; fi
   fi
   if ! repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then

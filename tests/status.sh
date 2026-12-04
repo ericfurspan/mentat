@@ -196,6 +196,16 @@ check "--request: the fingerprint matches as mentat review --request computes it
 other=$(printf '%s' "$(cat "$root/work dir/other request.md")" | shasum -a 256 | cut -c1-12)
 rc=$(run 7 --request "$root/work dir/other request.md")
 check "--request: a different spec is told apart, with both fingerprints" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: none, ci: none, spec: differs (last review $REQ_FP, file $other), owner review: not requested, calls section: missing"'
+# A long request, past a pipe buffer, whose first line is short, is not called empty.
+printf 'Long request.\n' >"$root/work dir/long request.md"
+i=0
+while [ "$i" -lt 2000 ]; do
+  printf 'filler line number %s for a long agreed request, well past a pipe buffer.\n' "$i"
+  i=$((i + 1))
+done >>"$root/work dir/long request.md"
+LONG_FP=$(printf '%s' "$(cat "$root/work dir/long request.md")" | shasum -a 256 | cut -c1-12)
+reset; claude_local "$H" blocking "$LONG_FP"; rc=$(run 7 --request "$root/work dir/long request.md")
+check "--request: a long file is not called empty, and its fingerprint matches" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: none, ci: none, spec: matches, owner review: not requested, calls section: missing"'
 reset; claude_local "$H" blocking; rc=$(run 7 --request "$root/work dir/agreed request.md")
 check "--request: a review without a fingerprint differs" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: none, ci: none, spec: differs (last review none, file $REQ_FP), owner review: not requested, calls section: missing"'
 reset; rc=$(run 7 --request "$root/work dir/agreed request.md")

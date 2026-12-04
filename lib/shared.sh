@@ -669,7 +669,8 @@ read_request() { # $1 pr
   [ -n "$request_file" ] || not_reviewed "the agreed request file name for #$1 is empty"
   [ -f "$request_file" ] && [ -r "$request_file" ] || not_reviewed "could not read the agreed request file for #$1: $request_file"
   request=$(cat "$request_file") || not_reviewed "could not read the agreed request file for #$1: $request_file"
-  printf '%s' "$request" | grep -q '[^[:space:]]' || not_reviewed "the agreed request file for #$1 is empty: $request_file"
+  # A pattern, not a pipe into grep -q, which under pipefail can stop early and fail.
+  case "$request" in *[![:space:]]*) ;; *) not_reviewed "the agreed request file for #$1 is empty: $request_file" ;; esac
   request_fp=$(request_fingerprint "$request") && [ -n "$request_fp" ] || not_reviewed "could not fingerprint the agreed request for #$1"
 }
 # The fingerprint of agreed request text $1, already read with $(cat ...), which
@@ -684,7 +685,8 @@ fingerprint_command() {
   file=$1
   [ -f "$file" ] && [ -r "$file" ] || die "could not read the file: $file" 2
   text=$(cat "$file") || die "could not read the file: $file" 2
-  printf '%s' "$text" | grep -q '[^[:space:]]' || die "the file is empty: $file" 2
+  # A pattern, not a pipe into grep -q, which under pipefail can stop early and fail.
+  case "$text" in *[![:space:]]*) ;; *) die "the file is empty: $file" 2 ;; esac
   if ! fp=$(request_fingerprint "$text") || [ -z "$fp" ]; then die "could not fingerprint the file: $file" 2; fi
   if [ $# -eq 1 ]; then printf '%s\n' "$fp"; return 0; fi
   if [ "$fp" = "$2" ]; then printf 'fingerprint %s, expected %s: match\n' "$fp" "$2"; return 0; fi
