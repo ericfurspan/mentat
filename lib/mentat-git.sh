@@ -357,11 +357,13 @@ mg_commit() {
     mg_die "no commit identity (user.name and user.email) in the repository's or the user's git config; nothing changed"
   mg_args=(-c "user.name=$name" -c "user.email=$email" -c user.useConfigOnly=true)
   # The user's global ignore file, where their config resolves it (else git's default),
-  # which git reads as ignore patterns only, unless the repository names its own.
-  if ! mg_config "$mg_gitdir/config.worktree" core.excludesFile && ! mg_config "$mg_common/config" core.excludesFile; then
-    if mg_setting "$home" core.excludesFile --type=path; then excludes=$mg_val; else excludes=$home/.config/git/ignore; fi
-    case "$excludes" in /*) mg_args+=(-c "core.excludesFile=$excludes") ;; esac
+  # which git reads as ignore patterns only. A repository's own core.excludesFile would
+  # take its place, so it is refused.
+  if mg_config "$mg_gitdir/config.worktree" core.excludesFile || mg_config "$mg_common/config" core.excludesFile; then
+    mg_die "the repository's config sets core.excludesFile, which would replace the user's own global ignore file, so mentat-git refuses it; nothing changed"
   fi
+  if mg_setting "$home" core.excludesFile --type=path; then excludes=$mg_val; else excludes=$home/.config/git/ignore; fi
+  case "$excludes" in /*) mg_args+=(-c "core.excludesFile=$excludes") ;; esac
 
   branch=$(mg_git symbolic-ref -q HEAD) || mg_die "$mg_wt is not on a branch; nothing changed"
   branch=${branch#refs/heads/}

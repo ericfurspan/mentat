@@ -454,6 +454,9 @@ unsafe "a conditional include" 'git -C "$repo" config "includeIf.gitdir:/.path" 
 unsafe "a config hook" 'git -C "$repo" config hook.m.command "$prog" && git -C "$repo" config hook.m.event pre-commit' "can run a program (hook.m."
 unsafe "core.worktree" 'git -C "$repo" config core.worktree "$tmp/r"' "moves the work tree"
 unsafe "program config in the worktree's own config" 'git -C "$repo" config extensions.worktreeConfig true && git -C "$wt" config --worktree core.fsmonitor "$prog"' "core.fsmonitor"
+# A repository's own core.excludesFile would drop the user's global ignore file.
+unsafe "core.excludesFile in the repository's config" 'printf "*.other\n" >"$tmp/r/repo ignores" && git -C "$repo" config core.excludesFile "$tmp/r/repo ignores"' "sets core.excludesFile"
+unsafe "core.excludesFile in the worktree's own config" 'printf "*.other\n" >"$tmp/r/repo ignores" && git -C "$repo" config extensions.worktreeConfig true && git -C "$wt" config --worktree core.excludesFile "$tmp/r/repo ignores"' "sets core.excludesFile"
 
 fresh; printf 'x\n' >"$wt/f.txt"
 mkdir "$common/inside hooks" && git -C "$repo" config core.hooksPath "$common/inside hooks"
