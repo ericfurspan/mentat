@@ -28,48 +28,48 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_usage="usage: mentat-git commit <worktree> (the message on standard input), or mentat-git worktree <branch> (from inside the repository)"
 
 mg_tmp="" mg_lock="" mg_ref="" mg_start="" mg_tree=""
-# What a worktree run has made so far, which mg_cleanup removes unless it succeeded: the
-# worktree's folder (mg_new_wt), the worktree records present before it (mg_old_ids, one per
-# line), a branch it made at mg_new_oid (mg_new_ref) and the folders it made on the way
-# (mg_new_dirs: the paths of the .claude and worktrees folders and the git directory's
-# worktrees folder it made, innermost first, one per line, each removed only while empty).
-mg_new_wt="" mg_old_ids="" mg_new_ref="" mg_new_oid="" mg_new_dirs=""
-# mg_unmake: removes what a worktree run made: its folder, the new records that name it, a
-# branch it made while that branch is still where it made it, and the folders it made on
-# the way. Never prunes other records.
-mg_unmake() {
-  local rec id line p d recs="" rest nl=$'\n'
-  if [ -n "$mg_new_wt" ]; then
-    # The records are found while the folder is still there, so a relative one resolves.
-    for rec in "$mg_common/worktrees/"*/gitdir; do
-      [ -f "$rec" ] || continue
-      id=${rec%/gitdir}
-      id=${id##*/}
-      case "$nl$mg_old_ids$nl" in *"$nl$id$nl"*) continue ;; esac
-      line=$(mg_first_line "$rec") || continue
-      case "$line" in /*) p=$line ;; *) p=${rec%/gitdir}/$line ;; esac
-      [ "$p" = "$mg_new_wt/.git" ] || { d=$(mg_resolve / "${p%/.git}") && [ "$d" = "$mg_new_wt" ]; } || continue
-      recs="$recs${rec%/gitdir}$nl"
-    done
-    rm -rf -- "$mg_new_wt"
-    while [ -n "$recs" ]; do
-      rm -rf -- "${recs%%"$nl"*}"
-      recs=${recs#*"$nl"}
-    done
-  fi
-  # Only with the commit it was made at: an empty old value would delete it unchecked.
-  if [ -n "$mg_new_ref" ] && [ -n "$mg_new_oid" ]; then
-    mg_git update-ref -d "$mg_new_ref" "$mg_new_oid" 2>/dev/null ||
-      ! mg_git rev-parse -q --verify "$mg_new_ref" >/dev/null 2>&1 ||
-      printf 'mentat-git: could not delete the branch %s it made\n' "${mg_new_ref#refs/heads/}" >&2
-  fi
-  rest=$mg_new_dirs
-  while [ -n "$rest" ]; do
-    d=${rest%%"$nl"*}
-    rest=${rest#*"$nl"}
-    rmdir -- "$d" 2>/dev/null
+# What a worktree run has made so far, which mg_cleanup removes unless it succeeded. git
+# makes the worktree at mg_new_tmpwt, inside the git directory's temporary folder; one rename
+# then moves mg_new_src (that folder, or the .claude or worktrees folder above it there) into
+# the main checkout. Until then nothing is made where a sandbox can write; once the rename
+# has started (mg_new_moving) and mg_new_src is gone from the temporary folder, the worktree
+# is in place and nothing is removed (git removes its own folder when it fails, so a source
+# gone before the rename means nothing). Also: its record (mg_new_id), a branch it made at
+# mg_new_oid (mg_new_ref), and whether the git directory had no worktrees folder before
+# (mg_new_records).
+mg_new_src="" mg_new_tmpwt="" mg_new_id="" mg_new_ref="" mg_new_oid="" mg_new_records="" mg_new_moving=""
+# mg_record_of <folder in the git directory>: sets mg_new_id to the worktree record that
+# names that folder, reading only the git directory; empty when there is none.
+mg_record_of() {
+  local rec line p d
+  mg_new_id=""
+  for rec in "$mg_common/worktrees/"*/gitdir; do
+    [ -f "$rec" ] || continue
+    line=$(mg_first_line "$rec") || continue
+    case "$line" in /*) p=$line ;; *) p=${rec%/gitdir}/$line ;; esac
+    [ "$p" = "$1/.git" ] || { d=$(mg_resolve / "${p%/.git}") && [ "$d" = "$1" ]; } || continue
+    mg_new_id=${rec%/gitdir}
+    mg_new_id=${mg_new_id##*/}
+    return 0
   done
-  mg_new_wt="" mg_new_ref="" mg_new_oid="" mg_new_dirs=""
+}
+# mg_unmake: for a worktree run whose worktree is not in place, removes its record and a
+# branch it made while that branch is still where it made it, all inside the git directory
+# (mg_cleanup then removes the temporary folder with the worktree in it). Never prunes other
+# records, and never removes anything in the main checkout.
+mg_unmake() {
+  if [ -n "$mg_new_src" ] && { [ -z "$mg_new_moving" ] || [ -e "$mg_new_src" ] || [ -L "$mg_new_src" ]; }; then
+    [ -n "$mg_new_id" ] || mg_record_of "$mg_new_tmpwt"
+    [ -z "$mg_new_id" ] || rm -rf -- "$mg_common/worktrees/$mg_new_id"
+    [ -z "$mg_new_records" ] || rmdir -- "$mg_common/worktrees" 2>/dev/null
+    # Only with the commit it was made at: an empty old value would delete it unchecked.
+    if [ -n "$mg_new_ref" ] && [ -n "$mg_new_oid" ]; then
+      mg_git update-ref -d "$mg_new_ref" "$mg_new_oid" 2>/dev/null ||
+        ! mg_git rev-parse -q --verify "$mg_new_ref" >/dev/null 2>&1 ||
+        printf 'mentat-git: could not delete the branch %s it made\n' "${mg_new_ref#refs/heads/}" >&2
+    fi
+  fi
+  mg_new_src="" mg_new_tmpwt="" mg_new_id="" mg_new_ref="" mg_new_oid="" mg_new_records="" mg_new_moving=""
 }
 # mg_ours: whether the branch mg_ref names now points at this run's own commit: one whose
 # first parent is mg_start, where the branch stood just before git commit (no parent for a
@@ -546,7 +546,7 @@ mg_commit() {
 mg_lower() { tr '[:upper:]' '[:lower:]'; }
 
 mg_worktree() {
-  local home=$1 branch=$2 repo here name lower refs n oid rec p new=no nl=$'\n'
+  local home=$1 branch=$2 repo here name lower refs n oid rec p id line held top new=no
   # The repository is the listed main checkout the current folder is, or is in, by its
   # path alone: nothing in the folder (no .git file) is read to find it.
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
@@ -580,27 +580,36 @@ mg_worktree() {
     new=yes
   fi
 
-  # Each folder on the way must be one, not a symlink; one that is missing is made. The
-  # worktree's own folder is made here, so it is this run's alone.
+  # Walk down from the repository, entering each folder on the way after checking it is one
+  # (no symlink) and that the folder entered is that same one (device and inode), and stay
+  # in the deepest that exists. A sandbox can rename or swap these folders at any time, so
+  # from here nothing is reached through their paths: git makes the worktree inside the git
+  # directory, which no sandbox can write, and one rename relative to the folder held here
+  # puts it in place.
   name=${branch//\//-}
-  for p in .claude .claude/worktrees; do
-    if [ -e "$p" ] || [ -L "$p" ]; then
-      [ -d "$p" ] && [ ! -L "$p" ] || mg_die "$repo/.claude/worktrees: ${p##*/} is a symlink or not a folder; nothing changed"
-    else
-      mkdir -- "$p" || mg_die "could not make $repo/$p; nothing changed"
-      mg_new_dirs="$repo/$p$nl$mg_new_dirs"
-    fi
+  held="" top=""
+  for p in .claude worktrees "$name"; do
+    if [ ! -e "$p" ] && [ ! -L "$p" ]; then top=$p; break; fi
+    [ "$p" != "$name" ] || mg_die "$repo/.claude/worktrees/$name already exists; nothing changed"
+    id=$(stat -f '%d %i %HT' -- "$p" 2>/dev/null) && [ "${id#* * }" = Directory ] ||
+      mg_die "$repo/.claude/worktrees: $p is a symlink or not a folder; nothing changed"
+    cd -P -- "$p" 2>/dev/null && [ "$(stat -f '%d %i %HT' . 2>/dev/null)" = "$id" ] ||
+      mg_die "$repo/.claude/worktrees: $p changed while it was checked; nothing changed"
+    held=$held/$p
   done
-  p=.claude/worktrees/$name
-  [ ! -e "$p" ] && [ ! -L "$p" ] || mg_die "$repo/$p already exists; nothing changed"
-  mg_old_ids=""
-  for rec in "$mg_common/worktrees/"*; do
-    [ ! -e "$rec" ] || mg_old_ids="$mg_old_ids${rec##*/}$nl"
-  done
+  [ "$(pwd -P)" = "$repo$held" ] || mg_die "$repo$held changed while it was checked; nothing changed"
+
+  # The worktree is made at the same place under the temporary folder, so git's record of it
+  # is named after it; mg_new_src is the folder the rename moves.
+  mg_new_tmpwt=$mg_tmp/w/.claude/worktrees/$name
+  mkdir -p -- "$mg_tmp/w/.claude/worktrees" || mg_die "could not make a folder in $mg_tmp; nothing changed"
+  case "$top" in
+    .claude) mg_new_src=$mg_tmp/w/.claude ;;
+    worktrees) mg_new_src=$mg_tmp/w/.claude/worktrees ;;
+    *) mg_new_src=$mg_new_tmpwt ;;
+  esac
   # git makes the records folder when there is none; removed again only while empty.
-  [ -e "$mg_common/worktrees" ] || [ -L "$mg_common/worktrees" ] || mg_new_dirs="$mg_new_dirs$mg_common/worktrees$nl"
-  mkdir -- "$p" || mg_die "could not make $repo/$p; nothing changed"
-  mg_new_wt=$repo/$p
+  [ -e "$mg_common/worktrees" ] || [ -L "$mg_common/worktrees" ] || mg_new_records=yes
 
   # A new branch is made only where no branch of that name is (the empty old value), with no
   # upstream, so a branch another command made meanwhile is never taken over or deleted.
@@ -610,10 +619,38 @@ mg_worktree() {
     mg_new_ref=refs/heads/$branch mg_new_oid=$oid
   fi
   # git's own output and the hooks' go to standard error; standard output holds the path.
-  mg_git worktree add -q -- "$mg_new_wt" "$branch" >&2 || mg_die "git could not make the worktree $mg_new_wt; nothing made"
-  mg_new_wt="" mg_new_ref="" mg_new_oid="" mg_new_dirs=""
+  mg_git worktree add -q -- "$mg_new_tmpwt" "$branch" >&2 ||
+    mg_die "git could not make the worktree $repo/.claude/worktrees/$name; nothing made"
+  mg_record_of "$mg_new_tmpwt"
+  [ -n "$mg_new_id" ] || mg_die "git made no record of the worktree $repo/.claude/worktrees/$name; nothing made"
+
+  # The record and the worktree's .git file name where the worktree will be, written while
+  # both are inside the git directory: relative, as git wrote them, else absolute.
+  rec=$mg_common/worktrees/$mg_new_id
+  line=$(mg_first_line "$rec/gitdir") || line=""
+  case "$line" in
+    /*) printf '%s\n' "$repo/.claude/worktrees/$name/.git" >"$rec/gitdir" &&
+          printf 'gitdir: %s\n' "$rec" >"$mg_new_tmpwt/.git" ;;
+    *) printf '../../../.claude/worktrees/%s/.git\n' "$name" >"$rec/gitdir" &&
+         printf 'gitdir: ../../../.git/worktrees/%s\n' "$mg_new_id" >"$mg_new_tmpwt/.git" ;;
+  esac || mg_die "could not record where the worktree $repo/.claude/worktrees/$name goes; nothing made"
+
+  # The rename: mv into the held folder (.) moves the source to ./<its name> with one
+  # rename(2), which follows no symlink there and fails where anything but an empty folder
+  # is. Done when the source is gone from the temporary folder; then the folder held must
+  # still be the one checked, and the moved folder the one git made, or it is moved back.
+  id=$(stat -f '%d %i' -- "$mg_new_src") || mg_die "could not read $mg_new_src; nothing made"
+  mg_new_moving=yes
+  mv -f -- "$mg_new_src" . 2>/dev/null
+  { [ ! -e "$mg_new_src" ] && [ ! -L "$mg_new_src" ]; } ||
+    mg_die "could not put the worktree in place at $repo/.claude/worktrees/$name (something was made on the way meanwhile); nothing made"
+  if [ "$(pwd -P)" != "$repo$held" ] || [ "$(stat -f '%d %i' -- "$top" 2>/dev/null)" != "$id" ]; then
+    mv -f -- "$top" "${mg_new_src%/*}" 2>/dev/null
+    mg_die "$repo$held changed while the worktree was made; nothing made"
+  fi
+  mg_new_src="" mg_new_ref="" mg_new_oid=""
   mg_cleanup
-  printf '%s\n' "$repo/$p"
+  printf '%s\n' "$repo/.claude/worktrees/$name"
 }
 
 mentat_git() {

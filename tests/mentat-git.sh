@@ -779,13 +779,23 @@ check "k: a failed checkout leaves no .claude folder the run made" 'wrefused "co
 # first on PATH runs the real one, then exits 1 or sends TERM. mentat-git itself removes all
 # git made.
 mkdir -p "$tmp/term"
-wbreak() { # <fail | term | hide (git lists no branch, as when one is made meanwhile)> <branch>
-  local act g word=add
+# The swaps are a sandbox's: it can write the main checkout (.claude included), not .git.
+wbreak() { # <fail | term | hide (git lists no branch, as when one is made meanwhile) | swap-after | swap-before | plant> <branch>
+  local act g word=add w swap
   g=$(printf '%q' "$real_git")
+  w=$(printf '%q' "$repo/.claude/worktrees")
+  # The worktrees folder moved aside and a symlink to an outside folder put in its place.
+  swap="/bin/mv $w $(printf '%q' "$repo/.claude/real wts") && /bin/ln -s $(printf '%q' "$tmp/r/outside") $w"
   case "$1" in
     fail) act="$g \"\$@\"; rc=1" ;;
     term) act="$g \"\$@\"; rc=\$?; kill -TERM \"\$PPID\"" ;;
     hide) act="rc=0" word=for-each-ref ;;
+    swap-after) act="$g \"\$@\"; $swap; rc=1" ;;
+    swap-before) act="$swap; $g \"\$@\"; rc=\$?" ;;
+    plant) act="/bin/rmdir $w/new 2>/dev/null; /bin/ln -s $(printf '%q' "$tmp/r/outside/new") $w/new; $g \"\$@\"; rc=\$?" ;;
+    # A real folder at the name, holding a symlink of the same name to an outside folder,
+    # for a move into a folder that exists.
+    plant-folder) act="/bin/mkdir -p $w/new && /bin/ln -s $(printf '%q' "$tmp/r/outside/new") $w/new/new; $g \"\$@\"; rc=\$?" ;;
   esac
   printf '#!/bin/bash\nfor a; do [ "$a" != %s ] || { %s; exit "$rc"; }; done\nexec %s "$@"\n' "$word" "$act" "$g" >"$tmp/term/git"
   chmod +x "$tmp/term/git"
@@ -818,6 +828,22 @@ check "k: a refusal after another command made the branch leaves that branch" 'w
 fresh; git -C "$repo" branch free main; before=$(wstate)
 wbreak hide free
 check "k: a branch another command made meanwhile, at the same commit, is left as it was" 'wrefused "could not make the branch free"'
+
+# j. A folder on the way swapped for a symlink to an outside folder after the checks: nothing
+# outside is written, removed or run, and nothing is made.
+unmade() { [ "$rc" = 1 ] && [ ! -s "$tmp/stdout" ] && ! git -C "$repo" rev-parse -q --verify refs/heads/new >/dev/null && [ ! -e "$common/worktrees/new" ] && [ -z "$(cd "$common" && find . -name 'mentat-git.*')" ]; }
+fresh; mkdir -p "$tmp/r/outside/new" && printf 'kept\n' >"$tmp/r/outside/new/precious"
+wbreak swap-after new
+check "j: the worktrees folder swapped for a symlink before the cleanup removes nothing outside" '[ -f "$tmp/r/outside/new/precious" ] && unmade'
+fresh; mkdir "$tmp/r/outside"
+wbreak swap-before new
+check "j: the worktrees folder swapped for a symlink during git worktree add writes nothing outside" '[ ! -e "$tmp/r/outside/new" ] && [ -z "$(ls -A "$tmp/r/outside")" ] && unmade && grep -q "^mentat-git: .*changed while the worktree was made" "$tmp/out" && [ ! -e "$repo/.claude/real wts/new" ]'
+fresh; mkdir -p "$tmp/r/outside/new"
+wbreak plant new
+check "j: a symlink to an outside folder put at the worktree's name during git worktree add writes nothing outside" '[ -z "$(ls -A "$tmp/r/outside/new")" ] && [ -L "$repo/.claude/worktrees/new" ] && unmade && grep -q "^mentat-git: could not put the worktree in place" "$tmp/out"'
+fresh; mkdir -p "$tmp/r/outside/new"
+wbreak plant-folder new
+check "j: a folder put at the worktree's name during git worktree add, holding a symlink outside, gets nothing written through it" '[ -z "$(ls -A "$tmp/r/outside/new")" ] && [ "$(ls -A "$repo/.claude/worktrees/new")" = new ] && unmade && grep -q "^mentat-git: could not put the worktree in place" "$tmp/out"'
 rm -rf "$tmp/term"
 
 # f. A hostile caller's environment, through the entry file. The real account's list
