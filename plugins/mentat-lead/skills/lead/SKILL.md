@@ -8,16 +8,16 @@ The maintainer asked, in plain words, for this session to lead the repository, h
 
 ## Leading
 
-Implement the agreed work as `mentat:build` does where this host runs Mentat's implementation and review skills, else as this setup's own rules say. Merge nothing.
+Implement the agreed work as `mentat:build` does where this host runs Mentat's implementation and review skills, else as this setup's rules say. Merge nothing.
 
 ## Handing over
 
-When the maintainer's own instructions say to hand over, such as at a usage point, or the maintainer says so:
+When the maintainer or their own instructions say to hand over, such as at a usage point:
 
-1. Start nothing new. Let the step in flight finish, never interrupting an implementer, review or test run. Push each finished round.
-2. For each item this lead holds (with a branch or pull request, or held in its queue), write the item's next step (`mentat:backlog` "Item shape") as its hand-over record:
-   `Now: handed over by <lead> at <date, time>; branch <name|none>; pull request <#N|none>; pushed head <full commit id|none>; last finished: <step>; next: <step>; waits on: <what|nothing>; unpushed or uncommitted: <each worktree holding such work, and each local branch with unpushed commits and no worktree, by branch|none>.`
-3. End with one message naming each item handed over. It gives the maintainer no command to copy.
+1. Start nothing new. Let the step in flight finish, never interrupting an implementer, review or test run. Push each finished round only as the build rules allow (`mentat:build`: after its helpers' tests); a failing round stays unpushed, in its record's unpushed field.
+2. For each item held (with a branch or pull request, or in its queue), write its next step (`mentat:backlog` "Item shape") as its hand-over record:
+   `Now: handed over by <lead> at <date, time>; branch <name|none>; pull request <#N|none>; pushed head <full commit id|none>; last finished: <step>; next: <step>; waits on: <what|nothing>; unpushed or uncommitted: <each worktree with such work, and each local branch with unpushed commits and no worktree, by branch|none>.`
+3. End with one message naming each item handed over, with no command to copy.
 
 ## Taking over
 
@@ -25,8 +25,8 @@ Only on the maintainer's word naming the lead or the items to take over: the ite
 
 For each item:
 
-1. Read it (`mentat:backlog` "Reading an item"). With no hand-over record, report its branch, pull request, head on origin and the worktrees on its branch (`git worktree list --porcelain`), and act on it only on the maintainer's word.
-2. With a branch recorded, fetch origin and run `mentat takeover <branch> <head>` with the record's branch and pushed head. 0: as recorded. 1: each difference printed (moved head, origin's branch missing, uncommitted or unpushed work, a worktree folder gone). 2: the repository could not be read. 64: a usage error; stop and report it.
+1. Read it (`mentat:backlog` "Reading an item"). With no hand-over record, report its branch, pull request, head on origin and the worktrees on its branch (`git worktree list --porcelain`), acting only on the maintainer's word.
+2. With a branch recorded, fetch origin and run `mentat takeover <branch> <head>` with the record's branch and pushed head. 0: as recorded. 1: each difference printed (moved head, origin's branch missing, uncommitted or unpushed work, a worktree folder gone). 2: unreadable repository. 64: a usage error; stop and report it.
 3. Save the spec to a temporary file as `mentat:backlog` "Agreement" says and run `mentat fingerprint <file> <recorded>` with the fingerprint its agent records hold. Exit 1, or no recorded fingerprint: the spec changed.
 4. With a pull request recorded, read its head and state where this host can (`gh pr view <N> --json headRefOid,state`); a head other than the recorded one, or a state the next step does not expect, is a difference. Where this host cannot, report the record and stop.
 
