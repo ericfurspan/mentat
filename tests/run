@@ -115,7 +115,7 @@ skills/plan/decisions.md|Recommendations|A cost, wherever stated, is in what the
 skills/plan/decisions.md|Recommendations|recommend the least complex; cost decides only a tie, stated as any cost is, so a duration with no basis named decides nothing.
 skills/plan/SKILL.md|Steps|and how the result is checked, and any departure from the surveyed practice, with why ("Recommendations").
 agents/plan-checker.md||Flag each of these as its own point, naming the line or the missing part:
-agents/plan-checker.md||where the idea holds a survey that found a practice, a departure from it with no reason of either kind: a concrete gap it leaves for this problem, or a less complex option that also meets the bar;
+agents/plan-checker.md||where the idea holds a survey that found a practice, a departure from the strongest one that applies with no reason of either kind: a concrete gap it leaves for this problem, or a less complex option that also meets the bar;
 agents/plan-checker.md||the current way, tools or past choices given as a reason rather than as a cost of changing them (weighing doing nothing is not this);
 agents/plan-checker.md||a cost in the proposal or a recorded question stated as a figure or duration with no source or basis named.
 AGENTS.md||Weigh a change to Mentat as \`skills/plan/decisions.md\` "Recommendations" says a recommendation rests
