@@ -32,19 +32,34 @@ exit 99
 STUBEOF
 chmod +x "$root/bin/gh"
 
-# Stub gitleaks: records calls and fails only when $STUB/gitleaks_fail exists.
+# Stub gitleaks: records calls and what it scans, fails when $STUB/gitleaks_fail exists,
+# and, while $STUB/flag_marker exists (so the test's own commits pass any git hooks in
+# use), reports a finding (exit 3, as gitleaks does) on a line holding STUB-FLAGGED-MARKER.
 cat >"$root/bin/gitleaks" <<'STUBEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB/gitleaks_calls"
+in=$(cat)
+printf '%s\n' "$in" >>"$STUB/gitleaks_input"
 if [ -f "$STUB/gitleaks_fail" ]; then
   printf 'stub-gitleaks: secret finding\n'
   exit 1
+fi
+report="" prev=""
+for a in "$@"; do
+  [ "$prev" != --report-path ] || report=$a
+  prev=$a
+done
+line=$(printf '%s\n' "$in" | grep -n 'STUB-FLAGGED-MARKER' | head -n 1 | cut -d: -f1)
+if [ -f "$STUB/flag_marker" ] && [ -n "$line" ] && [ -n "$report" ]; then
+  printf '[{"StartLine":%s,"RuleID":"stub-flagged-rule"}]\n' "$line" >"$report"
+  exit 3
 fi
 exit 0
 STUBEOF
 chmod +x "$root/bin/gitleaks"
 
-# Stub security: records service requested and returns $TOKEN unless $STUB/security_fail exists.
+# Stub security: records service requested and returns $TOKEN unless $STUB/security_fail
+# exists, or a token GitHub rejects when $STUB/wrong_token exists.
 cat >"$root/bin/security" <<'STUBEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB/security_calls"
@@ -60,12 +75,14 @@ printf '%s\n' "$svc" >>"$STUB/security_services"
 if [ -f "$STUB/expected_service" ] && [ "$svc" != "$(cat "$STUB/expected_service")" ]; then
   exit 44
 fi
+if [ -f "$STUB/wrong_token" ]; then printf 'stub-rejected-token-0000\n'; exit 0; fi
 printf '%s\n' "$STUB_TOKEN"
 STUBEOF
 chmod +x "$root/bin/security"
 
 # Stub curl: logs argv (so we can assert token NEVER appears in argv), reads -K config,
-# records method/url/body/auth, and serves responses driven by files under $STUB.
+# records method/url/body/auth, and serves responses driven by files under $STUB. A call
+# without the stub token gets 401, as GitHub answers a missing or rejected token.
 cat >"$root/bin/curl" <<'STUBEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB/curl_argv"
@@ -101,7 +118,11 @@ printf '%s\t%s\t%s\n' "$method" "$url" "$auth_ok" >>"$STUB/curl_calls"
 
 code=200
 resp='{}'
+[ "$auth_ok" = yes ] || method=UNAUTHORIZED
 case "$method:$url" in
+  UNAUTHORIZED:*)
+    code=401 resp='{"message":"Bad credentials"}'
+    ;;
   GET:https://api.github.com/repos/example-org/example-repo)
     if [ -f "$STUB/repo_fail" ]; then
       code=500 resp='{"message":"internal error"}'
@@ -184,25 +205,83 @@ chmod +x "$root/bin/curl"
 
 # Wrapper git: for push and ls-remote, turns the allowlisted repository's GitHub URL
 # into the local bare repository's path, and refuses any other github.com URL so no
-# check reaches the network. Everything else goes to the real git.
+# check reaches the network. Like a private repository, the routed URL answers only a
+# caller whose git config (its -c options and GIT_CONFIG_PARAMETERS) gives the stub
+# token through a credential helper; others fail as git does (exit 128) and are logged
+# in $STUB/remote_denied. $STUB/remote_down makes the routed URL unreachable. While
+# $STUB/lookups_ok exists, it holds how many more reads of the stub remote's refs
+# succeed (stub-lookup); each later one fails as an outage does and is logged in
+# $STUB/lookup_down. A pre-push hook git runs finds git's own folder first on its PATH,
+# not this wrapper, so while that file exists a routed push goes through the ext
+# transport (stub-ext), whose reads of refs pass the same count. Everything else goes
+# to the real git.
 REAL_GIT=$(command -v git)
 export REAL_GIT GIT_NETWORK_LOG="$root/git-network" GIT_ROUTE_FROM="https://github.com/example-org/example-repo.git" GIT_ROUTE_TO="$root/bare/example-org/example-repo.git"
+cat >"$root/bin/stub-lookup" <<'STUBEOF'
+#!/usr/bin/env bash
+[ -f "$STUB/lookups_ok" ] || exit 0
+left=$(cat "$STUB/lookups_ok")
+if [ "${left:-0}" -le 0 ]; then
+  printf 'lookup down\n' >>"$STUB/lookup_down"
+  printf 'fatal: unable to access the stub remote\n' >&2
+  exit 128
+fi
+printf '%s\n' $((left - 1)) >"$STUB/lookups_ok"
+STUBEOF
+chmod +x "$root/bin/stub-lookup"
+# stub-ext <service> <repository>, the command of an ext:: URL.
+cat >"$root/bin/stub-ext" <<'STUBEOF'
+#!/usr/bin/env bash
+if [ "$1" = upload-pack ]; then "${0%/*}/stub-lookup" || exit 128; fi
+exec "$REAL_GIT" "$1" "$2"
+STUBEOF
+chmod +x "$root/bin/stub-ext"
+# stub-ext-url <repository>: the ext:: URL that reaches <repository> through stub-ext,
+# each path escaped as git's ext:: syntax needs (a literal % as %%, a space as "% ").
+cat >"$root/bin/stub-ext-url" <<'STUBEOF'
+#!/usr/bin/env bash
+esc() { local p=$1 pc=% sp=' '; p=${p//"$pc"/%%}; printf '%s' "${p//"$sp"/% }"; }
+printf 'ext::%s %%s %s\n' "$(esc "${0%/*}/stub-ext")" "$(esc "$1")"
+STUBEOF
+chmod +x "$root/bin/stub-ext-url"
 cat >"$root/bin/git" <<'STUBEOF'
 #!/usr/bin/env bash
 route=no
 for a in "$@"; do
   case "$a" in push | ls-remote) route=yes ;; esac
 done
-args=()
+args=() pre=() sub="" routed=no
 for a in "$@"; do
   if [ "$route" = yes ]; then
     case "$a" in
-      "$GIT_ROUTE_FROM") a=$GIT_ROUTE_TO ;;
+      "$GIT_ROUTE_FROM")
+        a=$GIT_ROUTE_TO routed=yes
+        if [ -f "$STUB/lookups_ok" ] && [ "$sub" = push ]; then a=$("${0%/*}/stub-ext-url" "$GIT_ROUTE_TO"); fi
+        ;;
       *github.com*) printf '%s\n' "$a" >>"$GIT_NETWORK_LOG"; exit 97 ;;
     esac
+    case "$sub$a" in push | ls-remote) sub=$a ;; esac
+    [ -n "$sub" ] || pre+=("$a")
   fi
   args+=("$a")
 done
+if [ "$sub" = ls-remote ] && [ "$routed" = yes ]; then "${0%/*}/stub-lookup" || exit 128; fi
+[ ! -f "$STUB/lookups_ok" ] || args=(-c protocol.ext.allow=always "${args[@]}")
+if [ "$routed" = yes ]; then
+  if [ -f "$STUB/remote_down" ]; then
+    printf '%s down\n' "$sub" >>"$STUB/remote_denied"
+    printf 'fatal: unable to access the stub remote\n' >&2
+    exit 128
+  fi
+  pass=$(printf 'protocol=https\nhost=github.com\npath=example-org/example-repo.git\n\n' |
+    env -u GIT_ASKPASS -u SSH_ASKPASS GIT_TERMINAL_PROMPT=0 "$REAL_GIT" ${pre[@]+"${pre[@]}"} credential fill 2>/dev/null |
+    sed -n 's/^password=//p')
+  if [ "$pass" != "$STUB_TOKEN" ]; then
+    printf '%s denied\n' "$sub" >>"$STUB/remote_denied"
+    printf 'remote: Repository not found.\nfatal: Authentication failed\n' >&2
+    exit 128
+  fi
+fi
 exec "$REAL_GIT" "${args[@]+"${args[@]}"}"
 STUBEOF
 chmod +x "$root/bin/git"
@@ -221,7 +300,7 @@ git -C "$wt" remote add origin "https://github.com/example-org/example-repo.git"
 printf 'hello\n' >"$wt/README.md"
 git -C "$wt" add README.md
 git -C "$wt" commit -q -m "initial commit"
-git -C "$wt" push -q "$GIT_ROUTE_FROM" main
+"$REAL_GIT" -C "$wt" push -q "$bare" main
 git -C "$wt" update-ref refs/remotes/origin/main HEAD
 git -C "$wt" remote set-head origin main
 git -C "$wt" checkout -q -b feat/test-branch
@@ -305,7 +384,8 @@ check "allowlist ignores comments and blank lines and matches case-insensitively
 # --- mentat publish push ---
 reset_stubs
 out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
-check "push --dry-run succeeds on clean branch and makes no push or security call" '[ "$rc" = 0 ] && [ ! -f "$STUB/security_calls" ] && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/test-branch'
+check "push --dry-run succeeds on clean branch, loads the token from the fixed Keychain service, says nothing was sent and pushes nothing" \
+  '[ "$rc" = 0 ] && grep -qxF "mentat-publish-github" "$STUB/security_services" && grep -q "nothing sent" <<<"$out" && [ ! -f "$STUB/remote_denied" ] && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/test-branch'
 
 # Dirty worktree: untracked, unstaged, staged.
 printf 'untracked\n' >"$wt/untracked.txt"
@@ -381,7 +461,7 @@ check "push --dry-run refuses private word in outgoing commit message without pr
 reset_stubs
 touch "$STUB/repo_fail"
 out=$("$mentat" publish push feat/priv-msg --worktree "$wt_priv" 2>&1); rc=$?
-check "push fails closed when visibility lookup fails on commit message hit" '[ "$rc" = 1 ] && grep -qi "private name" <<<"$out" && [ -f "$STUB/curl_calls" ] && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/priv-msg'
+check "push fails closed, naming the cause, when the visibility lookup fails" '[ "$rc" = 1 ] && grep -qi "could not read repository" <<<"$out" && [ -f "$STUB/curl_calls" ] && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/priv-msg'
 
 reset_stubs
 touch "$STUB/repo_private"
@@ -440,7 +520,7 @@ check "pr fails closed when private-words list is unreadable" '[ "$rc" = 1 ] && 
 
 reset_stubs
 out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --draft --worktree "$wt" --dry-run 2>&1); rc=$?
-check "pr --dry-run succeeds with no API calls" '[ "$rc" = 0 ] && [ ! -f "$STUB/curl_calls" ]'
+check "pr --dry-run succeeds with reads only and says nothing was sent" '[ "$rc" = 0 ] && grep -q "nothing sent" <<<"$out" && grep -qE "^GET	https://api.github.com/repos/example-org/example-repo	yes$" "$STUB/curl_calls" && ! grep -qvE "^GET	" "$STUB/curl_calls"'
 
 reset_stubs
 out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --draft --worktree "$wt" 2>&1); rc=$?
@@ -458,7 +538,7 @@ check "pr reconciles idempotently by updating existing open PR instead of failin
 reset_stubs
 touch "$STUB/repo_fail"
 out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_priv" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
-check "pr fails closed when visibility lookup fails on hit" '[ "$rc" = 1 ] && grep -qi "private name" <<<"$out" && [ -f "$STUB/curl_calls" ] && ! grep -qE "^(POST|PATCH)	" "$STUB/curl_calls"'
+check "pr fails closed, naming the cause, when the visibility lookup fails" '[ "$rc" = 1 ] && grep -qi "could not read repository" <<<"$out" && [ -f "$STUB/curl_calls" ] && ! grep -qE "^(POST|PATCH)	" "$STUB/curl_calls"'
 
 # --- mentat publish edit ---
 reset_stubs
@@ -466,7 +546,7 @@ out=$("$mentat" publish edit 42 --title-file "$title_priv" --body-file "$body_ok
 check "edit refuses private word in title" '[ "$rc" = 1 ] && grep -qi "private name" <<<"$out"'
 
 out=$("$mentat" publish edit 42 --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
-check "edit --dry-run succeeds with no API calls" '[ "$rc" = 0 ] && [ ! -f "$STUB/curl_calls" ]'
+check "edit --dry-run succeeds with reads only and says nothing was sent" '[ "$rc" = 0 ] && grep -q "nothing sent" <<<"$out" && grep -qE "^GET	https://api.github.com/repos/example-org/example-repo	yes$" "$STUB/curl_calls" && ! grep -qvE "^GET	" "$STUB/curl_calls"'
 
 reset_stubs
 out=$("$mentat" publish edit 42 --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
@@ -476,7 +556,11 @@ check "edit sends PATCH and never leaks token" \
 # --- mentat publish ready ---
 reset_stubs
 out=$("$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
-check "ready --dry-run succeeds with no API calls" '[ "$rc" = 0 ] && [ ! -f "$STUB/curl_calls" ]'
+check "ready --dry-run reads the pull request and its reviews, writes nothing and says nothing was sent" '[ "$rc" = 0 ] && grep -q "nothing sent" <<<"$out" && grep -qE "^GET	https://api.github.com/repos/example-org/example-repo/pulls/42	yes$" "$STUB/curl_calls" && grep -q "/pulls/42/reviews" "$STUB/curl_calls" && ! grep -qvE "^GET	" "$STUB/curl_calls"'
+reset_stubs
+printf '{"number":42,"state":"closed","draft":true,"node_id":"PR_stub42","head":{"sha":"1111111111111111111111111111111111111111"},"user":{"login":"example-bot"},"base":{"repo":{"owner":{"login":"example-owner","type":"User"}}}}\n' >"$STUB/pr_json"
+out=$("$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
+check "ready --dry-run refuses a closed pull request as the real run does" '[ "$rc" = 1 ] && grep -q "is not open" <<<"$out" && ! grep -qvE "^GET	" "$STUB/curl_calls"'
 
 reset_stubs
 out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
@@ -529,7 +613,11 @@ out=$("$mentat" publish comment 42 --body-file "$body_path" --worktree "$wt" --d
 check "comment refuses local home path in body" '[ "$rc" = 1 ] && grep -qi "local path" <<<"$out"'
 
 out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
-check "comment --dry-run succeeds with no API calls" '[ "$rc" = 0 ] && [ ! -f "$STUB/curl_calls" ]'
+check "comment --dry-run confirms the pull request with reads only and says nothing was sent" '[ "$rc" = 0 ] && grep -q "nothing sent" <<<"$out" && grep -qE "^GET	https://api.github.com/repos/example-org/example-repo/pulls/42	yes$" "$STUB/curl_calls" && ! grep -qvE "^GET	" "$STUB/curl_calls"'
+reset_stubs
+touch "$STUB/pr_404"
+out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
+check "comment --dry-run refuses a number that is not a pull request as the real run does" '[ "$rc" = 1 ] && grep -qi "not found" <<<"$out" && ! grep -qvE "^GET	" "$STUB/curl_calls"'
 
 reset_stubs
 out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
@@ -700,7 +788,6 @@ new_branch feat/StubSecretName-fix
 out=$("$mentat" publish push feat/StubSecretName-fix --worktree "$wt_fix" --dry-run 2>&1); rc=$?
 check "push --dry-run refuses a private word in the branch name without printing it" \
   '[ "$rc" = 1 ] && grep -qi "branch name" <<<"$out" && grep -qi "private name" <<<"$out" && ! grep -qi "StubSecretName" <<<"$out"'
-touch "$STUB/repo_fail"
 out=$("$mentat" publish push feat/StubSecretName-fix --worktree "$wt_fix" 2>&1); rc=$?
 check "real push refuses a private word in the branch name for a public repository" \
   '[ "$rc" = 1 ] && grep -qi "branch name" <<<"$out" && ! grep -qi "StubSecretName" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/StubSecretName-fix'
@@ -801,6 +888,230 @@ reset_stubs
 out=$(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.other.event GIT_CONFIG_VALUE_0=pre-commit GIT_CONFIG_KEY_1=hook.other.command GIT_CONFIG_VALUE_1="$fake_hooks/hooks/pre-push" "$mentat" publish push feat/reject-config-hook --worktree "$wt_fix" 2>&1); rc=$?
 check "real push allows unrelated config-defined hook event (pre-commit)" \
   '[ "$rc" = 0 ] && [ ! -f "$STUB/fake_hook_ran" ] && [ -f "$STUB/gitleaks_calls" ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/reject-config-hook'
+
+# --- A dry run checks what its real run checks, with the token, against the remote ---
+# new_clone <dir>: clones the bare repository into <dir> with origin set to its GitHub URL.
+new_clone() {
+  git clone -q "$bare" "$1"
+  git -C "$1" config user.name "Stub User"
+  git -C "$1" config user.email "stub@example.invalid"
+  git -C "$1" remote set-url origin "https://github.com/example-org/example-repo.git"
+}
+
+# a. A new branch on a private repository whose history holds a flagged commit that is
+# already on the remote: only the outgoing commits are scanned.
+wt_hist="$root/wt-hist"
+new_clone "$wt_hist"
+git -C "$wt_hist" remote set-head origin main
+git -C "$wt_hist" checkout -q -b feat/old-flagged
+printf 'STUB-FLAGGED-MARKER\n' >"$wt_hist/flagged.txt"
+git -C "$wt_hist" add flagged.txt
+git -C "$wt_hist" commit -q -m "commit already on the remote"
+"$REAL_GIT" -C "$wt_hist" push -q "$bare" feat/old-flagged
+git -C "$wt_hist" checkout -q -b feat/after-flagged
+printf 'clean\n' >"$wt_hist/after.txt"
+git -C "$wt_hist" add after.txt
+git -C "$wt_hist" commit -q -m "clean outgoing commit"
+reset_stubs
+touch "$STUB/repo_private" "$STUB/flag_marker"
+out=$("$mentat" publish push feat/after-flagged --worktree "$wt_hist" --dry-run 2>&1); rc=$?
+check "push --dry-run of a new branch scans only the commits the remote lacks, read with the token" \
+  '[ "$rc" = 0 ] && grep -q "nothing sent" <<<"$out" && [ ! -f "$STUB/remote_denied" ] && grep -q "after.txt" "$STUB/gitleaks_input" && ! grep -q "STUB-FLAGGED-MARKER" "$STUB/gitleaks_input" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/after-flagged'
+reset_stubs
+git -C "$wt_hist" checkout -q -b feat/new-flagged
+printf 'STUB-FLAGGED-MARKER again\n' >"$wt_hist/new-flagged.txt"
+git -C "$wt_hist" add new-flagged.txt
+git -C "$wt_hist" commit -q -m "flagged outgoing commit"
+reset_stubs
+touch "$STUB/repo_private" "$STUB/flag_marker"
+out=$("$mentat" publish push feat/new-flagged --worktree "$wt_hist" --dry-run 2>&1); rc=$?
+check "push --dry-run still refuses a flagged outgoing commit" \
+  '[ "$rc" = 1 ] && grep -q "stub-flagged-rule" <<<"$out" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/new-flagged'
+git -C "$wt_hist" checkout -q feat/after-flagged
+# The credential reaches the hook from a temporary folder whose path has a space and a quote.
+reset_stubs
+touch "$STUB/repo_private"
+odd_tmp="$root/tmp dir's copy"
+mkdir -p "$odd_tmp"
+out=$(TMPDIR="$odd_tmp" "$mentat" publish push feat/after-flagged --worktree "$wt_hist" --dry-run 2>&1); rc=$?
+check "push --dry-run gives the hook the credential from a temporary path with a space and a quote" \
+  '[ "$rc" = 0 ] && [ ! -f "$STUB/remote_denied" ] && ! grep -q "STUB-FLAGGED-MARKER" "$STUB/gitleaks_input"'
+
+# b. Stale local tracking refs: the remote's refs decide, as in the real push.
+wt_stale="$root/wt-stale"
+new_clone "$wt_stale"
+git -C "$wt_stale" remote set-head origin main
+git -C "$wt_stale" checkout -q -b feat/stale
+printf 'a\n' >"$wt_stale/stale.txt"
+git -C "$wt_stale" add stale.txt
+git -C "$wt_stale" commit -q -m "first stale commit"
+stale_a=$(git -C "$wt_stale" rev-parse HEAD)
+printf 'b\n' >>"$wt_stale/stale.txt"
+git -C "$wt_stale" commit -q -am "commit pushed by someone else"
+"$REAL_GIT" -C "$wt_stale" push -q "$bare" feat/stale
+git -C "$wt_stale" reset -q --hard "$stale_a"
+git -C "$wt_stale" update-ref refs/remotes/origin/feat/stale "$stale_a"
+printf 'c\n' >>"$wt_stale/stale.txt"
+git -C "$wt_stale" commit -q -am "local commit on the stale ref"
+reset_stubs
+out=$("$mentat" publish push feat/stale --worktree "$wt_stale" --dry-run 2>&1); rc=$?
+check "push --dry-run with a stale tracking ref refuses a push that is not a fast-forward on the remote" \
+  '[ "$rc" = 1 ] && grep -qi "fast-forward" <<<"$out" && [ "$(git -C "$wt_stale" rev-parse refs/remotes/origin/feat/stale)" = "$stale_a" ]'
+out=$("$mentat" publish push feat/stale --worktree "$wt_stale" 2>&1); rc=$?
+check "real push with a stale tracking ref refuses the same push" '[ "$rc" = 1 ] && grep -qi "fast-forward" <<<"$out"'
+
+# c. An empty remote, and a default branch only the remote names.
+empty_bare="$root/bare-empty.git"
+git init -q --bare -b main "$empty_bare"
+reset_stubs
+out=$(GIT_ROUTE_TO="$empty_bare" "$mentat" publish push feat/after-flagged --worktree "$wt_hist" --dry-run 2>&1); rc=$?
+check "push --dry-run to an empty remote is refused as the real push is" \
+  '[ "$rc" = 1 ] && grep -q "no branches yet" <<<"$out" && [ -z "$(git --git-dir="$empty_bare" for-each-ref)" ]'
+out=$(GIT_ROUTE_TO="$empty_bare" "$mentat" publish push feat/after-flagged --worktree "$wt_hist" 2>&1); rc=$?
+check "real push to an empty remote is refused" '[ "$rc" = 1 ] && grep -q "no branches yet" <<<"$out"'
+trunk_bare="$root/bare-trunk.git"
+"$REAL_GIT" clone -q --bare "$bare" "$trunk_bare"
+"$REAL_GIT" --git-dir="$trunk_bare" branch -q trunk main
+"$REAL_GIT" --git-dir="$trunk_bare" symbolic-ref HEAD refs/heads/trunk
+wt_trunk="$root/wt-trunk"
+new_clone "$wt_trunk"
+git -C "$wt_trunk" remote set-head origin -d
+git -C "$wt_trunk" checkout -q -b trunk
+printf 't\n' >"$wt_trunk/t.txt"
+git -C "$wt_trunk" add t.txt
+git -C "$wt_trunk" commit -q -m "trunk commit"
+reset_stubs
+out=$(GIT_ROUTE_TO="$trunk_bare" "$mentat" publish push trunk --worktree "$wt_trunk" --dry-run 2>&1); rc=$?
+check "push --dry-run refuses the remote's default branch when no local origin/HEAD names it" \
+  '[ "$rc" = 1 ] && grep -qi "default branch" <<<"$out" && [ "$(git --git-dir="$trunk_bare" rev-parse trunk)" = "$(git --git-dir="$trunk_bare" rev-parse main)" ]'
+
+# d. A private word passes on a private repository and is refused on a public one.
+for cmd in pr edit comment; do
+  case $cmd in
+    pr) set -- pr --head feat/test-branch --title-file "$title_priv" --body-file "$body_ok" ;;
+    edit) set -- edit 42 --title-file "$title_priv" ;;
+    comment) set -- comment 42 --body-file "$body_exact" ;;
+  esac
+  reset_stubs
+  touch "$STUB/repo_private"
+  out=$("$mentat" publish "$@" --worktree "$wt" --dry-run 2>&1); rc=$?
+  check "$cmd --dry-run with a private word passes on a private repository" \
+    '[ "$rc" = 0 ] && grep -q "nothing sent" <<<"$out" && ! grep -qvE "^GET	" "$STUB/curl_calls"'
+  reset_stubs
+  out=$("$mentat" publish "$@" --worktree "$wt" --dry-run 2>&1); rc=$?
+  check "$cmd --dry-run with a private word is refused on a public repository" \
+    '[ "$rc" = 1 ] && grep -qi "private name" <<<"$out" && ! grep -qi "StubSecretName\|StubExactName" <<<"$out"'
+done
+set --
+
+# e. pr with no base and no local origin/HEAD takes the repository's default branch.
+reset_stubs
+out=$("$mentat" publish pr --head trunk --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt_trunk" --dry-run 2>&1); rc=$?
+check "pr --dry-run with no base and no local origin/HEAD takes the default branch the real run takes" \
+  '[ "$rc" = 0 ] && grep -q "trunk -> main" <<<"$out"'
+
+# f. No token, a rejected token, an unreadable remote: each fails naming the cause.
+for cmd in push pr edit ready comment; do
+  case $cmd in
+    push) set -- push feat/after-flagged --worktree "$wt_hist" ;;
+    pr) set -- pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" ;;
+    edit) set -- edit 42 --body-file "$body_ok" --worktree "$wt" ;;
+    ready) set -- ready 42 --worktree "$wt" ;;
+    comment) set -- comment 42 --body-file "$body_ok" --worktree "$wt" ;;
+  esac
+  reset_stubs
+  touch "$STUB/security_fail"
+  out=$("$mentat" publish "$@" --dry-run 2>&1); rc=$?
+  check "$cmd --dry-run with no token fails naming the Keychain item" \
+    '[ "$rc" = 1 ] && grep -q "Keychain service mentat-publish-github" <<<"$out" && [ ! -f "$STUB/curl_calls" ] && [ ! -f "$STUB/gitleaks_calls" ]'
+  reset_stubs
+  touch "$STUB/wrong_token"
+  out=$("$mentat" publish "$@" --dry-run 2>&1); rc=$?
+  check "$cmd --dry-run with a rejected token fails naming the Keychain item" \
+    '[ "$rc" = 1 ] && grep -q "Keychain service mentat-publish-github" <<<"$out" && grep -qi "rejected" <<<"$out" && ! grep -qvE "^UNAUTHORIZED|^GET	" "$STUB/curl_calls" && [ ! -f "$STUB/gitleaks_calls" ]'
+  reset_stubs
+  touch "$STUB/repo_fail"
+  out=$("$mentat" publish "$@" --dry-run 2>&1); rc=$?
+  check "$cmd --dry-run with an unreadable repository fails naming it" \
+    '[ "$rc" = 1 ] && grep -q "could not read repository example-org/example-repo" <<<"$out" && ! grep -qvE "^GET	" "$STUB/curl_calls" && [ ! -f "$STUB/gitleaks_calls" ]'
+done
+set --
+reset_stubs
+touch "$STUB/remote_down"
+out=$("$mentat" publish push feat/after-flagged --worktree "$wt_hist" --dry-run 2>&1); rc=$?
+check "push --dry-run with an unreachable remote fails naming it and never scans the whole history" \
+  '[ "$rc" = 1 ] && grep -q "could not read remote refs for example-org/example-repo" <<<"$out" && [ ! -f "$STUB/gitleaks_calls" ]'
+# Publish's own read succeeds and the hook's lookup then fails: the push dry run and the
+# real push each refuse naming the remote read, and never scan the whole history (which
+# holds a flagged commit already on the remote).
+for mode in dry-run real; do
+  reset_stubs
+  touch "$STUB/repo_private" "$STUB/flag_marker"
+  printf '1\n' >"$STUB/lookups_ok"
+  if [ "$mode" = dry-run ]; then
+    out=$("$mentat" publish push feat/after-flagged --worktree "$wt_hist" --dry-run 2>&1); rc=$?
+  else
+    out=$("$mentat" publish push feat/after-flagged --worktree "$wt_hist" 2>&1); rc=$?
+  fi
+  check "push ($mode) whose hook cannot read the remote's refs after publish's read fails naming the read and never scans" \
+    '[ "$rc" = 1 ] && [ -f "$STUB/lookup_down" ] && grep -q "could not read the refs of the repository pushed to" <<<"$out" && [ ! -f "$STUB/gitleaks_calls" ] && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/after-flagged'
+done
+# An ordinary git push through the hooks, outside mentat publish, whose lookup fails
+# still scans every commit reachable from the push, as before.
+reset_stubs
+touch "$STUB/flag_marker"
+printf '0\n' >"$STUB/lookups_ok"
+out=$(cd "$wt_hist" && env -u MENTAT_PUBLISH_PUSH git -c "core.hooksPath=$root_dir/git-hooks/hooks" push -q "$(stub-ext-url "$bare")" feat/after-flagged:refs/heads/feat/ordinary 2>&1); rc=$?
+check "an ordinary git push through the hooks whose lookup fails still scans the whole history" \
+  '[ "$rc" != 0 ] && [ -f "$STUB/lookup_down" ] && grep -q "stub-flagged-rule" <<<"$out" && grep -q "STUB-FLAGGED-MARKER" "$STUB/gitleaks_input" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/ordinary'
+
+# g. No dry run changes a remote ref, a pull request, a comment or a local tracking ref.
+remote_before=$(git --git-dir="$bare" for-each-ref)
+tracking_before=$(git -C "$wt_hist" for-each-ref refs/remotes; git -C "$wt" for-each-ref refs/remotes)
+for cmd in push pr edit ready comment; do
+  case $cmd in
+    push) set -- push feat/after-flagged --worktree "$wt_hist" ;;
+    pr) set -- pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" ;;
+    edit) set -- edit 42 --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" ;;
+    ready) set -- ready 42 --worktree "$wt" ;;
+    comment) set -- comment 42 --body-file "$body_ok" --worktree "$wt" ;;
+  esac
+  reset_stubs
+  touch "$STUB/repo_private"
+  out=$("$mentat" publish "$@" --dry-run 2>&1); rc=$?
+  check "$cmd --dry-run passes, says nothing was sent and sends nothing" \
+    '[ "$rc" = 0 ] && grep -q "^dry-run: .*nothing sent" <<<"$out" && ! grep -qvE "^GET	" "$STUB/curl_calls"'
+done
+set --
+remote_after=$(git --git-dir="$bare" for-each-ref)
+tracking_after=$(git -C "$wt_hist" for-each-ref refs/remotes; git -C "$wt" for-each-ref refs/remotes)
+check "no dry run moved a remote ref or a local tracking ref" \
+  '[ "$remote_before" = "$remote_after" ] && [ "$tracking_before" = "$tracking_after" ] && ! git -C "$wt_hist" show-ref --verify --quiet refs/remotes/origin/feat/after-flagged'
+
+# h. Each dry run builds the request bodies its real run builds, so a body that cannot be
+# built fails the dry run too. A jq that fails every jq -n, the form publish builds its
+# request bodies with, stands in for such a failure.
+mkdir -p "$root/jq-fails"
+REAL_JQ=$(command -v jq)
+cat >"$root/jq-fails/jq" <<STUBEOF
+#!/usr/bin/env bash
+if [ "\$1" = -n ]; then printf 'jq: stub build failure\n' >&2; exit 5; fi
+exec "$REAL_JQ" "\$@"
+STUBEOF
+chmod +x "$root/jq-fails/jq"
+for cmd in pr edit ready comment; do
+  case $cmd in
+    pr) set -- pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" ;;
+    edit) set -- edit 42 --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" ;;
+    ready) set -- ready 42 --worktree "$wt" ;;
+    comment) set -- comment 42 --body-file "$body_ok" --worktree "$wt" ;;
+  esac
+  reset_stubs
+  out=$(PATH="$root/jq-fails:$PATH" "$mentat" publish "$@" --dry-run 2>&1); rc=$?
+  check "$cmd --dry-run fails when the real run's request body cannot be built, and sends nothing" \
+    '[ "$rc" = 1 ] && grep -q "could not build" <<<"$out" && ! grep -q "nothing sent" <<<"$out" && ! grep -qvE "^GET	" "$STUB/curl_calls"'
+done
+set --
 
 # Confirm no push or ls-remote went to a GitHub URL the wrapper does not route.
 check "no check reached an unrouted GitHub URL" '[ ! -f "$GIT_NETWORK_LOG" ]'

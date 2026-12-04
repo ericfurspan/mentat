@@ -28,6 +28,7 @@ doc=docs/settings.md
 # itself, or only its tests set them.
 internal="MENTAT_ROOT bin/mentat sets it for the reviewers module's entries, which find the shared code by it
 MENTAT_OWN_HOOK git-hooks/own-hook.sh sets it for the hooks it runs, so a hook does not run itself again
+MENTAT_PUBLISH_PUSH lib/publish.sh sets it for Mentat's pre-push hook, which then refuses a push whose remote refs it cannot read
 MENTAT_GIT_HOOKS_DIR only tests set it, to point at a copy of the git hooks
 MENTAT_REPO lib/shared.sh sets it for the awk program it runs
 MENTAT_HEAD lib/shared.sh sets it for the awk program it runs
