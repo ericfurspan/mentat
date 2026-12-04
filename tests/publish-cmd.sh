@@ -236,6 +236,14 @@ if [ "$1" = upload-pack ]; then "${0%/*}/stub-lookup" || exit 128; fi
 exec "$REAL_GIT" "$1" "$2"
 STUBEOF
 chmod +x "$root/bin/stub-ext"
+# stub-ext-url <repository>: the ext:: URL that reaches <repository> through stub-ext,
+# each path escaped as git's ext:: syntax needs (a literal % as %%, a space as "% ").
+cat >"$root/bin/stub-ext-url" <<'STUBEOF'
+#!/usr/bin/env bash
+esc() { local p=$1 pc=% sp=' '; p=${p//"$pc"/%%}; printf '%s' "${p//"$sp"/% }"; }
+printf 'ext::%s %%s %s\n' "$(esc "${0%/*}/stub-ext")" "$(esc "$1")"
+STUBEOF
+chmod +x "$root/bin/stub-ext-url"
 cat >"$root/bin/git" <<'STUBEOF'
 #!/usr/bin/env bash
 route=no
@@ -248,7 +256,7 @@ for a in "$@"; do
     case "$a" in
       "$GIT_ROUTE_FROM")
         a=$GIT_ROUTE_TO routed=yes
-        if [ -f "$STUB/lookups_ok" ] && [ "$sub" = push ]; then a="ext::${0%/*}/stub-ext %s $GIT_ROUTE_TO"; fi
+        if [ -f "$STUB/lookups_ok" ] && [ "$sub" = push ]; then a=$("${0%/*}/stub-ext-url" "$GIT_ROUTE_TO"); fi
         ;;
       *github.com*) printf '%s\n' "$a" >>"$GIT_NETWORK_LOG"; exit 97 ;;
     esac
@@ -1053,7 +1061,7 @@ done
 reset_stubs
 touch "$STUB/flag_marker"
 printf '0\n' >"$STUB/lookups_ok"
-out=$(cd "$wt_hist" && env -u MENTAT_PUBLISH_PUSH git -c "core.hooksPath=$root_dir/git-hooks/hooks" push -q "ext::$root/bin/stub-ext %s $bare" feat/after-flagged:refs/heads/feat/ordinary 2>&1); rc=$?
+out=$(cd "$wt_hist" && env -u MENTAT_PUBLISH_PUSH git -c "core.hooksPath=$root_dir/git-hooks/hooks" push -q "$(stub-ext-url "$bare")" feat/after-flagged:refs/heads/feat/ordinary 2>&1); rc=$?
 check "an ordinary git push through the hooks whose lookup fails still scans the whole history" \
   '[ "$rc" != 0 ] && [ -f "$STUB/lookup_down" ] && grep -q "stub-flagged-rule" <<<"$out" && grep -q "STUB-FLAGGED-MARKER" "$STUB/gitleaks_input" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/ordinary'
 
