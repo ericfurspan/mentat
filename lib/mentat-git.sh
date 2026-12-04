@@ -107,9 +107,9 @@ mg_dotgit_line() {
   printf '%s\n' "$line"
 }
 
-# mg_target <account home> <worktree>: checks the worktree and enters it. Sets mg_repo
-# (the main checkout), mg_common (its git directory), mg_gitdir (the worktree's own git
-# directory, found from the repository's records) and mg_wt. The worktree must be
+# mg_target <account home> <worktree>: checks the worktree and enters it. Sets mg_common
+# (the main checkout's git directory), mg_gitdir (the worktree's own git directory, found
+# from the repository's records) and mg_wt. The worktree must be
 # <repo>/.claude/worktrees/<name> for a listed <repo>, with no symlink from the root of the
 # file system down to it; it then works from inside the folders it checked.
 mg_target() {
