@@ -1080,6 +1080,31 @@ tracking_after=$(git -C "$wt_hist" for-each-ref refs/remotes; git -C "$wt" for-e
 check "no dry run moved a remote ref or a local tracking ref" \
   '[ "$remote_before" = "$remote_after" ] && [ "$tracking_before" = "$tracking_after" ] && ! git -C "$wt_hist" show-ref --verify --quiet refs/remotes/origin/feat/after-flagged'
 
+# h. Each dry run builds the request bodies its real run builds, so a body that cannot be
+# built fails the dry run too. A jq that fails every jq -n, the form publish builds its
+# request bodies with, stands in for such a failure.
+mkdir -p "$root/jq-fails"
+REAL_JQ=$(command -v jq)
+cat >"$root/jq-fails/jq" <<STUBEOF
+#!/usr/bin/env bash
+if [ "\$1" = -n ]; then printf 'jq: stub build failure\n' >&2; exit 5; fi
+exec "$REAL_JQ" "\$@"
+STUBEOF
+chmod +x "$root/jq-fails/jq"
+for cmd in pr edit ready comment; do
+  case $cmd in
+    pr) set -- pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" ;;
+    edit) set -- edit 42 --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" ;;
+    ready) set -- ready 42 --worktree "$wt" ;;
+    comment) set -- comment 42 --body-file "$body_ok" --worktree "$wt" ;;
+  esac
+  reset_stubs
+  out=$(PATH="$root/jq-fails:$PATH" "$mentat" publish "$@" --dry-run 2>&1); rc=$?
+  check "$cmd --dry-run fails when the real run's request body cannot be built, and sends nothing" \
+    '[ "$rc" = 1 ] && grep -q "could not build" <<<"$out" && ! grep -q "nothing sent" <<<"$out" && ! grep -qvE "^GET	" "$STUB/curl_calls"'
+done
+set --
+
 # Confirm no push or ls-remote went to a GitHub URL the wrapper does not route.
 check "no check reached an unrouted GitHub URL" '[ ! -f "$GIT_NETWORK_LOG" ]'
 

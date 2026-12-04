@@ -561,6 +561,14 @@ publish_pr() {
   existing_num=$(jq -r --arg h "$head" --arg b "$base" \
     '([.[] | select(.head.ref == $h and .base.ref == $b)] | first | .number) // empty' "$pub_resp_file" 2>/dev/null)
 
+  # The request body is built before the dry run stops, so a dry run builds what its real run sends.
+  if [ -n "$existing_num" ]; then
+    payload=$(jq -n --arg t "$pub_title" --arg b "$pub_body" '{title: $t, body: $b}') || die "could not build update payload" 1
+  else
+    payload=$(jq -n --arg t "$pub_title" --arg b "$pub_body" --arg h "$head" --arg base "$base" --argjson d "$draft" \
+      '{title: $t, body: $b, head: $h, base: $base, draft: $d}') || die "could not build pull request payload" 1
+  fi
+
   if [ "$dry_run" = yes ]; then
     if [ -n "$existing_num" ]; then
       printf 'dry-run: would update pull request #%s for %s -> %s in %s; nothing sent\n' "$existing_num" "$head" "$base" "$pub_repo"
@@ -573,7 +581,6 @@ publish_pr() {
   fi
 
   if [ -n "$existing_num" ]; then
-    payload=$(jq -n --arg t "$pub_title" --arg b "$pub_body" '{title: $t, body: $b}') || die "could not build update payload" 1
     if ! publish_api PATCH "https://api.github.com/repos/$pub_repo/pulls/$existing_num" "$payload"; then
       die "could not update pull request #$existing_num in $pub_repo ($pub_api_err)" 1
     fi
@@ -582,8 +589,6 @@ publish_pr() {
     return 0
   fi
 
-  payload=$(jq -n --arg t "$pub_title" --arg b "$pub_body" --arg h "$head" --arg base "$base" --argjson d "$draft" \
-    '{title: $t, body: $b, head: $h, base: $base, draft: $d}') || die "could not build pull request payload" 1
   if ! publish_api POST "https://api.github.com/repos/$pub_repo/pulls" "$payload"; then
     if [ "$pub_http_code" = 422 ] &&
       publish_api GET "https://api.github.com/repos/$pub_repo/pulls?state=open&head=$head_q&per_page=100"; then
@@ -637,11 +642,6 @@ publish_edit() {
   fi
   publish_read_repo
 
-  if [ "$dry_run" = yes ]; then
-    printf 'dry-run: would edit pull request #%s in %s; nothing sent\n' "$pr" "$pub_repo"
-    return 0
-  fi
-
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing published" 1
   if [ -n "$title_file" ] && [ -n "$body_file" ]; then
     payload=$(jq -n --arg t "$pub_title" --arg b "$pub_body" '{title: $t, body: $b}') || die "could not build edit payload" 1
@@ -650,6 +650,12 @@ publish_edit() {
   else
     payload=$(jq -n --arg b "$pub_body" '{body: $b}') || die "could not build edit payload" 1
   fi
+
+  if [ "$dry_run" = yes ]; then
+    printf 'dry-run: would edit pull request #%s in %s; nothing sent\n' "$pr" "$pub_repo"
+    return 0
+  fi
+
   if ! publish_api PATCH "https://api.github.com/repos/$pub_repo/pulls/$pr" "$payload"; then
     die "could not update pull request #$pr in $pub_repo ($pub_api_err)" 1
   fi
@@ -660,7 +666,7 @@ publish_edit() {
 publish_ready() {
   local usage="usage: mentat publish ready <pull request number> [--worktree <path>] [--dry-run]"
   local pr="" wt_arg="." dry_run=no
-  local state draft node_id head_sha author owner owner_type gql payload is_draft
+  local state draft node_id head_sha author owner owner_type gql gql_payload="" req_payload="" is_draft
   local need_req=no page=1 all_reviews="[]" page_len approved owner_note
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -727,6 +733,16 @@ publish_ready() {
     *) die "could not determine repository owner type for $pub_repo" 1 ;;
   esac
 
+  # The request bodies are built before the dry run stops, so a dry run builds what its real run sends.
+  if [ "$draft" = true ]; then
+    # shellcheck disable=SC2016 # $id is a GraphQL variable, not a shell expansion
+    gql='mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }'
+    gql_payload=$(jq -n --arg q "$gql" --arg id "$node_id" '{query: $q, variables: {id: $id}}') || die "could not build GraphQL payload" 1
+  fi
+  if [ "$need_req" = yes ]; then
+    req_payload=$(jq -n --arg o "$owner" '{reviewers: [$o]}') || die "could not build reviewer request payload" 1
+  fi
+
   if [ "$dry_run" = yes ]; then
     [ "$need_req" = no ] || owner_note="would request"
     printf 'dry-run: would mark pull request #%s ready for review in %s (owner review: %s); nothing sent\n' "$pr" "$pub_repo" "$owner_note"
@@ -734,10 +750,7 @@ publish_ready() {
   fi
 
   if [ "$draft" = true ]; then
-    # shellcheck disable=SC2016 # $id is a GraphQL variable, not a shell expansion
-    gql='mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }'
-    payload=$(jq -n --arg q "$gql" --arg id "$node_id" '{query: $q, variables: {id: $id}}') || die "could not build GraphQL payload" 1
-    if ! publish_api POST "https://api.github.com/graphql" "$payload"; then
+    if ! publish_api POST "https://api.github.com/graphql" "$gql_payload"; then
       die "could not mark pull request #$pr ready for review ($pub_api_err)" 1
     fi
     if jq -e '(.errors // []) | length > 0' "$pub_resp_file" >/dev/null 2>&1; then
@@ -747,8 +760,7 @@ publish_ready() {
     [ "$is_draft" = false ] || die "pull request #$pr is still draft after markPullRequestReadyForReview" 1
   fi
   if [ "$need_req" = yes ]; then
-    payload=$(jq -n --arg o "$owner" '{reviewers: [$o]}') || die "could not build reviewer request payload" 1
-    if ! publish_api POST "https://api.github.com/repos/$pub_repo/pulls/$pr/requested_reviewers" "$payload"; then
+    if ! publish_api POST "https://api.github.com/repos/$pub_repo/pulls/$pr/requested_reviewers" "$req_payload"; then
       die "could not request review from $owner on pull request #$pr ($pub_api_err)" 1
     fi
     owner_note="requested"
@@ -794,12 +806,13 @@ publish_comment() {
     die "pull request #$pr was not found in $pub_repo ($pub_api_err); nothing published" 1
   fi
 
+  payload=$(jq -n --arg b "$pub_body" '{body: $b}') || die "could not build comment payload" 1
+
   if [ "$dry_run" = yes ]; then
     printf 'dry-run: would comment on pull request #%s in %s; nothing sent\n' "$pr" "$pub_repo"
     return 0
   fi
 
-  payload=$(jq -n --arg b "$pub_body" '{body: $b}') || die "could not build comment payload" 1
   if ! publish_api POST "https://api.github.com/repos/$pub_repo/issues/$pr/comments" "$payload"; then
     die "could not comment on pull request #$pr in $pub_repo ($pub_api_err)" 1
   fi
