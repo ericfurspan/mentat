@@ -45,7 +45,9 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${gl_archive}"
           (cd "$dl" && printf '%s  %s\n' "$GITLEAKS_SHA256" "$gl_archive" | shasum -a 256 -c -)
           tar -xf "$dl/$gl_archive" -C "$dl"
-          install -m 0755 "$dl/gitleaks" "$tools/bin/gitleaks"
+          # In a folder on bin/mentat-git's fixed PATH, which ignores the job's PATH.
+          sudo install -d -m 0755 /usr/local/bin
+          sudo install -m 0755 "$dl/gitleaks" /usr/local/bin/gitleaks
 
           printf '%s\n' "$tools/bin" >>"$GITHUB_PATH"
       - name: Tool versions
