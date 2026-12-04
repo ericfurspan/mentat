@@ -81,6 +81,36 @@ codex_model() {
   m=$(model_chars "$(awk 'NR > 20 { exit } /^--------/ { if (++s == 2) exit; next } s == 1 && /^model: / { sub(/^model: /, ""); print; exit }' "$1" 2>/dev/null)")
   printf '%s' "${m:-unknown}"
 }
+# Prints the cause of a failed Codex run, from its log $1, for the maintainer's local line:
+# Codex writes a failed turn as an "ERROR: " line holding the error's message, at the end
+# of its log before its token-count footer (a "tokens used" line and the count line after
+# it). Only that last line is read, apart from the footer, and only when it starts with
+# "ERROR: ", so the same text earlier in the log (the prompt Codex echoes, a file it reads)
+# is never taken. Prints only Mentat's own words, plus a retry time that matched a strict
+# pattern; else nothing. Nothing else from the log, which may hold a credential, is printed.
+codex_stopped() {
+  local line t
+  line=$(LC_ALL=C awk '{ l[NR] = $0 } END { n = NR; if (n >= 2 && l[n - 1] == "tokens used") n -= 2; if (n > 0) print l[n] }' "$1" 2>/dev/null) || return 0
+  case "$line" in "ERROR: "*) line=${line#ERROR: } ;; *) return 0 ;; esac
+  case "$line" in
+    *"hit your usage limit"*)
+      printf '%s' "Codex's usage limit was reached"
+      case "$line" in *[Tt]"ry again at "*.) ;; *) return 0 ;; esac
+      t=${line##*[Tt]ry again at }
+      t=${t%.}
+      if codex_retry_time "$t"; then printf '; try again at %s' "$t"; fi ;;
+    "You hit your spend cap"* | "Your workspace is out of credits"* | "Quota exceeded."*)
+      printf '%s' "Codex stopped at its account's spend cap, credits or quota, so the account's plan or billing may need a change" ;;
+  esac
+}
+# Whether $1 is a retry time as Codex writes it: H:MM AM or PM on the same day, else
+# Mon D(st|nd|rd|th), YYYY H:MM AM or PM.
+codex_retry_time() {
+  local clock='(1[0-2]|[1-9]):[0-5][0-9] (AM|PM)'
+  local dated="(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ([1-9]|[12][0-9]|3[01])(st|nd|rd|th), [0-9]{4} $clock"
+  local re="^($clock|$dated)\$" LC_ALL=C
+  [[ $1 =~ $re ]]
+}
 # Prints $1 with only model-name characters, at most 64.
 model_chars() { printf '%s' "$1" | tr -cd 'A-Za-z0-9._:/-' | head -c 64; }
 # No validation and no fallback: a failed Codex run names the model asked for. Prints the
@@ -212,8 +242,9 @@ run_codex() {
   adapter_wait "$!"
   if [ "$adapter_rc" -ne 0 ]; then
     # The log is Codex's raw output and may hold a credential, so it is not printed
-    # into the agent's session or posted, and no copy of it is kept.
-    adapter_fail "codex exited with status $adapter_rc$asked"
+    # into the agent's session or posted, and no copy of it is kept; the maintainer's
+    # local line names its cause only in Mentat's own words (codex_stopped).
+    adapter_fail "codex exited with status $adapter_rc$asked" "$(codex_stopped "$log")"
   fi
   [ -s "$out" ] || adapter_fail "Codex returned no final message$asked"
 }

@@ -190,6 +190,8 @@ reset; echo 3 >"$STUB/codex_exit"; echo 'auth failed for token FAKE-TOKEN-123' >
 check "Codex exiting non-zero gives no second opinion (exit 0), and its log is not printed" '[ "$rc" = 0 ] && grep -q "no second opinion (codex exited with status 3" "$STUB/stdout" && grep -q "SECOND OPINION VERDICT: DO IT DIFFERENTLY" "$STUB/stdout" && ! grep -q FAKE-TOKEN-123 "$STUB/stdout" "$STUB/stderr"'
 check "that prints no local line for Codex and names no log" '! grep -q "^mentat: codex: " "$STUB/stderr" && ! grep -qi "log" "$STUB/stderr"'
 check "that leaves nothing behind, no copy of Codex's log included" 'clean'
+reset; echo 1 >"$STUB/codex_exit"; printf '%s\n' "ERROR: You’ve hit your usage limit. Visit https://example.com/usage to purchase more credits or try again at 4:08 PM." "tokens used" "12,345" >"$STUB/codex_log"; rc=$(run "$idea")
+check "Codex stopped by its usage limit: the local line names it and the time, the printed result gives the exit status alone, and nothing is left behind" '[ "$rc" = 0 ] && grep -qxF "mentat: codex: Codex'"'"'s usage limit was reached; try again at 4:08 PM" "$STUB/stderr" && grep -q "^- Codex ([0-9]* seconds): no second opinion (codex exited with status 1)$" "$STUB/stdout" && ! grep -qi "usage limit\|try again" "$STUB/stdout" && clean'
 reset; rm "$STUB/codex_out"; rc=$(run "$idea")
 check "Codex with no final message gives no second opinion (exit 0)" '[ "$rc" = 0 ] && grep -q "no second opinion (Codex returned no final message" "$STUB/stdout" && ! grep -q MENTAT_CODEX_MODEL "$STUB/stdout"'
 # MENTAT_CODEX_MODEL: set, Codex is passed --model=<value> as one argument; unset or empty, no --model.
