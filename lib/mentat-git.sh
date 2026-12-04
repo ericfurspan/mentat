@@ -39,15 +39,16 @@ mg_tmp="" mg_lock="" mg_ref="" mg_start="" mg_tree=""
 # (mg_new_records).
 mg_new_src="" mg_new_tmpwt="" mg_new_id="" mg_new_ref="" mg_new_oid="" mg_new_records="" mg_new_moving=""
 # mg_record_of <folder in the git directory>: sets mg_new_id to the worktree record that
-# names that folder, reading only the git directory; empty when there is none.
+# names that folder, as git writes it there (absolute, or relative from the record), by the
+# text alone: other records name folders a sandbox can swap, so no path is followed. Empty
+# when there is none.
 mg_record_of() {
-  local rec line p d
+  local rec line
   mg_new_id=""
   for rec in "$mg_common/worktrees/"*/gitdir; do
     [ -f "$rec" ] || continue
     line=$(mg_first_line "$rec") || continue
-    case "$line" in /*) p=$line ;; *) p=${rec%/gitdir}/$line ;; esac
-    [ "$p" = "$1/.git" ] || { d=$(mg_resolve / "${p%/.git}") && [ "$d" = "$1" ]; } || continue
+    [ "$line" = "$1/.git" ] || [ "$line" = "../../${1#"$mg_common"/}/.git" ] || continue
     mg_new_id=${rec%/gitdir}
     mg_new_id=${mg_new_id##*/}
     return 0

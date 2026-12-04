@@ -795,6 +795,11 @@ wbreak() { # <fail | term | hide (git lists no branch, as when one is made meanw
     plant) act="/bin/rmdir $w/new 2>/dev/null; /bin/ln -s $(printf '%q' "$tmp/r/outside/new") $w/new; $g \"\$@\"; rc=\$?" ;;
     # A real folder at the name, holding a symlink of the same name to an outside folder,
     # for a move into a folder that exists.
+    # Another worktree's folder swapped for a symlink to the new one git just made in the
+    # temporary folder, so that worktree's record seems to name it; then exit 1, or git's own.
+    steer-fail | steer)
+      act="$g \"\$@\"; rc=\$?; /bin/mv $(printf '%q' "$wt") $(printf '%q' "$repo/.claude/wt aside") && /bin/ln -s $(printf '%q' "$common")/mentat-git.*/w/.claude/worktrees/zz $(printf '%q' "$wt")"
+      [ "$1" = steer ] || act="$act; rc=1" ;;
     plant-folder) act="/bin/mkdir -p $w/new && /bin/ln -s $(printf '%q' "$tmp/r/outside/new") $w/new/new; $g \"\$@\"; rc=\$?" ;;
   esac
   printf '#!/bin/bash\nfor a; do [ "$a" != %s ] || { %s; exit "$rc"; }; done\nexec %s "$@"\n' "$word" "$act" "$g" >"$tmp/term/git"
@@ -841,6 +846,14 @@ check "j: the worktrees folder swapped for a symlink during git worktree add wri
 fresh; mkdir -p "$tmp/r/outside/new"
 wbreak plant new
 check "j: a symlink to an outside folder put at the worktree's name during git worktree add writes nothing outside" '[ -z "$(ls -A "$tmp/r/outside/new")" ] && [ -L "$repo/.claude/worktrees/new" ] && unmade && grep -q "^mentat-git: could not put the worktree in place" "$tmp/out"'
+# Another worktree's record, which names a folder a sandbox can swap, is never taken for the
+# new worktree's: it is neither rewritten nor removed.
+fresh; rec_before=$(cat "$gitdir/gitdir")
+wbreak steer-fail zz
+check "j: another worktree's record, its folder swapped for a symlink to the new one, is not removed on a failure" '[ "$rc" = 1 ] && [ "$(cat "$gitdir/gitdir" 2>/dev/null)" = "$rec_before" ] && [ ! -e "$common/worktrees/zz" ]'
+fresh; rec_before=$(cat "$gitdir/gitdir")
+wbreak steer zz
+check "j: another worktree's record, its folder swapped for a symlink to the new one, is not rewritten" '[ "$rc" = 0 ] && [ "$(cat "$gitdir/gitdir" 2>/dev/null)" = "$rec_before" ] && [ "$(cat "$repo/.claude/worktrees/zz/.git")" = "gitdir: $common/worktrees/zz" ]'
 fresh; mkdir -p "$tmp/r/outside/new"
 wbreak plant-folder new
 check "j: a folder put at the worktree's name during git worktree add, holding a symlink outside, gets nothing written through it" '[ -z "$(ls -A "$tmp/r/outside/new")" ] && [ "$(ls -A "$repo/.claude/worktrees/new")" = new ] && unmade && grep -q "^mentat-git: could not put the worktree in place" "$tmp/out"'
