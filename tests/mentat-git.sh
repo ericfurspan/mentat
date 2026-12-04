@@ -147,6 +147,12 @@ printf 'x\n' >"$wt/c.xdgignored"; printf 'x\n' >"$wt/d.txt"
 run "default ignore"
 check "a: with no excludesFile set, the user's default global ignore file applies" '[ "$rc" = 0 ] && in_head d.txt && ! in_head c.xdgignored'
 
+fresh; printf 'x\n' >"$wt/f.txt"
+printf '[user]\n\tname = Account User\n\temail = account@example.test\n[core]\n\texcludesFile = my ignores\n' >"$home/.gitconfig"
+before=$(state)
+run "relative ignore"
+check "a: a relative core.excludesFile in the user's config refuses, naming the setting" 'refused "core.excludesFile .*must be an absolute path or start with ~"'
+
 # b. Nothing to commit.
 fresh
 printf 'x\n' >"$wt/e.repoignored"

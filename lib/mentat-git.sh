@@ -376,8 +376,12 @@ mg_commit() {
   if mg_config "$mg_gitdir/config.worktree" core.excludesFile || mg_config "$mg_common/config" core.excludesFile; then
     mg_die "the repository's config sets core.excludesFile, which would replace the user's own global ignore file, so mentat-git refuses it; nothing changed"
   fi
+  # A relative one would be read from wherever git runs, so it is refused, not dropped.
   if mg_setting "$home" core.excludesFile --type=path; then excludes=$mg_val; else excludes=$home/.config/git/ignore; fi
-  case "$excludes" in /*) mg_args+=(-c "core.excludesFile=$excludes") ;; esac
+  case "$excludes" in
+    /*) mg_args+=(-c "core.excludesFile=$excludes") ;;
+    *) mg_die "the user's git config sets core.excludesFile to $excludes, which must be an absolute path or start with ~; nothing changed" ;;
+  esac
 
   branch=$(mg_git symbolic-ref -q HEAD) || mg_die "$mg_wt is not on a branch; nothing changed"
   branch=${branch#refs/heads/}
