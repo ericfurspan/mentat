@@ -358,6 +358,20 @@ before=$(state)
 run "m"
 check "d: a worktree on main refuses" 'refused "default branch main"'
 
+# With no record of origin's default branch, a worktree on a custom default branch (trunk)
+# cannot be told from any other, so every branch is refused until it is recorded.
+no_default() { # <setup> <what it is>
+  fresh; printf 'x\n' >"$wt/f.txt"
+  eval "$1"
+  before=$(state)
+  run "m"
+  check "d: $2 refuses, naming git remote set-head" 'refused "default branch is not recorded" && grep -qF "git remote set-head origin --auto" "$tmp/out"'
+}
+no_default 'git -C "$repo" symbolic-ref --delete refs/remotes/origin/HEAD && git -C "$wt" switch -q -c trunk' "a worktree on trunk with no origin/HEAD"
+no_default 'git -C "$repo" update-ref --no-deref -d refs/remotes/origin/HEAD && git -C "$repo" update-ref -d refs/remotes/origin/main' "a repository with no origin"
+no_default 'git -C "$repo" update-ref -d refs/remotes/origin/main' "an origin/HEAD naming a branch origin does not have"
+no_default 'git -C "$repo" symbolic-ref --delete refs/remotes/origin/HEAD && git -C "$repo" update-ref --no-deref refs/remotes/origin/HEAD main' "an origin/HEAD that names no branch"
+
 fresh; printf 'x\n' >"$wt/f.txt"
 git init -q "$wt/sub dir/nested"
 before=$(state)

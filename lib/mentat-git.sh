@@ -327,8 +327,12 @@ mg_commit() {
 
   branch=$(mg_git symbolic-ref -q HEAD) || mg_die "$mg_wt is not on a branch; nothing changed"
   branch=${branch#refs/heads/}
-  def=$(mg_git symbolic-ref -q refs/remotes/origin/HEAD) || def=""
-  def=${def#refs/remotes/origin/}
+  # Origin's default branch as last recorded; with no record (no origin, or an origin/HEAD
+  # missing or naming no branch origin has) no branch can be told from it.
+  def=$(mg_git symbolic-ref -q refs/remotes/origin/HEAD) && mg_git rev-parse -q --verify "$def" >/dev/null || def=""
+  case "$def" in refs/remotes/origin/?*) def=${def#refs/remotes/origin/} ;; *)
+    mg_die "origin's default branch is not recorded (refs/remotes/origin/HEAD is missing or names no branch), so mentat-git cannot tell whether $mg_wt is on it; run git remote set-head origin --auto in ${mg_common%/.git} to record it; nothing changed" ;;
+  esac
   case "$branch" in main | master | "$def") mg_die "$mg_wt is on the default branch $branch; nothing changed" ;; esac
 
   [ ! -e .gitmodules ] && [ ! -L .gitmodules ] || mg_die "$mg_wt has submodules (.gitmodules); nothing changed"
