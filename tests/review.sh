@@ -25,10 +25,11 @@ check() { if eval "$2"; then printf 'PASS: review %s\n' "$1"; else printf 'FAIL:
 # as by a wrong id, is a failed read, as is a job's read before the CI read that
 # job_<job id>_from names. A job's rerun request fails while a file named
 # rerun_fails exists; else it runs the file on_rerun, if any, as the state GitHub shows after it.
-# The repository read fails while a file named repo_fails exists. The pull request's base
-# branch is the file base, its tip the file base_ref.json, and CI on the base tip
-# (3333...) reads base_runs.json (base_runs_later.json from the third read on), counted in
-# base_reads. Any other call is recorded and fails.
+# The repository read fails while a file named repo_fails exists; its details (the default
+# branch) are the file repo.json. The pull request's base branch is the file base. A branch's
+# tip is the file ref_<branch>.json, else base_ref.json. CI on commit 3333... reads
+# base_runs.json (base_runs_later.json from the third read on), counted in base_reads, and
+# on commit 4444... reads other_runs.json. Any other call is recorded and fails.
 cat >"$root/bin/gh" <<'STUBEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB/calls"
@@ -48,6 +49,7 @@ case "$1 $2" in
     esac ;;
   "api --paginate")
     case "$3" in
+      */commits/4444444444444444444444444444444444444444/check-runs) cat "$STUB/other_runs.json" 2>/dev/null || exit 99 ;;
       */commits/3333333333333333333333333333333333333333/check-runs)
         n=$(($(cat "$STUB/base_reads" 2>/dev/null || echo 0) + 1)); echo "$n" >"$STUB/base_reads"
         if [ "$n" -ge 3 ] && [ -f "$STUB/base_runs_later.json" ]; then cat "$STUB/base_runs_later.json"; else cat "$STUB/base_runs.json" 2>/dev/null || exit 99; fi ;;
@@ -72,7 +74,8 @@ case "$1 $2" in
   "api repos/owner/repo/actions/jobs/"*)
     [ ! -f "$STUB/job_${2##*/}_from" ] || [ "$(cat "$STUB/ci_reads" 2>/dev/null || echo 0)" -ge "$(cat "$STUB/job_${2##*/}_from")" ] || exit 99
     cat "$STUB/job_${2##*/}.json" 2>/dev/null || exit 99 ;;
-  "api repos/owner/repo/git/ref/heads/"*) cat "$STUB/base_ref.json" 2>/dev/null || exit 99 ;;
+  "api repos/owner/repo") cat "$STUB/repo.json" 2>/dev/null || exit 99 ;;
+  "api repos/owner/repo/git/ref/heads/"*) cat "$STUB/ref_${2#repos/owner/repo/git/ref/heads/}.json" 2>/dev/null || cat "$STUB/base_ref.json" 2>/dev/null || exit 99 ;;
   "api repos/owner/repo/check-runs/"*/annotations) id=${2%/annotations}; cat "$STUB/annotations_${id##*/}.json" 2>/dev/null || exit 99 ;;
   "api repos/owner/repo/actions/runs/"*)
     if [ "$(cat "$STUB/ci_reads" 2>/dev/null || echo 0)" -ge 2 ] && [ -f "$STUB/run_later.json" ]; then cat "$STUB/run_later.json"
@@ -423,21 +426,22 @@ never_started 4; rc=$(rerunci 600)
 check "ci --rerun refuses a job at its attempt 4, after three reruns (exit 10)" '[ "$rc" = 10 ] && no_rerun && grep -q "attempt 4" "$STUB/out"'
 # mentat ci --rerun of a failed check: job 600 of single-job run 500 failed at run attempt $1
 # (default 1), its check run 900, and the check of its name, tests, passed on the tip of the
-# pull request's base branch, main ($B). Each job in the run's list (fjobs, each argument
-# "<job id>:<run attempt>:<conclusion or ns for never started>") has check run <job id> + 300.
+# repository's default branch, main ($B), also the pull request's base. Each job in the run's
+# list (fjobs, each argument "<job id>:<run attempt>:<conclusion or ns for never started>[:<name,
+# default tests>]") has check run <job id> + 300.
 B=3333333333333333333333333333333333333333
 base_runs() { printf '{"check_runs":[{"id":990,"name":"%s","status":"%s","conclusion":"%s"}]}\n' "${3:-tests}" "$1" "$2"; }
 fjobs() {
-  local j id a c more out=""
+  local j id a c name more out=""
   for j in "$@"; do
-    IFS=: read -r id a c <<<"$j"
+    IFS=: read -r id a c name <<<"$j"
     if [ "$c" = ns ]; then
       more='"conclusion":"cancelled","runner_name":"","steps":[]'
       printf '%s\n' "$no_runner" >"$STUB/annotations_$((id + 300)).json"
     else
       more="\"conclusion\":\"$c\",\"runner_name\":\"GitHub Actions 2\",\"steps\":[{\"name\":\"Set up job\"}]"
     fi
-    out="$out${out:+,}{\"id\":$id,\"name\":\"tests\",\"run_attempt\":$a,$more,\"check_run_url\":\"https://api.github.com/repos/owner/repo/check-runs/$((id + 300))\"}"
+    out="$out${out:+,}{\"id\":$id,\"name\":\"${name:-tests}\",\"run_attempt\":$a,$more,\"check_run_url\":\"https://api.github.com/repos/owner/repo/check-runs/$((id + 300))\"}"
   done
   printf '{"jobs":[%s]}\n' "$out" >"$STUB/run_jobs.json"
 }
@@ -447,6 +451,7 @@ failed() {
   nsjob "${1:-1}" "GitHub Actions 2" '[{"name":"Set up job"}]' 900 >"$STUB/job_600.json"
   fjobs "600:${1:-1}:failure"
   echo main >"$STUB/base"
+  echo '{"default_branch":"main"}' >"$STUB/repo.json"
   printf '{"object":{"sha":"%s"}}\n' "$B" >"$STUB/base_ref.json"
   base_runs completed success >"$STUB/base_runs.json"
   new_job >"$STUB/after_rerun.json"
@@ -468,16 +473,45 @@ failed 3; fjobs 591:1:failure 592:2:ns 600:3:failure; rc=$(rerunci 600)
 check "ci --rerun refuses a failed job after a failed attempt and a never-started one (exit 10)" 'refused "(attempt 1, job 591) did not pass, so its one rerun is used"'
 failed; fjobs 600:1:failure 601:2:success; rc=$(rerunci 600)
 check "ci --rerun refuses a failed job of an attempt its run has passed (exit 10)" 'refused "run 500 has an attempt after job 600'"'"'s"'
-failed; fjobs 600:1:failure 700:1:success; rc=$(rerunci 600)
-check "ci --rerun refuses a failed job of a multi-job run (exit 10)" 'refused "2 jobs"'
+# In a single-job run every attempt is the job's own, whatever its name.
+failed 2; fjobs "591:1:failure:tests attempt 1" "600:2:failure:tests attempt 2"; rc=$(rerunci 600)
+check "ci --rerun refuses a failed job of a single-job run whose earlier attempt of another name failed (exit 10)" 'refused "(attempt 1, job 591) did not pass, so its one rerun is used"'
+# A run of two jobs, build (job 700, check run 1000) and tests (job 600): only tests' own
+# attempts count for its rerun, and the wait takes only tests' new attempt (job 601) for it.
+build_run='{"id":1000,"name":"build","status":"completed","conclusion":"success","details_url":"https://github.com/owner/repo/actions/runs/500/job/700"}'
+two_jobs() {
+  printf '{"id":700,"run_id":500,"head_sha":"%s","run_attempt":1,"name":"build","check_run_url":"https://api.github.com/repos/owner/repo/check-runs/1000"}\n' "$H" >"$STUB/job_700.json"
+  nsruns failure "$job_url" ",$build_run" >"$STUB/check_runs.json"
+  printf '{"check_runs":[{"id":901,"name":"tests","status":"completed","conclusion":"success","details_url":"https://github.com/owner/repo/actions/runs/500/job/601"},%s]}\n' "$build_run" >"$STUB/after_rerun.json"
+}
+failed; fjobs 600:1:failure 700:1:success:build; two_jobs; rc=$(rerunci 600)
+check "ci --rerun reruns a failed job of a two-job run, then passes on its new attempt (exit 0)" 'rerun_passed 1'
+failed 2; fjobs 701:1:failure:build 591:1:success 702:2:success:build 600:2:failure; two_jobs; rc=$(rerunci 600)
+check "ci --rerun reruns a failed job of a two-job run whose other job failed at an earlier attempt (exit 0)" 'rerun_passed 2'
+failed 2; fjobs 591:1:failure 701:1:success:build 600:2:failure 702:2:success:build; two_jobs; rc=$(rerunci 600)
+check "ci --rerun refuses a failed job of a two-job run whose own earlier attempt failed (exit 10)" 'refused "(attempt 1, job 591) did not pass, so its one rerun is used"'
+# A job rerun with it (deploy, job 710, check run 1010, at run attempt 2) passes before tests'
+# new attempt shows: it is not taken for tests' result.
+failed; fjobs 600:1:failure 700:1:success:build; two_jobs
+printf '{"id":710,"run_id":500,"head_sha":"%s","run_attempt":2,"name":"deploy","check_run_url":"https://api.github.com/repos/owner/repo/check-runs/1010"}\n' "$H" >"$STUB/job_710.json"
+printf '{"check_runs":[%s,{"id":1010,"name":"deploy","status":"completed","conclusion":"success","details_url":"https://github.com/owner/repo/actions/runs/500/job/710"}]}\n' "$build_run" >"$STUB/after_rerun.json"
+rc=$(rerunci 600)
+check "ci --rerun of a failed job of a two-job run takes no other job's new attempt for its own (exit 11)" '[ "$rc" = 11 ] && reran && grep -q "did not show" "$STUB/out" && ! grep -q "CI passed" "$STUB/out"'
 failed; base_runs completed failure >"$STUB/base_runs.json"; rc=$(rerunci 600)
-check "ci --rerun refuses a failed job whose check failed on the base branch too (exit 10)" 'refused "check tests failed on main ($B) too"'
+check "ci --rerun refuses a failed job whose check failed on the default branch too (exit 10)" 'refused "check tests failed on main ($B) too"'
+# The pull request's base, release (tip 4444...), passes the check; the default branch fails it.
+failed; base_runs completed failure >"$STUB/base_runs.json"; echo release >"$STUB/base"
+printf '{"object":{"sha":"%s"}}\n' 4444444444444444444444444444444444444444 >"$STUB/ref_release.json"
+base_runs completed success >"$STUB/other_runs.json"; rc=$(rerunci 600)
+check "ci --rerun reads the check on the default branch, not the pull request's other base, and refuses its failure there (exit 10)" 'refused "check tests failed on main ($B) too"'
 failed; printf '{"check_runs":[{"id":990,"name":"tests","status":"completed","conclusion":"success"},{"id":991,"name":"tests","status":"completed","conclusion":"failure"}]}\n' >"$STUB/base_runs.json"; rc=$(rerunci 600)
 check "ci --rerun refuses when any base check of the job's name failed (exit 10)" 'refused "check tests failed on main ($B) too"'
 failed; base_runs completed success lint >"$STUB/base_runs.json"; rc=$(rerunci 600)
 check "ci --rerun refuses a failed job whose check is missing on the base branch (exit 10)" 'refused "no check named tests on main ($B)"'
 failed; rm "$STUB/base_runs.json"; rc=$(rerunci 600)
 check "ci --rerun refuses a failed job when CI on the base branch cannot be read (exit 10)" 'refused "could not read CI on main ($B)"'
+failed; rm "$STUB/repo.json"; rc=$(rerunci 600)
+check "ci --rerun refuses a failed job when the repository's default branch cannot be read (exit 10)" 'refused "could not read the default branch of owner/repo"'
 failed; rm "$STUB/base_ref.json"; rc=$(rerunci 600)
 check "ci --rerun refuses a failed job when the base branch's tip cannot be read (exit 10)" 'refused "could not read the tip of main"'
 failed; base_runs in_progress null >"$STUB/base_runs.json"; base_runs completed success >"$STUB/base_runs_later.json"; rc=$(MENTAT_CI_TIMEOUT_SECONDS=5 rerunci 600)

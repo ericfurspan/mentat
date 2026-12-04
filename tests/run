@@ -259,10 +259,10 @@ skills/review/SKILL.md|When the loop ends|**Ready** (not on a fast track): the l
 skills/review/SKILL.md|Steps|if Local Claude fails again, give its posted reason as a limitation; with no outside reviewer finished, stop \`Not reviewed\`
 skills/review/SKILL.md|Final check|an outside review of the head that failed or was held, or a reviewer, Claude included, that did not finish, one line each, with its reason.
 skills/review/SKILL.md|Steps|Before any review of a head, read \`mentat status <N>\`; when its \`built:\` line names a commit \`not covered\`, run \`mentat build-record\` (\`../build/helpers.md\` "Worktree").
-skills/review/SKILL.md|Steps|A failure the change did not cause, on the default branch too or again after its one rerun, stops: tell the maintainer which check failed; change no unrelated code.
+skills/review/SKILL.md|Steps|A failure on the default branch too, or again after its one rerun if the change did not cause it, stops: tell the maintainer which check failed; change no unrelated code.
 skills/review/SKILL.md|Steps|At 3 or more \`reviewed heads\`, push no CI fix: \`stop.md\` "Review budget" applies. Else fix it and test the next commit (\`../build/helpers.md\` "Briefs", "Testing"), push and run step 1 again.
 skills/review/SKILL.md|Steps|A \`never started\` check, or a \`failed\` one passing on the default branch before its rerun, is no failure to fix or stop trigger.
-skills/review/SKILL.md|Steps|As exit 4's only reason (else as above): at \`never started\` attempt 4+ (the job's own, also after resume or compaction), a blocker; else run \`mentat ci --rerun <one label's job id> <N>\` without asking (no head counted): 0, repeat what first exited 4, same flags; 4, exit 4 again; 3, step 1; 1, Not reviewed; 10 (also a multi-job run; \`failed\`: as above) or 11, a blocker.
+skills/review/SKILL.md|Steps|As exit 4's only reason (else as above): at \`never started\` attempt 4+ (the job's own, also after resume or compaction), a blocker; else run \`mentat ci --rerun <one label's job id> <N>\` without asking (no head counted): 0, repeat what first exited 4, same flags; 4, exit 4 again; 3, step 1; 1, Not reviewed; 10 (\`failed\`: as above) or 11, a blocker.
 skills/build/helpers.md|Worktree|\`maintainer\` for commits on a head this session did not push, unless a hand-over record names the agent that made them.
 EOF
 # The README stays short: at most 500 words by wc -w.

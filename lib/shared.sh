@@ -341,7 +341,7 @@ result_word() {
 # (ci_unsettled); a failing check with no label ends it at once. When no read has
 # shown that check by the timeout, or none has shown it finished, even when the last read
 # failed, the wait exits 11 (after exit 3 for a moved head).
-ci_old_job="" ci_old_run="" ci_old_attempt="" ci_old_id=""
+ci_old_job="" ci_old_run="" ci_old_attempt="" ci_old_id="" ci_old_name=""
 ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> <epoch finished> <label> <name>" per check, <label> being "<run id>:<attempt>:<job id>" for a check labeled never started, "failed:<run id>:<run attempt>:<job id>" for one labeled failed, "new" for the rerun job's new attempt while it runs, else "-"
   local runs state epoch conclusion id url name ns run cr replaced=no
   runs=$(gh api --paginate "repos/$1/commits/$2/check-runs" | jq -rs '.[].check_runs[] |
@@ -389,14 +389,16 @@ ci_unsettled() {
 }
 # Prints "yes" when check run $3 of repository $1, linking to Actions job $2, is the rerun
 # job's new attempt: the job's check_run_url names $3 (its own check run), and the job is in
-# run ci_old_run at a run attempt after ci_old_attempt (the run's only job, so a later
+# run ci_old_run at a run attempt after ci_old_attempt, and, in a run of several jobs, named
+# ci_old_name (in a single-job run, with ci_old_name empty, the run's only job, so a later
 # attempt of it, whatever its name); "no" for any other check run, and nothing when the job
 # cannot be read.
 ci_replaces() {
   local job
   job=$(gh api "repos/$1/actions/jobs/$2") || return 0
-  jq -r --argjson run "$ci_old_run" --argjson a "$ci_old_attempt" --arg id "$3" '
+  jq -r --argjson run "$ci_old_run" --argjson a "$ci_old_attempt" --arg id "$3" --arg name "$ci_old_name" '
     if ((.check_run_url // "") | endswith("/check-runs/" + $id)) and .run_id == $run and (.run_attempt // 0) > $a
+      and ($name == "" or .name == $name)
     then "yes" else "no" end' <<<"$job" 2>/dev/null
 }
 # The Actions job id in check run details_url $1, or nothing for any other URL.
@@ -462,14 +464,17 @@ ci_never_started() {
   printf '%s:%s:%s\n' "$run_id" "$seen" "$job"
 }
 # The record of a failed job's one rerun, GitHub's own run attempts. Of JSON list $2, the jobs
-# of all attempts of a single-job run of repository $1: prints "later" when one is of a run
-# attempt after $4, job $3's; else "attempt <n>, job <id>" for the first other job that did not
+# of all attempts of a run of repository $1, the job's own attempts are all of them in a
+# single-job run, else those of job $3's name. Of those it prints "later" when one is of a run
+# attempt after $4, job $3's; else "attempt <n>, job <id>" for the first other one that did not
 # pass and is not confirmed never started (cancelled, with no runner and no steps, and its
 # check run annotated that no runner acquired it, as ci_never_started reads); else "none".
 ci_spent() {
   local cands id a ns cr
   cands=$(jq -r --argjson id "$3" --argjson a "$4" '
-    if any(.[]; (.run_attempt // 0) > $a) then "later"
+    (map(select(.id == $id)) | first) as $me
+    | if (group_by(.run_attempt) | all(length == 1)) then . else map(select(.name == $me.name)) end
+    | if any(.[]; (.run_attempt // 0) > $a) then "later"
     else .[] | select(.id != $id and ((.conclusion // "") | IN("success", "neutral", "skipped") | not))
       | [.id, (.run_attempt // "?"),
          (if .conclusion == "cancelled" and (.runner_name // "") == "" and ((.steps // []) | length) == 0 then "ns" else "-" end),
@@ -576,18 +581,19 @@ CI_USAGE="usage: mentat ci [--rerun <job id>] [--require-ci] <pull request numbe
 # checks, a conflicting pull request or an unreadable merge state exits 4 as in mentat review.
 # With --rerun, the job is rerun only when this command's
 # own read of the head's CI labels that job never started at its attempt 3 or less, or labels
-# it failed while no other attempt of its run is later or did not pass, unless it never
-# started (ci_spent: GitHub's run attempts record the one rerun), and the check of its name
-# passed on the tip of the pull request's base branch, read once and waited on while it runs
-# there; else it exits 10, rerunning nothing, and a failed rerun request exits 11. When that
-# read also holds a failing check with no label, it exits 4 as the wait does, rerunning nothing. A failed read
+# it failed while no other attempt of it is later or did not pass, unless it never started
+# (ci_spent: GitHub's run attempts record the one rerun, per job name in a run of several
+# jobs), and the check of its name passed on the tip of the repository's default branch, read
+# once and waited on while it runs there; else it exits 10, rerunning nothing, and a failed
+# rerun request exits 11. When that read also holds a failing check with no label, it exits 4
+# as the wait does, rerunning nothing. A failed read
 # of the repository, the job or the head before the request is a refusal (10), and a head
 # that moved by the request, or a job of another commit than the head, exits 3, rerunning
-# nothing. It also refuses when any attempt of the job's run held more than one job, or its
-# jobs cannot be read. GitHub takes no rerun while
+# nothing. It also refuses a never-started job when any attempt of its run held more than one
+# job, and any job whose run's jobs cannot be read. GitHub takes no rerun while
 # the job's run is in progress, so it first waits for the run to complete, reading the head's
 # CI again each time, and exits 11, rerunning nothing, when the run is still in progress
-# CI_TIMEOUT_SECONDS after the wait began, or 10 when the base branch's check still runs then.
+# CI_TIMEOUT_SECONDS after the wait began, or 10 when the default branch's check still runs then.
 ci() {
   local pr job="" rerun_given=no require_ci=no repo head now lines label run attempt status secs=0 finished=no fail count sha jobs spent="" name="" base="" tip="" base_lines base_state
   while :; do
@@ -620,13 +626,11 @@ ci() {
     # A push since the job ran made its cancellation obsolete: the head's own CI decides.
     [ "$sha" = "$head" ] || die "the head moved from $sha, job $job's commit, to $head; nothing rerun; run mentat ci again" 3
     run=$ci_old_run
-    # Only a single-job run's job is rerun (each attempt held one job): GitHub's job rerun
-    # also reruns the jobs that need it.
+    # The jobs of all the run's attempts: a single-job run holds one job in each attempt.
     if ! jobs=$(gh api --paginate "repos/$repo/actions/runs/$run/jobs?filter=all" | jq -c -s '[.[].jobs[]] | unique_by(.id)') ||
       ! count=$(jq 'group_by(.run_attempt) | map(length) | max' <<<"$jobs"); then
       die "could not read the jobs of run $run; nothing rerun" 10
     fi
-    [ "$count" = 1 ] || die "an attempt of run $run has $count jobs, and mentat ci --rerun reruns only a single-job run's job; nothing rerun" 10
     while :; do
       lines=$(ci_lines "$repo" "$head" label) || die "could not read CI on $head, so job $job is not confirmed failed or never started; nothing rerun" 10
       label=$(awk -v j="$job" '$1 == "fail" { n = split($3, f, ":"); if (f[n] == j && (n == 3 || f[1] == "failed")) { print $3; exit } }' <<<"$lines")
@@ -634,6 +638,11 @@ ci() {
       case "$label" in
         failed:*)
           attempt=${label#failed:*:} attempt=${attempt%%:*}
+          # In a run of several jobs, the wait knows the job's new attempt by its name too.
+          if [ "$count" != 1 ] && [ -z "$ci_old_name" ]; then
+            ci_old_name=$(jq -r --argjson id "$job" 'map(select(.id == $id)) | first | .name // ""' <<<"$jobs") || ci_old_name=""
+            [ -n "$ci_old_name" ] || die "could not read the name of job $job in run $run; nothing rerun" 10
+          fi
           if [ -z "$spent" ]; then spent=$(ci_spent "$repo" "$jobs" "$job" "$attempt") || die "could not read the jobs of run $run; nothing rerun" 10; fi
           case "$spent" in
             later) die "run $run has an attempt after job $job's; nothing rerun" 10 ;;
@@ -642,6 +651,9 @@ ci() {
           esac ;;
         *)
           attempt=${label#*:} attempt=${attempt%%:*}
+          # Only a single-job run's never-started job is rerun (each attempt held one job):
+          # GitHub's job rerun also reruns the jobs that need it.
+          [ "$count" = 1 ] || die "an attempt of run $run has $count jobs, and mentat ci --rerun reruns a never-started job only in a single-job run; nothing rerun" 10
           [ "$attempt" -lt 4 ] || die "job $job never started at attempt $attempt, after three reruns; nothing rerun" 10 ;;
       esac
       # Another failing check with no label needs a fix, not a rerun; another labeled one
@@ -652,13 +664,14 @@ ci() {
         ci_failing "$lines"
         exit 4
       fi
-      # A failed check is rerun only once the check of its name passed on the tip of the pull
-      # request's base branch, read once, and waited on while it runs there.
+      # A failed check is rerun only once the check of its name passed on the tip of the
+      # repository's default branch, read once, and waited on while it runs there.
       base_state=""
       if [ -z "${label%%failed:*}" ]; then
         name=$(awk -v l="$label" '$1 == "fail" && $3 == l { sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); print; exit }' <<<"$lines")
         if [ -z "$tip" ]; then
-          if ! base=$(gh pr view "$pr" --json baseRefName --jq .baseRefName) || [ -z "$base" ]; then die "could not read the base branch of pull request #$pr; nothing rerun" 10; fi
+          base=$(gh api "repos/$repo" | jq -r '.default_branch // ""') || base=""
+          [ -n "$base" ] || die "could not read the default branch of $repo; nothing rerun" 10
           tip=$(gh api "repos/$repo/git/ref/heads/$base" | jq -r '.object.sha // ""') || tip=""
           [ -n "$tip" ] || die "could not read the tip of $base; nothing rerun" 10
         fi
