@@ -66,6 +66,8 @@ fi
 # item to plan proposes an order once and plans through it. A pull request body goes to gh from a
 # file. The maintainer's objection to an item's design, plan or pull request is recorded as a
 # decisions line, and a later plan lists and answers each one and is asked, not as a small request.
+# The agreement question opens with a restatement to confirm; a reply only fixing it is asked again,
+# and one changing the work agrees nothing, is recorded at once and is planned and checked again.
 # A build run starts only from the maintainer's own message, typed or in plain words, or from
 # their Agree and start, which starts it in the same conversation with no session line, and
 # it resumes its held items when the maintainer says in that session that what they waited
@@ -238,6 +240,14 @@ skills/plan/SKILL.md|Steps|when it bears on the choice, where the work came from
 skills/plan/SKILL.md|Steps|\`Not now\`: commits nothing and opens a talk
 skills/plan/SKILL.md|Steps|once the maintainer says to leave the item, it is not asked again until next planned.
 skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree and start\`)
+skills/plan/SKILL.md|Steps|as a restatement for them to confirm: at most two plain lines, in Claude Code's words, of what will be implemented and the answered decisions that most change what they get, pay or risk, the rest behind \`Show the full proposal\`, then the recommended answer's gain
+skills/plan/SKILL.md|Steps|A reply with no Agree answer is not agreement.
+skills/plan/SKILL.md|Steps|A reply saying only that the restatement is wrong, the plan already doing what they meant, gets it fixed and the question asked again.
+skills/plan/SKILL.md|Steps|A reply that changes the work, as a misread decision, a change of mind or a condition adding to or changing what will be implemented (a condition changing nothing implemented, such as timing or order, is not one), agrees nothing, whatever answer it names:
+skills/plan/SKILL.md|Steps|it is the changed decision's answer (step 4), recorded at once as a decisions line on an existing item, else in the chat request's idea file until agreement;
+skills/plan/SKILL.md|Steps|the decisions resting on it are reopened, and the proposal, plan check and any second opinion it had are redone before the question is asked again.
+skills/plan/SKILL.md|Steps|A reply that may be either is asked which, once, recording nothing else first.
+skills/plan/SKILL.md|Small requests|Its one-line view is its restatement, a reply to it routed as step 7 says.
 skills/plan/SKILL.md|Steps|Ask only the maintainer's decisions, as "Decisions" says, and record each answer as a decisions line on the item (\`mentat:backlog\` "Item shape"), at step 8 when the request has none yet, and post the answer reply to the open maintainer comments it answered (\`mentat:backlog\` "Reading an item").
 skills/plan/SKILL.md|Steps|as \`mentat:backlog\` "Agreement" says, posting the answer reply (step 4) to the open maintainer comments the agreement question answered, adding a decisions line for each answer and objection not yet on the item,
 skills/plan/SKILL.md|Steps|Settle each point (\`mentat:backlog\` "Replies in chat"); for a situation list, a situation the check names as missing or conflicting, and each situation an adopted change adds, is decided and listed before agreement, with no second check.
