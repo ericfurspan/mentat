@@ -101,6 +101,17 @@ check "local branch at origin's branch, no worktree: exit 0" '[ "$rc" = 0 ]'
 rc=$(run feat/never-pushed "$H2")
 check "origin's branch missing: exit 1, said so" '[ "$rc" = 1 ] && says "origin/feat/never-pushed" && says "missing"'
 
+# A new file in a worktree on the branch, with status.showUntrackedFiles=no set: exit 1, named.
+git -C "$W" worktree add -q "$T" "$B" || exit 1
+git -C "$W" config status.showUntrackedFiles no || exit 1
+printf 'new\n' >"$T/new file.txt"
+rc=$(run "$B" "$H2")
+check "untracked file in a worktree on the branch, showUntrackedFiles=no: exit 1, names the file" \
+  '[ "$rc" = 1 ] && says "$T" && says "new file.txt" && says "uncommitted"'
+rm "$T/new file.txt"
+git -C "$W" config --unset status.showUntrackedFiles || exit 1
+git -C "$W" worktree remove "$T" || exit 1
+
 # Outside a git repository: exit 2.
 mkdir "$root/plain"
 rc=$( (cd "$root/plain" && /bin/bash "$mentat" takeover "$B" "$H2" >"$root/out" 2>"$root/err"); echo $?)

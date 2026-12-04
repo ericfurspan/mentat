@@ -42,7 +42,7 @@ takeover_command() {
           if [ ! -d "$wt_path" ]; then
             takeover_diff "worktree $wt_path on $branch is missing its folder"
           else
-            st=$(git -C "$wt_path" --no-optional-locks status --porcelain -- ':(exclude).claude/worktrees' && printf x) ||
+            st=$(git -C "$wt_path" --no-optional-locks status --porcelain --untracked-files=normal -- ':(exclude).claude/worktrees' && printf x) ||
               die "could not read the worktree: $wt_path" 2
             st=${st%x}
             st=${st%$'\n'}
