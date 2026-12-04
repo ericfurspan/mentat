@@ -337,6 +337,17 @@ before=$(state)
 run "m"
 check "d: a submodule refuses" 'refused "has submodules"'
 
+# A gitlink already on the branch, with no .gitmodules and an empty folder where it sits,
+# is refused before anything is staged: no object is written for the new file.
+fresh
+git -C "$wt" update-index --add --cacheinfo "160000,$(git -C "$wt" rev-parse HEAD),sub" && git -C "$wt" commit -q -m sub || exit 1
+mkdir "$wt/sub"
+printf 'invented content only this case writes\n' >"$wt/f.txt"
+blob=$(git hash-object "$wt/f.txt")
+before=$(state)
+run "m"
+check "d: a gitlink already in the index refuses, writing no object" 'refused "has a submodule" && ! git -C "$repo" cat-file -e "$blob" 2>/dev/null'
+
 fresh; printf 'x\n' >"$wt/f.txt"
 rm "$wt/.git" && git init -q "$tmp/r/inner" && mv "$tmp/r/inner/.git" "$wt/.git"
 before=$(state)

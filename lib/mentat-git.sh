@@ -280,8 +280,16 @@ mg_setting() {
   return "$found"
 }
 
+# mg_no_gitlink: refuses when the index GIT_INDEX_FILE names holds a gitlink (a submodule),
+# reading it only.
+mg_no_gitlink() {
+  local staged
+  staged=$(mg_git ls-files -s) || mg_die "git could not list the index; nothing changed"
+  case "$staged" in 160000\ * | *$'\n'160000\ *) mg_die "$mg_wt has a submodule; nothing changed" ;; esac
+}
+
 mg_commit() {
-  local home=$1 wt=$2 name email excludes msg size branch def staged rc d
+  local home=$1 wt=$2 name email excludes msg size branch def rc d
   mg_target "$home" "$wt"
   mg_env
   mg_check_repo
@@ -328,9 +336,11 @@ mg_commit() {
     cp "$mg_gitdir/index" "$mg_tmp/index" || mg_die "could not copy the index; nothing changed"
   fi
   export GIT_INDEX_FILE=$mg_tmp/index
+  # A gitlink already in the index is refused before git add writes any object; the one
+  # after staging catches a nested repository made after the search above.
+  mg_no_gitlink
   mg_git add -A || mg_die "git could not stage the changes; nothing changed"
-  staged=$(mg_git ls-files -s) || mg_die "git could not list the staged changes; nothing changed"
-  case "$staged" in 160000\ * | *$'\n'160000\ *) mg_die "$mg_wt has a submodule; nothing changed" ;; esac
+  mg_no_gitlink
   mg_git diff --cached --quiet --no-ext-diff --no-textconv
   rc=$?
   case "$rc" in
