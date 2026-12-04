@@ -10,19 +10,35 @@
 #   commit <worktree>  Stages every change in the worktree that the repository's ignore
 #     rules and the user's global ignore file allow, and commits it with the message read
 #     from standard input, through Mentat's own git hooks. 0 committed, or nothing to
-#     commit (nothing changed); 1 refused or failed (the index and branch as they were);
-#     64 usage.
+#     commit (nothing changed); 1 refused or failed (the index and branch as they were,
+#     unless git commit moved the branch, when the index matches it); 64 usage. An
+#     interrupt leaves them the same way.
 
 mg_message_max=65536
 mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
 mg_hooks=$mg_root/git-hooks/hooks
 mg_usage="usage: mentat-git commit <worktree> (the message on standard input)"
 
-mg_tmp="" mg_lock=""
+mg_tmp="" mg_lock="" mg_ref="" mg_start=""
+# mg_moved: whether the branch mg_ref names has moved past mg_start, where it stood just
+# before git commit (empty for a branch with no commit yet).
+mg_moved() {
+  local now
+  now=$(mg_git rev-parse -q --verify "$mg_ref" 2>/dev/null) || now=""
+  [ "$now" != "$mg_start" ]
+}
+# mg_cleanup: removes the lock and the temporary folder, with interrupts ignored. Once git
+# commit has moved the branch, it first installs the index staged for that commit, so an
+# interrupt never leaves the index behind the branch; before that, it throws it away.
 mg_cleanup() {
+  trap '' INT TERM HUP
+  if [ -n "$mg_lock" ] && [ -n "$mg_ref" ] && [ -f "$mg_tmp/index" ] && mg_moved; then
+    mv -f "$mg_tmp/index" "$mg_gitdir/index" ||
+      printf 'mentat-git: committed, but the worktree'"'"'s index could not be updated (run git reset in %s)\n' "$mg_wt" >&2
+  fi
   [ -z "$mg_lock" ] || rm -f "$mg_lock"
   [ -z "$mg_tmp" ] || rm -rf "$mg_tmp"
-  mg_lock="" mg_tmp=""
+  mg_lock="" mg_tmp="" mg_ref=""
 }
 mg_die() { printf 'mentat-git: %s\n' "$1" >&2; mg_cleanup; exit "${2:-1}"; }
 
@@ -349,11 +365,18 @@ mg_commit() {
     1) ;;
     *) mg_die "git could not compare the staged changes; nothing changed" ;;
   esac
-  mg_git commit -F "$msg" || mg_die "the commit was refused; nothing committed, and the index and branch are as they were"
-  if ! mv -f "$mg_tmp/index" "$mg_lock" || ! mv -f "$mg_lock" "$mg_gitdir/index"; then
+  # From here mg_cleanup, on any exit or interrupt, installs the staged index once the
+  # branch has moved, and throws it away while it has not.
+  mg_start=$(mg_git rev-parse -q --verify "refs/heads/$branch") || mg_start=""
+  mg_ref=refs/heads/$branch
+  if ! mg_git commit -F "$msg"; then
+    mg_moved || mg_die "the commit was refused; nothing committed, and the index and branch are as they were"
+    mg_die "git commit failed after it moved the branch to a new commit; the worktree's index is updated to match it"
+  fi
+  if ! mv -f "$mg_tmp/index" "$mg_gitdir/index"; then
+    mg_ref=""
     mg_die "committed, but the worktree's index could not be updated (run git reset in $mg_wt)"
   fi
-  mg_lock=""
   mg_cleanup
 }
 

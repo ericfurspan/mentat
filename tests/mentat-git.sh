@@ -217,6 +217,29 @@ else
   printf 'SKIP: mentat-git c: live gitleaks checks (gitleaks or jq is not on the entry'"'"'s fixed PATH %s)\n' "$fixed"
 fi
 
+# An interrupt (TERM) to mentat-git while git commit runs, which mentat-git handles once
+# git commit returns: a git put first on PATH sends it after the real git commit moved the
+# branch, or instead of running it. The index then matches the branch either way.
+real_git=$(env -i PATH="$fixed" /bin/bash --noprofile --norc -c 'command -v git') || exit 1
+mkdir -p "$tmp/term"
+interrupt() { # <after | before>
+  printf '#!/bin/bash\nfor a; do [ "$a" != commit ] || { %s; kill -TERM "$PPID"; exit "$rc"; }; done\nexec %s "$@"\n' \
+    "$([ "$1" = after ] && printf '%q "$@"; rc=$?' "$real_git" || printf 'rc=1')" "$(printf '%q' "$real_git")" >"$tmp/term/git"
+  chmod +x "$tmp/term/git"
+  run_path=$tmp/term:$tmp/stub:$fixed
+  run "interrupted"
+  run_path=$tmp/stub:$fixed
+}
+fresh; printf 'x\n' >"$wt/f.txt"
+h=$(git -C "$wt" rev-parse HEAD)
+interrupt after
+check "c: an interrupt after git commit moved the branch leaves the index holding the commit, and nothing in the git directory" '[ "$rc" = 143 ] && [ "$(git -C "$wt" rev-parse HEAD^)" = "$h" ] && in_head f.txt && [ -z "$(git -C "$wt" status --porcelain --untracked-files=no)" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ] && [ ! -e "$gitdir/index.lock" ]'
+fresh; printf 'x\n' >"$wt/f.txt"
+before=$(state)
+interrupt before
+check "c: an interrupt before git commit moved the branch leaves the index and branch as they were" '[ "$rc" = 143 ] && [ "$(state)" = "$before" ]'
+rm -rf "$tmp/term"
+
 # d. Unsafe targets.
 fresh; printf 'x\n' >"$wt/f.txt"; before=$(state)
 rm "$home/.config/mentat/git-repos"; run "m"
