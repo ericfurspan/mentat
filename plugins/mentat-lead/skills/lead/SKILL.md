@@ -23,10 +23,10 @@ When the maintainer or their own instructions say to hand over, such as at a usa
 
 Only on the maintainer's word naming the lead or items to take over: the items whose record names that lead (none: say so and ask which), or those named. When they say the old lead still runs, take nothing over.
 
-For each item:
+For each item, after `git fetch --prune origin`:
 
 1. Read it (`mentat:backlog` "Reading an item"). With no hand-over record, or a branch but no pushed head recorded, report its branch, pull request, head on origin and the worktrees on its branch (`git worktree list --porcelain`), acting only on the maintainer's word.
-2. With a branch and pushed head recorded, run `git fetch --prune origin`, then `mentat takeover <branch> <pushed head>`. 0: as recorded. 1: each difference printed. 2: unreadable repository. 64: a usage error; stop and report it.
+2. With a branch and pushed head recorded, run `mentat takeover <branch> <pushed head>`. 0: as recorded. 1: each difference printed. 2: unreadable repository. 64: a usage error; stop and report it.
 3. Save the spec to a temporary file as `mentat:backlog` "Agreement" says and run `mentat fingerprint <file> <recorded>` with the fingerprint its agent records hold. Exit 1, or no recorded fingerprint: the spec changed.
 4. With a pull request recorded, read its head and state where this host can (`gh pr view <URL> --json headRefOid,state`); a head not the recorded one, or a state the next step does not expect, is a difference. Where it cannot, report the record and stop.
 
