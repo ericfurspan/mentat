@@ -64,9 +64,11 @@ outside_runner() {
 }
 
 # The result word of reviewer $1, as the comment and the summary give it: clean,
-# non-blocking only, blocking, did not finish (<why>) or skipped (<why>).
+# non-blocking only, blocking, did not finish (<why>), skipped (<why>) or, for one that
+# built this head's round and so did not run, builder (built <commit>).
 outside_result() {
-  if [ -s "$res/$1.skipped" ]; then printf 'skipped (%s)' "$(cat "$res/$1.skipped")"
+  if [ -s "$res/$1.builder" ]; then printf 'builder (%s)' "$(cat "$res/$1.builder")"
+  elif [ -s "$res/$1.skipped" ]; then printf 'skipped (%s)' "$(cat "$res/$1.skipped")"
   elif [ -s "$res/$1.final" ]; then result_word "$(cat "$res/$1.final")"
   else printf 'did not finish (%s)' "$(adapter_why_text "$1")"; fi
 }
@@ -96,6 +98,7 @@ outside_review() {
   # shellcheck disable=SC2034 # status_heads sets all summary variables
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   local top_from="" mixed_from=no r_mode="" r_from="" r_prev="" r_why=""
+  local commits round_lines round_head why run_names="" ineligible=""
   review_args "" "$@"
   case "$pr" in '' | *[!0-9]*) die "$OUTSIDE_USAGE" 64 ;; esac
   review_timeout
@@ -121,14 +124,28 @@ outside_review() {
     ! lines=$(status_comments_json "$me" <<<"$comments_json"); then
     not_reviewed "could not read this account's comments on #$pr"
   fi
-  status_heads "$lines" "$head" "$request_fp" "$names_csv"
+  # Only listed reviewers eligible on this head run, and only finished reviews by reviewers
+  # eligible on their head count (review_rounds): outside reviewers are listed here, so a
+  # commit no build record covers leaves none eligible.
+  commits=$(build_commits "$repo" "$pr") || not_reviewed "could not read the commits of #$pr, which the build records need"
+  review_rounds "$lines" "$comments_json" "$me" "$head" "$commits" no yes || not_reviewed "could not read the build records on #$pr"
+  for n in $names; do
+    if why=$(review_eligible "$n" no yes); then run_names="$run_names $n"
+    else ineligible="$ineligible$why"$'\n'; fi
+  done
+  status_heads "$round_lines" "$head" "$request_fp" "$names_csv"
   if [ "$prior_heads" -ge "$REVIEW_HEAD_LIMIT" ]; then refused="#$pr has used its $prior_heads of $REVIEW_HEAD_LIMIT reviewed heads"
   elif [ "$outside_same_match" = yes ]; then refused="#$pr already has a completed outside review of $head for spec fingerprint $request_fp and reviewers $names_csv"
   elif [ "$outside_on_head" -ge 2 ]; then refused="#$pr already has $outside_on_head completed outside reviews of $head"
   fi
-  # A refusal runs no reviewer, but failed CI (exit 4) and a moved head (exit 3) outrank it.
-  if [ -n "$refused" ]; then outside_ci_head; die "$refused" 7; fi
+  # Failed CI (exit 4) and a moved head (exit 3) outrank a run with no eligible reviewer
+  # (exit 8), which outranks a refusal (exit 7); each runs and posts nothing.
   outside_ci_head
+  if [ -z "$run_names" ]; then
+    printf '%s' "$ineligible" | awk '!seen[$0]++ { print "mentat: not run: " $0 }' >&2
+    die "no listed reviewer may review $head; nothing was posted" 8
+  fi
+  [ -z "$refused" ] || die "$refused" 7
   title=$(jq -r '.title // ""' <<<"$info")
   body=$(jq -r '.body // ""' <<<"$info")
   read_issues "$pr" "$info"
@@ -142,10 +159,16 @@ outside_review() {
   mkdir "$base_data" "$res" || not_reviewed "could not create a temporary directory"
   git -C "$top" diff --no-ext-diff --no-textconv --no-color "$mb" "$head" >"$base_data/diff" || not_reviewed "could not diff $mb..$head"
   git -C "$top" log --no-color --format=medium "$mb..$head" >"$base_data/log" || not_reviewed "could not read the commits $mb..$head"
+  # A listed reviewer that built this head's round never starts: its row says so.
+  for n in $names; do
+    case " $run_names " in *" $n "*) continue ;; esac
+    f=$(jq -r --arg n "$n" '.built[$n] // empty' <<<"$round_head")
+    printf 'built %s\n' "${f:0:7}" >"$res/$n.builder" || not_reviewed "could not create a temporary directory"
+  done
   trap adapters_cancel INT TERM HUP
 
-  # shellcheck disable=SC2086 # names is a list of plain names
-  adapters_run outside_runner $names
+  # shellcheck disable=SC2086 # run_names is a list of plain names
+  adapters_run outside_runner $run_names
   trap 'review_stop 130' INT
   trap 'review_stop 143' TERM
   trap 'review_stop 129' HUP

@@ -40,6 +40,7 @@ echo dirty >"$root/work/README"
 # read on), and a file named push_on_ci holds a head to switch to when CI is read;
 # pr comment records the body, or fails when comment_fails exists, and adds it to
 # the comments mentat status reads, as this account's; reading them fails when comments_fail exists.
+# The pull request's commits are $STUB/commits.json, else its head alone.
 cat >"$root/tools/bin/gh" <<'STUBEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB/calls"
@@ -76,6 +77,7 @@ case "$1 $2" in
         [ -f "$STUB/push_on_ci" ] && cp "$STUB/push_on_ci" "$STUB/head"
         if [ "$n" -ge 2 ] && [ -f "$STUB/check_runs_later.json" ]; then cat "$STUB/check_runs_later.json"; else cat "$STUB/check_runs.json"; fi ;;
       */comments) [ -f "$STUB/comments_fail" ] && exit 1; cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]' ;;
+      */pulls/*/commits) cat "$STUB/commits.json" 2>/dev/null || jq -n --arg h "$(cat "$STUB/head")" '[{sha: $h, parents: [{sha: "0000000000000000000000000000000000000000"}]}]' ;;
       *) exit 99 ;;
     esac ;;
   "api user") echo agent-bot ;;
@@ -178,10 +180,10 @@ order() { sed -n -e 's/^claude$/model/p' -e 's#.*/check-runs$#ci#p' -e 's/^pr co
 status() { (cd "$root/work" && "$mentat" status 7 2>&1); }
 reset; runs in_progress null >"$STUB/check_runs.json"; runs completed '"success"' >"$STUB/check_runs_later.json"; rc=$(run)
 check "CI waits to pass before Claude runs, then posts (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(order)" = "ci model post " ] && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -q "is clean on $H" "$STUB/out" && ! grep -q "not posted" "$STUB/out"'
-check "a posted review counts as a reviewed head" 'status | grep -q "reviewed heads 1 of 3,"'
+check "a posted review counts as a reviewed head" 'status | grep "reviewed heads 1 of 3," >/dev/null'
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; runs in_progress null >"$STUB/check_runs.json"; runs completed '"failure"' >"$STUB/check_runs_later.json"; rc=$(run)
 check "failing CI exits 4 before launching Claude, posts nothing, prints no unposted review and names the failing check" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && ! grep -q "pr comment" "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- test" "$STUB/out" && ! grep -q "not posted\|not a round\|wrong text" "$STUB/out"'
-check "failing CI counts no reviewed head" 'status | grep -q "reviewed heads 0 of 3,"'
+check "failing CI counts no reviewed head" 'status | grep "reviewed heads 0 of 3," >/dev/null'
 reset; printf -- '- (non-blocking) README:1 still running\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; runs queued null >"$STUB/check_runs.json"; rc=$(run)
 check "CI still running at the timeout exits 4 before launching Claude and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "CI did not finish on $H within 2 seconds" "$STUB/out" && ! grep -q "not posted\|not a round\|still running" "$STUB/out"'
 reset; touch "$STUB/ci_read_fails"; rc=$(run)
@@ -287,13 +289,13 @@ refused_budget() { # $1 the whole output
 budget_line() { folded | sed -n '/^- Agreed request fingerprint: /{n;p;q;}'; }
 reset; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; rc=$(run)
 check "budget: with 2 prior distinct reviewed heads, a third head runs and posts, and its record names the 3-head budget" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls" && [ "$(budget_line)" = "- Review budget: 3 reviewed heads" ] && heading "clean" none'
-check "status then prints 3 of 3 reviewed heads" 'status | grep -q "reviewed heads 3 of 3,"'
+check "status then prints 3 of 3 reviewed heads" 'status | grep "reviewed heads 3 of 3," >/dev/null'
 reset; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA3: blocking, spec fingerprint none"; rc=$(run)
 check "budget: with 3 prior distinct reviewed heads, a fourth head is refused (exit 7): no model, no CI read, nothing posted" 'refused_budget "mentat: #7 has used its 3 of 3 reviewed heads"'
 # An open pull request from the old round limit may already have more than 3 reviewed heads, in the older headings.
 reset; mine "## Local Claude review of $SHA1: findings, spec fingerprint none"; mine "## Local Claude review of $SHA2: no findings, spec fingerprint none"; mine "## Local Claude review of $SHA3: findings, spec fingerprint none"; mine "## Local Claude review of $SHA4: no findings, spec fingerprint none"; rc=$(run)
 check "budget: with 4 prior distinct reviewed heads in older headings, the next head is refused (exit 7)" 'refused_budget "mentat: #7 has used its 4 of 3 reviewed heads"'
-check "status then prints 4 of 3 reviewed heads" 'status | grep -q "reviewed heads 4 of 3,"'
+check "status then prints 4 of 3 reviewed heads" 'status | grep "reviewed heads 4 of 3," >/dev/null'
 reset; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; mine "## Outside review of $SHA3: spec fingerprint none, reviewers alpha
 
 - alpha: blocking"; rc=$(run)
@@ -666,7 +668,7 @@ check "--request without a file and a pull request number is a usage error (exit
 runrc() { (cd "$root/work" && "$mentat" review "$@" >"$STUB/out" 2>&1); echo $?; }
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci 7)
 check "--require-ci with no CI check on the head exits 4 before launching Claude, says so and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qx "No CI checks ran on $H" "$STUB/out" && ! grep -q "not posted\|not a round\|wrong text" "$STUB/out" && [ "$(order)" = "ci " ]'
-check "--require-ci: no CI check on the head counts no reviewed head" 'status | grep -q "reviewed heads 0 of 3,"'
+check "--require-ci: no CI check on the head counts no reviewed head" 'status | grep "reviewed heads 0 of 3," >/dev/null'
 reset; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci --request "$root/req dir/agreed request.md" 7)
 check "--require-ci before --request with no CI exits 4 before launching Claude" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qx "No CI checks ran on $H" "$STUB/out"'
 reset; rc=$(runrc --require-ci --request "$root/req dir/agreed request.md" 7)
@@ -679,7 +681,7 @@ conflict="Pull request #7 conflicts with its base branch, so its tests did not r
 merge_reads() { cat "$STUB/merge_reads" 2>/dev/null || echo 0; }
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; echo CONFLICTING >"$STUB/mergeable"; rc=$(runrc --require-ci 7)
 check "--require-ci with every check passed on a conflicting pull request exits 4 before launching Claude, says it conflicts and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qxF "$conflict" "$STUB/out" && ! grep -q "not posted\|not a round\|wrong text" "$STUB/out" && [ "$(order)" = "ci " ]'
-check "--require-ci: a conflicting pull request counts no reviewed head" 'status | grep -q "reviewed heads 0 of 3,"'
+check "--require-ci: a conflicting pull request counts no reviewed head" 'status | grep "reviewed heads 0 of 3," >/dev/null'
 reset; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; echo CONFLICTING >"$STUB/mergeable"; rc=$(runrc --require-ci 7)
 check "--require-ci with no CI check on a conflicting pull request exits 4 before launching Claude with the conflict as the reason" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qxF "$conflict" "$STUB/out" && ! grep -q "No CI checks ran" "$STUB/out"'
 reset; echo UNKNOWN >"$STUB/mergeable"; echo MERGEABLE >"$STUB/mergeable_later"; rc=$(runrc --require-ci 7)
@@ -847,6 +849,63 @@ reset; mkdir -p "${REC%/*}" && echo "2026-01-01T00:00:00Z fail owner/repo#5 earl
 check "another run's ok line after this run's failure still leaves this run the second in a row" '[ "$(raced "2026-01-01T00:00:02Z ok owner/repo#9 other-run")" = "Claude has failed 2 times in a row (owner/repo#5, owner/repo#7)" ]'
 reset; mkdir -p "${REC%/*}" && echo "2026-01-01T00:00:00Z fail owner/repo#5 earlier-run" >"$REC"
 check "another run's failure after this run's failure is not counted in this run's raise" '[ "$(raced "2026-01-01T00:00:02Z fail owner/repo#9 other-run")" = "Claude has failed 2 times in a row (owner/repo#5, owner/repo#7)" ]'
+reset
+
+# Only agents that did not build the newest changes review them. Claude may review a head
+# only when no build record names claude for its round; with outside reviewers listed, a
+# commit no record covers leaves it no review. Otherwise it exits 8 after the CI wait and
+# the moved-head check, and a spent budget then waits for CI too and exits 8, not 7;
+# either runs and posts nothing. main_settings
+# <json> sets main's .claude/settings.json on origin; record <names> adds this account's
+# build record naming <names> for the head.
+main_settings() {
+  (cd "$root/seed" && git checkout -q main && mkdir -p .claude && printf '%s\n' "$1" >.claude/settings.json &&
+    git add .claude/settings.json && git commit -qm settings && git push -q "$root/origin.git" main && git checkout -q -) || exit 1
+}
+record() { mine "## Build record of $H
+
+- Built by: $1
+- Range: $BASE..$H (from the base of the pull request)
+- Commits (1):
+  - $H"; }
+not_run() { # $1 the reason after "not run: "
+  [ "$rc" = 8 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -q check-runs "$STUB/calls" &&
+    [ "$(cat "$STUB/out")" = "mentat: not run: $1; nothing was posted" ]
+}
+main_settings '{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":"codex"}}'
+reset; record claude; rc=$(run)
+check "situation a: Claude built the round with Codex listed: not run (exit 8) after the CI wait, naming the commit it built" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+reset; record codex; rc=$(run)
+check "situation b: Codex built the round: Claude reviews and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+reset; record "claude, codex"; rc=$(run)
+check "situation e: Claude and Codex both built the round: Claude does not run (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+reset; rc=$(run)
+check "situation h: Codex listed and a commit no record covers: Claude does not run (exit 8), and the commit is named" 'not_run "no build record covers ${H:0:7}, in the whole pull request"'
+reset; record claude; runs completed '"failure"' >"$STUB/check_runs.json"; rc=$(run)
+check "failed CI (exit 4) outranks Claude's builder skip" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls"'
+reset; record claude; echo "$SHA1" >"$STUB/moved_head"; rc=$(run)
+check "a moved head (exit 3) outranks Claude's builder skip" '[ "$rc" = 3 ] && ! posted && ! grep -qx claude "$STUB/calls"'
+reset; record claude; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA3: blocking, spec fingerprint none"; rc=$(run)
+check "Claude's builder skip (exit 8) outranks a spent budget (exit 7)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+main_settings '{}'
+reset; record claude; rc=$(run)
+check "situation f: outside reviewers off: Claude reviews its own build and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+main_settings '{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":""}}'
+reset; rc=$(run)
+check "situation f: none listed: Claude reviews with no build record and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+main_settings 'not json'
+reset; record claude; rc=$(run)
+check "situation g: outside reviewers unknown: Claude does not run on a round a record says it built (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+reset; rc=$(run)
+check "situation g: outside reviewers unknown: Claude runs when no record names it" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+reset; jq -n --arg a "$SHA1" --arg b "$SHA2" --arg c "$SHA3" --arg h "$H" '[{sha: $a, parents: [{sha: "0000000000000000000000000000000000000000"}]}, {sha: $b, parents: [{sha: $a}]}, {sha: $c, parents: [{sha: $b}]}, {sha: $h, parents: [{sha: $c}]}]' >"$STUB/commits.json"
+record maintainer
+for s in "$SHA1" "$SHA2" "$SHA3"; do mine "## Outside review of $s: spec fingerprint none, reviewers codex
+
+- codex: blocking"; done
+rc=$(run)
+check "situation g: outside reviewers unknown: finished outside reviews do not count toward the budget, so Claude runs" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+main_settings '{}'
 reset
 
 [ "$failures" -eq 0 ]

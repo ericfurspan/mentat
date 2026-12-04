@@ -21,11 +21,19 @@
 #     current folder or holds it, found by path alone. Prints
 #     the worktree's path: 0 made; 1 refused or failed (nothing made: no folder, record or
 #     new branch, an existing branch as it was), also on an interrupt; 64 usage.
+#   fetch --agent <name>  Fetches the branches of origin's github.com repository over HTTPS
+#     into refs/remotes/origin/ and records origin's default branch as origin/HEAD, with no
+#     tags, submodules or automatic maintenance, in the one listed main checkout that is the
+#     current folder or holds it. Its only credential is the read-only token in the Keychain
+#     item of service mentat-read-github and account <name>, which its own credential helper
+#     gives to https github.com alone; with no such item it fetches without one. 0 fetched;
+#     1 refused or failed (a line names the item when github.com wants a credential); 64 usage.
 
 mg_message_max=65536
 mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
 mg_hooks=$mg_root/git-hooks/hooks
-mg_usage="usage: mentat-git commit <worktree> (the message on standard input), or mentat-git worktree <branch> (from inside the repository)"
+mg_keychain_service=mentat-read-github
+mg_usage="usage: mentat-git commit <worktree> (the message on standard input), or mentat-git worktree <branch> (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository)"
 
 mg_tmp="" mg_lock="" mg_ref="" mg_start="" mg_tree=""
 # What a worktree run has made so far, which mg_cleanup removes unless it succeeded. git
@@ -301,15 +309,18 @@ mg_config() {
 mg_unsafe_key() {
   local v
   v=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+  # A subsection that can hold a URL, and so a user name and token, is not printed.
   case "$1" in
-    include.path | includeif.*.path) printf 'includes another file (%s)' "$1" ;;
+    include.path) printf 'includes another file (%s)' "$1" ;;
+    includeif.*.path) printf 'includes another file (includeif.<condition>.path)' ;;
+    credential.*.helper) printf 'can run a program (credential.<url>.helper)' ;;
     core.worktree) printf 'moves the work tree (%s)' "$1" ;;
     core.fsmonitor | commit.gpgsign | tag.gpgsign | push.gpgsign | rebase.gpgsign)
       case "$v" in false | no | off | 0) return 1 ;; esac
       printf 'runs a program or signs (%s)' "$1" ;;
     core.sshcommand | core.gitproxy | core.askpass | core.editor | core.pager | \
       core.alternaterefscommand | sequence.editor | gpg.program | gpg.*.program | \
-      credential.helper | credential.*.helper | diff.external | diff.*.command | \
+      credential.helper | diff.external | diff.*.command | \
       diff.*.textconv | filter.*.clean | filter.*.smudge | filter.*.process | \
       merge.*.driver | pager.* | interactive.difffilter | hook.*.command | hook.*.event | \
       gc.recentobjectshook | uploadpack.packobjectshook | trailer.*.command | \
@@ -586,12 +597,13 @@ mg_worktree() {
   # in the deepest that exists. A sandbox can rename or swap these folders at any time, so
   # from here nothing is reached through their paths: git makes the worktree inside the git
   # directory, which no sandbox can write, and one rename relative to the folder held here
-  # puts it in place.
+  # puts it in place. Each step is told by how deep the walk is, never by its name, which
+  # the branch's may equal (a branch named worktrees).
   name=${branch//\//-}
   held="" top=""
   for p in .claude worktrees "$name"; do
     if [ ! -e "$p" ] && [ ! -L "$p" ]; then top=$p; break; fi
-    [ "$p" != "$name" ] || mg_die "$repo/.claude/worktrees/$name already exists; nothing changed"
+    [ "$held" != /.claude/worktrees ] || mg_die "$repo/.claude/worktrees/$name already exists; nothing changed"
     id=$(stat -f '%d %i %HT' -- "$p" 2>/dev/null) && [ "${id#* * }" = Directory ] ||
       mg_die "$repo/.claude/worktrees: $p is a symlink or not a folder; nothing changed"
     cd -P -- "$p" 2>/dev/null && [ "$(stat -f '%d %i %HT' . 2>/dev/null)" = "$id" ] ||
@@ -604,9 +616,9 @@ mg_worktree() {
   # is named after it; mg_new_src is the folder the rename moves.
   mg_new_tmpwt=$mg_tmp/w/.claude/worktrees/$name
   mkdir -p -- "$mg_tmp/w/.claude/worktrees" || mg_die "could not make a folder in $mg_tmp; nothing changed"
-  case "$top" in
-    .claude) mg_new_src=$mg_tmp/w/.claude ;;
-    worktrees) mg_new_src=$mg_tmp/w/.claude/worktrees ;;
+  case "$held" in
+    '') mg_new_src=$mg_tmp/w/.claude ;;
+    /.claude) mg_new_src=$mg_tmp/w/.claude/worktrees ;;
     *) mg_new_src=$mg_new_tmpwt ;;
   esac
   # git makes the records folder when there is none; removed again only while empty.
@@ -654,6 +666,162 @@ mg_worktree() {
   printf '%s\n' "$repo/.claude/worktrees/$name"
 }
 
+# mg_sq <text>: prints the text single-quoted for sh.
+mg_sq() {
+  local s=$1 out=""
+  while :; do
+    case "$s" in
+      *\'*) out="$out${s%%\'*}'\\''"; s=${s#*\'} ;;
+      *) out="$out$s"; break ;;
+    esac
+  done
+  printf "'%s'" "$out"
+}
+
+# mg_valid_agent <name>: whether the name can be an agent's: 1 to 64 letters, digits, ., _
+# and -, starting with a letter or digit.
+mg_valid_agent() {
+  case "$1" in '' | [!A-Za-z0-9]* | *[!A-Za-z0-9._-]*) return 1 ;; esac
+  [ "${#1}" -le 64 ]
+}
+
+# mg_origin: sets mg_slug to origin's github.com repository (owner/name), from origin's URL
+# in the repository's config read as data, taking https://github.com/, ssh://git@github.com/
+# and git@github.com: URLs as mentat publish does. Refuses any other origin, and a
+# url.<base>.insteadOf or pushInsteadOf in the repository's config whose base starts the
+# https URL fetched, as git would rewrite even that explicit URL, or origin's URL as configured.
+mg_slug=""
+mg_origin() {
+  local url rest owner name f entries entry bad
+  mg_slug=""
+  if mg_config "$mg_gitdir/config.worktree" remote.origin.url || mg_config "$mg_common/config" remote.origin.url; then
+    url=$mg_val
+  else
+    mg_die "the repository has no origin URL; nothing fetched"
+  fi
+  # Neither origin's URL nor a rewrite's base is printed: either can hold a user name and token.
+  bad="origin's URL is not a github.com repository as owner/name (https://github.com/, ssh://git@github.com/ or git@github.com:, then owner/name and nothing else); nothing fetched"
+  case "$url" in
+    https://github.com/*) rest=${url#https://github.com/} ;;
+    ssh://git@github.com/*) rest=${url#ssh://git@github.com/} ;;
+    git@github.com:*) rest=${url#git@github.com:} ;;
+    *) mg_die "$bad" ;;
+  esac
+  rest=${rest%/}
+  rest=${rest%.git}
+  case "$rest" in */*/* | */ | /*) mg_die "$bad" ;; */*) ;; *) mg_die "$bad" ;; esac
+  owner=${rest%%/*} name=${rest#*/}
+  case "$owner" in '' | -* | *- | *[!A-Za-z0-9-]*) mg_die "$bad" ;; esac
+  case "$name" in '' | . | .. | *[!A-Za-z0-9._-]*) mg_die "$bad" ;; esac
+  mg_slug=$owner/$name
+  for f in "$mg_common/config" "$mg_gitdir/config.worktree"; do
+    [ -f "$f" ] || continue
+    entries=$(git config --file "$f" --no-includes -z --get-regexp '^url\..*\.(insteadof|pushinsteadof)$' 2>/dev/null | tr '\0\n' '\n\t')
+    case "$?" in 0 | 1) ;; *) mg_die "could not read $f; nothing fetched" ;; esac
+    while IFS= read -r entry; do
+      [ -n "$entry" ] || continue
+      case "https://github.com/$mg_slug.git" in "${entry#*$'\t'}"*)
+        mg_die "the repository's config rewrites https://github.com/$mg_slug.git with a url.<base>.insteadOf or pushInsteadOf in $f; nothing fetched" ;;
+      esac
+      case "$url" in "${entry#*$'\t'}"*)
+        mg_die "the repository's config rewrites origin's URL with a url.<base>.insteadOf or pushInsteadOf in $f; nothing fetched" ;;
+      esac
+    done <<<"$entries"
+  done
+}
+
+# mg_no_http_credential: refuses a repository whose config sets an HTTP header or cookie file,
+# plain or for a URL, which git would send to github.com beside the token; refused rather
+# than cleared, as a header for a URL may outrank one reset on the command line.
+mg_no_http_credential() {
+  local f entries entry
+  for f in "$mg_common/config" "$mg_gitdir/config.worktree"; do
+    [ -f "$f" ] || continue
+    entries=$(git config --file "$f" --no-includes -z --get-regexp '^http\.(.*\.)?(extraheader|cookiefile)$' 2>/dev/null | tr '\0\n' '\n\t')
+    case "$?" in 0 | 1) ;; *) mg_die "could not read $f; nothing fetched" ;; esac
+    while IFS= read -r entry; do
+      case "${entry%%$'\t'*}" in
+        *.extraheader) mg_die "the repository's config sets an HTTP header (http.extraHeader) in $f, which mentat-git fetch refuses; nothing fetched" ;;
+        *.cookiefile) mg_die "the repository's config sets an HTTP cookie file (http.cookieFile) in $f, which mentat-git fetch refuses; nothing fetched" ;;
+      esac
+    done <<<"$entries"
+  done
+}
+
+# mg_fetch_failed <what git was doing>: refuses after git could not read origin, with a line
+# naming the agent's Keychain item, told by what github.com asked of the credential helper.
+mg_item=""
+mg_fetch_failed() {
+  if [ -e "$mg_tmp/offered" ]; then
+    mg_die "github.com refused the read-only token in $mg_item while git $1 (the token is rejected or expired, or cannot read $mg_slug); nothing fetched"
+  elif [ -e "$mg_tmp/asked" ]; then
+    mg_die "github.com asked for a credential for $mg_slug (a private repository) while git $1, and $mg_item is missing or holds no token; nothing fetched"
+  fi
+  mg_die "git could not reach $mg_slug on github.com while it $1, and github.com did not ask for the token in $mg_item (git's error above); nothing fetched"
+}
+
+mg_fetch() {
+  local home=$1 agent=$2 here repo url helper advert def cur
+  here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
+  mg_list_holding "$home" "$here"
+  repo=$mg_found
+  mg_repo "$home" "$repo"
+  mg_common=$repo/.git mg_gitdir=$repo/.git
+  mg_env
+  mg_check_repo
+  mg_origin
+  mg_no_http_credential
+  url=https://github.com/$mg_slug.git
+  mg_item="the Keychain item of service $mg_keychain_service and account $agent"
+
+  # The credential helper, git's only one: for https github.com alone, it reads the token from
+  # the Keychain, with no HOME so security finds the account's own keychains, and gives it to
+  # git through git's pipe, so the token is in no file, argument or environment variable. It
+  # notes that it was asked, and that it gave a token, for mg_fetch_failed.
+  helper=$mg_tmp/credential-helper
+  # shellcheck disable=SC2016 # The helper's own code, which its shell expands.
+  {
+    printf '#!/bin/sh\n'
+    printf '[ "$1" = get ] || exit 0\n'
+    printf 'protocol="" host=""\n'
+    printf 'while IFS= read -r line && [ -n "$line" ]; do\n'
+    printf '  case $line in protocol=*) protocol=${line#protocol=} ;; host=*) host=${line#host=} ;; esac\n'
+    printf 'done\n'
+    printf '[ "$protocol" = https ] && [ "$host" = github.com ] || exit 0\n'
+    printf ': >%s\n' "$(mg_sq "$mg_tmp/asked")"
+    printf 'token=$(unset HOME; security find-generic-password -s %s -a %s -w 2>/dev/null) || exit 0\n' \
+      "$(mg_sq "$mg_keychain_service")" "$(mg_sq "$agent")"
+    printf 'case $token in "" | *[!A-Za-z0-9_]*) exit 0 ;; esac\n'
+    printf ': >%s\n' "$(mg_sq "$mg_tmp/offered")"
+    printf 'printf '"'"'username=x-access-token\\npassword=%%s\\n'"'"' "$token"\n'
+  } >"$helper" || mg_die "could not write the credential helper in $mg_tmp; nothing fetched"
+  chmod 700 "$helper" || mg_die "could not make the credential helper in $mg_tmp runnable; nothing fetched"
+  # No other helper: none from the repository's config (mg_check_repo refuses one), and git
+  # reads neither the user's nor the system's config here.
+  mg_args=(-c credential.helper= -c "credential.helper=!$(mg_sq "$helper")"
+    -c fetch.recurseSubmodules=false -c submodule.recurse=false -c fetch.writeCommitGraph=false)
+
+  # Origin's default branch, as github.com reports it.
+  advert=$(mg_git ls-remote --symref "$url" HEAD) || mg_fetch_failed "read origin's default branch"
+  def=$(printf '%s\n' "$advert" | awk '$1 == "ref:" && $3 == "HEAD" && sub(/^refs\/heads\//, "", $2) { print $2; exit }')
+  if [ -z "$def" ] || ! mg_git check-ref-format "refs/heads/$def" >/dev/null 2>&1; then
+    mg_die "github.com reports no default branch for $mg_slug (it may have no branches); nothing fetched"
+  fi
+
+  # Branches only, into origin's remote-tracking refs, all or none; git's output to standard error.
+  mg_git fetch --atomic --no-tags --no-recurse-submodules --no-write-fetch-head --no-auto-maintenance \
+    "$url" '+refs/heads/*:refs/remotes/origin/*' >&2 || mg_fetch_failed "fetched its branches"
+  mg_git rev-parse -q --verify "refs/remotes/origin/$def^{commit}" >/dev/null ||
+    mg_die "fetched $mg_slug, but not its default branch $def, so origin's default branch is not recorded"
+  cur=$(mg_git symbolic-ref -q refs/remotes/origin/HEAD) || cur=""
+  if [ "$cur" != "refs/remotes/origin/$def" ]; then
+    mg_git symbolic-ref -m "mentat-git fetch: origin's default branch" refs/remotes/origin/HEAD "refs/remotes/origin/$def" ||
+      mg_die "fetched $mg_slug, but could not record its default branch $def as origin/HEAD"
+  fi
+  mg_cleanup
+  printf 'mentat-git: fetched %s into refs/remotes/origin/, its default branch %s\n' "$mg_slug" "$def"
+}
+
 mentat_git() {
   local home=$1
   shift
@@ -667,6 +835,11 @@ mentat_git() {
     worktree)
       [ $# -eq 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
       mg_worktree "$home" "$2" ;;
+    fetch)
+      [ $# -eq 3 ] && [ "$2" = --agent ] && [ -n "$3" ] || mg_die "$mg_usage" 64
+      mg_valid_agent "$3" ||
+        mg_die "$3 is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
+      mg_fetch "$home" "$3" ;;
     *) mg_die "$mg_usage" 64 ;;
   esac
 }

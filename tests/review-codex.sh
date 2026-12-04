@@ -141,7 +141,10 @@ case "$1 $2" in
         n=$(($(cat "$STUB/ci_reads" 2>/dev/null || echo 0) + 1)); echo "$n" >"$STUB/ci_reads"
         [ -f "$STUB/push_on_ci" ] && cp "$STUB/push_on_ci" "$STUB/head"
         if [ "$n" -ge 2 ] && [ -f "$STUB/check_runs_later.json" ]; then cat "$STUB/check_runs_later.json"; else cat "$STUB/check_runs.json"; fi ;;
-      */comments) cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]' ;;
+      # This account's build record naming the maintainer for the head comes first, so
+      # Codex, listed, may review it; then the pull request's commits, its head alone.
+      */comments) jq --arg h "$(cat "$STUB/head")" '[{user: {login: "agent-bot"}, body: "## Build record of \($h)\n\n- Built by: maintainer\n- Range: main..\($h) (from the base of the pull request)\n- Commits (1):\n  - \($h)"}] + .' <<<"$(cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]')" ;;
+      */pulls/*/commits) jq -n --arg h "$(cat "$STUB/head")" '[{sha: $h, parents: [{sha: "0000000000000000000000000000000000000000"}]}]' ;;
       *) exit 99 ;;
     esac ;;
   "api user") echo agent-bot ;;
@@ -245,10 +248,10 @@ order() { sed -n -e 's/^codex$/model/p' -e 's#.*/check-runs$#ci#p' -e 's/^pr com
 status() { (cd "$root/work" && "$mentat" status 7 2>&1); }
 reset; runs in_progress null >"$STUB/check_runs.json"; runs completed '"success"' >"$STUB/check_runs_later.json"; rc=$(run)
 check "CI waits to pass before Codex runs, then posts (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(order)" = "ci model post " ] && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -q "found no blocking findings on $H" "$STUB/out" && ! grep -q "not posted" "$STUB/out"'
-check "a posted review is the outside review on the head Claude reviewed, and adds no reviewed head" 'status | grep -qF "reviewed heads 1 of 3, head reviewed: yes, outside: posted on ${H:0:7} (codex: clean; spec fingerprint none; reviewers codex), ci:"'
+check "a posted review is the outside review on the head Claude reviewed, and adds no reviewed head" 'status | grep -F "reviewed heads 1 of 3, head reviewed: yes, outside: posted on ${H:0:7} (codex: clean; spec fingerprint none; reviewers codex), ci:" >/dev/null'
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; runs in_progress null >"$STUB/check_runs.json"; runs completed '"failure"' >"$STUB/check_runs_later.json"; rc=$(run)
 check "failing CI exits 4 before launching Codex, posts nothing and names the failing check" '[ "$rc" = 4 ] && ! posted && ! grep -qx codex "$STUB/calls" && ! grep -q "pr comment" "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- test" "$STUB/out" && ! grep -q "wrong text" "$STUB/out"'
-check "failing CI leaves the outside review none on the head Claude reviewed" 'status | grep -qF "reviewed heads 1 of 3, head reviewed: yes, outside: none, ci:"'
+check "failing CI leaves the outside review none on the head Claude reviewed" 'status | grep -F "reviewed heads 1 of 3, head reviewed: yes, outside: none, ci:" >/dev/null'
 # Fixed 3-head budget and retired MENTAT_REVIEW_ROUNDS: 3 distinct prior heads refuse
 # --outside (exit 7); retries on the current head do not spend the budget; MENTAT_REVIEW_ROUNDS is ignored.
 prior_three() {
@@ -618,7 +621,7 @@ check "--request without a file and a pull request number is a usage error (exit
 # --require-ci: a head where no CI check ran is not a pass (exits 4 before launching Codex).
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci 7)
 check "--require-ci with no CI check on the head exits 4 before launching Codex, says so and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx codex "$STUB/calls" && grep -qx "No CI checks ran on $H" "$STUB/out" && ! grep -q "wrong text" "$STUB/out" && [ "$(order)" = "ci " ]'
-check "--require-ci: no CI check on the head leaves the outside review none on the head Claude reviewed" 'status | grep -qF "reviewed heads 1 of 3, head reviewed: yes, outside: none, ci:"'
+check "--require-ci: no CI check on the head leaves the outside review none on the head Claude reviewed" 'status | grep -F "reviewed heads 1 of 3, head reviewed: yes, outside: none, ci:" >/dev/null'
 reset; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci --request "$root/req dir/agreed request.md" 7)
 check "--require-ci before --request with no CI exits 4 before launching Codex" '[ "$rc" = 4 ] && ! posted && ! grep -qx codex "$STUB/calls" && grep -qx "No CI checks ran on $H" "$STUB/out"'
 reset; rc=$(runrc --require-ci --request "$root/req dir/agreed request.md" 7)
@@ -784,7 +787,8 @@ EOF
   esac
   outside="$(cd -P "$(dirname "$mentat")/.." && pwd -P)/tests/run"
   case "$outside" in
-    /opt/homebrew/* | /usr/local/* | /tmp/* | /private/tmp/* | "$root"/*) live_fail "$outside is under a path the profile allows or denies for another reason"; return 0 ;;
+    /tmp/* | /private/tmp/* | /var/tmp/* | /private/var/tmp/*) live_fail "$outside is under a temporary folder the Codex sandbox profile denies, so the probe that reads a file outside the checkout cannot run; run the test command from a checkout outside that folder"; return 0 ;;
+    /opt/homebrew/* | /usr/local/* | "$root"/*) live_fail "$outside is under a path the profile allows or denies for another reason"; return 0 ;;
   esac
   [ -r "$outside" ] || { live_fail "$outside is not readable"; return 0; }
   live_tmp=$(mktemp /tmp/mentat-live.XXXXXX 2>/dev/null) || { live_fail "could not create a file under /tmp; $outside_note"; return 0; }
