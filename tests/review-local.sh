@@ -178,10 +178,10 @@ order() { sed -n -e 's/^claude$/model/p' -e 's#.*/check-runs$#ci#p' -e 's/^pr co
 status() { (cd "$root/work" && "$mentat" status 7 2>&1); }
 reset; runs in_progress null >"$STUB/check_runs.json"; runs completed '"success"' >"$STUB/check_runs_later.json"; rc=$(run)
 check "CI waits to pass before Claude runs, then posts (exit 0)" '[ "$rc" = 0 ] && posted && [ "$(order)" = "ci model post " ] && [ "$(cat "$STUB/ci_reads")" -ge 2 ] && grep -q "is clean on $H" "$STUB/out" && ! grep -q "not posted" "$STUB/out"'
-check "a posted review counts as a reviewed head" 'status | grep -q "reviewed heads 1 of 3,"'
+check "a posted review counts as a reviewed head" 'status | grep "reviewed heads 1 of 3," >/dev/null'
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; runs in_progress null >"$STUB/check_runs.json"; runs completed '"failure"' >"$STUB/check_runs_later.json"; rc=$(run)
 check "failing CI exits 4 before launching Claude, posts nothing, prints no unposted review and names the failing check" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && ! grep -q "pr comment" "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "CI did not pass on $H" "$STUB/out" && grep -qx -- "- test" "$STUB/out" && ! grep -q "not posted\|not a round\|wrong text" "$STUB/out"'
-check "failing CI counts no reviewed head" 'status | grep -q "reviewed heads 0 of 3,"'
+check "failing CI counts no reviewed head" 'status | grep "reviewed heads 0 of 3," >/dev/null'
 reset; printf -- '- (non-blocking) README:1 still running\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; runs queued null >"$STUB/check_runs.json"; rc=$(run)
 check "CI still running at the timeout exits 4 before launching Claude and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && [ "$(order)" = "ci " ] && grep -q "CI did not finish on $H within 2 seconds" "$STUB/out" && ! grep -q "not posted\|not a round\|still running" "$STUB/out"'
 reset; touch "$STUB/ci_read_fails"; rc=$(run)
@@ -287,13 +287,13 @@ refused_budget() { # $1 the whole output
 budget_line() { folded | sed -n '/^- Agreed request fingerprint: /{n;p;q;}'; }
 reset; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; rc=$(run)
 check "budget: with 2 prior distinct reviewed heads, a third head runs and posts, and its record names the 3-head budget" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls" && [ "$(budget_line)" = "- Review budget: 3 reviewed heads" ] && heading "clean" none'
-check "status then prints 3 of 3 reviewed heads" 'status | grep -q "reviewed heads 3 of 3,"'
+check "status then prints 3 of 3 reviewed heads" 'status | grep "reviewed heads 3 of 3," >/dev/null'
 reset; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA3: blocking, spec fingerprint none"; rc=$(run)
 check "budget: with 3 prior distinct reviewed heads, a fourth head is refused (exit 7): no model, no CI read, nothing posted" 'refused_budget "mentat: #7 has used its 3 of 3 reviewed heads"'
 # An open pull request from the old round limit may already have more than 3 reviewed heads, in the older headings.
 reset; mine "## Local Claude review of $SHA1: findings, spec fingerprint none"; mine "## Local Claude review of $SHA2: no findings, spec fingerprint none"; mine "## Local Claude review of $SHA3: findings, spec fingerprint none"; mine "## Local Claude review of $SHA4: no findings, spec fingerprint none"; rc=$(run)
 check "budget: with 4 prior distinct reviewed heads in older headings, the next head is refused (exit 7)" 'refused_budget "mentat: #7 has used its 4 of 3 reviewed heads"'
-check "status then prints 4 of 3 reviewed heads" 'status | grep -q "reviewed heads 4 of 3,"'
+check "status then prints 4 of 3 reviewed heads" 'status | grep "reviewed heads 4 of 3," >/dev/null'
 reset; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; mine "## Outside review of $SHA3: spec fingerprint none, reviewers alpha
 
 - alpha: blocking"; rc=$(run)
@@ -666,7 +666,7 @@ check "--request without a file and a pull request number is a usage error (exit
 runrc() { (cd "$root/work" && "$mentat" review "$@" >"$STUB/out" 2>&1); echo $?; }
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci 7)
 check "--require-ci with no CI check on the head exits 4 before launching Claude, says so and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qx "No CI checks ran on $H" "$STUB/out" && ! grep -q "not posted\|not a round\|wrong text" "$STUB/out" && [ "$(order)" = "ci " ]'
-check "--require-ci: no CI check on the head counts no reviewed head" 'status | grep -q "reviewed heads 0 of 3,"'
+check "--require-ci: no CI check on the head counts no reviewed head" 'status | grep "reviewed heads 0 of 3," >/dev/null'
 reset; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc --require-ci --request "$root/req dir/agreed request.md" 7)
 check "--require-ci before --request with no CI exits 4 before launching Claude" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qx "No CI checks ran on $H" "$STUB/out"'
 reset; rc=$(runrc --require-ci --request "$root/req dir/agreed request.md" 7)
@@ -679,7 +679,7 @@ conflict="Pull request #7 conflicts with its base branch, so its tests did not r
 merge_reads() { cat "$STUB/merge_reads" 2>/dev/null || echo 0; }
 reset; printf -- '- (blocking) README:1 wrong text\n\nREVIEW RESULT: BLOCKING\n' >"$STUB/reply"; echo CONFLICTING >"$STUB/mergeable"; rc=$(runrc --require-ci 7)
 check "--require-ci with every check passed on a conflicting pull request exits 4 before launching Claude, says it conflicts and posts nothing" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qxF "$conflict" "$STUB/out" && ! grep -q "not posted\|not a round\|wrong text" "$STUB/out" && [ "$(order)" = "ci " ]'
-check "--require-ci: a conflicting pull request counts no reviewed head" 'status | grep -q "reviewed heads 0 of 3,"'
+check "--require-ci: a conflicting pull request counts no reviewed head" 'status | grep "reviewed heads 0 of 3," >/dev/null'
 reset; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; echo CONFLICTING >"$STUB/mergeable"; rc=$(runrc --require-ci 7)
 check "--require-ci with no CI check on a conflicting pull request exits 4 before launching Claude with the conflict as the reason" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qxF "$conflict" "$STUB/out" && ! grep -q "No CI checks ran" "$STUB/out"'
 reset; echo UNKNOWN >"$STUB/mergeable"; echo MERGEABLE >"$STUB/mergeable_later"; rc=$(runrc --require-ci 7)
