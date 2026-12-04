@@ -46,7 +46,7 @@ Then start Claude Code there and ask for a change.
 Install any of these with `claude plugin install <module>@mentat`:
 
 - `mentat-reviewers`: Codex, OpenAI's coding agent, reviews each pull request too, and can give second opinions on plans. Needs [setup](docs/setup.md#outside-reviews).
-- `mentat-lead`: "grill me" starts an interview on a plan, one decision at a time.
+- `mentat-lead`: "grill me" starts an interview on a plan, one decision at a time; `lead` hands a repository's agreed work from one agent to another, checked with `mentat takeover`.
 - `mentat-linear`: keeps planned work in Linear instead of GitHub issues ([setup](docs/settings.md#agentsmd-lines)); `/mentat-linear:triage` walks through new ideas one at a time.
 - `mentat-public-text`: blocks agent posts to GitHub that contain the home folder path or words marked private.
 

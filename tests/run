@@ -410,7 +410,7 @@ for f in skills/*/SKILL.md plugins/*/skills/*/SKILL.md; do
 done
 
 # Skills only agents call stay out of the / menu and stay callable by the agent.
-for f in skills/pr/SKILL.md skills/review/SKILL.md skills/backlog/SKILL.md plugins/mentat-lead/skills/grill/SKILL.md plugins/mentat-linear/skills/linear/SKILL.md; do
+for f in skills/pr/SKILL.md skills/review/SKILL.md skills/backlog/SKILL.md plugins/mentat-lead/skills/grill/SKILL.md plugins/mentat-lead/skills/lead/SKILL.md plugins/mentat-linear/skills/linear/SKILL.md; do
   if awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit 1 } NR > 1 && $0 == "user-invocable: false" { found = 1; exit 0 } END { exit !found }' "$f"; then
     pass "$f's frontmatter sets user-invocable: false"
   else
@@ -422,6 +422,28 @@ for f in skills/pr/SKILL.md skills/review/SKILL.md skills/backlog/SKILL.md plugi
     pass "$f's frontmatter does not set disable-model-invocation"
   fi
 done
+
+# The lead skill, which any agent the maintainer picks may follow, exists, is at most 500 words by
+# wc -w and names no agent: no Claude, Claude Code, Codex, Antigravity, agy or Gemini, in any case.
+f=plugins/mentat-lead/skills/lead/SKILL.md
+if [ -f "$f" ]; then
+  pass "$f exists"
+  lead_words=$(wc -w <"$f" | tr -d ' ')
+  if [ "$lead_words" -le 500 ]; then
+    pass "$f is at most 500 words ($lead_words)"
+  else
+    fail "$f is $lead_words words, over 500"
+  fi
+  lead_agents=$(grep -n -i -w -E 'claude|codex|antigravity|agy|gemini' "$f")
+  if [ -z "$lead_agents" ]; then
+    pass "$f names no agent"
+  else
+    fail "$f must name no agent:"
+    printf '%s\n' "$lead_agents"
+  fi
+else
+  fail "$f is missing"
+fi
 
 # Planning starts a change when the agent calls it, and the maintainer types it to plan backlog work: it is in
 # the / menu, callable by the agent, and lists its argument.
@@ -885,7 +907,7 @@ if out=$(tests/references-cases.sh 2>&1); then printf '%s\n' "$out"; else printf
 # the ones used here.
 # They run at once, each into its own file, and print whole in this order.
 if command -v jq >/dev/null 2>&1; then
-  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh)
+  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh)
   outs=$(mktemp -d) || exit 1
   pids=()
   # Background jobs ignore Ctrl-C, and so does all they start. Each script runs in its own
@@ -1012,7 +1034,7 @@ fi
 
 # Shell scripts pass shellcheck.
 if command -v shellcheck >/dev/null 2>&1; then
-  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh)
+  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh)
   if shellcheck "${checked[@]}"; then
     pass "shellcheck ${checked[*]}"
   else
