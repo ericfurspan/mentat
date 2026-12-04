@@ -208,10 +208,34 @@ chmod +x "$root/bin/curl"
 # check reaches the network. Like a private repository, the routed URL answers only a
 # caller whose git config (its -c options and GIT_CONFIG_PARAMETERS) gives the stub
 # token through a credential helper; others fail as git does (exit 128) and are logged
-# in $STUB/remote_denied. $STUB/remote_down makes the routed URL unreachable. Everything
-# else goes to the real git.
+# in $STUB/remote_denied. $STUB/remote_down makes the routed URL unreachable. While
+# $STUB/lookups_ok exists, it holds how many more reads of the stub remote's refs
+# succeed (stub-lookup); each later one fails as an outage does and is logged in
+# $STUB/lookup_down. A pre-push hook git runs finds git's own folder first on its PATH,
+# not this wrapper, so while that file exists a routed push goes through the ext
+# transport (stub-ext), whose reads of refs pass the same count. Everything else goes
+# to the real git.
 REAL_GIT=$(command -v git)
 export REAL_GIT GIT_NETWORK_LOG="$root/git-network" GIT_ROUTE_FROM="https://github.com/example-org/example-repo.git" GIT_ROUTE_TO="$root/bare/example-org/example-repo.git"
+cat >"$root/bin/stub-lookup" <<'STUBEOF'
+#!/usr/bin/env bash
+[ -f "$STUB/lookups_ok" ] || exit 0
+left=$(cat "$STUB/lookups_ok")
+if [ "${left:-0}" -le 0 ]; then
+  printf 'lookup down\n' >>"$STUB/lookup_down"
+  printf 'fatal: unable to access the stub remote\n' >&2
+  exit 128
+fi
+printf '%s\n' $((left - 1)) >"$STUB/lookups_ok"
+STUBEOF
+chmod +x "$root/bin/stub-lookup"
+# stub-ext <service> <repository>, the command of an ext:: URL.
+cat >"$root/bin/stub-ext" <<'STUBEOF'
+#!/usr/bin/env bash
+if [ "$1" = upload-pack ]; then "${0%/*}/stub-lookup" || exit 128; fi
+exec "$REAL_GIT" "$1" "$2"
+STUBEOF
+chmod +x "$root/bin/stub-ext"
 cat >"$root/bin/git" <<'STUBEOF'
 #!/usr/bin/env bash
 route=no
@@ -222,7 +246,10 @@ args=() pre=() sub="" routed=no
 for a in "$@"; do
   if [ "$route" = yes ]; then
     case "$a" in
-      "$GIT_ROUTE_FROM") a=$GIT_ROUTE_TO routed=yes ;;
+      "$GIT_ROUTE_FROM")
+        a=$GIT_ROUTE_TO routed=yes
+        if [ -f "$STUB/lookups_ok" ] && [ "$sub" = push ]; then a="ext::${0%/*}/stub-ext %s $GIT_ROUTE_TO"; fi
+        ;;
       *github.com*) printf '%s\n' "$a" >>"$GIT_NETWORK_LOG"; exit 97 ;;
     esac
     case "$sub$a" in push | ls-remote) sub=$a ;; esac
@@ -230,6 +257,8 @@ for a in "$@"; do
   fi
   args+=("$a")
 done
+if [ "$sub" = ls-remote ] && [ "$routed" = yes ]; then "${0%/*}/stub-lookup" || exit 128; fi
+[ ! -f "$STUB/lookups_ok" ] || args=(-c protocol.ext.allow=always "${args[@]}")
 if [ "$routed" = yes ]; then
   if [ -f "$STUB/remote_down" ]; then
     printf '%s down\n' "$sub" >>"$STUB/remote_denied"
@@ -1004,6 +1033,29 @@ touch "$STUB/remote_down"
 out=$("$mentat" publish push feat/after-flagged --worktree "$wt_hist" --dry-run 2>&1); rc=$?
 check "push --dry-run with an unreachable remote fails naming it and never scans the whole history" \
   '[ "$rc" = 1 ] && grep -q "could not read remote refs for example-org/example-repo" <<<"$out" && [ ! -f "$STUB/gitleaks_calls" ]'
+# Publish's own read succeeds and the hook's lookup then fails: the push dry run and the
+# real push each refuse naming the remote read, and never scan the whole history (which
+# holds a flagged commit already on the remote).
+for mode in dry-run real; do
+  reset_stubs
+  touch "$STUB/repo_private" "$STUB/flag_marker"
+  printf '1\n' >"$STUB/lookups_ok"
+  if [ "$mode" = dry-run ]; then
+    out=$("$mentat" publish push feat/after-flagged --worktree "$wt_hist" --dry-run 2>&1); rc=$?
+  else
+    out=$("$mentat" publish push feat/after-flagged --worktree "$wt_hist" 2>&1); rc=$?
+  fi
+  check "push ($mode) whose hook cannot read the remote's refs after publish's read fails naming the read and never scans" \
+    '[ "$rc" = 1 ] && [ -f "$STUB/lookup_down" ] && grep -q "could not read the refs of the repository pushed to" <<<"$out" && [ ! -f "$STUB/gitleaks_calls" ] && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/after-flagged'
+done
+# An ordinary git push through the hooks, outside mentat publish, whose lookup fails
+# still scans every commit reachable from the push, as before.
+reset_stubs
+touch "$STUB/flag_marker"
+printf '0\n' >"$STUB/lookups_ok"
+out=$(cd "$wt_hist" && env -u MENTAT_PUBLISH_PUSH git -c "core.hooksPath=$root_dir/git-hooks/hooks" push -q "ext::$root/bin/stub-ext %s $bare" feat/after-flagged:refs/heads/feat/ordinary 2>&1); rc=$?
+check "an ordinary git push through the hooks whose lookup fails still scans the whole history" \
+  '[ "$rc" != 0 ] && [ -f "$STUB/lookup_down" ] && grep -q "stub-flagged-rule" <<<"$out" && grep -q "STUB-FLAGGED-MARKER" "$STUB/gitleaks_input" && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/ordinary'
 
 # g. No dry run changes a remote ref, a pull request, a comment or a local tracking ref.
 remote_before=$(git --git-dir="$bare" for-each-ref)

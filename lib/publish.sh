@@ -483,7 +483,9 @@ publish_push() {
     # push gives them through GIT_CONFIG_PARAMETERS, so the hook reads the remote's refs
     # and scans only what the remote lacks, and with the ref line git would send.
     # MENTAT_OWN_HOOK skips the repository's own hooks (such as Git LFS upload).
-    if ! (cd "$pub_wt" && GIT_TERMINAL_PROMPT=0 \
+    # MENTAT_PUBLISH_PUSH, set for the real push too, makes the hook refuse when it
+    # cannot read the remote's refs rather than scan the whole history.
+    if ! (cd "$pub_wt" && GIT_TERMINAL_PROMPT=0 MENTAT_PUBLISH_PUSH=1 \
       GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'credential.helper=' $(publish_sq "credential.helper=$helper")" \
       MENTAT_OWN_HOOK="pre-push $common" \
       "$pub_hooks_dir/pre-push" origin "https://github.com/$pub_repo.git" \
@@ -499,7 +501,7 @@ publish_push() {
   # which push.followTags would otherwise add, and no submodules, which
   # push.recurseSubmodules would push to remotes the allowlist never checked (or, set
   # to "only", push instead of the branch).
-  if ! GIT_TERMINAL_PROMPT=0 git -C "$pub_wt" \
+  if ! GIT_TERMINAL_PROMPT=0 MENTAT_PUBLISH_PUSH=1 git -C "$pub_wt" \
     -c credential.helper= \
     -c "credential.helper=$helper" \
     -c "core.hooksPath=$pub_hooks_dir" \
