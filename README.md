@@ -39,7 +39,7 @@ Then start Claude Code there and ask for a change.
 
 **Implement and review.** An implementer agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43, and fresh agents that did not implement its newest changes review it; with no outside reviewer on, a fresh Claude session reviews even changes Claude implemented. The main session picks the findings worth fixing, an implementer fixes them, and the review runs again, until nothing blocking is left or three versions of the pull request have been reviewed.
 
-**Ship.** When the pull request is ready, Claude reports `🔔 Ready to merge: #43 (#42)`. Merge it on GitHub, which closes issue #42. Mentat's rules forbid agents to merge. After the merge, tell Claude, and it deletes the branch. `mentat wait-merge <number>...` waits, read-only, until any of the given pull requests is merged or closed.
+**Ship.** When the pull request is ready, Claude reports `🔔 Ready to merge: #43 (#42)`. Merge it on GitHub, which closes issue #42. Mentat's rules forbid agents to merge. After the merge, tell Claude, and it deletes the branch.
 
 ## Optional modules
 
