@@ -77,6 +77,8 @@ fi
 # A finished triage, planning, build or review session ends with one of two lines, defined in
 # mentat:backlog "Ending a session", which each skill ending points to; a planning session that
 # starts a build gives none.
+# A grill ends with one message of short lines naming each outcome chosen, the rest on request, and a
+# reply correcting a line changes that decision.
 # Each review of a head with a commit no build record covers first posts its record, naming who
 # made the commits; commits on a head the session did not push are the maintainer's unless a
 # hand-over record names their maker.
@@ -194,6 +196,10 @@ skills/build/SKILL.md||The maintainer's word to take items over also starts a ru
 skills/build/SKILL.md||A run that compacted or resumed mid-run goes first to \`helpers.md\` "Recovery", before anything else.
 plugins/mentat-lead/skills/lead/SKILL.md|Taking over|Every check passed: go on from the record's next step, leading as "Leading" says.
 plugins/mentat-lead/skills/lead/SKILL.md|Taking over|name what was found to the maintainer and act on that item only on their word, going on as above.
+plugins/mentat-lead/skills/grill/SKILL.md||ask for confirmation in one message in the message form, within its about 150 words.
+plugins/mentat-lead/skills/grill/SKILL.md||Its labeled lines are one short plain line per decision answered in the grill, naming the outcome chosen, not only its topic, those that most change what the maintainer gets, pays or risks first.
+plugins/mentat-lead/skills/grill/SKILL.md||When not all fit, it says how many are left out; a reply asking for them gets them and the same question. Then the question. Its answers:
+plugins/mentat-lead/skills/grill/SKILL.md||A reply correcting a line, with or without a yes, is "Change something" for that decision.
 skills/build/SKILL.md||or a branch of an item this session took over (\`helpers.md\` "Recovery"), does not alone leave its item out
 skills/build/SKILL.md||exit 1 means the branch exists, which is the lock, so skip the item unless it is this run's own unfinished one or one this session took over
 skills/build/SKILL.md|Held items|When this session cannot tell from its own record (for an item it took over, its hand-over record, as \`helpers.md\` "Recovery" says) which items it held, or what step 3 read for them, none starts.
