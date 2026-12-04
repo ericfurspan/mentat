@@ -278,6 +278,5 @@ status() {
   if ! commits=$(build_commits "$repo" "$pr"); then built="unknown (could not read the commits)"
   elif ! built=$(build_summary "$comments" "$me" "$commits"); then built="unknown (could not read the build records)"
   fi
-  # Both lines in one write, so a reader that stops after the first (grep -q) does not cut it off.
   printf '%s\nbuilt: %s\n' "$out" "$built"
 }
