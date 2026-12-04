@@ -309,15 +309,18 @@ mg_config() {
 mg_unsafe_key() {
   local v
   v=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+  # A subsection that can hold a URL, and so a user name and token, is not printed.
   case "$1" in
-    include.path | includeif.*.path) printf 'includes another file (%s)' "$1" ;;
+    include.path) printf 'includes another file (%s)' "$1" ;;
+    includeif.*.path) printf 'includes another file (includeif.<condition>.path)' ;;
+    credential.*.helper) printf 'can run a program (credential.<url>.helper)' ;;
     core.worktree) printf 'moves the work tree (%s)' "$1" ;;
     core.fsmonitor | commit.gpgsign | tag.gpgsign | push.gpgsign | rebase.gpgsign)
       case "$v" in false | no | off | 0) return 1 ;; esac
       printf 'runs a program or signs (%s)' "$1" ;;
     core.sshcommand | core.gitproxy | core.askpass | core.editor | core.pager | \
       core.alternaterefscommand | sequence.editor | gpg.program | gpg.*.program | \
-      credential.helper | credential.*.helper | diff.external | diff.*.command | \
+      credential.helper | diff.external | diff.*.command | \
       diff.*.textconv | filter.*.clean | filter.*.smudge | filter.*.process | \
       merge.*.driver | pager.* | interactive.difffilter | hook.*.command | hook.*.event | \
       gc.recentobjectshook | uploadpack.packobjectshook | trailer.*.command | \
@@ -696,7 +699,8 @@ mg_origin() {
   else
     mg_die "the repository has no origin URL; nothing fetched"
   fi
-  bad="origin ($url) is not a github.com repository as owner/name; nothing fetched"
+  # Neither origin's URL nor a rewrite's base is printed: either can hold a user name and token.
+  bad="origin's URL is not a github.com repository as owner/name (https://github.com/, ssh://git@github.com/ or git@github.com:, then owner/name and nothing else); nothing fetched"
   case "$url" in
     https://github.com/*) rest=${url#https://github.com/} ;;
     ssh://git@github.com/*) rest=${url#ssh://git@github.com/} ;;
@@ -717,7 +721,7 @@ mg_origin() {
     while IFS= read -r entry; do
       [ -n "$entry" ] || continue
       case "https://github.com/$mg_slug.git" in "${entry#*$'\t'}"*)
-        mg_die "the repository's config rewrites https://github.com/$mg_slug.git (${entry%%$'\t'*}); nothing fetched" ;;
+        mg_die "the repository's config rewrites https://github.com/$mg_slug.git with a url.<base>.insteadOf or pushInsteadOf in $f; nothing fetched" ;;
       esac
     done <<<"$entries"
   done

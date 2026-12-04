@@ -484,6 +484,8 @@ unsafe "a clean filter" 'git -C "$repo" config filter.m.clean "$prog" && printf 
 unsafe "commit signing" 'git -C "$repo" config commit.gpgSign true && git -C "$repo" config gpg.program "$prog"' "signs (commit.gpgsign)"
 unsafe "an include" 'printf "[core]\n\tfsmonitor = %s\n" "$prog" >"$tmp/r/inc" && git -C "$repo" config include.path "$tmp/r/inc"' "includes another file"
 unsafe "a conditional include" 'git -C "$repo" config "includeIf.gitdir:/.path" "$tmp/r/inc"' "includes another file"
+unsafe "a conditional include on a remote URL with credentials" 'git -C "$repo" config "includeIf.hasconfig:remote.*.url:https://someone:invented-token-123@example.com/**.path" "$tmp/r/inc"' "includes another file (includeif.<condition>.path)"
+check "e: a conditional include on a remote URL with credentials refuses printing none of them" '! grep -qF invented-token-123 "$tmp/out"'
 unsafe "a config hook" 'git -C "$repo" config hook.m.command "$prog" && git -C "$repo" config hook.m.event pre-commit' "can run a program (hook.m."
 unsafe "core.worktree" 'git -C "$repo" config core.worktree "$tmp/r"' "moves the work tree"
 unsafe "program config in the worktree's own config" 'git -C "$repo" config extensions.worktreeConfig true && git -C "$wt" config --worktree core.fsmonitor "$prog"' "core.fsmonitor"
@@ -1033,6 +1035,17 @@ frefuse 'git -C "$repo" config "url.$fs/remote.git.insteadOf" https://github.com
 frefuse 'git -C "$repo" config "url.$fs/remote.git.pushInsteadOf" https://github.com/' "a url rewrite of github.com (pushInsteadOf)" "config rewrites https://github.com/invented-owner/invented-repo.git"
 frefuse 'git -C "$repo" config credential.helper "!$prog"' "a credential helper in the repository's config" "can run a program (credential.helper)"
 frefuse 'cp "$tmp/stub/mark" "$common/hooks/reference-transaction"' "a reference-transaction hook of the repository's own" "git hooks of its own"
+# A refused value that holds credentials is never printed.
+fsecret() { # <setup> <what is refused> <message>
+  frefuse "$@"
+  check "o: $2 refuses printing none of its credentials" '! grep -qF invented-token-123 "$tmp/out" && ! grep -qF invented-token-123 "$tmp/stdout"'
+}
+for u in https://someone:invented-token-123@example.com/invented-owner/invented-repo.git \
+  https://someone:invented-token-123@github.com/invented-owner/invented-repo.git; do
+  fsecret 'git -C "$repo" config remote.origin.url "$u"' "an origin of $u" "is not a github.com repository"
+done
+fsecret 'git -C "$repo" config "url.https://someone:invented-token-123@example.com/.insteadOf" https://github.com/' "a url rewrite of github.com to a URL with credentials" "config rewrites https://github.com/invented-owner/invented-repo.git"
+fsecret 'git -C "$repo" config "credential.https://someone:invented-token-123@example.com.helper" "!$prog"' "a credential helper for a URL with credentials" "can run a program (credential.<url>.helper)"
 frefuse : "no --agent" "usage: .*mentat-git fetch --agent <name>" codex
 frefuse : "--agent with no name" "usage: .*mentat-git fetch --agent <name>" --agent
 frefuse : "an extra argument" "usage: .*mentat-git fetch --agent <name>" --agent codex extra
