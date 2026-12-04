@@ -128,6 +128,13 @@ skills/backlog/SKILL.md|Stages|Only the maintainer's yes in \`mentat:plan\` comm
 skills/pr/SKILL.md||an "agreed" or "agreed by default" mark matches the spec
 skills/pr/SKILL.md||(agreed | agreed by default | made without the maintainer)
 skills/pr/SKILL.md||"agreed by default" when the item's agent records hold the default-agreement line
+skills/pr/SKILL.md||Pointers: \`mentat:review\`'s final check, and only it, a \`mentat:build\` run's included though its Ready Status line waits for the run's message, links at most three passages of the change needing the maintainer's judgment, counted across the section:
+skills/pr/SKILL.md||a wording call in instruction text they may want changed, or an assumption the change rests on; none when no passage needs one.
+skills/pr/SKILL.md||A passage a decision or risk line already names gets the link on that line; any other gets a line \`- Look at: <what to check, about 12 words> ([<path>:<lines>](<link>))\`.
+skills/pr/SKILL.md||Each link is a GitHub permalink at the head commit, \`https://github.com/<owner>/<repo>/blob/<head>/<path>#L<a>-L<b>\`, with \`?plain=1\` before \`#\` for a Markdown file, its range read from that commit's file; removed text links at the merge base, in place of the head.
+skills/pr/SKILL.md||A pointer whose range cannot be read from its commit is left out.
+skills/pr/SKILL.md||Pointers stay through every rewrite while the head is unchanged; the first rewrite that changes the \`Head:\` line removes them, deleting each Look at line and only the link from a decision or risk line, and only the next final check writes new ones.
+skills/pr/SKILL.md||- Look at: <what to check, about 12 words; only the final check writes it> ([<path>:<lines>](<link>))
 skills/plan/session.md||settling its questions, except one waiting as step 3 says, before going on to the next without asking
 skills/plan/session.md||each item before any whose decisions hang on it; an order the maintainer gave is followed instead.
 skills/plan/session.md||A decision that hangs on one still open, on any item, waits until that one is answered, then is asked at once; its item stops before the plan check (\`SKILL.md\` step 6) until then, and step 7 reports a blocker outside the session as its open decision.
@@ -204,6 +211,8 @@ docs/adr/0019-another-session-continues-a-handed-over-item-on-the-maintainers-wo
 skills/build/SKILL.md|Held items|When the maintainer says in this session that a pull request one waits on merged, and \`../review/after-ready.md\` has read it merged and done its after-merge steps, the run resumes step 6 for its held items, in queue order, with step 6's re-checks.
 skills/pr/SKILL.md||Pass the body to \`gh pr create\` and \`gh pr edit\` with \`--body-file\`, naming a file written in an earlier call.
 skills/pr/SKILL.md||Decisions and Risks always goes under its own \`## Decisions and Risks\` heading, whatever risk or decision section the template has, since \`mentat status\` reads that heading;
+skills/pr/SKILL.md||the \`Head:\` line for the new head, removing every pointer ("Writing Decisions and Risks");
+skills/pr/SKILL.md||so they say where things stand now, keeping the pointers while the head is unchanged.
 skills/review/after-ready.md||When the maintainer objects to the item's design, plan or pull request at a hold or a close without merging, the session that hears it writes one decisions line on the item recording each objection
 skills/plan/SKILL.md||When the maintainer objects to the item's design, plan or pull request in their reply to the agreement question or in any talk after it, the session writes one decisions line on the item recording each objection (\`../backlog/records.md\` "Decision lines").
 skills/backlog/records.md|Decision lines|each objection its own clause saying what they object to, one phrased as a question included, and never a reviewer's or the session's own reasons in their place.

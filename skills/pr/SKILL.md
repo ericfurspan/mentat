@@ -7,8 +7,8 @@ user-invocable: false
 1. Read the diff and the spec, not from memory: before the pull request exists, `git diff <remote>/<base>...HEAD` after fetching; after, `gh pr diff <pr>`. Read the spec where `mentat:backlog` "Where the spec lives" says (with GitHub issues, `gh issue view <issue>`). With an external backlog, never name the backlog's workspace or item in the body.
 2. Use the repository's pull request template if it has one: its summary section takes the Summary, its test section the Test plan and any See it line; the Status line goes first in the body, moved from wherever the template puts it, with any wait right below it; Decisions and Risks always goes under its own `## Decisions and Risks` heading, whatever risk or decision section the template has, since `mentat status` reads that heading; add Review details and `Closes #` only where it has no place for them. Otherwise use the template below. Where the repository has a `GLOSSARY.md`, use its terms. Titles follow Conventional Commits; the title and body follow `records.md` in `mentat:backlog`'s folder. Open a normal pull request by default. Pass the body to `gh pr create` and `gh pr edit` with `--body-file`, naming a file written in an earlier call.
 3. The Summary's opening sentence says what changes for the maintainer, in plain words, in about 25 words at most, with no file path, command or flag: the intent sentence the reviewers compare their own against. The second says why, the problem it fixes for the maintainer, in the same plain words. If you cannot state the change in one sentence, ask the maintainer before opening the pull request.
-4. Every claim matches the diff on the head commit, and an "agreed" or "agreed by default" mark matches the spec or the maintainer's decisions line it rests on. After every push, rewrite the Status line, the Test plan and the `Head:` line for the new head; when the push changes what the diff does, update the rest too.
-5. Rewrite the Status line, Decisions and Risks and the Test plan's results in place whenever the body is updated and whenever the review loop stops (`mentat:review`), so they say where things stand now. A wait on the maintainer goes right below the Status line, as `mentat:backlog` "Waits on the maintainer" says: with a backlog item, only its one line saying the steps are on the item; with none, the wait itself.
+4. Every claim matches the diff on the head commit, and an "agreed" or "agreed by default" mark matches the spec or the maintainer's decisions line it rests on. After every push, rewrite the Status line, the Test plan and the `Head:` line for the new head, removing every pointer ("Writing Decisions and Risks"); when the push changes what the diff does, update the rest too.
+5. Rewrite the Status line, Decisions and Risks and the Test plan's results in place whenever the body is updated and whenever the review loop stops (`mentat:review`), so they say where things stand now, keeping the pointers while the head is unchanged. A wait on the maintainer goes right below the Status line, as `mentat:backlog` "Waits on the maintainer" says: with a backlog item, only its one line saying the steps are on the item; with none, the wait itself.
 
 ```markdown
 **Status:** <Ready | In review | Blocked: <why> | Not reviewed: <why>>
@@ -23,6 +23,7 @@ user-invocable: false
 
 - Decision: <the choice, in about 12 words> (agreed | agreed by default | made without the maintainer)
 - Risk: <one line of about 12 words per item to read before merging>
+- Look at: <what to check, about 12 words; only the final check writes it> ([<path>:<lines>](<link>))
 
 ## Test plan
 
@@ -68,6 +69,8 @@ A risk line, aiming at about 12 words without dropping what this skill or a revi
 - a review that did not cover the head or the current spec, or a reviewer that was incomplete: a fast track, a head not reviewed, or outside reviewers unknown (`mentat reviewers`); where they are on, an outside review of the head that failed or was held, or a listed reviewer that did not finish; never a review by Claude alone where outside reviewers are off.
 
 A decision's safety effect, or another consequence listed above, still gets its own risk line. Leave out a revert that fully undoes the change, and say nothing about hooks, workflows or instruction files when none changed in behavior.
+
+Pointers: `mentat:review`'s final check, and only it, a `mentat:build` run's included though its Ready Status line waits for the run's message, links at most three passages of the change needing the maintainer's judgment, counted across the section: a wording call in instruction text they may want changed, or an assumption the change rests on; none when no passage needs one. A passage a decision or risk line already names gets the link on that line; any other gets a line `- Look at: <what to check, about 12 words> ([<path>:<lines>](<link>))`. Each link is a GitHub permalink at the head commit, `https://github.com/<owner>/<repo>/blob/<head>/<path>#L<a>-L<b>`, with `?plain=1` before `#` for a Markdown file, its range read from that commit's file; removed text links at the merge base, in place of the head. A pointer whose range cannot be read from its commit is left out. Pointers stay through every rewrite while the head is unchanged; the first rewrite that changes the `Head:` line removes them, deleting each Look at line and only the link from a decision or risk line, and only the next final check writes new ones.
 
 ## Writing the Test plan
 
