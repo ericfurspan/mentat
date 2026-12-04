@@ -41,6 +41,14 @@
 #     Keychain item of service mentat-publish-github, which a helper reads at each request and
 #     gives git through its pipe. --dry-run makes the same reads and checks, running the
 #     pre-push hook as the push would, and sends nothing. 0 pushed; 1 refused or failed; 64 usage.
+#   publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run]  Opens a
+#     draft pull request in that repository, checked as push checks it, with the worktree's
+#     branch as head and origin's default branch as github.com reports it as base, unless an
+#     open pull request already has that head repository and branch. The body is standard
+#     input alone, at most 65536 bytes; a blank one is sent, empty, only with --empty-body.
+#     The title (one line, at most 256 bytes) and body pass the strict public-text check. curl
+#     sends the request with its default config off (-q), the token on its standard input
+#     from the same helper. 0 opened; 1 refused or failed; 64 usage.
 
 mg_message_max=65536
 mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
@@ -51,7 +59,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> (the message on standard input), or mentat-git worktree <branch> [--agent <name>] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run]"
+mg_usage="usage: mentat-git commit <worktree> (the message on standard input), or mentat-git worktree <branch> [--agent <name>] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
 
 mg_tmp="" mg_lock="" mg_ref="" mg_start="" mg_tree=""
 # What a worktree run has made so far, which mg_cleanup removes unless it succeeded. git
@@ -857,7 +865,8 @@ mg_fetch() {
 
 mg_publish_service=mentat-publish-github
 mg_allow="" mg_home="" mg_branch="" mg_helper="" mg_dry="" mg_code=""
-mg_repo_read="" mg_private=""
+mg_repo_read="" mg_private="" mg_default_branch=""
+mg_body_max=65536 mg_title_max=256 mg_body=""
 
 # mg_publish_lists <account home>: reads the publish allowlist and checks the private word
 # list, both in the account's own home (never $HOME), before anything else: no git runs, no
@@ -965,11 +974,13 @@ mg_api_failed() {
 }
 
 # mg_read_repo: reads the repository from the API once, into mg_private ("true" only when
-# GitHub says so).
+# GitHub says so) and mg_default_branch.
 mg_read_repo() {
   [ -z "$mg_repo_read" ] || return 0
   mg_api GET "/repos/$mg_slug" && [ "$mg_code" = 200 ] || mg_api_failed "read $mg_slug"
   mg_private=$(jq -r 'if type == "object" and .private == true then "true" else "false" end' "$mg_tmp/reply" 2>/dev/null) || mg_private=""
+  mg_default_branch=$(jq -r 'if type == "object" and (.default_branch | type) == "string" then .default_branch else empty end' "$mg_tmp/reply" 2>/dev/null) ||
+    mg_default_branch=""
   mg_repo_read=yes
 }
 
@@ -1048,23 +1059,92 @@ mg_publish_push() {
   printf 'mentat-git: pushed %s (%s) to %s\n' "$mg_branch" "${lsha:0:7}" "$mg_slug"
 }
 
+# mg_publish_body <empty-body flag>: reads the body from standard input alone, at most
+# mg_body_max bytes, into a file in the temporary folder and mg_body. A body with no
+# character but spaces is sent only with the flag, and then empty; the flag with a body
+# refuses.
+mg_publish_body() {
+  local f=$mg_tmp/body size
+  head -c $((mg_body_max + 1)) >"$f" || mg_die "could not read the body from standard input; nothing sent"
+  size=$(wc -c <"$f") && [ "$(LC_ALL=C tr -d '\000' <"$f" | wc -c)" = "$size" ] ||
+    mg_die "could not read the body, or it holds a NUL byte; nothing sent"
+  [ "$size" -le "$mg_body_max" ] || mg_die "the body on standard input is longer than $mg_body_max bytes; nothing sent"
+  if grep -q '[^[:space:]]' "$f"; then
+    [ -z "$1" ] || mg_die "--empty-body was given with a body on standard input; nothing sent"
+    mg_body=$(cat "$f" && printf x) || mg_die "could not read the body; nothing sent"
+    mg_body=${mg_body%x}
+  else
+    [ -n "$1" ] || mg_die "the body on standard input is missing or blank (with --empty-body, an empty body is sent); nothing sent"
+    : >"$f" || mg_die "could not empty the body; nothing sent"
+    mg_body=""
+  fi
+}
+
+mg_publish_pr() {
+  local title=$1 base head_q n slug_lc request=$mg_tmp/request.json reply=$mg_tmp/reply num link
+  mg_public "the pull request title" "$title"
+  [ -z "$mg_body" ] || mg_public "the pull request body" "$mg_body"
+  # Origin's default branch, as github.com reports it, is the base.
+  mg_read_repo
+  base=$mg_default_branch
+  if [ -z "$base" ] || ! mg_git check-ref-format "refs/heads/$base" >/dev/null 2>&1; then
+    mg_die "github.com reports no default branch for $mg_slug; nothing sent"
+  fi
+  mg_not_default "$base"
+
+  # Any open pull request whose head is this repository's branch of that name refuses.
+  head_q=$(jq -rn --arg v "${mg_slug%%/*}:$mg_branch" '$v | @uri') || mg_die "could not encode the head branch; nothing sent"
+  mg_api GET "/repos/$mg_slug/pulls?state=open&head=$head_q&per_page=100" && [ "$mg_code" = 200 ] ||
+    mg_api_failed "list the open pull requests of $mg_slug"
+  slug_lc=$(printf '%s' "$mg_slug" | mg_lower)
+  n=$(jq -r --arg h "$mg_branch" --arg r "$slug_lc" \
+    'if type == "array" then ([.[] | select(.head.ref == $h and ((.head.repo.full_name // "") | ascii_downcase) == $r) | .number] | first // "") else error("not a list") end' \
+    "$reply" 2>/dev/null) || mg_die "could not read the open pull requests of $mg_slug; nothing sent"
+  [ -z "$n" ] || mg_die "pull request #$n is already open from $mg_branch in $mg_slug; nothing sent"
+
+  # The request is built before a dry run stops, so a dry run builds what its real run sends.
+  jq -n --arg t "$title" --rawfile b "$mg_tmp/body" --arg h "$mg_branch" --arg base "$base" \
+    '{title: $t, body: $b, head: $h, base: $base, draft: true}' >"$request" ||
+    mg_die "could not build the pull request; nothing sent"
+  if [ -n "$mg_dry" ]; then
+    mg_cleanup
+    printf 'mentat-git: dry run: would open a draft pull request from %s into %s in %s; nothing sent\n' "$mg_branch" "$base" "$mg_slug"
+    return 0
+  fi
+  mg_api POST "/repos/$mg_slug/pulls" "$request" && [ "$mg_code" = 201 ] ||
+    mg_api_failed "open a draft pull request from $mg_branch in $mg_slug"
+  num=$(jq -r 'if type == "object" and (.number | type) == "number" then .number else empty end' "$reply" 2>/dev/null) || num=""
+  link=$(jq -r 'if type == "object" and (.html_url | type) == "string" then .html_url else empty end' "$reply" 2>/dev/null) || link=""
+  [ -n "$num" ] || mg_die "github.com answered with no pull request number; it may have opened one from $mg_branch"
+  mg_cleanup
+  printf 'mentat-git: opened draft pull request #%s: %s\n' "$num" "$link"
+}
+
 # mg_publish <account home> <push | pr> <worktree> <options>...
 mg_publish() {
-  local home=$1 sub=$2 wt=$3 agent="" dry="" slug t
+  local home=$1 sub=$2 wt=$3 agent="" dry="" title="" titled="" empty="" slug t
   shift 3
   while [ $# -gt 0 ]; do
     case "$1" in
       --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
       --dry-run) [ -z "$dry" ] || mg_die "$mg_usage" 64; dry=yes; shift ;;
+      --title) [ "$sub" = pr ] && [ $# -ge 2 ] && [ -z "$titled" ] || mg_die "$mg_usage" 64; title=$2 titled=yes; shift 2 ;;
+      --empty-body) [ "$sub" = pr ] && [ -z "$empty" ] || mg_die "$mg_usage" 64; empty=yes; shift ;;
       *) mg_die "$mg_usage" 64 ;;
     esac
   done
   [ -n "$agent" ] || mg_die "$mg_usage" 64
+  [ "$sub" != pr ] || [ -n "$titled" ] || mg_die "$mg_usage" 64
   mg_nothing="nothing sent"
   # The lists first, before anything else is read or run.
   mg_publish_lists "$home"
   mg_valid_agent "$agent" ||
     mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing sent"
+  if [ "$sub" = pr ]; then
+    case "$title" in *[![:space:]]*) ;; *) mg_die "the title is empty; nothing sent" ;; esac
+    case "$title" in *[[:cntrl:]]*) mg_die "the title must be one line, with no control character; nothing sent" ;; esac
+    [ "${#title}" -le "$mg_title_max" ] || mg_die "the title is longer than $mg_title_max bytes; nothing sent"
+  fi
   for t in curl security; do
     command -v "$t" >/dev/null 2>&1 || mg_die "$t is not on mentat-git's fixed PATH ($PATH); nothing sent"
   done
@@ -1081,6 +1161,7 @@ mg_publish() {
   case $'\n'"$mg_allow" in *$'\n'"$slug"$'\n'*) ;; *)
     mg_die "$mg_slug is not in ~/.config/mentat/publish-repos; nothing sent" ;;
   esac
+  [ "$sub" != pr ] || mg_publish_body "$empty"
 
   mg_item="the Keychain item of service $mg_publish_service"
   mg_publish_helper
@@ -1091,6 +1172,7 @@ mg_publish() {
   mg_args=(-c credential.helper= -c "credential.helper=!$(mg_sq "$mg_helper")" -c push.recurseSubmodules=no -c submodule.recurse=false)
   case "$sub" in
     push) mg_publish_push ;;
+    pr) mg_publish_pr "$title" ;;
   esac
 }
 
@@ -1115,7 +1197,7 @@ mentat_git() {
         mg_die "$3 is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
       mg_fetch "$home" "$3" ;;
     publish)
-      [ $# -ge 3 ] && [ "$2" = push ] && [ -n "$3" ] || mg_die "$mg_usage" 64
+      [ $# -ge 3 ] && { [ "$2" = push ] || [ "$2" = pr ]; } && [ -n "$3" ] || mg_die "$mg_usage" 64
       shift
       mg_publish "$home" "$@" ;;
     *) mg_die "$mg_usage" 64 ;;
