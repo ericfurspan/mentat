@@ -586,12 +586,13 @@ mg_worktree() {
   # in the deepest that exists. A sandbox can rename or swap these folders at any time, so
   # from here nothing is reached through their paths: git makes the worktree inside the git
   # directory, which no sandbox can write, and one rename relative to the folder held here
-  # puts it in place.
+  # puts it in place. Each step is told by how deep the walk is, never by its name, which
+  # the branch's may equal (a branch named worktrees).
   name=${branch//\//-}
   held="" top=""
   for p in .claude worktrees "$name"; do
     if [ ! -e "$p" ] && [ ! -L "$p" ]; then top=$p; break; fi
-    [ "$p" != "$name" ] || mg_die "$repo/.claude/worktrees/$name already exists; nothing changed"
+    [ "$held" != /.claude/worktrees ] || mg_die "$repo/.claude/worktrees/$name already exists; nothing changed"
     id=$(stat -f '%d %i %HT' -- "$p" 2>/dev/null) && [ "${id#* * }" = Directory ] ||
       mg_die "$repo/.claude/worktrees: $p is a symlink or not a folder; nothing changed"
     cd -P -- "$p" 2>/dev/null && [ "$(stat -f '%d %i %HT' . 2>/dev/null)" = "$id" ] ||
@@ -604,9 +605,9 @@ mg_worktree() {
   # is named after it; mg_new_src is the folder the rename moves.
   mg_new_tmpwt=$mg_tmp/w/.claude/worktrees/$name
   mkdir -p -- "$mg_tmp/w/.claude/worktrees" || mg_die "could not make a folder in $mg_tmp; nothing changed"
-  case "$top" in
-    .claude) mg_new_src=$mg_tmp/w/.claude ;;
-    worktrees) mg_new_src=$mg_tmp/w/.claude/worktrees ;;
+  case "$held" in
+    '') mg_new_src=$mg_tmp/w/.claude ;;
+    /.claude) mg_new_src=$mg_tmp/w/.claude/worktrees ;;
     *) mg_new_src=$mg_new_tmpwt ;;
   esac
   # git makes the records folder when there is none; removed again only while empty.

@@ -621,6 +621,15 @@ mkdir -p "$wt/sub dir"
 wrun new "$wt/sub dir"
 check "h: run from a folder deep inside the repository, the worktree is made in it" 'made new new'
 
+# A branch named worktrees, like the folder its worktree goes in, is made like any other.
+fresh
+wrun worktrees
+check "h: a branch named worktrees gets its worktree in the worktrees folder" 'made worktrees worktrees && no_upstream worktrees'
+fresh
+git -C "$repo" worktree remove --force "$wt" && git -C "$repo" branch -q -D feat/x && rm -rf "$repo/.claude/worktrees" || exit 1
+wrun worktrees
+check "h: with no worktrees folder yet, a branch named worktrees gets its worktree in a new one" 'made worktrees worktrees'
+
 # i. An existing local branch checked out nowhere: the worktree made on it, the branch as it was.
 fresh
 git -C "$repo" branch free main && git -C "$repo" config branch.free.remote origin &&
@@ -654,6 +663,7 @@ wrefuse 'git -C "$repo" switch -q -c side' side "a branch checked out in the mai
 wrefuse 'mkdir "$repo/.claude/worktrees/feat-new"' feat/new "an existing folder of that name" "already exists"
 wrefuse 'git -C "$repo" worktree add -q -b a-b "$repo/.claude/worktrees/a-b"' a/b "a name whose folder another branch's worktree has" "already exists"
 wrefuse ': >"$repo/.claude/worktrees/new"' new "an existing file of that name" "already exists"
+wrefuse 'mkdir "$repo/.claude/worktrees/worktrees"' worktrees "an existing folder named worktrees for the branch worktrees" "already exists"
 wrefuse 'mkdir "$tmp/r/outside" && ln -s "$tmp/r/outside" "$repo/.claude/worktrees/new"' new "a symlink of that name to an outside folder" "already exists"
 wrefuse 'ln -s "$tmp/r/nowhere" "$repo/.claude/worktrees/new"' new "a dangling symlink of that name" "already exists"
 wrefuse 'mkdir "$tmp/r/outside" && mv "$repo/.claude/worktrees" "$tmp/r/outside/worktrees" && ln -s "$tmp/r/outside/worktrees" "$repo/.claude/worktrees"' new "a symlinked worktrees folder" "worktrees is a symlink or not a folder"
