@@ -27,21 +27,20 @@ build_commits() { # $1 repo, $2 pull request
 
 # The text after "built: " in mentat status, from comments JSON $1 by account $2 and
 # commits JSON $3 (build_commits): each name with the number of the pull request's
-# commits a record naming it covers, then the short ids of the commits no record covers;
-# "no build records" with none. A commit two records cover counts once for each name either
+# commits a record naming it covers ("no build records" with none), then the short ids of
+# the commits no record covers. A commit two records cover counts once for each name either
 # gives.
 build_summary() { # $1 comments JSON, $2 login, $3 commits JSON
   local recs
   recs=$(build_records_json "$2" <<<"$1") || return 1
   jq -rn --argjson r "$recs" --argjson c "$3" '
-    if ($r | length) == 0 then "no build records" else
-      (reduce $r[] as $x ({}; reduce $x.commits[] as $s (.; .[$s] = ((.[$s] // []) as $o | $o + ($x.names - $o))))) as $by |
-      (reduce ($c[] | $by[.sha] // empty | .[]) as $n ([];
-        if any(.[]; .[0] == $n) then map(if .[0] == $n then [.[0], .[1] + 1] else . end) else . + [[$n, 1]] end)) as $counts |
-      [$c[] | select($by[.sha] == null) | .sha[0:7]] as $none |
-      (if ($counts | length) == 0 then "no recorded commits" else [$counts[] | "\(.[0]): \(.[1])"] | join(", ") end)
-      + (if ($none | length) > 0 then "; not covered: " + ($none | join(", ")) else "" end)
-    end'
+    (reduce $r[] as $x ({}; reduce $x.commits[] as $s (.; .[$s] = ((.[$s] // []) as $o | $o + ($x.names - $o))))) as $by |
+    (reduce ($c[] | $by[.sha] // empty | .[]) as $n ([];
+      if any(.[]; .[0] == $n) then map(if .[0] == $n then [.[0], .[1] + 1] else . end) else . + [[$n, 1]] end)) as $counts |
+    [$c[] | select($by[.sha] == null) | .sha[0:7]] as $none |
+    (if ($r | length) == 0 then "no build records" elif ($counts | length) == 0 then "no recorded commits"
+     else [$counts[] | "\(.[0]): \(.[1])"] | join(", ") end)
+    + (if ($none | length) > 0 then "; not covered: " + ($none | join(", ")) else "" end)'
 }
 
 # mentat build-record <PR> --head <commit> <name>...: posts the build record of the

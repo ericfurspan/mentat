@@ -100,8 +100,8 @@
 #     Then a second line, "built: ", from this account's build records (mentat
 #     build-record) and the pull request's commits, read from GitHub: each name with the
 #     count of commits a record naming it covers (a commit two records cover counts once
-#     for each name either gives), then "; not covered: " and the short ids of any commit no record covers;
-#     "no build records" with none, "unknown (<why>)" when a read fails.
+#     for each name either gives), or "no build records" with none, then "; not covered: " and the
+#     short ids of any commit no record covers; "unknown (<why>)" when a read fails.
 #     Posts nothing. 0 printed, 1 could not read.
 #   mentat build-record <PR> --head <commit> <name>...  Posts, as this gh account, the
 #     build record of the pull request's head, which must be <commit> (the full commit

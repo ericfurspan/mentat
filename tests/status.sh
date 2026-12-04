@@ -131,7 +131,7 @@ read_only() { [ ! -f "$STUB/writes" ] && [ -z "$(find "$root/work dir" -newer "$
 
 reset; rc=$(run 7)
 check "with no reviews prints one line: 0 of 3 reviewed heads, no review yet, no outside review, no CI" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 0 of 3, head reviewed: no (no review yet), outside: none, ci: none, owner review: not requested, calls section: missing"'
-check "with no build records the built line says so" 'built "no build records"'
+check "with no build records the built line says so and names every commit as not covered" 'built "no build records; not covered: 1111111, 2222222"'
 check "reads only: posts, edits and pushes nothing" 'read_only && ! grep -qv -e "^repo view " -e "^api user " -e "^pr view 7 " -e "^api --paginate repos/owner/repo/" -e "^api repos/owner/repo --jq " "$STUB/calls"'
 
 # The outside field: the latest outside review on the last head Claude reviewed, each listed
@@ -292,6 +292,8 @@ reset; commits "$X1" "$H"; built_by mentat-bot "$H" claude "$X1" "$H"; built_by 
 check "built: a commit two records cover counts once for each name either gives" '[ "$rc" = 0 ] && built "claude: 2, maintainer: 1"'
 reset; commits "$X1" "$H"; built_by mentat-bot "$X3" claude "$X3"; rc=$(run 7)
 check "built: a record whose commits were rewritten away covers none of the commits now" '[ "$rc" = 0 ] && built "no recorded commits; not covered: aaaaaaa, 2222222"'
+reset; commits; rc=$(run 7)
+check "built: with no build records and no commits, only no build records" '[ "$rc" = 0 ] && built "no build records"'
 reset; built_by mentat-bot "$H" claude "$H"; touch "$STUB/no_commits"; rc=$(run 7)
 check "built: commits that cannot be read are unknown, and the first line is as it was (exit 0)" '[ "$rc" = 0 ] && line "$NONE, owner review: not requested, calls section: missing" && built "unknown (could not read the commits)"'
 
