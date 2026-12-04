@@ -6,7 +6,9 @@
 # the owner's review and whether the description has the "Decisions and Risks" section,
 # where the calls made without the maintainer are logged, or its older "Calls made without
 # the maintainer" heading; then a second line, starting "built:", from the build records
-# (lib/build-record.sh). It posts, edits and pushes nothing. Only comments by the account
+# (lib/build-record.sh). Only finished reviews by reviewers eligible on their head count
+# (review_rounds there), so it also reads the outside reviewers here as mentat reviewers
+# does. It posts, edits and pushes nothing. Only comments by the account
 # gh is signed in as count: anyone who can comment could post the same text.
 # tests/run fails when a comment heading these match changes where it is written.
 
@@ -26,7 +28,7 @@ status_comments_json() { # $1 this account's login (reads raw comments JSON from
     elif ($h | test("^## Outside review of [0-9a-f]{40}: spec fingerprint [^ ,]+, reviewers [a-z0-9-]+(, [a-z0-9-]+)*$")) then
       ($h | capture("^## Outside review of (?<sha>[0-9a-f]{40}): spec fingerprint (?<fp>[^ ,]+), reviewers (?<list>.*)$")) as $c |
       ($l[2:] | (index("") // length) as $e | .[:$e]) as $rows |
-      ([$rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped)")? | "\(.n)=\(.r | gsub(" "; "-"))"] | join(";")) as $r |
+      ([$rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped|builder)")? | "\(.n)=\(.r | gsub(" "; "-"))"] | join(";")) as $r |
       "outside \($c.sha) \($c.fp) \($c.list | gsub(", "; ",")) \(if $r == "" then "none" else $r end)"
     else empty end'
 }
@@ -49,7 +51,7 @@ status_prior_blocking_json() { # $1 login, $2 cur_head, $3 cur_fp (reads raw com
       elif ($h | test("^## Outside review of [0-9a-f]{40}: spec fingerprint [^ ,]+, reviewers [a-z0-9-]+(, [a-z0-9-]+)*$")) then
         ($h | capture("^## Outside review of (?<sha>[0-9a-f]{40}): spec fingerprint (?<fp>[^ ,]+), reviewers (?<list>.*)$")) as $c |
         ($l[2:] | (index("") // length) as $e | .[:$e]) as $rows |
-        ([$rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped)")? | .r]) as $r |
+        ([$rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped|builder)")? | .r]) as $r |
         select($c.sha != $head and $c.fp == $fp and
           (any($r[]; . == "blocking" or . == "findings") or (any($r[]; . == "did not finish") and ($l | has_blocking)))) |
         .body
@@ -197,6 +199,8 @@ status() {
   # shellcheck disable=SC2034 # set by status_heads
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   local outside=none outside_sha="" reviewed out head_done head_fp comments commits built
+  # shellcheck disable=SC2034 # set by review_rounds, review_own_need and reviewers_here
+  local round_lines round_head round_own round_need reviewers reviewers_list reviewers_why reviewers_def
   [ $# -ge 1 ] && pr=$1
   case "$#:${2:-}" in
     1:) ;;
@@ -219,6 +223,12 @@ status() {
   if ! head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$head" ]; then die "could not read pull request #$pr"; fi
   comments=$(gh api --paginate "repos/$repo/issues/$pr/comments") || die "could not read the comments on #$pr"
   lines=$(status_comments_json "$me" <<<"$comments") || die "could not read the comments on #$pr"
+  commits=$(build_commits "$repo" "$pr") || commits=""
+  # Only finished reviews by reviewers eligible on their head count (review_rounds); with the
+  # commits unread, only Claude's where it reviews its own build.
+  review_own_need
+  review_rounds "$lines" "$comments" "$me" "$head" "$commits" "$round_own" "$round_need" || die "could not read the build records on #$pr"
+  lines=$round_lines
   status_heads "$lines"
   # The outside review on the current head, or else on the last head Claude reviewed:
   # the latest outside comment on that commit, so parallel runs that finish before Claude
@@ -235,6 +245,7 @@ status() {
     while read -r kind sha ofp names results; do
       [ "$kind" = outside ] && [ "$sha" = "$outside_sha" ] || continue
       results=${results//=did-not-finish/=did not finish}
+      results=${results//-ineligible/ (not counted)}
       results=${results//=no-findings/=no findings}
       results=${results//=non-blocking-only/=non-blocking only}
       results=${results//=/: }
@@ -275,7 +286,7 @@ status() {
   out="$out, calls section: $(status_calls_section "$pr")"
   # Who made the pull request's commits, from the build records (lib/build-record.sh). A read
   # that fails gives "unknown (<why>)" and stops nothing.
-  if ! commits=$(build_commits "$repo" "$pr"); then built="unknown (could not read the commits)"
+  if [ -z "$commits" ]; then built="unknown (could not read the commits)"
   elif ! built=$(build_summary "$comments" "$me" "$commits"); then built="unknown (could not read the build records)"
   fi
   printf '%s\nbuilt: %s\n' "$out" "$built"

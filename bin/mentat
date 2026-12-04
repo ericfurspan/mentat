@@ -13,7 +13,16 @@
 #     moved, 4 CI did not pass on the head (failing or unfinished checks printed; Claude
 #     never ran and nothing was posted),
 #     7 the pull request already used its 3-head review budget or already has matching
-#     coverage on this head: nothing ran or was posted.
+#     coverage on this head: nothing ran or was posted. 8 Claude may not review this head
+#     (after the CI wait and the moved-head check, and before the budget, which refuses
+#     before the CI wait only while Claude may review the head): a build record
+#     (mentat build-record) names claude for the head's round, the commits since the last
+#     head a reviewer eligible there finished a review of (the whole pull request when there
+#     is none or it is no longer among its commits), or, with outside reviewers listed, a
+#     commit of the round has no record; it prints which commit, and nothing ran or was
+#     posted. With outside reviewers off or none listed, Claude reviews its own build too and
+#     no record is needed. Only finished reviews by reviewers eligible on their head count
+#     toward the budget, the same-head cap and matching coverage.
 #     When no CI check ran on the head, a line says so.
 #     A comment that holds a local path or a private name, in a public repository, is
 #     kept in a local file and not posted (exit 1).
@@ -43,14 +52,17 @@
 #     reviewer's reply and one summary line per reviewer, and posts one comment naming
 #     the head, the spec fingerprint and the list, with each
 #     reviewer's result (clean, non-blocking only, blocking, did not finish with a
-#     public-safe reason, or skipped for a name the module does not ship), while the head
-#     has not moved. A reviewer that is missing, signed out,
+#     public-safe reason, skipped for a name the module does not ship, or builder (built
+#     <commit>) for one a build record names for the head's round, which never starts, as
+#     exit 8 of mentat review says), while the head has not moved. A reviewer that is missing, signed out,
 #     refused, timed out or failed did not finish and blocks nothing; what only the
 #     maintainer reads, such as a kept log's path, goes to stderr. 0 no blocking findings
 #     (or none finished), 2 blocking findings, 1 not reviewed (an error, such as a failed
 #     post), 3 the head moved, 4 CI did not pass, 6 outside reviewers are not on here or
-#     none is listed, 7 review budget or same-head duplicate cap reached, 9 the comment held
-#     by the publish check (kept in a local file).
+#     none is listed, 7 review budget or same-head duplicate cap reached, 8 no listed
+#     reviewer may review this head (each built its round, or a commit of the round has no
+#     build record; each named, nothing ran or was posted), 9 the comment held by the
+#     publish check (kept in a local file).
 #     Both review modes take `--request <file>` and `--require-ci`, after --outside if
 #     given, in any order before the number: `mentat review --request <file> <PR>`. Any
 #     other option, such as a retired mode of one reviewer, prints the usage line, which
@@ -96,7 +108,10 @@
 #     requested or not requested. Last, the calls section: present when the description has
 #     a heading "Decisions and Risks", or the older "Calls made without the maintainer",
 #     at any level, else missing. Either is
-#     unknown (<why>) when a read it needs fails, which stops nothing else.
+#     unknown (<why>) when a read it needs fails, which stops nothing else. Reviews count
+#     as mentat review's exit 8 says: a finished review by a reviewer not eligible on its
+#     head is left out, an outside one shown "(not counted)"; so it reads the outside
+#     reviewers here as mentat reviewers does.
 #     Then a second line, "built: ", from this account's build records (mentat
 #     build-record) and the pull request's commits, read from GitHub: each name with the
 #     count of commits a record naming it covers (a commit two records cover counts once

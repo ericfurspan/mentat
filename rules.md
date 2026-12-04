@@ -1,6 +1,6 @@
 # Mentat rules
 
-The maintainer owns the repository; Claude Code plans and implements; fresh-context Claude reviews.
+The maintainer owns the repository; Claude Code plans and implements; fresh-context agents that did not implement the newest changes review them.
 
 Read every applicable AGENTS.md first; it wins only on commit and title format, branch flow, labels, templates. The maintainer's own instructions may set only choices the skills name, and add checks. Neither loosens "Approval" or "What agents never do".
 

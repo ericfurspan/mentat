@@ -141,7 +141,10 @@ case "$1 $2" in
         n=$(($(cat "$STUB/ci_reads" 2>/dev/null || echo 0) + 1)); echo "$n" >"$STUB/ci_reads"
         [ -f "$STUB/push_on_ci" ] && cp "$STUB/push_on_ci" "$STUB/head"
         if [ "$n" -ge 2 ] && [ -f "$STUB/check_runs_later.json" ]; then cat "$STUB/check_runs_later.json"; else cat "$STUB/check_runs.json"; fi ;;
-      */comments) cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]' ;;
+      # This account's build record naming the maintainer for the head comes first, so
+      # Codex, listed, may review it; then the pull request's commits, its head alone.
+      */comments) jq --arg h "$(cat "$STUB/head")" '[{user: {login: "agent-bot"}, body: "## Build record of \($h)\n\n- Built by: maintainer\n- Range: main..\($h) (from the base of the pull request)\n- Commits (1):\n  - \($h)"}] + .' <<<"$(cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]')" ;;
+      */pulls/*/commits) jq -n --arg h "$(cat "$STUB/head")" '[{sha: $h, parents: [{sha: "0000000000000000000000000000000000000000"}]}]' ;;
       *) exit 99 ;;
     esac ;;
   "api user") echo agent-bot ;;
