@@ -2,7 +2,7 @@
 # mentat worktree: the git checks a build makes on branches and worktrees, as
 # skills/build/helpers.md words them. Sourced by bin/mentat.
 
-worktree_usage="usage: mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> <head commit>..."
+worktree_usage="usage: mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...]"
 
 worktree_command() {
   local sub=${1:-}
@@ -217,7 +217,7 @@ $st
   printf 'deleted branch %s (the remote branch is left alone)\n' "$branch"
 }
 
-# mentat worktree merge <base> <head>...: makes the combined commit that the combined test
+# mentat worktree merge <base> [<head>...]: makes the combined commit that the combined test
 # in skills/build/helpers.md runs on: the base, then each head merged in the order given,
 # with git merge-tree --write-tree and git commit-tree, so no worktree, index, branch or
 # other ref changes (only new objects are written). Each head is checked against the base
@@ -226,12 +226,13 @@ $st
 # only with them. Prints
 # one line per head, "merged <head>" or "left out <head>: conflicts with the base alone"
 # or "left out <head>: conflicts only with heads before it", then "combined <commit>",
-# the base itself when every head was left out. Commits are full hex ids. 0 every head
-# merged, 1 some left out, 2 a commit cannot be read here or git fails (git 2.38 or later
-# is needed; nothing printed on stdout), 64 usage.
+# the base itself when every head was left out. With no head, the base is checked the same
+# way and only "combined <base>" is printed, with no object written. Commits are full hex
+# ids. 0 every head merged (or no head given), 1 some left out, 2 a commit cannot be read
+# here or git fails (git 2.38 or later is needed; nothing printed on stdout), 64 usage.
 worktree_merge() {
-  local usage="usage: mentat worktree merge <base commit> <head commit>..." a base cur h out tree rc where report="" left=no
-  [ $# -ge 2 ] || die "$usage" 64
+  local usage="usage: mentat worktree merge <base commit> [<head commit>...]" a base cur h out tree rc where report="" left=no
+  [ $# -ge 1 ] || die "$usage" 64
   for a in "$@"; do wt_hex "$a" || die "$usage" 64; done
   git rev-parse --git-dir >/dev/null 2>&1 || die "not inside a git repository; nothing combined" 2
   for a in "$@"; do

@@ -78,21 +78,32 @@ check "conflict with the base alone: no ref, HEAD, status or worktree changed" '
 rc=$(run "$B" "$H4")
 check "every head left out: exit 1, the combined commit is the base" '[ "$rc" = 1 ] && [ "$(combined)" = "$B" ]'
 
+# No head: the base itself is the combined commit, and nothing is written.
+objects() { git -C "$R" count-objects -v | grep -E '^(count|in-pack):'; }
+objects_before=$(objects) || exit 1
+rc=$(run "$B")
+check "no head: exit 0, prints only the base as the combined commit" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "combined $B" ]'
+check "no head: no object, ref, HEAD, status or worktree changed" '[ "$(objects)" = "$objects_before" ] && [ "$(state)" = "$before" ]'
+
 # A commit that cannot be read: exit 2, nothing printed as combined.
 rc=$(run "$B" 0123456789abcdef0123456789abcdef01234567)
 check "a head that is no commit here: exit 2, no combined commit" '[ "$rc" = 2 ] && [ -z "$(combined)" ] && [ -s "$root/err" ]'
 mkdir "$root/plain"
 rc=$( (cd "$root/plain" && "$mentat" worktree merge "$B" "$H1" >"$root/out" 2>"$root/err"); echo $?)
 check "outside a git repository: exit 2" '[ "$rc" = 2 ]'
+rc=$( (cd "$root/plain" && "$mentat" worktree merge "$B" >"$root/out" 2>"$root/err"); echo $?)
+check "no head, outside a git repository: exit 2" '[ "$rc" = 2 ]'
+rc=$(run 0123456789abcdef0123456789abcdef01234567)
+check "no head, a base that is no commit here: exit 2, no combined commit" '[ "$rc" = 2 ] && [ -z "$(combined)" ] && [ -s "$root/err" ]'
 
-# Usage: no head, no arguments, a name or short form instead of a full commit, an option.
-for args in "" "$B" "main $H1" "$B ${H1:0:7}" "-x $B $H1" "$B $H1 --"; do
+# Usage: no arguments, a name or short form instead of a full commit, an option.
+for args in "" "${B:0:7}" "main $H1" "$B ${H1:0:7}" "-x $B $H1" "$B $H1 --"; do
   # shellcheck disable=SC2086 # the words are the arguments
   rc=$(run $args)
-  check "usage error (exit 64) for: mentat worktree merge $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat worktree merge <base commit> <head commit>..." "$root/err"'
+  check "usage error (exit 64) for: mentat worktree merge $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat worktree merge <base commit> [<head commit>...]" "$root/err"'
 done
 check "usage errors changed nothing" '[ "$(state)" = "$before" ]'
 rc=$("$mentat" nonsense >/dev/null 2>"$root/err"; echo $?)
-check "mentat's usage names mentat worktree merge" '[ "$rc" = 64 ] && grep -qF "| mentat worktree merge <base commit> <head commit>..." "$root/err"'
+check "mentat's usage names mentat worktree merge" '[ "$rc" = 64 ] && grep -qF "| mentat worktree merge <base commit> [<head commit>...]" "$root/err"'
 
 [ "$failures" -eq 0 ]

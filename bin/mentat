@@ -185,13 +185,14 @@
 #     changed), git refused the removal (worktree and branch kept) or the branch delete
 #     failed after it (the branch left named), 2 the pull request could not be read (gh
 #     failing or signed out, no such number; nothing changed), 64 usage.
-#   mentat worktree merge <base> <head>...  In the current repository, makes the combined
-#     commit of "Combined test" in skills/build/helpers.md: the base, then each head merged
-#     in the order given (full commit ids), with git merge-tree --write-tree and git
-#     commit-tree, so no worktree, index, branch or other ref changes. A head that
-#     conflicts is left out. Prints "merged <head>" or "left out <head>: conflicts with the
-#     base alone" or "left out <head>: conflicts only with heads before it" per head, then
-#     "combined <commit>" (the base when every head was left out). 0 every head merged,
+#   mentat worktree merge <base commit> [<head commit>...]  In the current repository,
+#     makes the combined commit of "Combined test" in skills/build/helpers.md: the base,
+#     then each head merged in the order given (full commit ids), with git merge-tree
+#     --write-tree and git commit-tree, so no worktree, index, branch or other ref changes.
+#     A head that conflicts is left out. Prints "merged <head>" or "left out <head>:
+#     conflicts with the base alone" or "left out <head>: conflicts only with heads before
+#     it" per head, then "combined <commit>" (the base when every head was left out, or
+#     when no head is given, which writes no object). 0 every head merged or no head given,
 #     1 some left out, 2 a commit cannot be read or git failed (git 2.38 or later is
 #     needed; nothing on stdout), 64 usage.
 #   mentat takeover <branch> <head>  Checks a handed-over item's branch against its
@@ -286,5 +287,5 @@ case "${1:-}" in
   worktree) shift; worktree_command "$@" ;;
   takeover) shift; takeover_command "$@" ;;
   publish) shift; publish_command "$@" ;;
-  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> <head commit>... | mentat takeover <branch> <head> | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run]" 64 ;;
+  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover <branch> <head> | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run]" 64 ;;
 esac

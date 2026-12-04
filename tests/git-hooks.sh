@@ -375,6 +375,51 @@ check "a secret pushed to a repository at a local path is refused" \
 # scanned too: here kept.txt's secret, which origin has.
 reset; (cd "$repo" && printf 'refs/heads/feat/x %s refs/heads/feat/unread %040d\n' "$(head_of)" 0 | "$mentat_hooks/pre-push" origin "$tmp/unreadable.git") >"$STUB/out" 2>&1; rc=$?
 check "when the refs of the repository pushed to cannot be read, every commit reachable from the push is scanned" '[ "$rc" != 0 ] && grep -qF "stub-rule in kept.txt" "$STUB/out"'
+fetch_first="fetch the branches of the repository pushed to and push again"
+check "when the refs of the repository pushed to cannot be read, the refusal keeps its advice" \
+  'grep -qF "Remove it from the branch" "$STUB/out" && ! grep -qF "$fetch_first" "$STUB/out"'
+# A clone behind the repository pushed to, whose main moved on from history both share,
+# holding a flagged diff or a flagged message: the hit may be in commits already there,
+# so the refusal says to fetch first. behind <name> <diff|message>: $tmp/<name>.git, and
+# its clone $tmp/<name> on feat/new, a clean commit on the old main.
+behind() {
+  local src=$tmp/$1-src
+  git init -q "$src"
+  if [ "$2" = diff ]; then
+    printf 'token = stubmatchedtext\n' >"$src/old.txt"; git -C "$src" add -A; git -C "$src" commit -q -m old
+  else
+    git -C "$src" commit -q --allow-empty -F "$tmp/hit-msg"
+  fi
+  git init -q --bare "$tmp/$1.git"; git -C "$src" push -q "$tmp/$1.git" main
+  git clone -q "$tmp/$1.git" "$tmp/$1"; git -C "$tmp/$1" remote set-url origin "$(ext "$tmp/$1.git")"
+  git -C "$src" commit -q --allow-empty -m moved; git -C "$src" push -q "$tmp/$1.git" main
+  git -C "$tmp/$1" checkout -q -b feat/new; printf 'new\n' >"$tmp/$1/new.txt"
+  git -C "$tmp/$1" add -A; git -C "$tmp/$1" commit -q -m new
+}
+pushed() { git --git-dir="$tmp/$1.git" rev-parse -q --verify "refs/heads/$2" >/dev/null; } # pushed <name> <branch>
+behind behind-diff diff; behind behind-msg message
+in=$tmp/behind-diff; rm -rf "${STUB:?}"/*; A push -q origin feat/new; rc=$?
+check "a clone behind the repository pushed to is refused for a diff hit in shared history, advising a fetch first" \
+  '[ "$rc" != 0 ] && ! pushed behind-diff feat/new && grep -qF "stub-rule in old.txt" "$STUB/out" && grep -qF "$fetch_first" "$STUB/out" &&
+    grep -qF "If the same hit is reported again, remove it from the branch" "$STUB/out" && ! grep -qF "Remove it from" "$STUB/out" && no_leak'
+in=$tmp/behind-msg; rm -rf "${STUB:?}"/*; A push -q origin feat/new; rc=$?
+check "a clone behind the repository pushed to is refused for a message hit in shared history, advising a fetch first" \
+  '[ "$rc" != 0 ] && ! pushed behind-msg feat/new && grep -qF "stub-rule in commit messages" "$STUB/out" && grep -qF "$fetch_first" "$STUB/out" &&
+    grep -qF "If the same hit is reported again, reword the commit or tag" "$STUB/out" && ! grep -qF "Reword the" "$STUB/out" && no_leak'
+in=$tmp/behind-diff; git -C "$in" fetch -q origin; rm -rf "${STUB:?}"/*; A push -q origin feat/new; rc=$?
+check "after a fetch from the repository pushed to, the same push goes through" '[ "$rc" = 0 ] && pushed behind-diff feat/new'
+git -C "$in" checkout -q -b feat/hit; printf 'token = stubmatchedtext\n' >"$in/hit.txt"; git -C "$in" add -A; git -C "$in" commit -q -m hit
+rm -rf "${STUB:?}"/*; A push -q origin feat/hit; rc=$?
+check "a refusal with every advertised branch tip here keeps its advice" \
+  '[ "$rc" != 0 ] && ! pushed behind-diff feat/hit && grep -qF "stub-rule in hit.txt" "$STUB/out" && grep -qF "Remove it from the branch" "$STUB/out" && ! grep -qF "$fetch_first" "$STUB/out"'
+# A ref outside refs/heads, such as a pull request head, missing here does not count.
+git -C "$tmp/behind-diff-src" commit -q --allow-empty -m pull
+git -C "$tmp/behind-diff-src" push -q "$tmp/behind-diff.git" main:refs/pull/1/head
+rm -rf "${STUB:?}"/*; A push -q origin feat/hit; rc=$?
+check "a refusal with only a non-branch ref missing here keeps its advice" \
+  '[ "$rc" != 0 ] && ! git -C "$in" cat-file -e "$(git --git-dir="$tmp/behind-diff.git" rev-parse refs/pull/1/head)" 2>/dev/null &&
+    grep -qF "Remove it from the branch" "$STUB/out" && ! grep -qF "$fetch_first" "$STUB/out"'
+in=$repo
 reset; M push -q origin feat/x:main; rc=$?
 check "the maintainer's git runs none of Mentat's hooks: a push to the default branch goes through" '[ "$rc" = 0 ] && [ "$(remote_head main)" = "$(head_of)" ]'
 check "the pushes leave no temporary files" '[ -z "$(ls -A "$TMPDIR")" ]'

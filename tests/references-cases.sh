@@ -35,7 +35,7 @@ run_check() {
 
 # expect <what> <exit status> <text the output must hold>: the last run_check gave both.
 expect() {
-  if [ "$rc" = "$2" ] && printf '%s\n' "$out" | grep -qF -- "$3"; then
+  if [ "$rc" = "$2" ] && grep -qF -- "$3" <<<"$out"; then
     pass "$1"
   else
     fail "$1 (exit $rc, wanted $2 and the text: $3)"
