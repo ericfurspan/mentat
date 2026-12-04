@@ -178,6 +178,15 @@
 #     "combined <commit>" (the base when every head was left out). 0 every head merged,
 #     1 some left out, 2 a commit cannot be read or git failed (git 2.38 or later is
 #     needed; nothing on stdout), 64 usage.
+#   mentat takeover <branch> <head>  Checks a handed-over item's branch against its
+#     hand-over record, read-only, after the caller fetches origin: never fetches, reads
+#     only refs/remotes/origin/<branch> and changes no ref or worktree. <head> is a full
+#     commit id. 0 origin/<branch> is at <head> and no worktree on the branch (from git
+#     worktree list --porcelain; status without .claude/worktrees, commits in
+#     origin/<branch>..HEAD) holds uncommitted or unpushed work, nor the local branch where
+#     no worktree has it; 1 not, printing every difference (origin's branch missing or at
+#     another commit, a worktree's folder gone, uncommitted changes, unpushed commits),
+#     2 the repository cannot be read, 64 usage.
 #   mentat publish push <branch> --worktree <path> [--dry-run]  Pushes a clean
 #     non-default branch to an allowlisted GitHub repository (~/.config/mentat/publish-repos)
 #     using the dedicated Keychain publisher token (mentat-publish-github), after
@@ -211,7 +220,7 @@ while [ -L "$src" ]; do
   case "$src" in /*) ;; *) src="$dir/$src" ;; esac
 done
 root=$(cd -P "$(dirname "$src")/.." && pwd) || exit 1
-for lib in shared publish review git-hooks check status worktree; do
+for lib in shared publish review git-hooks check status worktree takeover; do
   if [ ! -f "$root/lib/$lib.sh" ]; then
     printf 'mentat: missing %s\n' "$root/lib/$lib.sh" >&2
     exit 1
@@ -250,6 +259,7 @@ case "${1:-}" in
   check) shift; check "$@" ;;
   fingerprint) shift; fingerprint_command "$@" ;;
   worktree) shift; worktree_command "$@" ;;
+  takeover) shift; takeover_command "$@" ;;
   publish) shift; publish_command "$@" ;;
-  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> <head commit>... | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run]" 64 ;;
+  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> <head commit>... | mentat takeover <branch> <head> | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run]" 64 ;;
 esac
