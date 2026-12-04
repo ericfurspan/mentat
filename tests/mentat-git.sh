@@ -47,6 +47,9 @@ chmod +x "$tmp/stub/gitleaks"
 # A program that only makes the marker, for config and hooks that would run one.
 printf '#!/bin/sh\n: >%s\n' "$(printf '%q' "$marker")" >"$tmp/stub/mark"
 chmod +x "$tmp/stub/mark"
+# The same, on a path with no space, for config values git runs through a shell.
+prog=$base/mark
+cp "$tmp/stub/mark" "$prog"
 
 # fresh: a repository at $repo (main, with origin/HEAD naming main) and a worktree $wt on
 # feat/x; an invented account home $home whose list names $repo and whose ~/.gitconfig
@@ -108,7 +111,7 @@ check "a: commits every change, exit 0" '[ "$rc" = 0 ] && [ "$(git -C "$wt" rev-
 check "a: stages new and changed files" 'in_head "new file.txt" && [ "$(git -C "$wt" show HEAD:kept.txt)" = changed ]'
 check "a: leaves out what the repository's and the user's own ignore files exclude" '! in_head a.repoignored && ! in_head b.userignored'
 check "a: commits with the user's own identity, read from their config" '[ "$(git -C "$wt" log -1 --format="%an <%ae> %cn <%ce>")" = "Account User <account@example.test> Account User <account@example.test>" ]'
-check "a: Mentat's pre-commit hook scanned it, with its temporary files and home in the git directory" '[ -s "$tmp/stub/calls" ] && ! grep -qv"^$common/mentat-git\.[^/|]*|$common/mentat-git\.[^/|]*\$" "$tmp/stub/calls"'
+check "a: Mentat's pre-commit hook scanned it, with its temporary files and home in the git directory" '[ -s "$tmp/stub/calls" ] && ! grep -qv "^$common/mentat-git\.[^/|]*|$common/mentat-git\.[^/|]*\$" "$tmp/stub/calls"'
 check "a: the worktree's index holds the commit, and nothing is left in the git directory" '[ -z "$(git -C "$wt" status --porcelain --untracked-files=no)" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ] && [ ! -e "$gitdir/index.lock" ]'
 check "a: the main checkout and its branch are untouched" '[ "$(git -C "$repo" rev-parse main)" = "$h" ]'
 
@@ -258,14 +261,14 @@ unsafe "a hooks path outside the git directory" 'mkdir "$tmp/r/hooks" && git -C 
 unsafe "a relative hooks path" 'git -C "$repo" config core.hooksPath hooks' "outside its git directory"
 unsafe "a hooks path climbing out of the git directory" 'git -C "$repo" config core.hooksPath "$common/../hooks"' "outside its git directory"
 unsafe "a hook in a hooks path inside the git directory" 'mkdir "$common/myhooks" && cp "$tmp/stub/mark" "$common/myhooks/pre-commit" && git -C "$repo" config core.hooksPath "$common/myhooks"' "git hooks of its own"
-unsafe "core.fsmonitor naming a program" 'git -C "$repo" config core.fsmonitor "$tmp/stub/mark"' "runs a program or signs (core.fsmonitor)"
-unsafe "a clean filter" 'git -C "$repo" config filter.m.clean "$tmp/stub/mark" && printf "*.txt filter=m\n" >"$wt/.gitattributes"' "can run a program (filter.m.clean)"
-unsafe "commit signing" 'git -C "$repo" config commit.gpgSign true && git -C "$repo" config gpg.program "$tmp/stub/mark"' "signs (commit.gpgsign)"
-unsafe "an include" 'printf "[core]\n\tfsmonitor = %s\n" "$tmp/stub/mark" >"$tmp/r/inc" && git -C "$repo" config include.path "$tmp/r/inc"' "includes another file"
+unsafe "core.fsmonitor naming a program" 'git -C "$repo" config core.fsmonitor "$prog"' "runs a program or signs (core.fsmonitor)"
+unsafe "a clean filter" 'git -C "$repo" config filter.m.clean "$prog" && printf "*.txt filter=m\n" >"$wt/.gitattributes"' "can run a program (filter.m.clean)"
+unsafe "commit signing" 'git -C "$repo" config commit.gpgSign true && git -C "$repo" config gpg.program "$prog"' "signs (commit.gpgsign)"
+unsafe "an include" 'printf "[core]\n\tfsmonitor = %s\n" "$prog" >"$tmp/r/inc" && git -C "$repo" config include.path "$tmp/r/inc"' "includes another file"
 unsafe "a conditional include" 'git -C "$repo" config "includeIf.gitdir:/.path" "$tmp/r/inc"' "includes another file"
-unsafe "a config hook" 'git -C "$repo" config hook.m.command "$tmp/stub/mark" && git -C "$repo" config hook.m.event pre-commit' "can run a program (hook.m."
+unsafe "a config hook" 'git -C "$repo" config hook.m.command "$prog" && git -C "$repo" config hook.m.event pre-commit' "can run a program (hook.m."
 unsafe "core.worktree" 'git -C "$repo" config core.worktree "$tmp/r"' "moves the work tree"
-unsafe "program config in the worktree's own config" 'git -C "$repo" config extensions.worktreeConfig true && git -C "$wt" config --worktree core.fsmonitor "$tmp/stub/mark"' "core.fsmonitor"
+unsafe "program config in the worktree's own config" 'git -C "$repo" config extensions.worktreeConfig true && git -C "$wt" config --worktree core.fsmonitor "$prog"' "core.fsmonitor"
 
 fresh; printf 'x\n' >"$wt/f.txt"
 mkdir "$common/inside hooks" && git -C "$repo" config core.hooksPath "$common/inside hooks"
@@ -291,15 +294,23 @@ rm -f "$marker"
 chain pinned
 check "e: Mentat's hooks under mentat-git never run the repository's own hook" 'no_marker && [ -z "$(ls -A "$common" | grep mentat-git)" ]'
 
+# Git under mentat_git reads no system or global config: only the repository's own and
+# the command line's.
+fresh
+scopes=$(env -i PATH="$tmp/stub:$fixed" /bin/bash --noprofile --norc -c '
+  . "$1/lib/mentat-git.sh" && mg_common=$2 mg_gitdir=$3 && mg_env && cd "$4" &&
+  mg_git config --list --show-scope | cut -f 1 | sort -u' _ "$root" "$common" "$gitdir" "$wt" 2>&1)
+check "e: git reads only the repository's config and the command line's" '[ "$scopes" = "$(printf "command\nlocal")" ]'
+
 # f. A hostile caller: the user's global config is read only as data.
 fresh; printf 'x\n' >"$wt/f.txt"
 mkdir "$tmp/r/global hooks" && cp "$tmp/stub/mark" "$tmp/r/global hooks/pre-commit"
 printf '[user]\n\tname = Included\n' >"$tmp/r/inc"
 {
   printf '[user]\n\tname = Account User\n\temail = account@example.test\n'
-  printf '[core]\n\thooksPath = %s\n\tfsmonitor = %s\n\tpager = %s\n' "$tmp/r/global hooks" "$tmp/stub/mark" "$tmp/stub/mark"
-  printf '[filter "m"]\n\tclean = %s\n' "$tmp/stub/mark"
-  printf '[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = %s\n' "$tmp/stub/mark"
+  printf '[core]\n\thooksPath = %s\n\tfsmonitor = %s\n\tpager = %s\n' "$tmp/r/global hooks" "$prog" "$prog"
+  printf '[filter "m"]\n\tclean = %s\n' "$prog"
+  printf '[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = %s\n' "$prog"
   printf '[include]\n\tpath = %s\n' "$tmp/r/inc"
 } >"$home/.gitconfig"
 printf '*.txt filter=m\n' >"$wt/.gitattributes"
@@ -337,29 +348,49 @@ for c in git gitleaks jq bash env sh dirname readlink cat head tr cmp mktemp fin
   chmod +x "$tmp/hostile bin/$c"
 done
 printf ': >%s\n' "$(printf '%q' "$marker")" >"$tmp/benv"
-printf '[core]\n\tfsmonitor = %s\n' "$tmp/stub/mark" >"$tmp/hostile.gitconfig"
+printf '[core]\n\tfsmonitor = %s\n' "$prog" >"$tmp/hostile.gitconfig"
 printf 'hostile\n' >"$tmp/message"
-before=$(state)
-# The functions are exported last, so only the entry file could run them.
-# shellcheck disable=SC2329,SC2164,SC2059 # The functions only the entry file could run.
+# launch <payload> <entry> <worktree> <marker> <message file> [<hostile home> <bin> <bash env>
+# <tmp> <git config>]: starts the entry file with one payload (or all), from /bin/bash, the
+# entry's own shell, so exported functions are in the form it would import. The functions
+# name the marker by its literal path and are exported last, so only the entry could run
+# them.
+cat >"$tmp/launch" <<'EOF'
+#!/bin/bash
+kind=$1 entry=$2 wt=$3 marker=$4 msg=$5 home=$6 bin=$7 benv=$8 tmpdir=$9 gitconfig=${10}
+q=$(printf '%q' "$marker")
+case "$kind" in home | all) export HOME="$home" ;; esac
+case "$kind" in bash_env | all) export BASH_ENV="$benv" ENV="$benv" ;; esac
+case "$kind" in all)
+  export TMPDIR="$tmpdir" CDPATH="${tmpdir%/*}" GIT_DIR="$tmpdir" GIT_WORK_TREE="$tmpdir" GIT_INDEX_FILE="$tmpdir/idx" \
+    GIT_CONFIG_PARAMETERS="'core.fsmonitor=$bin/git'" GIT_CONFIG_GLOBAL="$gitconfig" GIT_CONFIG_SYSTEM="$gitconfig" \
+    GIT_CONFIG_NOSYSTEM='' GIT_EXEC_PATH="$bin" ;;
+esac
+if [ "$kind" = functions ] || [ "$kind" = all ]; then
+  for f in cd printf command unset readlink dirname; do
+    eval "$f() { : >$q; builtin $f \"\$@\" 2>/dev/null; }"
+    export -f "$f"
+  done
+fi
+case "$kind" in path | all) PATH="$bin:$PATH" ;; esac
+exec "$entry" commit "$wt" <"$msg"
+EOF
+chmod +x "$tmp/launch"
+# entry_run <payload> <what it is>: the entry file with that payload, and the case's checks.
 entry_run() {
-  (
-    cd() { : >"$marker"; builtin cd "$@"; }
-    printf() { : >"$marker"; builtin printf "$@"; }
-    command() { : >"$marker"; builtin command "$@"; }
-    unset() { : >"$marker"; builtin unset "$@"; }
-    export -f cd printf command unset
-    HOME=$home TMPDIR="$tmp/hostile tmp" BASH_ENV="$tmp/benv" ENV="$tmp/benv" \
-      PATH="$tmp/hostile bin:$PATH" GIT_DIR="$tmp/r/elsewhere" GIT_WORK_TREE="$tmp" GIT_INDEX_FILE="$tmp/r/idx" \
-      GIT_CONFIG_PARAMETERS="'core.fsmonitor=$tmp/stub/mark'" GIT_CONFIG_GLOBAL="$tmp/hostile.gitconfig" \
-      GIT_CONFIG_SYSTEM="$tmp/hostile.gitconfig" GIT_CONFIG_NOSYSTEM='' GIT_EXEC_PATH="$tmp/hostile bin" \
-      CDPATH="$tmp" "$entry" commit "$wt" <"$tmp/message"
-  ) >"$tmp/out" 2>&1
+  local payload=$2
+  rm -f "$marker"; rm -rf "$tmp/hostile tmp"; mkdir -p "$tmp/hostile tmp"
+  before=$(state)
+  "$tmp/launch" "$1" "$entry" "$wt" "$marker" "$tmp/message" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" >"$tmp/out" 2>&1
   rc=$?
+  check "f: with a hostile $payload, the entry file ends in the list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|repository .* is not listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+  check "f: a hostile $payload takes no effect: no marker, no temporary file, nothing changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$(state)" = "$before" ]'
 }
-entry_run
-check "f: the entry file runs and ends in the list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|repository .* is not listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
-check "f: no hostile PATH, HOME, TMPDIR, BASH_ENV, exported function or GIT_ variable takes effect" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$(state)" = "$before" ]'
+entry_run bash_env "BASH_ENV"
+entry_run functions "exported function"
+entry_run path "PATH"
+entry_run home "HOME naming a list that lists the repository"
+entry_run all "environment of every kind (HOME, PATH, TMPDIR, BASH_ENV, functions, GIT_ variables)"
 printf '' | "$entry" commit relative >"$tmp/out" 2>&1; rc=$?
 check "f: the entry file refuses a relative path" '[ "$rc" = 1 ] && grep -q "must be an absolute path" "$tmp/out"'
 "$entry" commit >"$tmp/out" 2>&1; rc=$?
