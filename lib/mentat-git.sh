@@ -239,10 +239,10 @@ mg_own_hooks() {
 }
 
 # mg_check_repo: refuses, changing nothing, a repository with hooks of its own, a hooks
-# path outside its git directory, or config on mg_unsafe_key's list, in the repository's
-# config or this worktree's config.worktree.
+# path that does not resolve to a folder inside its git directory, or config on
+# mg_unsafe_key's list, in the repository's config or this worktree's config.worktree.
 mg_check_repo() {
-  local f entries entry key value why hp=""
+  local f entries entry key value why hp="" d
   ! mg_own_hooks "$mg_common/hooks" ||
     mg_die "the repository has git hooks of its own in $mg_common/hooks, which mentat-git does not run; nothing changed"
   for f in "$mg_common/config" "$mg_gitdir/config.worktree"; do
@@ -260,14 +260,22 @@ mg_check_repo() {
     done <<<"$entries"
   done
   [ -n "$hp" ] || return 0
+  # A hooks path under the git directory counts by where it resolves, symlinks followed; one
+  # that does not resolve to a folder (not made yet, or not a folder) is refused, so it never
+  # passes through a parent that resolves outside.
   case "$hp" in
     "$mg_common"/*/../* | "$mg_common"/../* | "$mg_common"/*/.. | "$mg_common"/..) ;;
     "$mg_common"/*)
-      ! mg_own_hooks "$hp" ||
-        mg_die "the repository has git hooks of its own in $hp, which mentat-git does not run; nothing changed"
-      return 0 ;;
+      d=$(mg_resolve / "$hp") ||
+        mg_die "the repository's core.hooksPath ($hp) is not a folder that exists, so mentat-git cannot tell where it leads; nothing changed"
+      case "$d" in
+        "$mg_common"/?*)
+          ! mg_own_hooks "$d" ||
+            mg_die "the repository has git hooks of its own in $hp, which mentat-git does not run; nothing changed"
+          return 0 ;;
+      esac ;;
   esac
-  mg_die "the repository's core.hooksPath is outside its git directory; nothing changed"
+  mg_die "the repository's core.hooksPath ($hp) is outside its git directory; nothing changed"
 }
 
 # mg_git <arguments>: git with Mentat's hooks pinned, nothing that runs a program, and the
