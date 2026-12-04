@@ -1,3 +1,5 @@
 # mentat publish reads its allowlist from a file and fixes its Keychain service
 
+Status: superseded in part by [0021](0021-mentat-git-publish-crosses-the-same-boundary.md), for its assumption that callers protect `HOME`; the file and the fixed Keychain service stand.
+
 Previously `mentat publish` read `MENTAT_PUBLISH_REPOS` and `MENTAT_PUBLISH_KEYCHAIN_SERVICE` from the caller's environment, so a single command invocation could widen the repository allowlist or redirect which Keychain item was read. Now `mentat publish` always reads the Keychain generic-password service `mentat-publish-github`, reads its repository allowlist only from `~/.config/mentat/publish-repos` (one exact `owner/repo` per line, `#` comments and blank lines ignored, failing closed when missing, unreadable, empty or invalid), and ignores both environment variables. This trades per-invocation environment configuration and custom Keychain service names for keeping one-off command overrides from widening or redirecting publish targets, assuming callers also protect `~/.config/mentat/publish-repos` and `HOME`.

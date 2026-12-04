@@ -21,8 +21,9 @@ The review model setting `MENTAT_REVIEW_MODEL` takes a model `claude --model` ac
 These are not environment variables:
 
 - `~/.config/mentat/warn-kept-branches`: when this file exists, `mentat check` warns if the repository keeps head branches after merge.
-- `~/.config/mentat/private-words`: the private word list, one word per line. The publish check `mentat review` runs before it posts, `mentat publish` and the `mentat-public-text` module's hook refuse text that holds one; `mentat publish` also fails closed when the file exists and is unreadable, and `mentat check` warns when the list misses a private repository you can reach.
-- `~/.config/mentat/publish-repos`: the GitHub repositories `mentat publish` may write to, one exact `owner/repo` per line with blank lines and `#` comments ignored. Wildcards and malformed entries are refused, and a missing, unreadable, empty or invalid file refuses every repository; `mentat publish` always reads its token from the macOS Keychain generic-password service `mentat-publish-github`.
+- `~/.config/mentat/private-words`: the private word list, one word per line. The publish check `mentat review` runs before it posts, `mentat publish`, `mentat-git publish` and the `mentat-public-text` module's hook refuse text that holds one; `mentat publish` also fails closed when the file exists and is unreadable, `mentat-git publish` when it is missing or unreadable (an empty file is fine), and `mentat check` warns when the list misses a private repository you can reach.
+- `~/.config/mentat/publish-repos`: the GitHub repositories `mentat publish` and `mentat-git publish` may write to, one exact `owner/repo` per line with blank lines and `#` comments ignored. Wildcards and malformed entries are refused, and a missing, unreadable, empty or invalid file refuses every repository; both always read their token from the macOS Keychain generic-password service `mentat-publish-github`.
+- `mentat-git publish push` and `mentat-git publish pr`, which a sandboxed agent runs outside its sandbox, read both lists from your account's own home folder, never `$HOME`, and publish only from a worktree `mentat-git worktree <branch> --agent <name>` made for that agent and branch. `mentat publish` stays until every sandboxed agent has moved to them.
 
 ## AGENTS.md lines
 
