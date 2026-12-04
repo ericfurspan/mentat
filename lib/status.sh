@@ -200,7 +200,7 @@ status() {
   local pr="" request_file="" request fp repo me head lines ci kind sha ofp names results
   # shellcheck disable=SC2034 # set by status_heads
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
-  local outside=none outside_sha="" reviewed out
+  local outside=none outside_sha="" reviewed out head_done head_fp
   [ $# -ge 1 ] && pr=$1
   case "$#:${2:-}" in
     1:) ;;
@@ -248,10 +248,20 @@ status() {
       outside="$outside; reviewers ${names//,/, })"
     done <<<"$lines"
   fi
-  if [ -z "$last" ]; then reviewed="no (no review yet)"
-  else
-    if [ "$head" = "$last" ]; then reviewed=yes; else reviewed="no (last reviewed ${last:0:7})"; fi
-  fi
+  # The head is reviewed when any reviewer finished a review of it: a Local Claude review other
+  # than incomplete, or an outside review with a finished reviewer. The latest such comment gives
+  # the spec fingerprint. With none, the last Local Claude review is reported as before.
+  head_fp="" head_done=no
+  # A local line is "local <sha> <result> <fingerprint>", an outside line "outside <sha> <fingerprint> <names> <results>".
+  while read -r kind sha ofp names results; do
+    [ "$sha" = "$head" ] || continue
+    if [ "$kind" = local ] && [ "$ofp" != incomplete ]; then head_done=yes head_fp=$names
+    elif [ "$kind" = outside ] && outside_has_finished "$results"; then head_done=yes head_fp=$ofp
+    fi
+  done <<<"$lines"
+  if [ "$head_done" = yes ]; then reviewed=yes last_fp=$head_fp
+  elif [ -z "$last" ]; then reviewed="no (no review yet)"
+  else reviewed="no (last reviewed ${last:0:7})"; fi
   lines=$(ci_lines "$repo" "$head") || die "could not read CI on $head"
   if [ -z "$lines" ]; then ci=none
   elif grep -q '^fail ' <<<"$lines"; then ci=failed
@@ -259,7 +269,7 @@ status() {
   else ci=passed; fi
   out="head ${head:0:7}, reviewed heads $reviewed_heads of $REVIEW_HEAD_LIMIT, head reviewed: $reviewed, outside: $outside, ci: $ci"
   if [ -n "$request_file" ]; then
-    if [ -z "$last" ]; then out="$out, spec: no review yet"
+    if [ "$head_done" = no ] && [ -z "$last" ]; then out="$out, spec: no review yet"
     elif [ "$last_fp" = "$fp" ]; then out="$out, spec: matches"
     else out="$out, spec: differs (last review ${last_fp:-none}, file $fp)"; fi
   fi
