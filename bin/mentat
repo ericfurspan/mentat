@@ -227,7 +227,7 @@
 #   mentat publish comment <PR> --body-file <file> [--worktree <path>] [--dry-run]  Posts
 #     a pull request comment in an allowlisted repository after running the strict
 #     public-text check and refusing any body whose first non-empty line starts with a
-#     reserved Mentat review heading.
+#     reserved Mentat review heading or the build record heading ("## Build record ").
 #   Each mentat publish command reads the repository's visibility with the publisher
 #   token. With --dry-run it loads the token, makes its real run's reads (the remote's
 #   refs, the visibility, a pull request) and checks, push's pre-push checks included
