@@ -183,9 +183,11 @@
 #     only refs/remotes/origin/<branch> and changes no ref or worktree. <head> is a full
 #     commit id. 0 origin/<branch> is at <head> and no worktree on the branch (from git
 #     worktree list --porcelain; status without .claude/worktrees, commits in
-#     origin/<branch>..HEAD) holds uncommitted or unpushed work, nor the local branch where
-#     no worktree has it; 1 not, printing every difference (origin's branch missing or at
-#     another commit, a worktree's folder gone, uncommitted changes, unpushed commits),
+#     origin/<branch>..HEAD, or <head>..HEAD with origin's branch missing) holds uncommitted
+#     or unpushed work, nor the local branch where no worktree has it; 1 not, printing every
+#     difference (origin's branch missing or at another commit, a worktree's folder gone,
+#     uncommitted changes, unpushed commits, or that they could not be compared because
+#     <head> is not in the repository),
 #     2 the repository cannot be read, 64 usage.
 #   mentat publish push <branch> --worktree <path> [--dry-run]  Pushes a clean
 #     non-default branch to an allowlisted GitHub repository (~/.config/mentat/publish-repos)

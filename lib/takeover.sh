@@ -12,8 +12,10 @@ takeover_diff() { printf '%s\n' "$1"; diffs=$((diffs + 1)); }
 # local branch where no worktree has it, holds uncommitted or unpushed work; 1, printing each
 # difference, when not; 2 when the repository cannot be read; 64 on usage errors. Reads only
 # refs/remotes/origin/<branch> as last fetched and never fetches; changes no ref or worktree.
+# With origin's branch missing, unpushed commits are counted beyond <head>, or said to be
+# beyond comparison where this repository lacks <head>.
 takeover_command() {
-  local branch head origin_ref origin_at="" list line path="" wt_b="" wt_path st tip n diffs=0 seen=0
+  local branch head origin_ref origin_at="" base="" base_name list line path="" wt_b="" wt_path st tip n diffs=0 seen=0 uncompared=0
   [ $# -eq 2 ] || die "$takeover_usage" 64
   branch=$1 head=$2
   wt_hex "$head" || die "$takeover_usage (<head> is a full commit id)" 64
@@ -24,8 +26,11 @@ takeover_command() {
   if git show-ref --verify --quiet "$origin_ref"; then
     origin_at=$(git rev-parse --verify -q "$origin_ref^{commit}") || die "could not read $origin_ref" 2
     [ "$origin_at" = "$head" ] || takeover_diff "origin/$branch is at $origin_at, not $head"
+    base=$origin_at base_name="origin/$branch"
   else
     takeover_diff "origin/$branch is missing (fetch origin first; never pushed or deleted)"
+    # Unpushed commits are then counted beyond the recorded head, where this repository has it.
+    if base=$(git rev-parse --verify -q "$head^{commit}"); then base_name=$head; else base=""; fi
   fi
 
   # Each worktree on the branch, from git's own list; a blank line ends each entry.
@@ -50,10 +55,12 @@ takeover_command() {
               takeover_diff "worktree $wt_path on $branch holds uncommitted changes:"
               printf '%s\n' "$st" | sed 's/^/  /'
             fi
-            if [ -n "$origin_at" ]; then
+            if [ -n "$base" ]; then
               tip=$(git -C "$wt_path" rev-parse --verify -q HEAD) || die "could not read the worktree: $wt_path" 2
-              n=$(git rev-list --count "$origin_at..$tip") || die "could not read the worktree: $wt_path" 2
-              [ "$n" = 0 ] || takeover_diff "worktree $wt_path on $branch holds $n commit(s) not on origin/$branch"
+              n=$(git rev-list --count "$base..$tip") || die "could not read the worktree: $wt_path" 2
+              [ "$n" = 0 ] || takeover_diff "worktree $wt_path on $branch holds $n commit(s) not on $base_name"
+            else
+              uncompared=1
             fi
           fi
         fi
@@ -62,11 +69,17 @@ takeover_command() {
     esac
   done <<<"$list"
 
-  # A local branch no worktree has, with commits origin's branch lacks.
-  if [ "$seen" = 0 ] && [ -n "$origin_at" ] && git show-ref --verify --quiet "refs/heads/$branch"; then
-    n=$(git rev-list --count "$origin_at..refs/heads/$branch") || die "could not read the local branch $branch" 2
-    [ "$n" = 0 ] || takeover_diff "local branch $branch, on no worktree, holds $n commit(s) not on origin/$branch"
+  # A local branch no worktree has, with commits origin's branch (or the recorded head) lacks.
+  if [ "$seen" = 0 ] && git show-ref --verify --quiet "refs/heads/$branch"; then
+    if [ -n "$base" ]; then
+      n=$(git rev-list --count "$base..refs/heads/$branch") || die "could not read the local branch $branch" 2
+      [ "$n" = 0 ] || takeover_diff "local branch $branch, on no worktree, holds $n commit(s) not on $base_name"
+    else
+      uncompared=1
+    fi
   fi
+  [ "$uncompared" = 0 ] ||
+    takeover_diff "unpushed commits on $branch could not be compared: origin/$branch is missing and $head is not in this repository"
 
   if [ "$diffs" -gt 0 ]; then return 1; fi
   printf 'origin/%s is at %s; no worktree or local branch on it holds uncommitted or unpushed work\n' "$branch" "$head"

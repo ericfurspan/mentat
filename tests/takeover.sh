@@ -112,6 +112,27 @@ rm "$T/new file.txt"
 git -C "$W" config --unset status.showUntrackedFiles || exit 1
 git -C "$W" worktree remove "$T" || exit 1
 
+# Origin's branch missing, a worktree on the branch with a commit beyond the recorded head:
+# exit 1, the worktree and the count named.
+U=feat/unpushed UT="$root/unpushed tree"
+git -C "$W" worktree add -q -b "$U" "$UT" "$H2" || exit 1
+git -C "$UT" commit -q --allow-empty -m five || exit 1
+rc=$(run "$U" "$H2")
+check "origin's branch missing, worktree beyond the recorded head: exit 1, names the worktree and the count" \
+  '[ "$rc" = 1 ] && says "missing" && says "$UT" && says "1 commit"'
+
+# The same with no worktree: the local branch and the count named.
+git -C "$W" worktree remove "$UT" || exit 1
+rc=$(run "$U" "$H2")
+check "origin's branch missing, local branch beyond the recorded head, no worktree: exit 1, names the branch and the count" \
+  '[ "$rc" = 1 ] && says "missing" && says "local branch $U" && says "1 commit"'
+
+# Origin's branch missing and the recorded head not in this repository: one line says the
+# commits could not be compared.
+rc=$(run "$U" 0123456789abcdef0123456789abcdef01234567)
+check "origin's branch missing, recorded head unknown here: exit 1, says unpushed commits could not be compared" \
+  '[ "$rc" = 1 ] && says "missing" && [ "$(grep -c "could not be compared" "$root/out")" = 1 ]'
+
 # Outside a git repository: exit 2.
 mkdir "$root/plain"
 rc=$( (cd "$root/plain" && /bin/bash "$mentat" takeover "$B" "$H2" >"$root/out" 2>"$root/err"); echo $?)
