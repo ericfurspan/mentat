@@ -245,10 +245,18 @@ mg_own_hooks() {
 }
 
 # mg_check_repo: refuses, changing nothing, a repository with hooks of its own, a hooks
-# path that does not resolve to a folder inside its git directory, or config on
+# folder or hooks path that does not resolve to a folder inside its git directory, or config on
 # mg_unsafe_key's list, in the repository's config or this worktree's config.worktree.
 mg_check_repo() {
   local f entries entry key value why hp="" d
+  # The default hooks folder, when there is one, counts by where it resolves too.
+  if [ -e "$mg_common/hooks" ] || [ -L "$mg_common/hooks" ]; then
+    d=$(mg_resolve / "$mg_common/hooks") ||
+      mg_die "the repository's hooks folder $mg_common/hooks is not a folder that exists, so mentat-git cannot tell where it leads; nothing changed"
+    case "$d" in "$mg_common"/?*) ;; *)
+      mg_die "the repository's hooks folder $mg_common/hooks resolves outside its git directory ($d); nothing changed" ;;
+    esac
+  fi
   ! mg_own_hooks "$mg_common/hooks" ||
     mg_die "the repository has git hooks of its own in $mg_common/hooks, which mentat-git does not run; nothing changed"
   for f in "$mg_common/config" "$mg_gitdir/config.worktree"; do
