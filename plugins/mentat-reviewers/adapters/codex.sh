@@ -180,7 +180,7 @@ codex_prefixes() {
 # opinion on an idea, which checks current practice. Search runs on OpenAI's side,
 # outside the permissions profile below.
 run_codex() {
-  local dir="$1" prompt="$2" out="$3" search="$4" log kept filesystem prefixes asked
+  local dir="$1" prompt="$2" out="$3" search="$4" log filesystem prefixes asked
   log="${out%/*}/codex.log"
   asked=$(codex_asked_note)
   codex_prefixes || codex_refused "$adapter_why"
@@ -212,9 +212,8 @@ run_codex() {
   adapter_wait "$!"
   if [ "$adapter_rc" -ne 0 ]; then
     # The log is Codex's raw output and may hold a credential, so it is not printed
-    # into the agent's session or posted. A copy is kept for the maintainer.
-    kept=$(mktemp "${TMPDIR:-/tmp}/mentat-log.codex.XXXXXX") && cp "$log" "$kept" || kept=""
-    adapter_fail "codex exited with status $adapter_rc$asked" "${kept:+its log may hold credentials, so it is not printed. The maintainer can read it at $kept}"
+    # into the agent's session or posted, and no copy of it is kept.
+    adapter_fail "codex exited with status $adapter_rc$asked"
   fi
   [ -s "$out" ] || adapter_fail "Codex returned no final message$asked"
 }

@@ -85,7 +85,7 @@ trap cleanup EXIT
 export STUB="$root/stub"
 # A temporary home: the publish check reads the home path and the word list from it.
 export HOME="$root/home"
-# Kept logs and held comments, and the folders the start sweep reads, are the test's own.
+# Held comments, old logs and the folders the start sweep reads are the test's own.
 export TMPDIR="$root/tmp" XDG_CACHE_HOME="$root/cache"
 LIST="$HOME/.config/mentat/private-words"
 mkdir -p "$STUB" "$root/tools/bin" "$(dirname "$LIST")" "$TMPDIR"
@@ -154,7 +154,7 @@ case "$1 $2" in
 esac
 STUBEOF
 # codex: records where it ran and what it read, and its run in the calls gh records, then replies with $STUB/reply.
-# Its output (the log mentat keeps) starts with $STUB/header, the run header Codex writes, when present.
+# Its output (Codex's log, which mentat reads) starts with $STUB/header, the run header Codex writes, when present.
 # Its exec help, which the offline check reads, lists --ignore-rules unless $STUB/no_ignore_rules exists.
 cat >"$root/tools/bin/codex" <<'STUBEOF'
 #!/usr/bin/env bash
