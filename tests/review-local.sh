@@ -224,7 +224,7 @@ check "runs on the default review model" '[ "$(arg --model)" = opus ]'
 check "runs in the head's temporary worktree, not the caller's checkout" 'tree=$(cat "$STUB/tree") && [ "$tree" != "$root/work" ] && case "$tree" in "$root/work"/*) false ;; *) true ;; esac && [ "$(git -C "$tree" rev-parse HEAD 2>/dev/null || cat "$STUB/model_head")" = "$H" ] && [ ! -e "$tree" ]'
 check "takes the prompt on stdin" 'grep -q "^Review pull request #7. " "$STUB/prompt" && ! grep -qF "Review pull request" "$STUB/args"'
 check "the diff and the commit log are files in the folder Claude may also read, outside the worktree, and the prompt names them" 'data=$(cat "$STUB/data") && [ "$(dirname "$data")" = "$(dirname "$(cat "$STUB/tree")")" ] && [ "$data" != "$(cat "$STUB/tree")" ] && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H")" ] && grep -qx "    change" "$STUB/seen_log" && grep -qF "the diff is in $data/diff and its commits are in $data/log" "$STUB/prompt" && ! grep -q "run: git diff" "$STUB/prompt"'
-check "the prompt opening says only the checkout and the diff folder can be read, a read elsewhere is refused and fails the review, and a gap there is no reason for INCOMPLETE, which stays for an unreadable material file in the checkout or the diff" 'opening=$(grep "^Review pull request #7. " "$STUB/prompt") && printf "%s\n" "$opening" | grep -qF "Your file tools can read only this checkout and the folder holding the diff and the commit log" && printf "%s\n" "$opening" | grep -qF "a read anywhere else is refused and fails the whole review, so attempt none" && printf "%s\n" "$opening" | grep -qF "not as a reason for INCOMPLETE, which stays for a material file in this checkout, or the diff, that cannot be read, and not as a guessed finding"'
+check "the prompt opening says only the checkout and the diff folder can be read, a read elsewhere is refused and fails the review, and a gap there is no reason for INCOMPLETE, which stays for an unreadable material file in the checkout or the diff" 'opening=$(grep "^Review pull request #7. " "$STUB/prompt") && grep -qF "Your file tools can read only this checkout and the folder holding the diff and the commit log" <<<"$opening" && grep -qF "a read anywhere else is refused and fails the whole review, so attempt none" <<<"$opening" && grep -qF "not as a reason for INCOMPLETE, which stays for a material file in this checkout, or the diff, that cannot be read, and not as a guessed finding" <<<"$opening"'
 reset; rc=$(CLAUDE_CODE_PLUGIN_DIRS="$root/plugins" ANTHROPIC_API_KEY=stub-key run)
 check "an inherited plugin folder does not reach Claude, and the sign-in variable does" '[ "$rc" = 0 ] && grep -qx "CLAUDE_CODE_PLUGIN_DIRS " "$STUB/env" && grep -qx "ANTHROPIC_API_KEY set" "$STUB/env"'
 reset; echo claude-sonnet-4-5 >"$STUB/model_ran"; rc=$(MENTAT_REVIEW_MODEL=sonnet run)
@@ -643,6 +643,16 @@ reset; unread "with an unreadable file" "$root/locked.md" "could not read the ag
 reset; unread "with a directory" "$root" "could not read the agreed request file"
 reset; unread "with an empty file name (an empty variable)" "" "request file name for #7 is empty"
 chmod 600 "$root/locked.md"
+# A long request, past a pipe buffer, whose first line is short, is not called empty.
+printf 'Long request marker line.\n' >"$root/req dir/long.md"
+i=0
+while [ "$i" -lt 2000 ]; do
+  printf 'filler line number %s for a long agreed request, well past a pipe buffer.\n' "$i"
+  i=$((i + 1))
+done >>"$root/req dir/long.md"
+LONG_FP=$(printf '%s' "$(cat "$root/req dir/long.md")" | shasum -a 256 | cut -c1-12)
+reset; rc=$(runq "$root/req dir/long.md")
+check "--request with a long file is reviewed, not refused as empty, and records its fingerprint" '[ "$rc" = 0 ] && grep -qF -- "Long request marker line." "$STUB/prompt" && grep -qx -- "- Agreed request fingerprint: $LONG_FP" "$STUB/comment" && heading clean "$LONG_FP"'
 # With no mode flag, --request runs the Claude review.
 reset; rc=$(cd "$root/work" && "$mentat" review --request "$root/req dir/agreed request.md" 7 >"$STUB/out" 2>&1; echo $?)
 check "--request with no mode flag reviews with Claude and records the fingerprint" '[ "$rc" = 0 ] && grep -q "is clean on $H" "$STUB/out" && grep -qx -- "--- BEGIN AGREED REQUEST DATA ---" "$STUB/prompt" && grep -qx -- "- Agreed request fingerprint: $REQ_FP" "$STUB/comment" && heading clean "$REQ_FP"'

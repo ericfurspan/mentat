@@ -27,12 +27,12 @@ fi
 # tracker's adapter says: on Linear in the issue document titled Spec, on GitHub issues in the body's ## Spec section.
 f=skills/backlog/SKILL.md
 item_shape=$(awk '/^## Item shape$/ { on = 1; next } on && /^## / { exit } on' "$f")
-if printf '%s\n' "$item_shape" | grep -q "\`Now:\` line"; then
+if grep -q "\`Now:\` line" <<<"$item_shape"; then
   pass "$f's item shape names the Now: line"
 else
   fail "$f's item shape must name the Now: line"
 fi
-if printf '%s\n' "$item_shape" | grep -q "decisions lines, any longer current plan and its assumptions go in its agent records"; then
+if grep -q "decisions lines, any longer current plan and its assumptions go in its agent records" <<<"$item_shape"; then
   pass "$f's item shape sends the decisions lines and longer plan to the agent records"
 else
   fail "$f's item shape must send the decisions lines and longer plan to the agent records"
@@ -93,7 +93,7 @@ while IFS='|' read -r f section want; do
     text=$(cat "$f")
     where=$f
   fi
-  if printf '%s\n' "$text" | grep -q -F -- "$want"; then
+  if grep -q -F -- "$want" <<<"$text"; then
     pass "$where says: $want"
   else
     fail "$where must say: $want"

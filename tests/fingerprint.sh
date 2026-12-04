@@ -43,6 +43,17 @@ for f in missing.md blank.md empty.md unreadable.md; do
   done
 done
 
+# A long file, past a pipe buffer, whose first line is short, is not called empty.
+printf 'Long request.\n' >"$D/long.md"
+i=0
+while [ "$i" -lt 2000 ]; do
+  printf 'filler line number %s for a long agreed request, well past a pipe buffer.\n' "$i"
+  i=$((i + 1))
+done >>"$D/long.md"
+LONG_FP=$(printf '%s' "$(cat "$D/long.md")" | shasum -a 256 | cut -c1-12)
+rc=$(run "$D/long.md")
+check "a long file is not called empty: its fingerprint is printed (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$LONG_FP" ] && [ ! -s "$root/err" ]'
+
 for args in "" "a b c"; do
   # shellcheck disable=SC2086 # the words are the arguments
   rc=$(run $args)

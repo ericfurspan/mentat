@@ -37,7 +37,7 @@ form='^[^ ]+ [0-9a-f]{40} (clean|dirty) [0-9a-f]{64}$'
 
 # snapshot: four tokens, the main checkout by default, from a linked worktree too.
 line=$(snap "$W"); rc=$?
-check "snapshot of a clean main checkout: exit 0, four tokens, branch, HEAD, clean" '[ "$rc" = 0 ] && printf "%s" "$line" | grep -Eq "$form" &&
+check "snapshot of a clean main checkout: exit 0, four tokens, branch, HEAD, clean" '[ "$rc" = 0 ] && grep -Eq "$form" <<<"$line" &&
   [ "$(printf "%s" "$line" | cut -d " " -f 1-3)" = "main $(head_of) clean" ]'
 check "the linked worktree under .claude/worktrees does not count as a change" '[ "$(printf "%s" "$line" | cut -d " " -f 3)" = clean ]'
 check "snapshot of a clean checkout: the hash is that of empty output" '[ "${line##* }" = "$(printf "" | shasum -a 256 | cut -d " " -f 1)" ]'

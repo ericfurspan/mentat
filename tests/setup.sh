@@ -93,7 +93,7 @@ done
 anchors=$(grep '^## ' "$doc" | sed 's/^## //' | tr '[:upper:]' '[:lower:]' | sed 's/ /-/g')
 links=$(grep -ohE 'setup\.md#[a-z0-9-]+' README.md docs/*.md | sed 's/.*#//' | sort -u)
 bad=""
-for a in $links; do printf '%s\n' "$anchors" | grep -qxF "$a" || bad="$bad $a"; done
+for a in $links; do grep -qxF "$a" <<<"$anchors" || bad="$bad $a"; done
 if [ -z "$bad" ]; then pass "every link to a section of the guide resolves"; else fail "links to sections the guide does not have:$bad"; fi
 
 [ "$failures" -eq 0 ]
