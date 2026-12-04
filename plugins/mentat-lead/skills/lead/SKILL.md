@@ -25,9 +25,9 @@ Only on the maintainer's word naming the lead or items to take over: the items w
 
 For each item, after `git fetch --prune origin`:
 
-1. Read it (`mentat:backlog` "Reading an item"). With no hand-over record, or a branch but no pushed head recorded, report its branch, pull request, head on origin and the worktrees on its branch (`git worktree list --porcelain`), acting only on the maintainer's word.
+1. Read it (`mentat:backlog` "Reading an item"). With no hand-over record, or a branch but no pushed head recorded, report its branch, pull request, head on origin and its branch's worktrees (`git worktree list --porcelain`), acting only on the maintainer's word.
 2. With a branch and pushed head recorded, run `mentat takeover <branch> <pushed head>`. 0: as recorded. 1: each difference printed. 2: unreadable repository. 64: a usage error; stop and report it.
-3. Save the spec to a temporary file as `mentat:backlog` "Agreement" says and run `mentat fingerprint <file> <recorded>` with the fingerprint its agent records hold. Exit 1, or no recorded fingerprint: the spec changed.
-4. With a pull request recorded, read its head and state where this host can (`gh pr view <URL> --json headRefOid,state`); a head not the recorded one, or a state the next step does not expect, is a difference. Where it cannot, report the record and stop.
+3. Save the spec to a temporary file as `mentat:backlog` "Agreement" says and run `mentat fingerprint <file> <recorded>` with its recorded fingerprint. Exit 1, or no recorded fingerprint: the spec changed.
+4. With a pull request recorded, read its head and state where this host can (`gh pr view <URL> --json headRefOid,state`); a changed head, or a state the next step does not expect, is a difference. Where it cannot, report the record and stop.
 
-Every check passed: go on from the record's next step. A changed spec sends the item to planning (`mentat:plan`). Any other difference or failed check, a record naming unpushed or uncommitted work included: name what was found to the maintainer and act on that item only on their word. Never reset, stash, clean or remove a worktree or branch found here.
+Every check passed: go on from the record's next step, leading as "Leading" says. A changed spec sends the item to planning (`mentat:plan`). Any other difference or failed check, a record naming unpushed or uncommitted work included: name what was found to the maintainer and act on that item only on their word, going on as above. Never reset, stash, clean or remove a worktree or branch found here.

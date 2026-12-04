@@ -181,6 +181,8 @@ skills/review/after-ready.md||Then do the repository's own post-merge steps, whe
 skills/build/SKILL.md||an item depends on one when it needs that item's change to be written or to work, judged from each spec and the code read; when unclear, it depends.
 skills/build/SKILL.md||Items that only change the same files start side by side.
 skills/build/SKILL.md||The maintainer's word to take items over also starts a run, its queue only the items \`mentat-lead:lead\` "Taking over" lets go on, each going on from its record's next step, not through steps 2, 3 and 5, though it reads plan usage as step 4 says before its first item; such a run, and one that compacted or resumed mid-run, goes first to \`helpers.md\` "Recovery", before anything else.
+plugins/mentat-lead/skills/lead/SKILL.md|Taking over|Every check passed: go on from the record's next step, leading as "Leading" says.
+plugins/mentat-lead/skills/lead/SKILL.md|Taking over|name what was found to the maintainer and act on that item only on their word, going on as above.
 skills/build/SKILL.md||or a branch of an item this session took over (\`helpers.md\` "Recovery"), does not alone leave its item out
 skills/build/SKILL.md||exit 1 means the branch exists, which is the lock, so skip the item unless it is this run's own unfinished one or one this session took over
 skills/build/SKILL.md|Held items|When this session cannot tell from its own record (for an item it took over, its hand-over record, as \`helpers.md\` "Recovery" says) which items it held, or what step 3 read for them, none starts.
