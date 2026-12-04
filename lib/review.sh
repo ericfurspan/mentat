@@ -142,24 +142,35 @@ review_prep_claude() {
   esac
   printf 'Your file tools can read only this checkout and the folder holding the diff and the commit log, and a read anywhere else is refused and fails the whole review, so attempt none; state what you cannot check from those two places as a limitation of a complete review, not as a reason for INCOMPLETE, which stays for a material file in this checkout, or the diff, that cannot be read, and not as a guessed finding.\n\n'
 }
-# The review budget, which review_local runs once the repository is known, before
-# anything is fetched or run: refuses (exit 7, nothing posted) when 3 distinct reviewed
-# heads other than the current head already exist, when this runner already posted a
-# completed review on the current head for the same spec fingerprint, or when it already
-# posted 2 completed reviews on the current head. Reads the pull request's comments once
-# and keeps me, comments_json and comment_lines for scope and prior blocking data lookup.
+# The review budget and Claude's eligibility, which review_local runs once the repository
+# is known, before anything is fetched or run. Reads the pull request's comments once,
+# keeping me, comments_json and comment_lines for scope and prior blocking data lookup, then
+# its commits and the outside reviewers here. Sets the caller's review_ineligible to why
+# Claude may not review this head (review_eligible), else empty, and review_refused to why
+# the budget refuses it: 3 distinct reviewed heads other than the current head already
+# exist, Claude already posted a completed review of the current head for the same spec
+# fingerprint, or 2 completed reviews of it. Only finished reviews by reviewers eligible on
+# their head count (review_rounds). review_local exits on the refusal at once while Claude
+# is eligible, else on the eligibility after the CI wait.
 review_check_claude() {
   # shellcheck disable=SC2034 # status_heads sets all summary variables; local keeps them here
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
+  # shellcheck disable=SC2034 # set by review_rounds, review_own_need and reviewers_here
+  local commits round_lines round_head round_own round_need reviewers reviewers_list reviewers_why reviewers_def
   if ! me=$(gh api user --jq .login) || [ -z "$me" ] ||
     ! comments_json=$(gh api --paginate "repos/$repo/issues/$pr/comments") ||
     ! comment_lines=$(status_comments_json "$me" <<<"$comments_json"); then
     not_reviewed "could not read this account's comments on #$pr, which the review budget needs"
   fi
-  status_heads "$comment_lines" "$head" "$request_fp"
-  [ "$prior_heads" -lt "$REVIEW_HEAD_LIMIT" ] || die "#$pr has used its $prior_heads of $REVIEW_HEAD_LIMIT reviewed heads" 7
-  [ "$local_same_fp" != yes ] || die "#$pr already has a completed local review of $head for spec fingerprint $request_fp" 7
-  [ "$local_on_head" -lt 2 ] || die "#$pr already has $local_on_head completed local reviews of $head" 7
+  commits=$(build_commits "$repo" "$pr") || not_reviewed "could not read the commits of #$pr, which the build records need"
+  review_own_need
+  review_rounds "$comment_lines" "$comments_json" "$me" "$head" "$commits" "$round_own" "$round_need" || not_reviewed "could not read the build records on #$pr"
+  review_ineligible=$(review_eligible claude "$round_own" "$round_need") || :
+  status_heads "$round_lines" "$head" "$request_fp"
+  if [ "$prior_heads" -ge "$REVIEW_HEAD_LIMIT" ]; then review_refused="#$pr has used its $prior_heads of $REVIEW_HEAD_LIMIT reviewed heads"
+  elif [ "$local_same_fp" = yes ]; then review_refused="#$pr already has a completed local review of $head for spec fingerprint $request_fp"
+  elif [ "$local_on_head" -ge 2 ]; then review_refused="#$pr already has $local_on_head completed local reviews of $head"
+  fi
 }
 review_run_claude() {
   local hint="the review model is set with MENTAT_REVIEW_MODEL (now $REVIEW_MODEL)"
@@ -218,7 +229,7 @@ review_checkout() { # $1 folder, $2 commit
 # functions are above.
 review_local() {
   local reviewer="$1" pr="${2:-}" name repo info head base title body top tmp mb base_sha="" now issues request request_fp claude_models=""
-  local me="" comments_json="" comment_lines="" prev_head="" review_mode=discovery review_from="" review_prev_head="" review_fallback_why="" prior_blocking=""
+  local me="" comments_json="" comment_lines="" review_ineligible="" review_refused="" prev_head="" review_mode=discovery review_from="" review_prev_head="" review_fallback_why="" prior_blocking=""
   "review_name_$reviewer"
   case "$pr" in '' | *[!0-9]*) die "$REVIEW_USAGE" 64 ;; esac
   sweep_leftovers
@@ -237,11 +248,15 @@ review_local() {
     not_reviewed "could not read the repository with gh"
   fi
   if declare -F "review_check_$reviewer" >/dev/null; then "review_check_$reviewer"; fi
+  # A spent budget refuses at once, unless Claude may not review this head: then failed CI
+  # (exit 4) and a moved head (exit 3) outrank its refusal (exit 8), which outranks the budget.
+  [ -n "$review_ineligible" ] || [ -z "$review_refused" ] || die "$review_refused" 7
   wait_for_ci "$repo" "$head" "$pr" "mentat review"
   if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then
     not_reviewed "could not read pull request #$pr"
   fi
   [ "$now" = "$head" ] || die "the head moved from $head; run mentat review again" 3
+  [ -z "$review_ineligible" ] || die "not run: $review_ineligible; nothing was posted" 8
   title=$(jq -r '.title // ""' <<<"$info")
   body=$(jq -r '.body // ""' <<<"$info")
   read_issues "$pr" "$info"

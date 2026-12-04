@@ -142,7 +142,14 @@ case "$1 $2" in
   "api --paginate")
     case "$3" in
       */check-runs) [ -f "$STUB/ci_read_fails" ] && exit 1; cat "$STUB/check_runs.json" ;;
-      */comments) cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]' ;;
+      # This account's build record naming the maintainer for the head comes first, unless
+      # no_record exists, so a listed reviewer may review it.
+      */comments)
+        c=$(cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]')
+        if [ -f "$STUB/no_record" ]; then printf '%s\n' "$c"
+        else jq --arg h "$(cat "$STUB/head")" '[{user: {login: "agent-bot"}, body: "## Build record of \($h)\n\n- Built by: maintainer\n- Range: main..\($h) (from the base of the pull request)\n- Commits (1):\n  - \($h)"}] + .' <<<"$c"; fi ;;
+      # The pull request's commits: $STUB/commits.json, else its head alone.
+      */pulls/*/commits) cat "$STUB/commits.json" 2>/dev/null || jq -n --arg h "$(cat "$STUB/head")" '[{sha: $h, parents: [{sha: "0000000000000000000000000000000000000000"}]}]' ;;
       *) exit 99 ;;
     esac ;;
   "api user") echo agent-bot ;;
@@ -517,6 +524,53 @@ reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=0 run 7)
 check "a time limit of 0 is a usage error (exit 64); nothing runs" '[ "$rc" = 64 ] && no_tool_ran && grep -qF "MENTAT_REVIEW_TIMEOUT_SECONDS must be a whole number of 1 or more" "$STUB/err"'
 reset; rc=$(run x)
 check "a bad pull request number is a usage error (exit 64)" '[ "$rc" = 64 ] && grep -qF "usage: mentat review --outside [--request <file>] [--require-ci] <pull request number>" "$STUB/err"'
+
+# Only agents that did not build the newest changes review them: a listed reviewer a build
+# record names for the head's round never starts and its row says builder (built <commit>);
+# with none eligible, or a commit no record covers, nothing runs or posts (exit 8), after
+# the CI wait and the moved-head check and before the budget. built <head> <names>
+# <commit>... adds this account's build record; the default one naming the maintainer is
+# left out (no_record).
+built() {
+  local h=$1 n=$2 b c
+  shift 2
+  b="## Build record of $h
+
+- Built by: $n
+- Range: main..$h (from the base of the pull request)
+- Commits ($#):"
+  for c in "$@"; do b="$b
+  - $c"; done
+  jq --arg b "$b" '. + [{user: {login: "agent-bot"}, body: $b}]' "$STUB/issue_comments.json" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
+}
+listing "alpha,beta"
+reset; touch "$STUB/no_record"; built "$H" claude "$H"; rc=$(run 7)
+check "situation a: Claude built the round: the outside reviewers run and post" '[ "$rc" = 2 ] && posted && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ]'
+reset; touch "$STUB/no_record"; built "$H" alpha "$H"; rc=$(run 7)
+check "situation b: a listed reviewer that built the round never starts; its row and summary line say builder, and the rest run" '[ "$rc" = 0 ] && posted && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && heading "alpha, beta" && row "alpha: builder (built ${H:0:7})" && row "beta: clean" && said "alpha: builder (built ${H:0:7})" && said "The outside review found no blocking findings on $H: https://example.test/comment"'
+out=$(cd "$root/work" && "$mentat" status 7 2>&1)
+check "situation b: status shows the builder state, and the review by beta counts" 'grep -qF "head reviewed: yes, outside: posted on ${H:0:7} (alpha: builder, beta: clean;" <<<"$out"'
+reset; touch "$STUB/no_record"; built "$H" antigravity "$H"; rc=$(run 7)
+check "situation c: Antigravity built the round: both run" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && posted'
+reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; rc=$(run 7)
+check "situation e: every listed reviewer built the round: none runs, nothing posted (exit 8), each named" '[ "$rc" = 8 ] && ! posted && no_tool_ran && grep -qxF "mentat: not run: alpha built ${H:0:7}, in the whole pull request" "$STUB/err" && grep -qxF "mentat: not run: beta built ${H:0:7}, in the whole pull request" "$STUB/err" && grep -qxF "mentat: no listed reviewer may review $H; nothing was posted" "$STUB/err" && grep -q check-runs "$STUB/calls"'
+reset; touch "$STUB/no_record"; rc=$(run 7)
+check "situation h: a commit no build record covers: none runs, nothing posted (exit 8), the commit named once" '[ "$rc" = 8 ] && ! posted && no_tool_ran && [ "$(grep -c "not run: no build record covers ${H:0:7}, in the whole pull request" "$STUB/err")" = 1 ]'
+OLDH=$(git -C "$root/seed" rev-parse main)
+reset; touch "$STUB/no_record"; jq -n --arg o "$OLDH" --arg h "$H" '[{sha: $o, parents: [{sha: "0000000000000000000000000000000000000000"}]}, {sha: $h, parents: [{sha: $o}]}]' >"$STUB/commits.json"
+echo '[]' >"$STUB/issue_comments.json"; built "$OLDH" alpha "$OLDH"; claude_said "$OLDH" blocking; built "$H" claude "$H"; rc=$(run 7)
+check "situation d: alpha built the first head, Claude reviewed it and Claude's builder fixed it: alpha reviews the fix head" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && posted && row "alpha: blocking"'
+reset; touch "$STUB/no_record"; built "$H" alpha "$H"
+jq --arg b "## Outside review of $H: spec fingerprint none, reviewers alpha, beta
+
+- alpha: clean
+- beta: did not finish (timed out)" '. + [{user: {login: "agent-bot"}, body: $b}]' "$STUB/issue_comments.json" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
+rc=$(run 7)
+check "situation j: a same-head comment whose only finished reviewer is now ineligible is no coverage: the rerun runs within the cap" '[ "$rc" = 0 ] && posted && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ]'
+reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' >"$STUB/check_runs.json"; rc=$(run 7)
+check "failed CI (exit 4) outranks no eligible reviewer" '[ "$rc" = 4 ] && ! posted && no_tool_ran'
+reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; for s in 1111111111111111111111111111111111111111 3333333333333333333333333333333333333333 4444444444444444444444444444444444444444; do claude_said "$s" blocking; done; rc=$(run 7)
+check "no eligible reviewer (exit 8) outranks a spent budget (exit 7)" '[ "$rc" = 8 ] && ! posted && no_tool_ran'
 
 # Second opinion: every listed, available reviewer, in parallel; 0 with a verdict, 1 with
 # none, 6 with none listed and nothing sent.
