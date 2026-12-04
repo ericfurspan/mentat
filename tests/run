@@ -682,6 +682,22 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
   fail "shellcheck not installed, tests/status.sh not checked"
 fi
+# mentat status reads build records from the lines mentat build-record writes. Each must still
+# be written as below; a change here also changes build_records_json and tests/build-record.sh.
+status_heading lib/build-record.sh "printf '## Build record of %s\n\n' \"\$head\""
+status_heading lib/build-record.sh "printf -- '- Built by: %s\n' \"\$list\""
+status_heading lib/build-record.sh "while read -r n; do printf -- '  - %s\n' \"\$n\"; done <<<\"\$range\""
+# mentat build-record behaves as specified (stub gh), and its test passes shellcheck.
+if command -v jq >/dev/null 2>&1; then
+  if out=$(tests/build-record.sh 2>&1 </dev/null); then printf '%s\n' "$out"; else printf '%s\n' "$out"; fail tests/build-record.sh; fi
+else
+  fail "jq not installed, mentat build-record not tested"
+fi
+if command -v shellcheck >/dev/null 2>&1; then
+  if shellcheck tests/build-record.sh; then pass "shellcheck tests/build-record.sh"; else fail "shellcheck tests/build-record.sh"; fi
+else
+  fail "shellcheck not installed, tests/build-record.sh not checked"
+fi
 
 # Under .claude/ only the shared project settings are version-controlled; local settings
 # and worktrees are each person's own. A global ignore file does not count.
