@@ -87,7 +87,7 @@ hook_side() {
 }
 strict_side() {
   local out status kind
-  out=$(public_text_match "$1")
+  out=$(public_text_match "$HOME" "$1")
   status=$?
   kind=$(outcome "$out")
   case "$status:$kind" in
@@ -125,5 +125,41 @@ row "a plain word in another case" name name "about STUBPLAINWORD here"
 row "a plain word inside a longer word" name name "about xstubplainwordx here"
 row "a word only on a # line" none none "about stubcommentword here"
 row "text with no hit" none none "about nothing here"
+
+# The shared matcher takes the home as its parameter and never reads HOME: with HOME naming
+# another folder whose word list holds another word, it still finds the parameter home's
+# path and words, and neither HOME's path nor its words. mentat-git publish passes the
+# account's own home this way.
+param_home=$HOME
+other_home="$root/other home"
+mkdir -p "$other_home/.config/mentat"
+printf 'StubOtherWord\n' >"$other_home/.config/mentat/private-words"
+# param <label> <expected outcome> <text>
+param() {
+  local out status kind
+  out=$(HOME=$other_home public_text_match "$param_home" "$3" strict)
+  status=$?
+  kind=$(outcome "$out")
+  case "$status:$kind" in 0:path | 0:name | [1-9]*:none) ;; *) kind="inconsistent: status $status, text '$out'" ;; esac
+  if [ "$kind" = "$2" ]; then
+    printf 'PASS: private-match with HOME elsewhere, the home parameter: %s\n' "$1"
+  else
+    printf 'FAIL: private-match with HOME elsewhere, the home parameter: %s: %s (expected %s)\n' "$1" "$kind" "$2"
+    failures=$((failures + 1))
+  fi
+}
+param "its home as a path is a local path" path "notes at $param_home/notes.md"
+param "its word list's word is a private name" name "about StubPlainWord here"
+param "HOME's word list is not read" none "about StubOtherWord here"
+param "HOME's folder is not this home" none "notes at $other_home-x/notes.md"
+mkdir -p "$root/unreadable home/.config/mentat/private-words"
+out=$(HOME=$other_home public_text_match "$root/unreadable home" "about nothing here" strict)
+status=$?
+if [ "$status" = 2 ] && [ "$out" = "an unreadable private word list" ]; then
+  printf 'PASS: private-match with HOME elsewhere, an unreadable list under the home parameter returns 2\n'
+else
+  printf 'FAIL: private-match with HOME elsewhere, an unreadable list under the home parameter returns 2: status %s, %s\n' "$status" "$out"
+  failures=$((failures + 1))
+fi
 
 [ "$failures" = 0 ]
