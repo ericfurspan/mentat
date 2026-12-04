@@ -10,13 +10,13 @@ takeover_diff() { printf '%s\n' "$1"; diffs=$((diffs + 1)); }
 # mentat takeover <branch> <head>: read-only, after the caller fetches origin with pruning
 # (git fetch --prune origin), so a branch deleted there is missing here too. 0 when
 # origin/<branch> is at <head> (a full commit id) and no worktree on the branch, nor the
-# local branch where no worktree has it, holds uncommitted or unpushed work; 1, printing each
+# local branch where no worktree with a folder has it, holds uncommitted or unpushed work; 1, printing each
 # difference, when not; 2 when the repository cannot be read; 64 on usage errors. Reads only
 # refs/remotes/origin/<branch> as last fetched and never fetches; changes no ref or worktree.
 # With origin's branch missing, unpushed commits are counted beyond <head>, or said to be
 # beyond comparison where this repository lacks <head>.
 takeover_command() {
-  local branch head origin_ref origin_at="" base="" base_name list line path="" wt_b="" wt_path st tip n diffs=0 seen=0 uncompared=0
+  local branch head origin_ref origin_at="" base="" base_name list line path="" wt_b="" wt_path st tip n diffs=0 seen=0 gone=0 uncompared=0
   [ $# -eq 2 ] || die "$takeover_usage" 64
   branch=$1 head=$2
   wt_hex "$head" || die "$takeover_usage (<head> is a full commit id)" 64
@@ -43,11 +43,12 @@ takeover_command() {
       "branch "*) wt_b=${line#branch } ;;
       "")
         if [ -n "$path" ] && [ "$wt_b" = "refs/heads/$branch" ]; then
-          seen=1
           wt_path=$path
           if [ ! -d "$wt_path" ]; then
             takeover_diff "worktree $wt_path on $branch is missing its folder"
+            gone=1
           else
+            seen=1
             st=$(git -C "$wt_path" --no-optional-locks status --porcelain --untracked-files=normal -- ':(exclude).claude/worktrees' && printf x) ||
               die "could not read the worktree: $wt_path" 2
             st=${st%x}
@@ -70,11 +71,18 @@ takeover_command() {
     esac
   done <<<"$list"
 
-  # A local branch no worktree has, with commits origin's branch (or the recorded head) lacks.
+  # A local branch no worktree with a folder has, with commits origin's branch (or the recorded
+  # head) lacks; counted once however many worktree records on it lost their folders.
   if [ "$seen" = 0 ] && git show-ref --verify --quiet "refs/heads/$branch"; then
     if [ -n "$base" ]; then
       n=$(git rev-list --count "$base..refs/heads/$branch") || die "could not read the local branch $branch" 2
-      [ "$n" = 0 ] || takeover_diff "local branch $branch, on no worktree, holds $n commit(s) not on $base_name"
+      if [ "$n" = 0 ]; then
+        :
+      elif [ "$gone" = 1 ]; then
+        takeover_diff "local branch $branch, whose worktree folder is missing, holds $n commit(s) not on $base_name"
+      else
+        takeover_diff "local branch $branch, on no worktree, holds $n commit(s) not on $base_name"
+      fi
     else
       uncompared=1
     fi

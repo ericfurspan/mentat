@@ -84,6 +84,14 @@ mv "$T" "$root/moved away" || exit 1
 rc=$(run "$B" "$H2")
 check "a worktree on the branch whose folder is gone: exit 1, names the path" \
   '[ "$rc" = 1 ] && says "$T"'
+
+# The same with the local branch ahead of origin's branch: the branch and the count named once.
+git -C "$W" commit-tree -p "$H2" -m gone-ahead "$(git -C "$W" rev-parse "$H2^{tree}")" >"$root/c" || exit 1
+git -C "$W" update-ref "refs/heads/$B" "$(cat "$root/c")" || exit 1
+rc=$(run "$B" "$H2")
+check "worktree folder gone, local branch ahead of origin's branch: exit 1, names the path, the branch and the count once" \
+  '[ "$rc" = 1 ] && says "$T" && says "missing its folder" && says "local branch $B" && says "1 commit" && ! says "on no worktree" && [ "$(grep -c "commit(s) not on" "$root/out")" = 1 ]'
+git -C "$W" update-ref "refs/heads/$B" "$H2" || exit 1
 mv "$root/moved away" "$T" || exit 1
 
 # A local branch ahead of origin's branch with no worktree on it: exit 1, the branch named.
@@ -120,6 +128,18 @@ git -C "$UT" commit -q --allow-empty -m five || exit 1
 rc=$(run "$U" "$H2")
 check "origin's branch missing, worktree beyond the recorded head: exit 1, names the worktree and the count" \
   '[ "$rc" = 1 ] && says "missing" && says "$UT" && says "1 commit"'
+
+# The same with the worktree's folder gone: the branch and the count named once.
+mv "$UT" "$root/unpushed away" || exit 1
+rc=$(run "$U" "$H2")
+check "origin's branch missing, worktree folder gone, local branch beyond the recorded head: exit 1, names the path, the branch and the count once" \
+  '[ "$rc" = 1 ] && says "is missing (fetch" && says "$UT" && says "missing its folder" && says "local branch $U" && says "1 commit" && ! says "on no worktree" && [ "$(grep -c "commit(s) not on" "$root/out")" = 1 ]'
+
+# And with the recorded head not in this repository: one line says they could not be compared.
+rc=$(run "$U" 0123456789abcdef0123456789abcdef01234567)
+check "origin's branch missing, worktree folder gone, recorded head unknown here: exit 1, says unpushed commits could not be compared" \
+  '[ "$rc" = 1 ] && says "missing its folder" && [ "$(grep -c "could not be compared" "$root/out")" = 1 ]'
+mv "$root/unpushed away" "$UT" || exit 1
 
 # The same with no worktree: the local branch and the count named.
 git -C "$W" worktree remove "$UT" || exit 1
