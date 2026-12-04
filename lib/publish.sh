@@ -790,11 +790,14 @@ publish_comment() {
   publish_check_allowlist "$pub_repo"
   publish_read_body "$body_file" nonblank
 
-  # Refuse any body whose first non-empty line starts with a reserved Mentat review heading.
+  # Refuse any body whose first non-empty line starts with a reserved Mentat review or build
+  # record heading.
   first_line=$(awk '{ sub(/\r$/, ""); sub(/^[ \t]+/, "") } /[^[:space:]]/ { print; exit }' <<<"$pub_body")
   case "$first_line" in
     "## Local "* | "## Outside "* | "## Mentat review"*)
       die "comment body starts with a reserved Mentat review heading; nothing published" 1 ;;
+    "## Build record "*)
+      die "comment body starts with the reserved Mentat build record heading (post it with mentat build-record); nothing published" 1 ;;
   esac
 
   publish_check_text "comment body" "$pub_body"

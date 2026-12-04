@@ -5,7 +5,8 @@
 # the review commands post (lib/review.sh, and the reviewers module's outside review),
 # the owner's review and whether the description has the "Decisions and Risks" section,
 # where the calls made without the maintainer are logged, or its older "Calls made without
-# the maintainer" heading. It posts, edits and pushes nothing. Only comments by the account
+# the maintainer" heading; then a second line, starting "built:", from the build records
+# (lib/build-record.sh). It posts, edits and pushes nothing. Only comments by the account
 # gh is signed in as count: anyone who can comment could post the same text.
 # tests/run fails when a comment heading these match changes where it is written.
 
@@ -28,11 +29,6 @@ status_comments_json() { # $1 this account's login (reads raw comments JSON from
       ([$rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped)")? | "\(.n)=\(.r | gsub(" "; "-"))"] | join(";")) as $r |
       "outside \($c.sha) \($c.fp) \($c.list | gsub(", "; ",")) \(if $r == "" then "none" else $r end)"
     else empty end'
-}
-
-# One line per review comment by $3 on pull request $2 of repository $1, oldest first.
-status_comments() { # $1 repo, $2 pull request, $3 this account's login
-  gh api --paginate "repos/$1/issues/$2/comments" | status_comments_json "$3"
 }
 
 # Prints all prior blocking review comment bodies (oldest first, separated by ---) by $1 on
@@ -62,7 +58,7 @@ status_prior_blocking_json() { # $1 login, $2 cur_head, $3 cur_fp (reads raw com
 }
 
 # Prints the latest prior head SHA (other than $4) where the reviewer completed a review
-# for spec fingerprint $5, from status_comments lines $1; prints nothing if none.
+# for spec fingerprint $5, from status_comments_json lines $1; prints nothing if none.
 # $2 is "local" (for Local Claude, $3 empty) or "outside" (for outside reviewer named $3).
 status_prev_head() { # $1 lines, $2 local|outside, $3 reviewer name or "", $4 cur_head, $5 cur_fp
   local lines=$1 mode=$2 who=$3 cur_head=$4 cur_fp=$5
@@ -91,7 +87,7 @@ outside_has_finished() {
   return 1
 }
 
-# Summarizes completed reviews in status_comments lines $1.
+# Summarizes completed reviews in status_comments_json lines $1.
 # Optional arguments: $2 current head SHA, $3 current spec fingerprint, $4 outside reviewer list (comma-separated).
 # A reviewed head is a distinct commit SHA with at least one completed review by this account:
 # a Local Claude review other than incomplete, or an Outside review with at least one finished reviewer.
@@ -200,7 +196,7 @@ status() {
   local pr="" request_file="" request fp repo me head lines ci kind sha ofp names results
   # shellcheck disable=SC2034 # set by status_heads
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
-  local outside=none outside_sha="" reviewed out head_done head_fp
+  local outside=none outside_sha="" reviewed out head_done head_fp comments commits built
   [ $# -ge 1 ] && pr=$1
   case "$#:${2:-}" in
     1:) ;;
@@ -221,7 +217,8 @@ status() {
   fi
   if ! me=$(gh api user --jq .login) || [ -z "$me" ]; then die "could not read which GitHub account gh is signed in as"; fi
   if ! head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$head" ]; then die "could not read pull request #$pr"; fi
-  lines=$(status_comments "$repo" "$pr" "$me") || die "could not read the comments on #$pr"
+  comments=$(gh api --paginate "repos/$repo/issues/$pr/comments") || die "could not read the comments on #$pr"
+  lines=$(status_comments_json "$me" <<<"$comments") || die "could not read the comments on #$pr"
   status_heads "$lines"
   # The outside review on the current head, or else on the last head Claude reviewed:
   # the latest outside comment on that commit, so parallel runs that finish before Claude
@@ -276,5 +273,11 @@ status() {
   fi
   out="$out, owner review: $(status_owner_review "$repo" "$pr" "$head")"
   out="$out, calls section: $(status_calls_section "$pr")"
-  printf '%s\n' "$out"
+  # Who made the pull request's commits, from the build records (lib/build-record.sh). A read
+  # that fails gives "unknown (<why>)" and stops nothing.
+  if ! commits=$(build_commits "$repo" "$pr"); then built="unknown (could not read the commits)"
+  elif ! built=$(build_summary "$comments" "$me" "$commits"); then built="unknown (could not read the build records)"
+  fi
+  # Both lines in one write, so a reader that stops after the first (grep -q) does not cut it off.
+  printf '%s\nbuilt: %s\n' "$out" "$built"
 }

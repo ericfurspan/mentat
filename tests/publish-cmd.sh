@@ -604,6 +604,15 @@ for heading in "## Local Claude review of abc: clean" "## Outside review of abc:
   label=${label//$'\r'/\\r}
   check "comment refuses reserved review heading: $label" '[ "$rc" = 1 ] && grep -qi "review heading" <<<"$out"'
 done
+# A build record is posted only by mentat build-record, which mentat status reads.
+for heading in "## Build record of 4444444444444444444444444444444444444444" $'\n  ## Build record of abc'; do
+  reset_stubs
+  f="$root/heading.md"
+  printf '%s\n\n- Built by: claude\n' "$heading" >"$f"
+  out=$("$mentat" publish comment 42 --body-file "$f" --worktree "$wt" --dry-run 2>&1); rc=$?
+  label=${heading//$'\n'/\\n}
+  check "comment refuses the build record heading: $label" '[ "$rc" = 1 ] && grep -qi "build record heading" <<<"$out"'
+done
 
 reset_stubs
 out=$("$mentat" publish comment 42 --body-file "$body_blank" --worktree "$wt" --dry-run 2>&1); rc=$?

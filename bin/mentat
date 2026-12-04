@@ -97,7 +97,23 @@
 #     a heading "Decisions and Risks", or the older "Calls made without the maintainer",
 #     at any level, else missing. Either is
 #     unknown (<why>) when a read it needs fails, which stops nothing else.
+#     Then a second line, "built: ", from this account's build records (mentat
+#     build-record) and the pull request's commits, read from GitHub: each name with the
+#     count of commits a record naming it covers (a commit two records cover counts once
+#     for each name either gives), or "no build records" with none, then "; not covered: " and the
+#     short ids of any commit no record covers; "unknown (<why>)" when a read fails.
 #     Posts nothing. 0 printed, 1 could not read.
+#   mentat build-record <PR> --head <commit> <name>...  Posts, as this gh account, the
+#     build record of the pull request's head, which must be <commit> (the full commit
+#     just pushed), naming who built the commits since the previous build record whose
+#     head is still among the pull request's commits (not the head itself), or since its
+#     base when there is none, both read from GitHub; each name covers every commit in
+#     that range, merge commits included. A name is claude, maintainer or an outside
+#     agent's name, in the shape MENTAT_REVIEWERS takes (lowercase letters, digits and
+#     hyphens), from no fixed list. The comment, under "## Build record of <commit>",
+#     lists the names, the range and its commits, and goes through the publish check.
+#     0 posted, 1 a read or the post failed (or the publish check held it), 3 the head on
+#     GitHub is another commit (nothing posted), 64 usage.
 #   mentat reviewers  Prints whether outside reviewers are on in this repository and which
 #     it lists: "reviewers: on", then one line per listed name ("<name>: available",
 #     "<name>: not available (<why>)" or "<name>: skipped (<why>)", from the module's
@@ -211,7 +227,7 @@
 #   mentat publish comment <PR> --body-file <file> [--worktree <path>] [--dry-run]  Posts
 #     a pull request comment in an allowlisted repository after running the strict
 #     public-text check and refusing any body whose first non-empty line starts with a
-#     reserved Mentat review heading.
+#     reserved Mentat review heading or the build record heading ("## Build record ").
 #   Each mentat publish command reads the repository's visibility with the publisher
 #   token. With --dry-run it loads the token, makes its real run's reads (the remote's
 #   refs, the visibility, a pull request) and checks, push's pre-push checks included
@@ -228,7 +244,7 @@ while [ -L "$src" ]; do
   case "$src" in /*) ;; *) src="$dir/$src" ;; esac
 done
 root=$(cd -P "$(dirname "$src")/.." && pwd) || exit 1
-for lib in shared publish review git-hooks check status worktree takeover; do
+for lib in shared publish review git-hooks check status build-record worktree takeover; do
   if [ ! -f "$root/lib/$lib.sh" ]; then
     printf 'mentat: missing %s\n' "$root/lib/$lib.sh" >&2
     exit 1
@@ -262,6 +278,7 @@ case "${1:-}" in
     review_local claude "$pr" ;;
   ci) shift; ci "$@" ;;
   status) shift; status "$@" ;;
+  build-record) shift; build_record_command "$@" ;;
   reviewers) shift; reviewers_command "$@" ;;
   second-opinion) shift; handover second-opinion "$@" ;;
   check) shift; check "$@" ;;
@@ -269,5 +286,5 @@ case "${1:-}" in
   worktree) shift; worktree_command "$@" ;;
   takeover) shift; takeover_command "$@" ;;
   publish) shift; publish_command "$@" ;;
-  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> <head commit>... | mentat takeover <branch> <head> | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run]" 64 ;;
+  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> <head commit>... | mentat takeover <branch> <head> | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run]" 64 ;;
 esac
