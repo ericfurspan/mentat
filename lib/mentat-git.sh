@@ -37,16 +37,23 @@ mg_new_wt="" mg_old_ids="" mg_new_ref="" mg_new_oid="" mg_new_dirs=""
 # branch it made while that branch is still where it made it, and the folders it made on
 # the way. Never prunes other records.
 mg_unmake() {
-  local rec id line d rest nl=$'\n'
+  local rec id line p d recs="" rest nl=$'\n'
   if [ -n "$mg_new_wt" ]; then
-    rm -rf -- "$mg_new_wt"
+    # The records are found while the folder is still there, so a relative one resolves.
     for rec in "$mg_common/worktrees/"*/gitdir; do
       [ -f "$rec" ] || continue
       id=${rec%/gitdir}
       id=${id##*/}
       case "$nl$mg_old_ids$nl" in *"$nl$id$nl"*) continue ;; esac
       line=$(mg_first_line "$rec") || continue
-      [ "$line" != "$mg_new_wt/.git" ] || rm -rf -- "${rec%/gitdir}"
+      case "$line" in /*) p=$line ;; *) p=${rec%/gitdir}/$line ;; esac
+      [ "$p" = "$mg_new_wt/.git" ] || { d=$(mg_resolve / "${p%/.git}") && [ "$d" = "$mg_new_wt" ]; } || continue
+      recs="$recs${rec%/gitdir}$nl"
+    done
+    rm -rf -- "$mg_new_wt"
+    while [ -n "$recs" ]; do
+      rm -rf -- "${recs%%"$nl"*}"
+      recs=${recs#*"$nl"}
     done
   fi
   # Only with the commit it was made at: an empty old value would delete it unchecked.

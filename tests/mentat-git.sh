@@ -748,6 +748,14 @@ check "k: git worktree add failing after it made a new branch's worktree leaves 
 fresh; git -C "$repo" branch free main; before=$(wstate)
 wbreak fail free
 check "k: git worktree add failing after it made an existing branch's worktree leaves the branch as it was" 'wrefused "could not make the worktree"'
+# The repository already has the format git upgrades it to for relative records, as after
+# any earlier relative worktree; git's upgrade itself is not undone.
+fresh
+git -C "$repo" config core.repositoryformatversion 1 && git -C "$repo" config extensions.relativeWorktrees true &&
+  git -C "$repo" config worktree.useRelativePaths true || exit 1
+before=$(wstate)
+wbreak fail new
+check "k: with relative worktree records, a failure after git made the worktree leaves nothing behind" 'wrefused "could not make the worktree"'
 fresh; before=$(wstate)
 wbreak term new
 check "k: an interrupt once git worktree add made the worktree leaves nothing behind" '[ "$rc" = 143 ] && [ ! -s "$tmp/stdout" ] && [ "$(wstate)" = "$before" ]'
