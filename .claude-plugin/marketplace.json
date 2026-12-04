@@ -21,7 +21,7 @@
     {
       "name": "mentat-lead",
       "source": "./plugins/mentat-lead",
-      "description": "Mentat module: the grill, which asks the maintainer's open decisions one at a time."
+      "description": "Mentat module: the grill, which asks the maintainer's open decisions one at a time, and lead, which leads, hands over or takes over a repository's agreed work."
     },
     {
       "name": "mentat-public-text",
