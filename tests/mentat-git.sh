@@ -981,6 +981,10 @@ check "l: the token is offered to https github.com alone" '[ ! -e "$fs/offered-e
 check "l: the token is in no argument, environment, output, log or file in the git directory" 'no_token'
 check "l: the fetch is branches only, over HTTPS, with no tags, submodules, FETCH_HEAD or automatic maintenance" 'grep -F " fetch " "$fs/argv" | grep -F -- "--no-tags --no-recurse-submodules --no-write-fetch-head --no-auto-maintenance https://github.com/invented-owner/invented-repo.git +refs/heads/*:refs/remotes/origin/*" >/dev/null'
 check "l: no credential helper but mentat-git's own, and git reads neither the user's nor the system's config" 'grep -F " fetch " "$fs/argv" | grep -F -- "-c credential.helper= -c credential.helper=!'"'"'$common/mentat-git." >/dev/null && grep -qx "GIT_CONFIG_GLOBAL=/dev/null" "$fs/env" && grep -qx "GIT_CONFIG_NOSYSTEM=1" "$fs/env"'
+# No .netrc: libcurl reads $HOME/.netrc, else the account's own home's when HOME is unset, so
+# both network calls run with HOME in mentat-git's own temporary folder (the stand-in never
+# reaches libcurl, so this checks the environment those calls get).
+check "l: both network calls run with HOME in mentat-git's own temporary folder, never the account's home" '[ "$(grep -c "^HOME=" "$fs/env")" = 2 ] && ! grep "^HOME=" "$fs/env" | grep -qv "^HOME=$common/mentat-git\.[^/]*$"'
 # An SSH origin, as mentat publish takes it, is fetched over HTTPS.
 for u in git@github.com:invented-owner/invented-repo.git ssh://git@github.com/invented-owner/invented-repo; do
   ffresh "$u" private "$tok_ok"
@@ -1050,6 +1054,11 @@ fsecret 'git -C "$repo" config "credential.https://someone:invented-token-123@ex
 for u in git@github.com:invented-owner/invented-repo.git ssh://git@github.com/invented-owner/invented-repo; do
   fsecret 'git -C "$repo" config remote.origin.url "$u" && git -C "$repo" config "url.https://someone:invented-token-123@example.com/.insteadOf" "${u%%github.com*}github.com"' "a url rewrite of an origin of $u" "config rewrites origin's URL with a url.<base>.insteadOf or pushInsteadOf in $common/config"
 done
+# Another credential for github.com in the repository's config: a header or a cookie file.
+fsecret 'git -C "$repo" config http.extraHeader "AUTHORIZATION: basic invented-token-123"' "an http.extraHeader" "sets an HTTP header (http.extraHeader)"
+fsecret 'git -C "$repo" config "http.https://github.com/.extraHeader" "AUTHORIZATION: basic invented-token-123"' "an http.<url>.extraHeader" "sets an HTTP header (http.extraHeader)"
+fsecret 'git -C "$repo" config http.cookieFile "$tmp/r/invented-token-123.cookies"' "an http.cookieFile" "sets an HTTP cookie file (http.cookieFile)"
+fsecret 'git -C "$repo" config "http.https://someone:invented-token-123@github.com/.cookieFile" "$tmp/r/cookies"' "an http.<url>.cookieFile" "sets an HTTP cookie file (http.cookieFile)"
 frefuse : "no --agent" "usage: .*mentat-git fetch --agent <name>" codex
 frefuse : "--agent with no name" "usage: .*mentat-git fetch --agent <name>" --agent
 frefuse : "an extra argument" "usage: .*mentat-git fetch --agent <name>" --agent codex extra

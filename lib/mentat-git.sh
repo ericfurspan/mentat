@@ -730,6 +730,24 @@ mg_origin() {
   done
 }
 
+# mg_no_http_credential: refuses a repository whose config sets an HTTP header or cookie file,
+# plain or for a URL, which git would send to github.com beside the token; refused rather
+# than cleared, as a header for a URL may outrank one reset on the command line.
+mg_no_http_credential() {
+  local f entries entry
+  for f in "$mg_common/config" "$mg_gitdir/config.worktree"; do
+    [ -f "$f" ] || continue
+    entries=$(git config --file "$f" --no-includes -z --get-regexp '^http\.(.*\.)?(extraheader|cookiefile)$' 2>/dev/null | tr '\0\n' '\n\t')
+    case "$?" in 0 | 1) ;; *) mg_die "could not read $f; nothing fetched" ;; esac
+    while IFS= read -r entry; do
+      case "${entry%%$'\t'*}" in
+        *.extraheader) mg_die "the repository's config sets an HTTP header (http.extraHeader) in $f, which mentat-git fetch refuses; nothing fetched" ;;
+        *.cookiefile) mg_die "the repository's config sets an HTTP cookie file (http.cookieFile) in $f, which mentat-git fetch refuses; nothing fetched" ;;
+      esac
+    done <<<"$entries"
+  done
+}
+
 # mg_fetch_failed <what git was doing>: refuses after git could not read origin, with a line
 # naming the agent's Keychain item, told by what github.com asked of the credential helper.
 mg_item=""
@@ -752,6 +770,7 @@ mg_fetch() {
   mg_env
   mg_check_repo
   mg_origin
+  mg_no_http_credential
   url=https://github.com/$mg_slug.git
   mg_item="the Keychain item of service $mg_keychain_service and account $agent"
 

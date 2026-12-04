@@ -28,8 +28,8 @@
 #     as origin/HEAD, with no tags, submodules or automatic maintenance. Its only credential
 #     is the read-only token in the Keychain item of service mentat-read-github and account
 #     <name>, offered to https github.com alone and never printed; with no such item it
-#     fetches without one. It refuses another origin, a url rewrite of it and an invalid
-#     name. 0 fetched, 1 refused or failed (a missing, rejected or expired token on a private
+#     fetches without one. It refuses another origin, a url rewrite of it, an HTTP header or
+#     cookie file in the repository's config and an invalid name. 0 fetched, 1 refused or failed (a missing, rejected or expired token on a private
 #     repository named by its Keychain item), 64 usage.
 # The line above starts it with no environment but a fixed PATH, before any shell or
 # startup file runs, so nothing the caller sets takes effect: not PATH, HOME, TMPDIR,
