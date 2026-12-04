@@ -33,9 +33,16 @@
 #     fetches without one. It refuses another origin, a url rewrite of it, an HTTP header or
 #     cookie file in the repository's config and an invalid name. 0 fetched, 1 refused or failed (a missing, rejected or expired token on a private
 #     repository named by its Keychain item), 64 usage.
+#   mentat-git publish push <worktree> --agent <name> [--dry-run]  Pushes the worktree's
+#     branch, fast-forward only, to origin's github.com repository when the worktree (checked
+#     as commit checks it) was made by worktree --agent <name> for that branch, the repository
+#     is in ~/.config/mentat/publish-repos and the branch is not origin's default branch as
+#     github.com reports it; through the public-text check and Mentat's pre-push hook, with
+#     the token in the Keychain item of service mentat-publish-github. lib/mentat-git.sh says
+#     what it refuses. 0 pushed, 1 refused or failed (nothing sent), 64 usage.
 # The line above starts it with no environment but a fixed PATH, before any shell or
 # startup file runs, so nothing the caller sets takes effect: not PATH, HOME, TMPDIR,
-# BASH_ENV, exported shell functions or GIT_ variables. It reads the list from the
+# BASH_ENV, exported shell functions or GIT_ variables. It reads its lists from the
 # account's own home folder, never $HOME.
 set -uo pipefail
 

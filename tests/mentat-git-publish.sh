@@ -1,0 +1,445 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034
+# (File-wide: each check is a string evaluated after its case runs.)
+# Behavior tests for mentat-git publish (bin/mentat-git and lib/mentat-git.sh), on real git
+# repositories at paths with spaces, under bash 3.2 (/bin/bash, the entry's own shell).
+# Neither the real Keychain nor the network is used: a security stub gives an invented token
+# for the item of service mentat-publish-github while $ps/item holds one; a git put first on
+# PATH stands in for github.com, running the real git on a local bare repository in place of
+# https://github.com/invented-owner/invented-repo.git and accepting only the token in
+# $ps/accepted; a curl stub stands in for api.github.com. The caller's environment is tested
+# through the entry file, which reads the real account's lists and so refuses every invented
+# repository; one success runs through a copy of the entry file that differs from it only in
+# its PATH (the stand-ins first) and in the account home it passes (an invented one). The
+# other cases run lib/mentat-git.sh's mentat_git with an invented account home, under env -i
+# and the entry's own fixed PATH, as tests/mentat-git.sh does. Prints PASS/FAIL per case;
+# exits 1 on any FAIL.
+set -uo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+entry=$root/bin/mentat-git
+failures=0
+check() { if eval "$2"; then printf 'PASS: mentat-git publish %s\n' "$1"; else printf 'FAIL: mentat-git publish %s\n' "$1"; failures=$((failures + 1)); fi; }
+
+base=$(mktemp -d) || exit 1
+base=$(cd -P "$base" && pwd -P) || exit 1
+trap 'rm -rf "$base"' EXIT
+tmp="$base/with space"
+# The stand-ins' folder has no space: the entry copy's first line names it in its PATH.
+ps=$base/pubstub
+mkdir -p "$tmp" "$ps/bin" "$tmp/testhome" || exit 1
+unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE MENTAT_OWN_HOOK MENTAT_GIT_HOOKS_DIR XDG_CONFIG_HOME MENTAT_PUBLISH_PUSH
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME="$tmp/testhome"
+export GIT_AUTHOR_NAME=Setup GIT_AUTHOR_EMAIL=setup@example.test GIT_COMMITTER_NAME=Setup GIT_COMMITTER_EMAIL=setup@example.test
+fixed=$(sed -n '1s/^.* PATH=\([^ ]*\) .*$/\1/p' "$entry")
+real_git=$(env -i PATH="$fixed" /bin/bash --noprofile --norc -c 'command -v git') || exit 1
+marker="$tmp/marker"
+run_path=$ps/bin:$fixed
+
+# Invented tokens, built in pieces so this file holds no whole one.
+tok_ok="Inv"; tok_ok="${tok_ok}ented_pub_"; for _p in 5Wq8 Hc3n T7mJ; do tok_ok="${tok_ok}${_p}"; done
+tok_bad="Inv"; tok_bad="${tok_bad}ented_old_"; for _p in 2Kd9 Rv4s M8pX; do tok_bad="${tok_bad}${_p}"; done
+url=https://github.com/invented-owner/invented-repo.git
+qps=$(printf '%q' "$ps")
+
+# gitleaks: records each run's TMPDIR and finds stubmatchedtext in its stdin, as the real
+# one finds a secret.
+cat >"$ps/bin/gitleaks" <<EOF
+#!/bin/bash
+printf '%s\n' "\$TMPDIR" >>$qps/gitleaks.log
+report="" code=1
+while [ \$# -gt 0 ]; do
+  case "\$1" in --report-path) report=\$2; shift ;; --exit-code) code=\$2; shift ;; esac
+  shift
+done
+line=\$(grep -n stubmatchedtext | head -n 1 | cut -d: -f1)
+if [ -z "\$line" ]; then echo '[]' >"\$report"; exit 0; fi
+printf '[{"RuleID":"stub-rule","StartLine":%s}]\n' "\$line" >"\$report"
+exit "\$code"
+EOF
+# security: the item of service mentat-publish-github while $ps/item exists, logging each call.
+cat >"$ps/bin/security" <<EOF
+#!/bin/bash
+ps=$qps
+printf '%s|%s\n' "\${HOME-unset}" "\$*" >>"\$ps/security.log"
+cmd=\$1 s="" w=""
+while [ \$# -gt 0 ]; do case "\$1" in -s) s=\$2; shift ;; -w) w=yes ;; esac; shift; done
+if [ "\$cmd" = find-generic-password ] && [ "\$s" = mentat-publish-github ] && [ "\$w" = yes ] && [ -f "\$ps/item" ]; then
+  cat "\$ps/item"; exit 0
+fi
+echo 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.' >&2
+exit 44
+EOF
+# git: the real git, but for ls-remote and push of the github.com URL, which it logs (its
+# arguments and environment), asks the real git credential fill, with the same config, what
+# git would offer other hosts and github.com, accepts only the token in $ps/accepted, and
+# runs on $ps/remote.git in the URL's place. While $ps/kill-push exists, a push kills
+# mentat-git (KILL, so nothing of its own cleans up) instead.
+cat >"$ps/bin/git" <<EOF
+#!/bin/bash
+ps=$qps real=$(printf '%q' "$real_git")
+printf '%s\n' "\$*" >>"\$ps/argv"
+sub=""
+for a; do case "\$a" in ls-remote | push) sub=\$a; break ;; esac; done
+case " \$* " in *" $url "*) ;; *) sub="" ;; esac
+[ -n "\$sub" ] || exec "\$real" "\$@"
+env >>"\$ps/env"
+cfg=() args=() prev=""
+for a; do
+  [ "\$prev" != -c ] || cfg+=(-c "\$a")
+  prev=\$a
+  case "\$a" in $url) args+=("\$ps/remote.git") ;; *) args+=("\$a") ;; esac
+done
+offered() { printf 'protocol=%s\nhost=%s\n\n' "\$1" "\$2" | "\$real" "\${cfg[@]}" credential fill 2>/dev/null; }
+for h in https:gist.github.com http:github.com https:github.com.example.test; do
+  ! offered "\${h%%:*}" "\${h#*:}" | grep -q '^password=' || printf '%s\n' "\$h" >>"\$ps/offered-elsewhere"
+done
+got=\$(printf 'protocol=https\nhost=github.com\n\n' | "\$real" "\${cfg[@]}" credential fill 2>/dev/null) || got=""
+case "\$got" in *"password=\$(cat "\$ps/accepted")"*) echo token >>"\$ps/github-offer" ;; *)
+  echo none >>"\$ps/github-offer"
+  printf "remote: Invalid username or token.\nfatal: Authentication failed for '%s'\n" "$url" >&2; exit 128 ;;
+esac
+if [ "\$sub" = push ] && [ -f "\$ps/kill-push" ]; then kill -KILL "\$(cat "\$ps/pid")"; sleep 1; exit 1; fi
+exec "\$real" "\${args[@]}"
+EOF
+# curl: api.github.com for invented-owner/invented-repo. Logs its arguments, environment and
+# each request; takes the token only as the Authorization header on its standard input.
+# GET of the repository: private while $ps/private exists, its default branch $ps/default;
+# GET of its pulls: $ps/open-pulls; POST of a pull request: number 7, the request kept in
+# $ps/posted.json, or, while $ps/kill exists, mentat-git killed (KILL) first.
+cat >"$ps/bin/curl" <<EOF
+#!/bin/bash
+ps=$qps
+printf '%s\n' "\$*" >>"\$ps/curl.args"
+env >>"\$ps/env"
+[ "\$1" = -q ] || echo "-q is not first" >>"\$ps/curl-auth"
+hdr=\$(cat)
+m=GET out="" data="" u=""
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    -X) m=\$2; shift ;;
+    -o) out=\$2; shift ;;
+    --data-binary) data=\${2#@}; shift ;;
+    -w | -H | --proto | --connect-timeout) shift ;;
+    https://*) u=\$1 ;;
+  esac
+  shift
+done
+printf '%s %s\n' "\$m" "\$u" >>"\$ps/requests"
+code=200 body='{}'
+if [ "\$hdr" != "Authorization: Bearer \$(cat "\$ps/accepted")" ]; then
+  echo no >>"\$ps/curl-auth"; code=401 body='{"message":"Bad credentials"}'
+else
+  echo yes >>"\$ps/curl-auth"
+  case "\$m \$u" in
+    "GET https://api.github.com/repos/invented-owner/invented-repo")
+      p=false; [ ! -f "\$ps/private" ] || p=true
+      body=\$(printf '{"private": %s, "default_branch": "%s"}' "\$p" "\$(cat "\$ps/default")") ;;
+    "GET https://api.github.com/repos/invented-owner/invented-repo/pulls?"*) body=\$(cat "\$ps/open-pulls") ;;
+    "POST https://api.github.com/repos/invented-owner/invented-repo/pulls")
+      if [ -f "\$ps/kill" ]; then kill -KILL "\$(cat "\$ps/pid")"; sleep 1; exit 1; fi
+      cp "\$data" "\$ps/posted.json"
+      code=201 body='{"number": 7, "html_url": "https://github.com/invented-owner/invented-repo/pull/7"}' ;;
+    *) code=404 body='{"message":"Not Found"}' ;;
+  esac
+fi
+printf '%s' "\$body" >"\$out"
+printf '%s' "\$code"
+EOF
+chmod +x "$ps/bin/gitleaks" "$ps/bin/security" "$ps/bin/git" "$ps/bin/curl"
+# A program that only makes the marker, for config and hooks that would run one.
+printf '#!/bin/sh\n: >%s\n' "$(printf '%q' "$marker")" >"$base/mark"
+chmod +x "$base/mark"
+prog=$base/mark
+
+# pfresh: a repository at $repo whose origin is the github.com URL, its stand-in $ps/remote.git
+# with the default branch trunk at main's commit; an invented account home $home whose lists
+# name the repository (git-repos and publish-repos) and a private word; a worktree $wt on
+# feat/x made by mentat-git worktree feat/x --agent codex, with one commit; the item holding
+# the accepted token; a private repository with no open pull request.
+pfresh() {
+  rm -rf "$tmp/r" "$marker" "$ps/remote.git"
+  rm -f "$ps/argv" "$ps/env" "$ps/security.log" "$ps/offered-elsewhere" "$ps/github-offer" "$ps/curl.args" \
+    "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid"
+  repo="$tmp/r/main repo" home="$tmp/r/account home"
+  common=$repo/.git
+  mkdir -p "$home/.config/mentat" || exit 1
+  git init -q -b main "$repo" || exit 1
+  printf 'kept\n' >"$repo/kept.txt"
+  git -C "$repo" add -A && git -C "$repo" commit -q -m first || exit 1
+  git -C "$repo" config remote.origin.url "$url" || exit 1
+  git -C "$repo" update-ref refs/remotes/origin/main HEAD && git -C "$repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main || exit 1
+  git init -q --bare -b trunk "$ps/remote.git" && git -C "$repo" push -q "$ps/remote.git" main:refs/heads/trunk || exit 1
+  printf '# invented\n%s\n' "$repo" >"$home/.config/mentat/git-repos"
+  printf '# invented\nInvented-Owner/Invented-Repo\n' >"$home/.config/mentat/publish-repos"
+  printf 'StubPrivateWord\n' >"$home/.config/mentat/private-words"
+  printf '[user]\n\tname = Account User\n\temail = account@example.test\n' >"$home/.gitconfig"
+  (cd "$repo" && env -i PATH="$fixed" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && mentat_git "$2" worktree feat/x --agent codex' _ "$root" "$home") >/dev/null 2>&1 || exit 1
+  wt=$repo/.claude/worktrees/feat-x
+  printf 'change\n' >"$wt/change.txt"
+  git -C "$wt" add change.txt && git -C "$wt" commit -q -m "add a change" || exit 1
+  printf '%s\n' "$tok_ok" >"$ps/item"
+  printf '%s\n' "$tok_ok" >"$ps/accepted"
+  : >"$ps/private"
+  printf 'trunk\n' >"$ps/default"
+  printf '[]\n' >"$ps/open-pulls"
+  rm -f "$ps/argv"
+}
+# prun <standard input> <arguments after publish>...: mentat_git publish with the invented
+# account home, under env -i and the stand-ins first on the entry's fixed PATH, from a folder
+# outside the repository. The shell that runs it writes its process id to $ps/pid.
+prun() {
+  printf '%s' "$1" >"$tmp/stdin"
+  shift
+  (cd "$tmp" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+    'printf "%s\n" "$$" >"$1"; . "$2/lib/mentat-git.sh" && h=$3 && shift 3 && mentat_git "$h" publish "$@"' _ "$ps/pid" "$root" "$home" "$@") \
+    <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+# pstate: what a refused run must leave as it was: the repository's refs, its git directory's
+# entries (no temporary folder left), the worktree's record folder and the stand-in's refs.
+pstate() {
+  { git -C "$repo" for-each-ref
+    (cd "$common" && find . -path ./objects -prune -o -print | LC_ALL=C sort)
+    git -C "$ps/remote.git" for-each-ref
+  } 2>&1
+}
+remote_head() { git -C "$ps/remote.git" rev-parse -q --verify "refs/heads/$1" 2>/dev/null; }
+# no_token: neither invented token is in any argument, environment, output or log, or
+# anywhere in the git directory.
+no_token() { ! grep -rqF -e "$tok_ok" -e "$tok_bad" "$tmp/out" "$tmp/stdout" "$ps/argv" "$ps/env" "$ps/security.log" "$ps/curl.args" "$common" 2>/dev/null; }
+# nothing_sent: no push reached the stand-in and no write reached api.github.com.
+nothing_sent() { [ "$(git -C "$ps/remote.git" for-each-ref)" = "$remote_before" ] && [ ! -e "$ps/posted.json" ] && ! grep -qv '^GET ' "$ps/requests" 2>/dev/null; }
+# untouched: neither the Keychain nor github.com was reached.
+untouched() { [ ! -e "$ps/security.log" ] && [ ! -e "$ps/requests" ] && ! grep -qE '(^| )(ls-remote|push)( |$)' "$ps/argv" 2>/dev/null; }
+no_marker() { [ ! -e "$marker" ]; }
+# prefused <what>: refused (exit 1, mentat-git's message, nothing on standard output), the
+# repository as it was and nothing sent.
+prefused() { [ "$rc" = 1 ] && grep -q "^mentat-git: .*$1" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(pstate)" = "$before" ] && nothing_sent && no_token; }
+# temps_inside: every temporary folder the hook's scan used was in the repository's git
+# directory, and nothing is left there.
+temps_inside() {
+  local p
+  [ -s "$ps/gitleaks.log" ] && ! grep -qv "^$common/mentat-git\.[^/]*\$" "$ps/gitleaks.log" || return 1
+  for p in "$common"/*mentat-git*; do [ ! -e "$p" ] || return 1; done
+}
+# start <setup>: pfresh, the setup, and the state a refusal must leave.
+start() {
+  pfresh
+  eval "$1"
+  before=$(pstate)
+  remote_before=$(git -C "$ps/remote.git" for-each-ref)
+}
+
+# 11a. A clean agent branch, listed, allowlisted and recorded for the calling agent: pushed.
+start :
+lsha=$(git -C "$wt" rev-parse HEAD)
+prun "" push "$wt" --agent codex
+check "11a push: pushes the worktree's branch to origin, exit 0, its line printed" '[ "$rc" = 0 ] && [ "$(remote_head feat/x)" = "$lsha" ] && [ "$(cat "$tmp/stdout")" = "mentat-git: pushed feat/x (${lsha:0:7}) to invented-owner/invented-repo" ]'
+check "11a push: pushes nothing else (no tags, no other branch)" '[ "$(git -C "$ps/remote.git" for-each-ref --format="%(refname)" | LC_ALL=C sort | tr "\n" " ")" = "refs/heads/feat/x refs/heads/trunk " ]'
+check "11a push: the token is read from the item, with no HOME, and offered to https github.com alone" '[ "$(sort -u "$ps/github-offer")" = token ] && [ ! -e "$ps/offered-elsewhere" ] && [ -s "$ps/security.log" ] && [ "$(sort -u "$ps/security.log")" = "unset|find-generic-password -s mentat-publish-github -w" ]'
+check "11a push (7): the token is in no argument, environment, output, log or file in the git directory" 'no_token'
+check "11a push (7): git runs with no system or global config, and the push through Mentat's hooks" 'grep -qx "GIT_CONFIG_GLOBAL=/dev/null" "$ps/env" && grep -qx "GIT_CONFIG_NOSYSTEM=1" "$ps/env" && grep -F " push " "$ps/argv" | grep -qF -- "-c core.hooksPath=$root/git-hooks/hooks"'
+check "11a push (7, 8): Mentat's pre-push hook scanned the push, its temporary files in the git directory, none left" 'temps_inside'
+check "11a push (3): a fast-forward push of the branch's commit, never forced" 'grep -F " push " "$ps/argv" | grep -qF -- "push --no-follow-tags --recurse-submodules=no $url $lsha:refs/heads/feat/x" && ! grep -F " push " "$ps/argv" | grep -qE -- "(--force|-f |\+)"'
+# Again after one more commit: a fast-forward of the branch on github.com.
+printf 'more\n' >"$wt/more.txt" && git -C "$wt" add more.txt && git -C "$wt" commit -q -m more || exit 1
+lsha=$(git -C "$wt" rev-parse HEAD)
+prun "" push "$wt" --agent codex
+check "11a push (3): a later commit is pushed as a fast-forward" '[ "$rc" = 0 ] && [ "$(remote_head feat/x)" = "$lsha" ]'
+
+# 3. Not a fast-forward: the branch on github.com has a commit the worktree's lacks.
+start 'git -C "$repo" push -q "$ps/remote.git" "$(git -C "$repo" commit-tree -p main -m other "main^{tree}"):refs/heads/feat/x"'
+prun "" push "$wt" --agent codex
+check "3 push: a push that is not a fast-forward is refused, nothing sent" 'prefused "not a fast-forward"'
+
+# 11d. The worktree's branch is origin's default branch, read live: refused.
+start 'git -C "$ps/remote.git" update-ref refs/heads/feat/x trunk && git -C "$ps/remote.git" symbolic-ref HEAD refs/heads/feat/x && printf "feat/x\n" >"$ps/default"'
+prun "" push "$wt" --agent codex
+check "11d push: the branch origin reports as its default is refused, nothing sent" 'prefused "feat/x is origin.s default branch"'
+start 'git -C "$ps/remote.git" symbolic-ref HEAD refs/heads/none && git -C "$ps/remote.git" update-ref -d refs/heads/trunk'
+prun "" push "$wt" --agent codex
+check "11d push: a repository with no branches (its first push would make the default) is refused, nothing sent" 'prefused "reports no default branch"'
+
+# 11c. Not a listed repository's agent worktree, not allowlisted, not recorded for the agent.
+start 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"'
+prun "" push "$wt" --agent codex
+check "11c push: a repository not listed in git-repos is refused, nothing sent" 'prefused "is not listed in ~/.config/mentat/git-repos" && untouched'
+start 'printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+prun "" push "$wt" --agent codex
+check "11c push: a repository not on the publish allowlist is refused, nothing sent" 'prefused "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched'
+start 'git -C "$repo" worktree add -q -b feat/plain "$repo/.claude/worktrees/plain"'
+prun "" push "$repo/.claude/worktrees/plain" --agent codex
+check "11c push: a worktree with no agent record is refused, nothing sent" 'prefused "has no record of the agent it was made for" && untouched'
+start :
+prun "" push "$wt" --agent antigravity
+check "11c push: a worktree recorded for another agent is refused, nothing sent" 'prefused "was not made for the agent antigravity" && untouched'
+start 'git -C "$wt" switch -q -c feat/other'
+prun "" push "$wt" --agent codex
+check "11c push: a worktree on another branch than the one recorded is refused, nothing sent" 'prefused "is on feat/other, not the branch recorded for it" && untouched'
+start 'mkdir -p "$tmp/r/elsewhere"'
+prun "" push "$tmp/r/elsewhere" --agent codex
+check "11c push: a folder that is not an agent worktree is refused, nothing sent" 'prefused "is not in a repository.s .claude/worktrees folder" && untouched'
+start :
+prun "" push "$repo" --agent codex
+check "11c push: the main checkout is refused, nothing sent" 'prefused "is not in a repository.s .claude/worktrees folder" && untouched'
+
+# 11g. The allowlist or word list missing from the account home: refused before anything else
+# (no git, no temporary folder, not even the git-repos list).
+gcase() { # <setup> <what> <message>
+  local why=$3
+  start "$1"
+  rm -f "$home/.config/mentat/git-repos"
+  prun "" push "$wt" --agent codex
+  check "11g push: $2 is refused before any other operation" 'prefused "$why" && untouched && [ ! -e "$ps/argv" ]'
+}
+gcase 'rm "$home/.config/mentat/publish-repos"' "a missing publish allowlist" "publish-repos is missing in the account's home"
+gcase 'rm "$home/.config/mentat/private-words"' "a missing private word list" "private-words is missing in the account's home"
+gcase 'rm "$home/.config/mentat/publish-repos" && mkdir "$home/.config/mentat/publish-repos"' "an allowlist that is a folder" "publish-repos is unreadable"
+gcase 'rm "$home/.config/mentat/private-words" && mkdir "$home/.config/mentat/private-words"' "a word list that is a folder" "private-words is unreadable"
+gcase 'chmod 000 "$home/.config/mentat/private-words"' "an unreadable word list" "private-words is unreadable"
+gcase 'printf "# none\n\n" >"$home/.config/mentat/publish-repos"' "an allowlist with no entry" "publish-repos lists no repository"
+gcase 'printf "invented-owner/*\n" >"$home/.config/mentat/publish-repos"' "an allowlist with a wildcard" "publish-repos holds an entry that is not owner/name"
+start ': >"$home/.config/mentat/private-words"'
+prun "" push "$wt" --agent codex
+check "11g push: an empty word list is allowed" '[ "$rc" = 0 ] && [ -n "$(remote_head feat/x)" ]'
+
+# 11h. No Keychain item, or one holding no token: fails naming the item, nothing sent.
+start 'rm "$ps/item"'
+prun "" push "$wt" --agent codex
+check "11h push: no Keychain item fails naming it, nothing sent, github.com never reached" 'prefused "the Keychain item of service mentat-publish-github" && [ ! -e "$ps/requests" ] && ! grep -qE "(^| )(ls-remote|push)( |$)" "$ps/argv"'
+start 'printf "%s\npassword=%s\n" "$tok_ok" "$tok_bad" >"$ps/item"'
+prun "" push "$wt" --agent codex
+check "11h push: an item holding more than a token fails naming it, nothing sent" 'prefused "the Keychain item of service mentat-publish-github" && [ ! -e "$ps/requests" ]'
+start 'printf "%s\n" "$tok_bad" >"$ps/item"'
+prun "" push "$wt" --agent codex
+check "11h push: a token github.com rejects fails naming the item, nothing sent" 'prefused "the Keychain item of service mentat-publish-github"'
+
+# 11i. A run killed (KILL) while git pushes: no token left on disk.
+start ': >"$ps/kill-push"'
+# The shell's own note of the kill goes nowhere.
+prun "" push "$wt" --agent codex 2>/dev/null
+check "11i push: killed while git pushes, no token is on disk (its temporary folder left in the git directory holds none)" '[ "$rc" = 137 ] && [ -n "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ] && no_token && [ -z "$(remote_head feat/x)" ]'
+
+# 11j. A repository with hooks of its own or program-running config: refused.
+start 'cp "$prog" "$common/hooks/pre-push"'
+prun "" push "$wt" --agent codex
+check "11j push: a repository with a pre-push hook of its own is refused, nothing sent" 'prefused "git hooks of its own" && untouched && no_marker'
+start 'git -C "$repo" config credential.helper "!$prog"'
+prun "" push "$wt" --agent codex
+check "11j push: a credential helper in the repository's config is refused, nothing sent" 'prefused "can run a program (credential.helper)" && untouched && no_marker'
+start 'git -C "$repo" config core.sshCommand "$prog"'
+prun "" push "$wt" --agent codex
+check "11j push: program-running config is refused, nothing sent" 'prefused "can run a program (core.sshcommand)" && untouched && no_marker'
+
+# 8. Today's checks stay: no URL rewrites, no HTTP header, the public-text check and the
+# pre-push hook's secret scan.
+start 'git -C "$repo" config "url.$ps/remote.git.pushInsteadOf" https://github.com/'
+prun "" push "$wt" --agent codex
+check "8 push: a url rewrite of github.com is refused, nothing sent" 'prefused "config rewrites https://github.com/invented-owner/invented-repo.git" && untouched'
+start 'git -C "$repo" config http.extraHeader "X-Invented: 1"'
+prun "" push "$wt" --agent codex
+check "8 push: an HTTP header in the repository's config is refused, nothing sent" 'prefused "sets an HTTP header (http.extraHeader)" && untouched'
+start 'printf "token = stubmatchedtext\n" >"$wt/leak.txt" && git -C "$wt" add leak.txt && git -C "$wt" commit -q -m leak'
+prun "" push "$wt" --agent codex
+check "8 push: Mentat's pre-push hook refuses a likely secret, nothing sent" 'prefused "push was refused" && grep -q "push refused: gitleaks flags a likely secret" "$tmp/out"'
+start 'rm "$ps/private" && git -C "$wt" commit -q --allow-empty -m "about StubPrivateWord"'
+prun "" push "$wt" --agent codex
+check "8 push (11f): a private word in an outgoing commit message, for a public repository, is refused, nothing sent" 'prefused "the outgoing commit messages for a public repository holds a configured private name"'
+start 'rm "$ps/private" && git -C "$wt" commit -q --allow-empty -m "see $home/notes"'
+prun "" push "$wt" --agent codex
+check "8 push (5, 11f): the account home's path in a commit message, for a public repository, is a local path, nothing sent" 'prefused "holds a local path"'
+start 'git -C "$wt" commit -q --allow-empty -m "about StubPrivateWord"'
+prun "" push "$wt" --agent codex
+check "8 push: a private word for a private repository passes, as mentat publish lets it" '[ "$rc" = 0 ] && [ -n "$(remote_head feat/x)" ]'
+
+# 11k. --dry-run: the same reads and checks, nothing sent.
+start :
+lsha=$(git -C "$wt" rev-parse HEAD)
+prun "" push "$wt" --agent codex --dry-run
+check "11k push: a dry run reads the token and github.com, runs the pre-push hook, and sends nothing" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: dry run: would push feat/x (${lsha:0:7}) to invented-owner/invented-repo; nothing sent" ] && [ -s "$ps/security.log" ] && grep -q "ls-remote" "$ps/argv" && temps_inside && nothing_sent && no_token && [ "$(pstate)" = "$before" ]'
+start 'printf "token = stubmatchedtext\n" >"$wt/leak.txt" && git -C "$wt" add leak.txt && git -C "$wt" commit -q -m leak'
+prun "" push "$wt" --agent codex --dry-run
+check "11k push: a dry run refuses what the push would, through the same pre-push hook" 'prefused "push was refused" && grep -q "push refused: gitleaks flags a likely secret" "$tmp/out"'
+start 'rm "$ps/item"'
+prun "" push "$wt" --agent codex --dry-run
+check "11k push: a dry run with no Keychain item fails as the push would" 'prefused "the Keychain item of service mentat-publish-github"'
+
+# Usage.
+start :
+for a in "" "--agent" "--agent codex --agent codex" "--agent codex --dry-run --dry-run" "--agent codex extra" "--title t --agent codex"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  prun "" push "$wt" $a
+  check "usage: push ${a:-with no --agent} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git publish push <worktree> --agent <name> \[--dry-run\]" "$tmp/out" && untouched'
+done
+prun "" push "$wt" --agent "../codex"
+check "usage: push with an invalid agent name refuses, nothing sent" 'prefused "../codex is not a valid agent name" && untouched'
+
+# 11b. A hostile caller's environment, through the entry file. The real account's lists never
+# name this invented repository, so each run must end in a list's refusal (the publish
+# allowlist or word list, or git-repos), with no marker, nothing sent and nothing changed,
+# though the caller's HOME names lists that do name it.
+start :
+mkdir -p "$tmp/hostile bin" "$tmp/hostile tmp"
+for c in git gitleaks jq security curl bash env sh dirname readlink cat head tr cmp mktemp find id grep sed wc; do
+  printf '#!/bin/sh\n: >%s\nexit 0\n' "$(printf '%q' "$marker")" >"$tmp/hostile bin/$c"
+  chmod +x "$tmp/hostile bin/$c"
+done
+printf ': >%s\n' "$(printf '%q' "$marker")" >"$tmp/benv"
+printf '[core]\n\tfsmonitor = %s\n' "$prog" >"$tmp/hostile.gitconfig"
+cat >"$tmp/launch" <<'EOF'
+#!/bin/bash
+kind=$1 entry=$2 marker=$3 home=$4 bin=$5 benv=$6 tmpdir=$7 gitconfig=$8
+shift 8
+q=$(printf '%q' "$marker")
+case "$kind" in home | all) export HOME="$home" ;; esac
+case "$kind" in bash_env | all) export BASH_ENV="$benv" ENV="$benv" ;; esac
+case "$kind" in all)
+  export TMPDIR="$tmpdir" CDPATH="${tmpdir%/*}" GIT_DIR="$tmpdir" GIT_WORK_TREE="$tmpdir" GIT_INDEX_FILE="$tmpdir/idx" \
+    GIT_CONFIG_PARAMETERS="'core.fsmonitor=$bin/git'" GIT_CONFIG_GLOBAL="$gitconfig" GIT_CONFIG_SYSTEM="$gitconfig" \
+    GIT_CONFIG_NOSYSTEM='' GIT_EXEC_PATH="$bin" GIT_ASKPASS="$bin/git" SSH_ASKPASS="$bin/git" \
+    CURL_HOME="$tmpdir" SSL_CERT_FILE="$tmpdir/ca" https_proxy="http://127.0.0.1:9" ;;
+esac
+if [ "$kind" = functions ] || [ "$kind" = all ]; then
+  for f in cd printf command unset readlink dirname; do
+    eval "$f() { : >$q; builtin $f \"\$@\" 2>/dev/null; }"
+    export -f "$f"
+  done
+fi
+case "$kind" in path | all) PATH="$bin:$PATH" ;; esac
+exec "$entry" "$@" </dev/null
+EOF
+chmod +x "$tmp/launch"
+# hostile <entry's arguments>...: the entry file with each payload, from the repository.
+hostile() {
+  local kind sub=$2
+  for kind in bash_env functions path home all; do
+    rm -f "$marker"; rm -rf "$tmp/hostile tmp"; mkdir -p "$tmp/hostile tmp"
+    (cd "$repo" && exec "$tmp/launch" "$kind" "$entry" "$marker" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@") >"$tmp/out" 2>&1
+    rc=$?
+    check "11b $sub: with a hostile $kind, the entry file ends in a list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/(publish-repos|private-words) is missing|~/.config/mentat/publish-repos lists no|invented-owner/invented-repo is not in ~/.config/mentat/publish-repos|~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|repository .* is not listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+    check "11b $sub: with a hostile $kind, no effect: no marker, no temporary file, nothing sent or changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$(pstate)" = "$before" ] && nothing_sent && untouched'
+  done
+}
+hostile publish push "$wt" --agent codex
+
+# 12. One success through the entry file: a copy of it that differs only in its first line's
+# PATH (the stand-ins first) and in the account home it passes (the invented one, in place
+# of ~), with the code beside it as the entry finds it.
+start :
+mkdir -p "$base/entry/bin" && ln -s "$root/lib" "$base/entry/lib" || exit 1
+sed -e "1s#PATH=#PATH=$ps/bin:#" -e "s#^mentat_git ~ \"\\\$@\"\$#mentat_git '$home' \"\$@\"#" "$entry" >"$base/entry/bin/mentat-git" &&
+  chmod +x "$base/entry/bin/mentat-git" || exit 1
+changed=$(diff "$entry" "$base/entry/bin/mentat-git" | grep '^[<>]')
+want="< $(sed -n 1p "$entry")
+> $(sed -n "1s#PATH=#PATH=$ps/bin:#p" "$entry")
+< mentat_git ~ \"\$@\"
+> mentat_git '$home' \"\$@\""
+lsha=$(git -C "$wt" rev-parse HEAD)
+(cd "$tmp" && exec "$base/entry/bin/mentat-git" publish push "$wt" --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "12: the entry copy differs from the entry file in its PATH and account home lines alone" '[ "$changed" = "$want" ]'
+check "12 (11a): through the entry, the agent's branch is pushed with the token, which is on no disk" '[ "$rc" = 0 ] && [ "$(remote_head feat/x)" = "$lsha" ] && [ "$(sort -u "$ps/github-offer")" = token ] && no_token && temps_inside'
+
+[ "$failures" -eq 0 ] || exit 1
