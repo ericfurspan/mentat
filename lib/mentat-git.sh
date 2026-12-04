@@ -317,7 +317,8 @@ mg_commit() {
   case "$branch" in main | master | "$def") mg_die "$mg_wt is on the default branch $branch; nothing changed" ;; esac
 
   [ ! -e .gitmodules ] && [ ! -L .gitmodules ] || mg_die "$mg_wt has submodules (.gitmodules); nothing changed"
-  if ! d=$(find . -path ./.git -prune -o -name .git -print 2>/dev/null); then
+  # Any case: on a case-insensitive file system git takes .GIT for .git.
+  if ! d=$(find . -path ./.git -prune -o -iname .git -print 2>/dev/null); then
     mg_die "could not look for nested repositories in $mg_wt; nothing changed"
   fi
   [ -z "$d" ] || mg_die "$mg_wt holds a nested repository (${d%%$'\n'*}); nothing changed"

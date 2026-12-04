@@ -331,6 +331,20 @@ before=$(state)
 run "m"
 check "d: a nested repository refuses" 'refused "nested repository"'
 
+# On a case-insensitive file system git takes a folder's .GIT file for its .git, so a
+# nested repository named that way would make git add read a repository outside the
+# worktree before any refusal.
+fresh; printf 'x\n' >"$wt/f.txt"
+git init -q "$tmp/r/outside repo" && git -C "$tmp/r/outside repo" commit -q --allow-empty -m x || exit 1
+mkdir "$wt/sub" && printf 'gitdir: %s\n' "$tmp/r/outside repo/.git" >"$wt/sub/.GIT"
+if [ -e "$wt/sub/.git" ]; then
+  before=$(state)
+  run "m"
+  check "d: a nested repository named .GIT on a case-insensitive file system refuses" 'refused "nested repository"'
+else
+  printf 'SKIP: mentat-git d: a nested repository named .GIT (the file system is case-sensitive)\n'
+fi
+
 fresh; printf 'x\n' >"$wt/f.txt"
 printf '[submodule "s"]\n\tpath = s\n\turl = ./s\n' >"$wt/.gitmodules"
 before=$(state)
