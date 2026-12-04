@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for mentat-git commit and worktree (bin/mentat-git and lib/mentat-git.sh), on real git
+# Behavior tests for mentat-git commit, worktree and fetch (bin/mentat-git and lib/mentat-git.sh), on real git
 # repositories at paths with spaces. The caller's environment is tested through the entry
 # file alone, which reads the real account's list and so refuses every invented
 # repository: a hostile environment must still end in that refusal, with no marker file
@@ -869,13 +869,184 @@ wbreak plant-folder new
 check "j: a folder put at the worktree's name during git worktree add, holding a symlink outside, gets nothing written through it" '[ -z "$(ls -A "$tmp/r/outside/new")" ] && [ "$(ls -A "$repo/.claude/worktrees/new")" = new ] && unmade && grep -q "^mentat-git: could not put the worktree in place" "$tmp/out"'
 rm -rf "$tmp/term"
 
+# mentat-git fetch --agent <name>, run from inside the repository. Neither the real Keychain
+# nor the network is used. A security stub gives an invented token for the item of service
+# mentat-read-github and account codex while $fs/item holds one, logging each call. A git put
+# first on PATH stands in for github.com: for ls-remote and fetch of
+# https://github.com/invented-owner/invented-repo.git it logs its arguments and environment,
+# asks the real git credential fill, with the same config, what git would offer other hosts
+# and github.com (its errors, and the helper's, then shown as git's would be), accepts only the token in $fs/accepted while $fs/private exists, and then
+# runs the real git on a local bare repository in the URL's place.
+fs=$tmp/fetch
+mkdir -p "$fs/bin"
+# Invented tokens, built in pieces so this file holds no whole one.
+tok_ok="Inv"; tok_ok="${tok_ok}ented_read_"; for _p in 7Qx2 Lm9w R4kZ; do tok_ok="${tok_ok}${_p}"; done
+tok_bad="Inv"; tok_bad="${tok_bad}ented_stale_"; for _p in 3Hd8 Vn2c P6tY; do tok_bad="${tok_bad}${_p}"; done
+qfs=$(printf '%q' "$fs")
+cat >"$fs/bin/security" <<EOF
+#!/bin/bash
+fs=$qfs
+printf '%s|%s\n' "\${HOME-unset}" "\$*" >>"\$fs/security.log"
+cmd=\$1 s="" a="" w=""
+while [ \$# -gt 0 ]; do case "\$1" in -s) s=\$2; shift ;; -a) a=\$2; shift ;; -w) w=yes ;; esac; shift; done
+if [ "\$cmd" = find-generic-password ] && [ "\$s" = mentat-read-github ] && [ "\$a" = codex ] && [ "\$w" = yes ] && [ -f "\$fs/item" ]; then
+  cat "\$fs/item"; exit 0
+fi
+echo 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.' >&2
+exit 44
+EOF
+cat >"$fs/bin/git" <<EOF
+#!/bin/bash
+fs=$qfs real=$(printf '%q' "$real_git")
+printf '%s\n' "\$*" >>"\$fs/argv"
+sub=""
+for a; do case "\$a" in ls-remote | fetch) sub=\$a; break ;; esac; done
+[ -n "\$sub" ] || exec "\$real" "\$@"
+env >>"\$fs/env"
+cfg=() args=() prev="" url=""
+for a; do
+  [ "\$prev" != -c ] || cfg+=(-c "\$a")
+  prev=\$a
+  case "\$a" in https://*) url=\$a; args+=("\$fs/remote.git") ;; *) args+=("\$a") ;; esac
+done
+[ "\$url" = https://github.com/invented-owner/invented-repo.git ] || { echo "stub: no remote \$url" >&2; exit 128; }
+offered() { printf 'protocol=%s\nhost=%s\n\n' "\$1" "\$2" | "\$real" "\${cfg[@]}" credential fill 2>/dev/null; }
+for h in https:gist.github.com http:github.com https:github.com.example.test; do
+  ! offered "\${h%%:*}" "\${h#*:}" | grep -q '^password=' || printf '%s\n' "\$h" >>"\$fs/offered-elsewhere"
+done
+# Its errors, and the helper's, go where git's would.
+got=\$(printf 'protocol=https\nhost=github.com\n\n' | "\$real" "\${cfg[@]}" credential fill) || got=""
+case "\$got" in *password=*) echo token >>"\$fs/github-offer" ;; *) echo none >>"\$fs/github-offer" ;; esac
+if [ -f "\$fs/private" ]; then
+  [ -n "\$got" ] || { printf "fatal: could not read Username for 'https://github.com': terminal prompts disabled\n" >&2; exit 128; }
+  case "\$got" in *"password=\$(cat "\$fs/accepted")"*) ;; *)
+    printf "remote: Invalid username or token.\nfatal: Authentication failed for '%s'\n" "\$url" >&2; exit 128 ;;
+  esac
+fi
+exec "\$real" "\${args[@]}"
+EOF
+chmod +x "$fs/bin/security" "$fs/bin/git"
+# ffresh <origin URL> [private] [token in the item]: fresh, with that origin, and a github.com
+# stand-in whose default branch trunk, its branch feature/one and its tag v1 are at a commit
+# ahead of the local origin/main; it accepts $tok_ok alone while private.
+ffresh() {
+  fresh
+  rm -f "$fs/argv" "$fs/env" "$fs/security.log" "$fs/offered-elsewhere" "$fs/github-offer" "$fs/private" "$fs/item"
+  rm -rf "$fs/remote.git"
+  git -C "$repo" config remote.origin.url "$1" && git -C "$repo" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' || exit 1
+  git init -q --bare -b trunk "$fs/remote.git" || exit 1
+  ahead=$(git -C "$repo" commit-tree -p main -m ahead "main^{tree}") &&
+    git -C "$repo" push -q "$fs/remote.git" "$ahead:refs/heads/trunk" "$ahead:refs/heads/feature/one" "main:refs/tags/v1" || exit 1
+  printf '%s\n' "$tok_ok" >"$fs/accepted"
+  [ -z "${2-}" ] || : >"$fs/private"
+  [ -z "${3-}" ] || printf '%s\n' "$3" >"$fs/item"
+  heads=$(git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads/)
+}
+# frun [the arguments after fetch]: mentat_git fetch --agent codex (or those arguments) with
+# the invented account home, from the repository, the stand-ins first on PATH.
+frun() {
+  [ $# -gt 0 ] || set -- --agent codex
+  (cd "$repo" && exec env -i PATH="$fs/bin:$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" fetch "$@"' _ "$root" "$home" "$@") \
+    </dev/null >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+# fetched: exit 0, its line printed alone, every branch of the stand-in in origin's
+# remote-tracking refs, origin/HEAD naming its default branch, no tag, no FETCH_HEAD, the
+# main checkout's branches as they were, and nothing left in the git directory.
+fetched() {
+  local p
+  [ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: fetched invented-owner/invented-repo into refs/remotes/origin/, its default branch trunk" ] &&
+    [ "$(git -C "$repo" rev-parse refs/remotes/origin/trunk)" = "$ahead" ] &&
+    [ "$(git -C "$repo" rev-parse refs/remotes/origin/feature/one)" = "$ahead" ] &&
+    [ "$(git -C "$repo" symbolic-ref refs/remotes/origin/HEAD)" = refs/remotes/origin/trunk ] &&
+    ! git -C "$repo" rev-parse -q --verify refs/tags/v1 >/dev/null && [ ! -e "$common/FETCH_HEAD" ] &&
+    [ "$(git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads/)" = "$heads" ] || return 1
+  for p in "$common"/*mentat-git* "$common"/*lock*; do [ ! -e "$p" ] || return 1; done
+}
+# no_token: neither invented token is in any argument, environment, output or log, or
+# anywhere in the git directory.
+no_token() { ! grep -rqF -e "$tok_ok" -e "$tok_bad" "$tmp/out" "$tmp/stdout" "$fs/argv" "$fs/env" "$fs/security.log" "$common" 2>/dev/null; }
+# remote_untouched: neither security nor the github.com stand-in was reached.
+remote_untouched() { [ ! -e "$fs/security.log" ] && ! grep -qE '(^| )(ls-remote|fetch)( |$)' "$fs/argv" 2>/dev/null; }
+
+# l. The agent's token item present, on a private repository: fetched with it.
+ffresh https://github.com/invented-owner/invented-repo.git private "$tok_ok"
+frun
+check "l: with the agent's token item, a private repository's branches are fetched into origin's refs, origin/HEAD naming its default branch" 'fetched'
+check "l: the token was offered, read from the agent's own item with no HOME" '[ "$(sort -u "$fs/github-offer")" = token ] && [ "$(sort -u "$fs/security.log")" = "unset|find-generic-password -s mentat-read-github -a codex -w" ]'
+check "l: the token is offered to https github.com alone" '[ ! -e "$fs/offered-elsewhere" ]'
+check "l: the token is in no argument, environment, output, log or file in the git directory" 'no_token'
+check "l: the fetch is branches only, over HTTPS, with no tags, submodules, FETCH_HEAD or automatic maintenance" 'grep -F " fetch " "$fs/argv" | grep -F -- "--no-tags --no-recurse-submodules --no-write-fetch-head --no-auto-maintenance https://github.com/invented-owner/invented-repo.git +refs/heads/*:refs/remotes/origin/*" >/dev/null'
+check "l: no credential helper but mentat-git's own, and git reads neither the user's nor the system's config" 'grep -F " fetch " "$fs/argv" | grep -F -- "-c credential.helper= -c credential.helper=!'"'"'$common/mentat-git." >/dev/null && grep -qx "GIT_CONFIG_GLOBAL=/dev/null" "$fs/env" && grep -qx "GIT_CONFIG_NOSYSTEM=1" "$fs/env"'
+# An SSH origin, as mentat publish takes it, is fetched over HTTPS.
+for u in git@github.com:invented-owner/invented-repo.git ssh://git@github.com/invented-owner/invented-repo; do
+  ffresh "$u" private "$tok_ok"
+  frun
+  check "l: an origin of $u is fetched over HTTPS with the token" 'fetched && no_token'
+done
+
+# m. No token item: fetched without credentials; a private repository fails naming the item.
+ffresh https://github.com/invented-owner/invented-repo.git
+frun
+check "m: with no token item, a public repository is fetched without credentials" 'fetched && [ "$(sort -u "$fs/github-offer")" = none ] && no_token'
+ffresh https://github.com/invented-owner/invented-repo.git private
+before=$(wstate)
+frun
+check "m: with no token item, a private repository fails with a line naming the missing item, nothing changed" 'wrefused "asked for a credential for invented-owner/invented-repo (a private repository) .* the Keychain item of service mentat-read-github and account codex is missing" && grep -q "unset|find-generic-password -s mentat-read-github -a codex -w" "$fs/security.log" && no_token'
+# The user's own credential helper is never a fallback.
+ffresh https://github.com/invented-owner/invented-repo.git private
+printf '[credential]\n\thelper = !%s\n' "$prog" >>"$home/.gitconfig"
+before=$(wstate)
+frun
+check "m: with no token item, the user's own credential helper is never asked" 'wrefused "is missing or holds no token" && no_marker'
+
+# n. A rejected or expired token: fails naming the item.
+ffresh https://github.com/invented-owner/invented-repo.git private "$tok_bad"
+before=$(wstate)
+frun
+check "n: a rejected or expired token fails with a line naming the item, nothing changed" 'wrefused "github.com refused the read-only token in the Keychain item of service mentat-read-github and account codex .*rejected or expired" && [ "$(sort -u "$fs/github-offer")" = token ] && no_token'
+# An item holding more than a token is never offered.
+ffresh https://github.com/invented-owner/invented-repo.git private "$tok_ok"$'\n'"password=$tok_bad"
+before=$(wstate)
+frun
+check "n: an item holding more than a token offers nothing and fails naming the item" 'wrefused "the Keychain item of service mentat-read-github and account codex is missing or holds no token" && [ "$(sort -u "$fs/github-offer")" = none ] && no_token'
+
+# o. Refused before the Keychain or github.com is reached, nothing changed.
+frefuse() { # <setup> <what is refused> <message> [arguments after fetch]: exit 64 for a usage message, else 1.
+  local why=$3 setup=$1 what=$2 code=1
+  shift 3
+  case "$why" in usage:*) code=64 ;; esac
+  ffresh https://github.com/invented-owner/invented-repo.git private "$tok_ok"
+  eval "$setup"
+  before=$(wstate)
+  frun "$@"
+  check "o: $what refuses, nothing changed" '[ "$rc" = "$code" ] && grep -q "^mentat-git: .*$why" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(wstate)" = "$before" ] && remote_untouched && no_marker'
+}
+for u in https://gitlab.example.test/invented-owner/invented-repo.git https://github.com.example.test/invented-owner/invented-repo.git \
+  http://github.com/invented-owner/invented-repo.git https://github.com/invented-owner/invented-repo/extra.git \
+  "https://github.com/invented-owner/invented repo.git" "$fs/remote.git" "ext::$prog"; do
+  frefuse 'git -C "$repo" config remote.origin.url "$u"' "an origin of $u" "is not a github.com repository"
+done
+frefuse 'git -C "$repo" config --unset remote.origin.url' "no origin URL" "has no origin URL"
+frefuse 'git -C "$repo" config "url.$fs/remote.git.insteadOf" https://github.com/invented-owner/' "a url rewrite of github.com (insteadOf)" "config rewrites https://github.com/invented-owner/invented-repo.git"
+frefuse 'git -C "$repo" config "url.$fs/remote.git.pushInsteadOf" https://github.com/' "a url rewrite of github.com (pushInsteadOf)" "config rewrites https://github.com/invented-owner/invented-repo.git"
+frefuse 'git -C "$repo" config credential.helper "!$prog"' "a credential helper in the repository's config" "can run a program (credential.helper)"
+frefuse 'cp "$tmp/stub/mark" "$common/hooks/reference-transaction"' "a reference-transaction hook of the repository's own" "git hooks of its own"
+frefuse : "no --agent" "usage: .*mentat-git fetch --agent <name>" codex
+frefuse : "--agent with no name" "usage: .*mentat-git fetch --agent <name>" --agent
+frefuse : "an extra argument" "usage: .*mentat-git fetch --agent <name>" --agent codex extra
+for n in "bad name" -x ../codex "codex'" .codex "$(printf 'a%.0s' {1..65})"; do
+  frefuse : "the agent name $n" "is not a valid agent name" --agent "$n"
+done
+
 # f. A hostile caller's environment, through the entry file. The real account's list
 # never names this invented repository, so each run must end in the list's refusal (the
 # list missing or the repository not listed), with no marker and nothing changed, though
 # the caller's HOME names a list that does list it.
 fresh; printf 'x\n' >"$wt/f.txt"
 mkdir -p "$tmp/hostile bin" "$tmp/hostile tmp"
-for c in git gitleaks jq bash env sh dirname readlink cat head tr cmp mktemp find id grep sed; do
+for c in git gitleaks jq security bash env sh dirname readlink cat head tr cmp mktemp find id grep sed; do
   printf '#!/bin/sh\n: >%s\nexit 0\n' "$(printf '%q' "$marker")" >"$tmp/hostile bin/$c"
   chmod +x "$tmp/hostile bin/$c"
 done
@@ -897,7 +1068,7 @@ case "$kind" in bash_env | all) export BASH_ENV="$benv" ENV="$benv" ;; esac
 case "$kind" in all)
   export TMPDIR="$tmpdir" CDPATH="${tmpdir%/*}" GIT_DIR="$tmpdir" GIT_WORK_TREE="$tmpdir" GIT_INDEX_FILE="$tmpdir/idx" \
     GIT_CONFIG_PARAMETERS="'core.fsmonitor=$bin/git'" GIT_CONFIG_GLOBAL="$gitconfig" GIT_CONFIG_SYSTEM="$gitconfig" \
-    GIT_CONFIG_NOSYSTEM='' GIT_EXEC_PATH="$bin" ;;
+    GIT_CONFIG_NOSYSTEM='' GIT_EXEC_PATH="$bin" GIT_ASKPASS="$bin/git" SSH_ASKPASS="$bin/git" ;;
 esac
 if [ "$kind" = functions ] || [ "$kind" = all ]; then
   for f in cd printf command unset readlink dirname; do
@@ -922,8 +1093,13 @@ entry_run() {
   check "f: $sub with a hostile $payload, the entry file ends in the list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|repository .* is not listed|the current folder .* is in no repository listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
   check "f: $sub with a hostile $payload takes no effect: no marker, no temporary file, nothing changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$($st)" = "$before" ]'
 }
-for sub in commit worktree; do
-  case "$sub" in commit) set -- state commit "$wt" ;; worktree) set -- wstate worktree new ;; esac
+git -C "$repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1
+for sub in commit worktree fetch; do
+  case "$sub" in
+    commit) set -- state commit "$wt" ;;
+    worktree) set -- wstate worktree new ;;
+    fetch) set -- wstate fetch --agent codex ;;
+  esac
   entry_run bash_env "BASH_ENV" "$@"
   entry_run functions "exported function" "$@"
   entry_run path "PATH" "$@"
@@ -938,5 +1114,14 @@ check "f: the entry file prints its usage and exits 64 with no worktree" '[ "$rc
 check "f: the entry file prints its usage and exits 64 for worktree given a repository and a branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch> (from inside the repository)" "$tmp/out"'
 (cd "$repo" && exec "$entry" worktree) </dev/null >"$tmp/out" 2>&1; rc=$?
 check "f: the entry file prints its usage and exits 64 for worktree with no branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch>" "$tmp/out"'
+# o. fetch's --agent, through the entry file: refused before the list is read.
+for a in "" "--agent" "codex" "--agent codex extra"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  (cd "$repo" && exec "$entry" fetch $a) </dev/null >"$tmp/out" 2>&1; rc=$?
+  check "o: the entry file prints its usage and exits 64 for fetch ${a:-with no arguments}" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git fetch --agent <name> (from inside the repository)" "$tmp/out"'
+done
+before=$(wstate)
+(cd "$repo" && exec "$entry" fetch --agent "../codex") </dev/null >"$tmp/out" 2>&1; rc=$?
+check "o: the entry file refuses an invalid agent name, nothing changed" '[ "$rc" = 1 ] && grep -q "^mentat-git: ../codex is not a valid agent name" "$tmp/out" && [ "$(wstate)" = "$before" ]'
 
 [ "$failures" -eq 0 ] || exit 1
