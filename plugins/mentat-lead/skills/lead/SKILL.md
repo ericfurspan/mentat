@@ -30,4 +30,4 @@ For each item:
 3. Save the spec to a temporary file as `mentat:backlog` "Agreement" says and run `mentat fingerprint <file> <recorded>` with the fingerprint its agent records hold. Exit 1, or no recorded fingerprint: the spec changed.
 4. With a pull request recorded, read its head and state where this host can (`gh pr view <URL> --json headRefOid,state`); a head not the recorded one, or a state the next step does not expect, is a difference. Where it cannot, report the record and stop.
 
-Every check passed: go on from the record's next step. A changed spec sends the item to planning (`mentat:plan`). Any other difference or failed check: name what was found to the maintainer and act on that item only on their word. Never reset, stash, clean or remove a worktree or branch found here.
+Every check passed: go on from the record's next step. A changed spec sends the item to planning (`mentat:plan`). Any other difference or failed check, a record naming unpushed or uncommitted work included: name what was found to the maintainer and act on that item only on their word. Never reset, stash, clean or remove a worktree or branch found here.
