@@ -20,7 +20,9 @@
 # of its parents built with git merge-tree where it can, else from its first
 # parent. The full messages of the outgoing commits, merges included, and of each pushed
 # annotated tag are scanned too, once for all refs, as text named "commit messages"; a
-# finding, a failed scan or messages git cannot list refuse. Other branches and tags
+# finding, a failed scan or messages git cannot list refuse. When a scan finds a likely
+# secret and a branch tip that ls-remote lists is not here, the refusal first advises
+# fetching from the repository pushed to and pushing again. Other branches and tags
 # pass, force pushes and deletions included. Then it runs the
 # repository's own pre-push hook (own-hook.sh) with the same arguments and ref lines.
 # Git hooks cannot ask, so each check refuses. This is a net for common mistakes, not a
@@ -154,16 +156,29 @@ while read -r _ lsha rref rsha <&3; do
 done
 exec 3<&-
 
+# advice <advice> <the same, in lowercase>: the advice, else, when a branch tip the
+# repository pushed to lists is not here, a fetch first, since the hit may be in commits
+# already there.
+advice() {
+  if printf '%s\n' "$advert" | awk '$1 ~ /^[0-9a-f]+$/ && length($1) >= 40 && $2 ~ /^refs\/heads\// { print $1 }' |
+    git cat-file --batch-check='%(objectname)' 2>/dev/null | awk '$2 == "missing" { f = 1 } END { exit !f }'; then
+    printf '%s' "This clone lacks branches the repository pushed to has, and the hit may be in commits already there: fetch the branches of the repository pushed to and push again. If the same hit is reported again, $2"
+  else
+    printf '%s' "$1"
+  fi
+}
 hits=$(printf '%s' "$diffs" | "$scan")
 case $? in
   0) ;;
-  1) refuse "gitleaks flags a likely secret in the outgoing commits:"$'\n'"$hits"$'\n'"Remove it from the branch's history, or ask the maintainer to push it." ;;
+  1) refuse "gitleaks flags a likely secret in the outgoing commits:"$'\n'"$hits"$'\n'"$(advice "Remove it from the branch's history, or ask the maintainer to push it." \
+    "remove it from the branch's history, or ask the maintainer to push it.")" ;;
   *) refuse "the secret scan of the outgoing commits could not run (run mentat check)." ;;
 esac
 hits=$(printf '%s' "$messages" | "$scan" --text "commit messages")
 case $? in
   0) ;;
-  1) refuse "gitleaks flags a likely secret in the messages of the outgoing commits or tags:"$'\n'"$hits"$'\n'"Reword the commit or tag, or ask the maintainer to push it." ;;
+  1) refuse "gitleaks flags a likely secret in the messages of the outgoing commits or tags:"$'\n'"$hits"$'\n'"$(advice "Reword the commit or tag, or ask the maintainer to push it." \
+    "reword the commit or tag, or ask the maintainer to push it.")" ;;
   *) refuse "the secret scan of the outgoing commit and tag messages could not run (run mentat check)." ;;
 esac
 # shellcheck source=/dev/null
