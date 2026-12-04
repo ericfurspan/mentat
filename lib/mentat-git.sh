@@ -122,7 +122,11 @@ mg_target() {
 
 # mg_env: makes the temporary folder inside the repository's git directory and sets the
 # environment every git command and hook here runs with: no system or global config, the
-# trusted git directory, this worktree, and a home and temporary folder of their own.
+# trusted git directory, this worktree, a home and temporary folder of their own, and a
+# gitleaks config of Mentat's own holding only gitleaks' default rules, so the hooks' scan
+# never reads a worktree's .gitleaks.toml (which could allow every finding or, through
+# [extend] path, open a file outside the worktree). A repository's own gitleaks rules are
+# not used here; its .gitleaksignore still is, as it can only hide a finding.
 mg_env() {
   local h nl=$'\n'
   mg_tmp=$(mktemp -d "$mg_common/mentat-git.XXXXXX") || mg_die "could not make a temporary folder in $mg_common; nothing changed"
@@ -130,6 +134,9 @@ mg_env() {
   trap 'mg_cleanup; exit 130' INT
   trap 'mg_cleanup; exit 143' TERM
   trap 'mg_cleanup; exit 129' HUP
+  printf '[extend]\nuseDefault = true\n' >"$mg_tmp/gitleaks.toml" ||
+    mg_die "could not write the gitleaks config in $mg_tmp; nothing changed"
+  export GITLEAKS_CONFIG=$mg_tmp/gitleaks.toml
   export HOME=$mg_tmp XDG_CONFIG_HOME=$mg_tmp TMPDIR=$mg_tmp
   export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
   export GIT_DIR=$mg_gitdir GIT_WORK_TREE=.

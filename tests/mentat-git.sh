@@ -27,12 +27,17 @@ export GIT_AUTHOR_NAME=Setup GIT_AUTHOR_EMAIL=setup@example.test GIT_COMMITTER_N
 fixed=$(sed -n '1s/^.* PATH=\([^ ]*\) .*$/\1/p' "$entry")
 marker="$tmp/marker"
 
-# gitleaks: a stub that records each run (its TMPDIR and HOME) and finds stubmatchedtext
-# in its stdin, as the real one finds a secret.
+# gitleaks: a stub that records each run (its TMPDIR and HOME, and the GITLEAKS_CONFIG it
+# sees with that file's contents) and finds stubmatchedtext in its stdin, as the real one
+# finds a secret.
 cat >"$tmp/stub/gitleaks" <<EOF
 #!/bin/bash
 calls=$(printf '%q' "$tmp/stub/calls")
+configs=$(printf '%q' "$tmp/stub/configs")
 printf '%s|%s\n' "\$TMPDIR" "\$HOME" >>"\$calls"
+{ printf 'GITLEAKS_CONFIG=%s\n' "\${GITLEAKS_CONFIG-(unset)}"
+  cat -- "\${GITLEAKS_CONFIG:-/nonexistent}" 2>/dev/null || echo '(unreadable)'
+  echo --; } >>"\$configs"
 report="" code=1
 while [ \$# -gt 0 ]; do
   case "\$1" in --report-path) report=\$2; shift ;; --exit-code) code=\$2; shift ;; esac
@@ -55,7 +60,7 @@ cp "$tmp/stub/mark" "$prog"
 # feat/x; an invented account home $home whose list names $repo and whose ~/.gitconfig
 # gives an identity and a global ignore file.
 fresh() {
-  rm -rf "$tmp/r" "$marker" "$tmp/stub/calls"
+  rm -rf "$tmp/r" "$marker" "$tmp/stub/calls" "$tmp/stub/configs"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
   common=$repo/.git
   mkdir -p "$home/.config/mentat" "$tmp/r/out" || exit 1
@@ -86,15 +91,28 @@ state() {
 }
 
 # run <message> [worktree]: mentat_git commit with the invented account home, the message
-# on stdin, under env -i and the entry's fixed PATH with the stub first.
+# on stdin, under env -i and run_path: the entry's fixed PATH with the stub first.
+run_path=$tmp/stub:$fixed
 run() {
-  printf '%s' "$1" | env -i PATH="$tmp/stub:$fixed" /bin/bash --noprofile --norc -c \
+  printf '%s' "$1" | env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
     '. "$1/lib/mentat-git.sh" && mentat_git "$2" commit "$3"' _ "$root" "$home" "${2-$wt}" >"$tmp/out" 2>&1
   rc=$?
 }
 # refused <what>: the case was refused (exit 1, mentat-git's message) with nothing changed.
 refused() { [ "$rc" = 1 ] && grep -q "^mentat-git: .*$1" "$tmp/out" && [ "$(state)" = "$before" ]; }
 no_marker() { [ ! -e "$marker" ]; }
+# own_config: every gitleaks run recorded saw GITLEAKS_CONFIG name a file in a temporary
+# folder mentat-git made in the repository's git directory, holding only gitleaks' default
+# rules, so no .gitleaks.toml in the worktree is read.
+own_config() {
+  local f=$tmp/stub/configs n i want=""
+  [ -s "$f" ] || return 1
+  n=$(grep -c '^--$' "$f")
+  [ "$(grep -c '^GITLEAKS_CONFIG=' "$f")" = "$n" ] || return 1
+  ! grep '^GITLEAKS_CONFIG=' "$f" | grep -qv "^GITLEAKS_CONFIG=$common/mentat-git\.[^/]*/[^/]*\$" || return 1
+  for ((i = 0; i < n; i++)); do want="${want}[extend]"$'\n'"useDefault = true"$'\n'; done
+  [ "$(grep -v -e '^GITLEAKS_CONFIG=' -e '^--$' "$f")" = "${want%$'\n'}" ]
+}
 head_msg() { git -C "$wt" log -1 --format=%B; }
 in_head() { git -C "$wt" cat-file -e "HEAD:$1" 2>/dev/null; }
 
@@ -112,6 +130,7 @@ check "a: stages new and changed files" 'in_head "new file.txt" && [ "$(git -C "
 check "a: leaves out what the repository's and the user's own ignore files exclude" '! in_head a.repoignored && ! in_head b.userignored'
 check "a: commits with the user's own identity, read from their config" '[ "$(git -C "$wt" log -1 --format="%an <%ae> %cn <%ce>")" = "Account User <account@example.test> Account User <account@example.test>" ]'
 check "a: Mentat's pre-commit hook scanned it, with its temporary files and home in the git directory" '[ -s "$tmp/stub/calls" ] && ! grep -qv "^$common/mentat-git\.[^/|]*|$common/mentat-git\.[^/|]*\$" "$tmp/stub/calls"'
+check "a: the scan's gitleaks config is mentat-git's own file in the git directory, with only the default rules" 'own_config'
 check "a: the worktree's index holds the commit, and nothing is left in the git directory" '[ -z "$(git -C "$wt" status --porcelain --untracked-files=no)" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ] && [ ! -e "$gitdir/index.lock" ]'
 check "a: the main checkout and its branch are untouched" '[ "$(git -C "$repo" rev-parse main)" = "$h" ]'
 
@@ -142,6 +161,44 @@ printf 'changed\n' >"$wt/kept.txt"
 before=$(state)
 run "add secret"
 check "c: the hook's refusal is shown, nothing committed, the index and branch as before" 'refused "commit was refused" && grep -q "commit refused: gitleaks flags a likely secret" "$tmp/out" && grep -qF "stub-rule in secret file.txt" "$tmp/out"'
+
+# A worktree's .gitleaks.toml is never the scan's config: neither one that allows
+# everything nor one whose [extend] path names a file outside the worktree.
+allow_all='[allowlist]
+regexes = [".*"]'
+outside="$tmp/r/outside config.toml"
+toml_cases() { # <setup of the worktree's .gitleaks.toml> <what it is> <secret line> <file> <found> <also checked>
+  local file=$4 found=$5 also=$6
+  fresh
+  printf '[extend]\nuseDefault = true\n%s\n' "$allow_all" >"$outside"
+  eval "$1"
+  printf '%s\n' "$3" >"$wt/$file"
+  before=$(state)
+  run "add secret"
+  check "c: with a worktree .gitleaks.toml $2, the secret is still refused" 'refused "commit was refused" && grep -q "commit refused: gitleaks flags a likely secret" "$tmp/out" && grep -qxF "$found in $file" "$tmp/out" && eval "$also"'
+}
+toml_cases 'printf "%s\n" "$allow_all" >"$wt/.gitleaks.toml"' "that allows everything, the scan using mentat-git's own config" "token = stubmatchedtext" "secret file.txt" stub-rule own_config
+toml_cases 'printf "[extend]\npath = \"%s\"\n" "$outside" >"$wt/.gitleaks.toml"' "extending a file outside the worktree, the scan using mentat-git's own config" "token = stubmatchedtext" "secret file.txt" stub-rule own_config
+
+# The same with the real gitleaks on the entry's fixed PATH, and an invented token that its
+# default rules flag, built in pieces so this file holds no whole one.
+if env -i PATH="$fixed" /bin/bash --noprofile --norc -c 'command -v gitleaks && command -v jq' >/dev/null 2>&1; then
+  run_path=$fixed
+  live_tok="gh"
+  live_tok="${live_tok}p_"
+  for _p in 9kQ7 mX2v R4L8 nT5p W3zB 6yH9 jC2f D8M4 sV7q; do live_tok="${live_tok}${_p}"; done
+  hidden='! grep -qF -- "$live_tok" "$tmp/out"'
+  toml_cases 'printf "%s\n" "$allow_all" >"$wt/.gitleaks.toml"' "that allows everything (live gitleaks; the secret never printed)" "val = $live_tok" "live hit.txt" github-pat "$hidden"
+  toml_cases 'printf "[extend]\npath = \"%s\"\n" "$outside" >"$wt/.gitleaks.toml"' "extending an allow-all file outside the worktree (live gitleaks; the secret never printed)" "val = $live_tok" "live hit.txt" github-pat "$hidden"
+  fresh
+  printf '%s\n' "$allow_all" >"$wt/.gitleaks.toml"
+  printf 'plain clean content\n' >"$wt/clean.txt"
+  run "live clean"
+  check "c: (live gitleaks) mentat-git's own config loads, and a clean change commits" '[ "$rc" = 0 ] && in_head clean.txt'
+  run_path=$tmp/stub:$fixed
+else
+  printf 'SKIP: mentat-git c: live gitleaks checks (gitleaks or jq is not on the entry'"'"'s fixed PATH %s)\n' "$fixed"
+fi
 
 # d. Unsafe targets.
 fresh; printf 'x\n' >"$wt/f.txt"; before=$(state)
