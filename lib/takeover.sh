@@ -7,7 +7,8 @@ takeover_usage="usage: mentat takeover <branch> <head>"
 # Prints one difference and counts it in the calling takeover_command's diffs.
 takeover_diff() { printf '%s\n' "$1"; diffs=$((diffs + 1)); }
 
-# mentat takeover <branch> <head>: read-only, after the caller fetches origin. 0 when
+# mentat takeover <branch> <head>: read-only, after the caller fetches origin with pruning
+# (git fetch --prune origin), so a branch deleted there is missing here too. 0 when
 # origin/<branch> is at <head> (a full commit id) and no worktree on the branch, nor the
 # local branch where no worktree has it, holds uncommitted or unpushed work; 1, printing each
 # difference, when not; 2 when the repository cannot be read; 64 on usage errors. Reads only

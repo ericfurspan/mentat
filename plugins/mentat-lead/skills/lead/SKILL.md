@@ -26,7 +26,7 @@ Only on the maintainer's word naming the lead or items to take over: the items w
 For each item:
 
 1. Read it (`mentat:backlog` "Reading an item"). With no hand-over record, report its branch, pull request, head on origin and the worktrees on its branch (`git worktree list --porcelain`), acting only on the maintainer's word.
-2. With a branch recorded, fetch origin and run `mentat takeover <branch> <head>` with the record's branch and pushed head. 0: as recorded. 1: each difference printed (moved head, origin's branch missing, uncommitted or unpushed work, a worktree folder gone). 2: unreadable repository. 64: a usage error; stop and report it.
+2. With a branch recorded, run `git fetch --prune origin`, then `mentat takeover <branch> <pushed head>` from the record. 0: as recorded. 1: each difference printed (moved head, origin's branch missing, uncommitted or unpushed work, a worktree folder gone). 2: unreadable repository. 64: a usage error; stop and report it.
 3. Save the spec to a temporary file as `mentat:backlog` "Agreement" says and run `mentat fingerprint <file> <recorded>` with the fingerprint its agent records hold. Exit 1, or no recorded fingerprint: the spec changed.
 4. With a pull request recorded, read its head and state where this host can (`gh pr view <URL> --json headRefOid,state`); a head not the recorded one, or a state the next step does not expect, is a difference. Where it cannot, report the record and stop.
 

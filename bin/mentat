@@ -179,7 +179,8 @@
 #     1 some left out, 2 a commit cannot be read or git failed (git 2.38 or later is
 #     needed; nothing on stdout), 64 usage.
 #   mentat takeover <branch> <head>  Checks a handed-over item's branch against its
-#     hand-over record, read-only, after the caller fetches origin: never fetches, reads
+#     hand-over record, read-only, after the caller fetches origin with pruning (git fetch
+#     --prune origin, so a branch deleted there is missing here): never fetches, reads
 #     only refs/remotes/origin/<branch> and changes no ref or worktree. <head> is a full
 #     commit id. 0 origin/<branch> is at <head> and no worktree on the branch (from git
 #     worktree list --porcelain; status without .claude/worktrees, commits in
