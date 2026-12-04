@@ -67,8 +67,11 @@ printf 'Something else.\n' >"$root/work dir/other request.md"
 # The pull request the owner reads use, as gh prints its fields: opened by mentat-bot in a
 # repository the user "owner" owns, with no reviews and no review requested. Its
 # description, as gh prints it with --jq .body, has no "Decisions and Risks" section.
+# Outside reviewers are off on main, so every finished review by a reviewer no build
+# record names counts.
 reset() {
   rm -f "$STUB"/*; printf '%s\n' "$H" >"$STUB/head"; echo '[]' >"$STUB/comments"; echo '{"check_runs": []}' >"$STUB/checks"
+  echo '{}' >"$STUB/settings"
   commits "$OLD" "$H"
   echo User >"$STUB/owner_type"; echo '{"author": {"login": "mentat-bot"}, "reviews": [], "reviewRequests": []}' >"$STUB/pr"
   printf '**Status:** In review\n\n## Summary\n\nA change.\n\n## Decisions\n\n- A choice (agreed)\n' >"$STUB/body"
@@ -317,9 +320,11 @@ check "built: commits that cannot be read are unknown, and the first line is as 
 # Only agents that did not build the newest changes review them: a finished review counts
 # only by a reviewer no build record names for its head's round (the commits since the last
 # head an eligible reviewer finished on, else the whole pull request). listed <names> sets
-# main's settings on origin to outside reviewers on with that list; off, to off.
+# main's settings on origin to outside reviewers on with that list; off, to off; unknown
+# leaves main with no settings to read, so they are unknown.
 listed() { printf '{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":"%s"}}\n' "$1" >"$STUB/settings"; }
 off() { echo '{}' >"$STUB/settings"; }
+unknown() { rm -f "$STUB/settings"; }
 first() { sed -n 1p "$STUB/out"; }
 says() { grep -qF -- "$1" <<<"$(first)"; }
 reset; listed codex; built_by mentat-bot "$H" claude "$OLD" "$H"; claude_local "$H" clean; rc=$(run 7)
@@ -344,10 +349,12 @@ reset; off; built_by mentat-bot "$H" claude "$OLD" "$H"; claude_local "$H" clean
 check "situation f: outside reviewers off: Claude's review of its own build counts" '[ "$rc" = 0 ] && says "reviewed heads 1 of 3, head reviewed: yes"'
 reset; listed ""; claude_local "$H" clean; rc=$(run 7)
 check "situation f: none listed: Claude's review counts with no build record" '[ "$rc" = 0 ] && says "reviewed heads 1 of 3, head reviewed: yes" && built "no build records; not covered: 1111111, 2222222"'
-reset; built_by mentat-bot "$H" claude "$OLD" "$H"; claude_local "$H" clean; rc=$(run 7)
+reset; unknown; built_by mentat-bot "$H" claude "$OLD" "$H"; claude_local "$H" clean; rc=$(run 7)
 check "situation g: outside reviewers unknown: Claude's review of a round a record says it built does not count" '[ "$rc" = 0 ] && says "head reviewed: no (no review yet)"'
-reset; built_by mentat-bot "$H" maintainer "$OLD" "$H"; claude_local "$H" clean; rc=$(run 7)
+reset; unknown; built_by mentat-bot "$H" maintainer "$OLD" "$H"; claude_local "$H" clean; rc=$(run 7)
 check "situation g: outside reviewers unknown: Claude's review counts when no record names it" '[ "$rc" = 0 ] && says "head reviewed: yes"'
+reset; unknown; built_by mentat-bot "$H" claude "$OLD" "$H"; outside "$H" none codex "codex: clean"; rc=$(run 7)
+check "situation g: outside reviewers unknown and Claude built the round: Codex's finished review does not count" '[ "$rc" = 0 ] && says "reviewed heads 0 of 3, head reviewed: no (no review yet), outside: posted on 2222222 (codex: clean (not counted);"'
 reset; listed codex; built_by mentat-bot "$OLD" maintainer "$OLD"; claude_local "$H" clean; outside "$H" none codex "codex: clean"; rc=$(run 7)
 check "situation h: Codex listed and a commit no record covers: no review counts, and the built line names the commit" '[ "$rc" = 0 ] && says "reviewed heads 0 of 3, head reviewed: no (no review yet)" && built "maintainer: 1; not covered: 2222222"'
 reset; listed codex; commits "$X1" "$H"; built_by mentat-bot "$X1" codex "$X1"; built_by mentat-bot "$H" claude "$H"; claude_local "$X1" blocking; outside "$H" none codex "codex: clean"; rc=$(run 7)

@@ -51,7 +51,8 @@ build_summary() { # $1 comments JSON, $2 login, $3 commits JSON
 # among the commits. Reviewed heads are walked oldest first, each round from the heads
 # before it. With $own yes (outside reviewers off or none listed) Claude is eligible on
 # every head, its own build included; with $need yes (outside reviewers listed) a round
-# holding a commit no record covers has no eligible reviewer. A reviewed head no longer
+# holding a commit no record covers has no eligible reviewer; with both no (outside
+# reviewers unknown) no outside reviewer is eligible. A reviewed head no longer
 # among the commits cannot be walked: its reviews count and it ends any earlier round.
 # With the commits unread ($c null), only Claude with $own yes is eligible.
 # shellcheck disable=SC2016 # the $ names are jq's own
@@ -73,7 +74,7 @@ REVIEW_ROUND_JQ='
        uncovered: [$in[] | select($by[.] == null)]}
     end;
   def eligible($i; $n): ($n == "claude" and $own == "yes")
-    or (($i.unread | not) and $i.built[$n] == null and ($need != "yes" or ($i.uncovered | length) == 0));
+    or (($n == "claude" or $own == "yes" or $need == "yes") and ($i.unread | not) and $i.built[$n] == null and ($need != "yes" or ($i.uncovered | length) == 0));
   def fin($l): if $l[0] == "local" then (if $l[2] != "incomplete" then ["claude"] else [] end)
     else [$l[4] | split(";")[] | split("=") | select(length == 2 and (.[1] | finished)) | .[0]] end;
   ($lines | split("\n") | map(select(length > 0) | split(" "))) as $L |

@@ -885,6 +885,13 @@ reset; record claude; rc=$(run)
 check "situation g: outside reviewers unknown: Claude does not run on a round a record says it built (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
 reset; rc=$(run)
 check "situation g: outside reviewers unknown: Claude runs when no record names it" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+reset; jq -n --arg a "$SHA1" --arg b "$SHA2" --arg c "$SHA3" --arg h "$H" '[{sha: $a, parents: [{sha: "0000000000000000000000000000000000000000"}]}, {sha: $b, parents: [{sha: $a}]}, {sha: $c, parents: [{sha: $b}]}, {sha: $h, parents: [{sha: $c}]}]' >"$STUB/commits.json"
+record maintainer
+for s in "$SHA1" "$SHA2" "$SHA3"; do mine "## Outside review of $s: spec fingerprint none, reviewers codex
+
+- codex: blocking"; done
+rc=$(run)
+check "situation g: outside reviewers unknown: finished outside reviews do not count toward the budget, so Claude runs" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 main_settings '{}'
 reset
 
