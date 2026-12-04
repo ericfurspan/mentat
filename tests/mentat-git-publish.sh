@@ -551,5 +551,9 @@ lsha=$(git -C "$wt" rev-parse HEAD)
 rc=$?
 check "12: the entry copy differs from the entry file in its PATH and account home lines alone" '[ "$changed" = "$want" ]'
 check "12 (11a): through the entry, the agent's branch is pushed with the token, which is on no disk" '[ "$rc" = 0 ] && [ "$(remote_head feat/x)" = "$lsha" ] && [ "$(sort -u "$ps/github-offer")" = token ] && no_token && temps_inside'
+printf 'What it does.\n' >"$tmp/stdin"
+(cd "$tmp" && exec "$base/entry/bin/mentat-git" publish pr "$wt" --agent codex --title "Add a change") <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "12 (11a): through the entry, a draft pull request is opened from it, with curl clean and the token on no disk" 'opened && posted "Add a change" $'"'"'What it does.\n'"'"' trunk && curl_clean && no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
 
 [ "$failures" -eq 0 ] || exit 1
