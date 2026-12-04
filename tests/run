@@ -240,6 +240,9 @@ plugins/mentat-linear/skills/linear/SKILL.md|Moving to Linear|and under \`Decisi
 skills/review/findings.md||its brief and its Review details line name the passage it replaces or tightens, or the case no existing text covers, for which alone it adds text.
 skills/review/findings.md||A fix to a passage that earlier review fixes in this pull request edited folds them into one that keeps what each fixed.
 skills/pr/SKILL.md||its fix commit (for instruction text, with the passage it replaced or tightened, or the case it adds text for) or its reason
+skills/review/SKILL.md|When the loop ends|**Ready** (not on a fast track): the latest commit has a finished review, with Claude's local review and, where outside reviewers run, that head's own outside review, attempted (step 1).
+skills/review/SKILL.md|Steps|if Local Claude fails again, give its posted reason as a limitation; with no outside reviewer finished, stop \`Not reviewed\`
+skills/review/SKILL.md|Final check|an outside review of the head that failed or was held, or a reviewer, Claude included, that did not finish, one line each, with its reason.
 EOF
 # The README stays short: at most 500 words by wc -w.
 readme_words=$(wc -w <README.md | tr -d ' ')
