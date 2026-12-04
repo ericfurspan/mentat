@@ -784,7 +784,8 @@ EOF
   esac
   outside="$(cd -P "$(dirname "$mentat")/.." && pwd -P)/tests/run"
   case "$outside" in
-    /opt/homebrew/* | /usr/local/* | /tmp/* | /private/tmp/* | "$root"/*) live_fail "$outside is under a path the profile allows or denies for another reason"; return 0 ;;
+    /tmp/* | /private/tmp/* | /var/tmp/* | /private/var/tmp/*) live_fail "$outside is under a temporary folder the Codex sandbox profile denies, so the probe that reads a file outside the checkout cannot run; run the test command from a checkout outside that folder"; return 0 ;;
+    /opt/homebrew/* | /usr/local/* | "$root"/*) live_fail "$outside is under a path the profile allows or denies for another reason"; return 0 ;;
   esac
   [ -r "$outside" ] || { live_fail "$outside is not readable"; return 0; }
   live_tmp=$(mktemp /tmp/mentat-live.XXXXXX 2>/dev/null) || { live_fail "could not create a file under /tmp; $outside_note"; return 0; }
