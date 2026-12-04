@@ -77,6 +77,9 @@ fi
 # A finished triage, planning, build or review session ends with one of two lines, defined in
 # mentat:backlog "Ending a session", which each skill ending points to; a planning session that
 # starts a build gives none.
+# Each review of a head with a commit no build record covers first posts its record, naming who
+# made the commits; commits on a head the session did not push are the maintainer's unless a
+# hand-over record names their maker.
 while IFS='|' read -r f section want; do
   [ -n "$f" ] || continue
   if [ -z "$want" ]; then
@@ -180,12 +183,24 @@ skills/build/SKILL.md|Held items|After-merge steps that updated, or failed to up
 skills/review/after-ready.md||Then do the repository's own post-merge steps, where a Mentat plugin update, done or failed, stops nothing that follows and a failure is shown as it printed;
 skills/build/SKILL.md||an item depends on one when it needs that item's change to be written or to work, judged from each spec and the code read; when unclear, it depends.
 skills/build/SKILL.md||Items that only change the same files start side by side.
+skills/build/SKILL.md||The maintainer's word to take items over also starts a run, its queue only the items \`mentat-lead:lead\` "Taking over" lets go on, each going on from its record's next step, not through steps 2, 3 and 5; it reads plan usage as step 4 says, then goes to \`helpers.md\` "Recovery" before any other step.
+skills/build/SKILL.md||A run that compacted or resumed mid-run goes first to \`helpers.md\` "Recovery", before anything else.
+plugins/mentat-lead/skills/lead/SKILL.md|Taking over|Every check passed: go on from the record's next step, leading as "Leading" says.
+plugins/mentat-lead/skills/lead/SKILL.md|Taking over|name what was found to the maintainer and act on that item only on their word, going on as above.
+skills/build/SKILL.md||or a branch of an item this session took over (\`helpers.md\` "Recovery"), does not alone leave its item out
+skills/build/SKILL.md||exit 1 means the branch exists, which is the lock, so skip the item unless it is this run's own unfinished one or one this session took over
+skills/build/SKILL.md|Held items|When this session cannot tell from its own record (for an item it took over, its hand-over record, as \`helpers.md\` "Recovery" says) which items it held, or what step 3 read for them, none starts.
 skills/build/helpers.md|Combined test|test the candidates together with the run's other open Ready pull requests when they number two or more; with fewer, nothing extra runs.
 skills/build/helpers.md|Combined test|Inputs, pinned: fetch origin and take its default branch's commit, the base; then the heads of the run's open Ready pull requests, in the order their Ready lines were given; then the candidates, in queue order.
 skills/build/helpers.md|Combined test|A candidate's Ready state, merge wait and Ready line come only after it passes.
 skills/build/helpers.md|Combined test|Before anything is written (a Status line, a merge wait or a Ready line), fetch origin and check the base and every head are unchanged
 skills/build/helpers.md|Combined test|When the base with no head fails, the pass ends and step 5's last outcome applies; otherwise go on from step 2 without that head, and when the base passes and no head makes it fail, give the candidates no Ready line now
 skills/build/helpers.md|Blocked pull requests|\`Blocked: waits on #M, #K (conflict|failing test)\`
+skills/build/helpers.md|Recovery|After a compaction or a resume, before any other step, or after a take-over's plan-usage read (\`SKILL.md\` step 4), before any other, find this session's work by its items' branches (its queue, the item it agreed, or an item it took over;
+skills/build/helpers.md|Recovery|An item this session took over (\`mentat-lead:lead\` "Taking over" let it go on) is this session's own from then on, its hand-over record standing for this session's own record, the rounds the lead before started and the branches it kept under "Needs an earlier item" counting as ones this session started and kept, its take-over checks for step 3's read and the tracker's order (\`mentat:backlog\` "The order of agreed work") for its queue and Ready order: its branch is no lock against it, and its unfinished round, held place, blocked pull request, Ready pull request, each wait on the maintainer (\`mentat:backlog\` "Waits on the maintainer"), its merge wait included, and after-merge steps are this session's.
+skills/build/helpers.md|Recovery|A pull request of one that the take-over read found merged gets \`../review/after-ready.md\`'s steps from its merged read on, starting no held item (\`SKILL.md\` "Held items"); one found closed without merging gets \`../review/after-ready.md\`'s steps for a close without merging, its branch kept as "After merge" says.
+skills/build/helpers.md|After merge|run \`mentat worktree cleanup <N> <branch>\` for this session's branch, one it took over ("Recovery") included, never another session's.
+docs/adr/0019-another-session-continues-a-handed-over-item-on-the-maintainers-word.md||Now a session the maintainer tells to take over a lead's items checks each against its hand-over record, the tracker and git
 skills/build/SKILL.md|Held items|When the maintainer says in this session that a pull request one waits on merged, and \`../review/after-ready.md\` has read it merged and done its after-merge steps, the run resumes step 6 for its held items, in queue order, with step 6's re-checks.
 skills/pr/SKILL.md||Pass the body to \`gh pr create\` and \`gh pr edit\` with \`--body-file\`, naming a file written in an earlier call.
 skills/pr/SKILL.md||Decisions and Risks always goes under its own \`## Decisions and Risks\` heading, whatever risk or decision section the template has, since \`mentat status\` reads that heading;
@@ -243,6 +258,8 @@ skills/pr/SKILL.md||its fix commit (for instruction text, with the passage it re
 skills/review/SKILL.md|When the loop ends|**Ready** (not on a fast track): the latest commit has a finished review, with Claude's local review and, where outside reviewers run, that head's own outside review, attempted (step 1).
 skills/review/SKILL.md|Steps|if Local Claude fails again, give its posted reason as a limitation; with no outside reviewer finished, stop \`Not reviewed\`
 skills/review/SKILL.md|Final check|an outside review of the head that failed or was held, or a reviewer, Claude included, that did not finish, one line each, with its reason.
+skills/review/SKILL.md|Steps|Before any review of a head, read \`mentat status <N>\`; when its \`built:\` line names a commit \`not covered\`, run \`mentat build-record\` (\`../build/helpers.md\` "Worktree").
+skills/build/helpers.md|Worktree|\`maintainer\` for commits on a head this session did not push, unless a hand-over record names the agent that made them.
 EOF
 # The README stays short: at most 500 words by wc -w.
 readme_words=$(wc -w <README.md | tr -d ' ')
@@ -681,6 +698,22 @@ if command -v shellcheck >/dev/null 2>&1; then
   if shellcheck tests/status.sh; then pass "shellcheck tests/status.sh"; else fail "shellcheck tests/status.sh"; fi
 else
   fail "shellcheck not installed, tests/status.sh not checked"
+fi
+# mentat status reads build records from the lines mentat build-record writes. Each must still
+# be written as below; a change here also changes build_records_json and tests/build-record.sh.
+status_heading lib/build-record.sh "printf '## Build record of %s\n\n' \"\$head\""
+status_heading lib/build-record.sh "printf -- '- Built by: %s\n' \"\$list\""
+status_heading lib/build-record.sh "while read -r n; do printf -- '  - %s\n' \"\$n\"; done <<<\"\$range\""
+# mentat build-record behaves as specified (stub gh), and its test passes shellcheck.
+if command -v jq >/dev/null 2>&1; then
+  if out=$(tests/build-record.sh 2>&1 </dev/null); then printf '%s\n' "$out"; else printf '%s\n' "$out"; fail tests/build-record.sh; fi
+else
+  fail "jq not installed, mentat build-record not tested"
+fi
+if command -v shellcheck >/dev/null 2>&1; then
+  if shellcheck tests/build-record.sh; then pass "shellcheck tests/build-record.sh"; else fail "shellcheck tests/build-record.sh"; fi
+else
+  fail "shellcheck not installed, tests/build-record.sh not checked"
 fi
 
 # Under .claude/ only the shared project settings are version-controlled; local settings
