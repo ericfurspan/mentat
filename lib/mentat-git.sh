@@ -32,13 +32,13 @@ mg_die() { printf 'mentat-git: %s\n' "$1" >&2; mg_cleanup; exit "${2:-1}"; }
 # with # are skipped; a trailing slash is dropped.
 mg_list_has() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
-  local list=$1/.config/mentat/git-repos label='~/.config/mentat/git-repos' raw entry count=0 found=no cr=$'\r'
+  local list=$1/.config/mentat/git-repos label='~/.config/mentat/git-repos' size entry count=0 found=no cr=$'\r'
   { [ -e "$list" ] || [ -L "$list" ]; } || mg_die "$label is missing, so mentat-git refuses every repository; nothing changed"
   [ -f "$list" ] && [ -r "$list" ] || mg_die "$label is unreadable; nothing changed"
-  raw=$(wc -c <"$list") && [ "$(LC_ALL=C tr -d '\000' <"$list" | wc -c)" = "$raw" ] ||
+  size=$(wc -c <"$list") && [ "$(LC_ALL=C tr -d '\000' <"$list" | wc -c)" = "$size" ] ||
     mg_die "$label is unreadable or holds a NUL byte; nothing changed"
-  raw=$(cat "$list" && printf x) || mg_die "$label is unreadable; nothing changed"
-  raw=${raw%x}
+  # Read from the file itself: a here-string would pass through a temporary file outside
+  # the git directory.
   while IFS= read -r entry || [ -n "$entry" ]; do
     entry=${entry%"$cr"}
     case "$entry" in '' | '#'*) continue ;; esac
@@ -48,7 +48,7 @@ mg_list_has() {
     esac
     count=$((count + 1))
     [ "$entry" != "$2" ] || found=yes
-  done <<<"$raw"
+  done <"$list"
   [ "$count" -gt 0 ] || mg_die "$label lists no repository, so mentat-git refuses every repository; nothing changed"
   [ "$found" = yes ]
 }
