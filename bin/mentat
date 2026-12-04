@@ -200,6 +200,11 @@
 #     a pull request comment in an allowlisted repository after running the strict
 #     public-text check and refusing any body whose first non-empty line starts with a
 #     reserved Mentat review heading.
+#   Each mentat publish command reads the repository's visibility with the publisher
+#   token. With --dry-run it loads the token, makes its real run's reads (the remote's
+#   refs, the visibility, a pull request) and checks, push's pre-push checks included
+#   (but not the repository's own hooks), and stops before its first write, so nothing
+#   is sent and no local ref moves.
 set -uo pipefail
 
 # Find this file's real location through any symlinks (macOS's bash 3.2 and BSD

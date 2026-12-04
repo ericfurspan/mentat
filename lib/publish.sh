@@ -72,6 +72,10 @@ pub_wt=""
 pub_repo=""
 pub_owner=""
 pub_hooks_dir=""
+pub_dry_run=no
+pub_repo_read=no
+pub_private=""
+pub_default_branch=""
 
 publish_cleanup() {
   if [ -n "${pub_tmp:-}" ]; then
@@ -142,9 +146,11 @@ EOF
 }
 
 # Calls GitHub API ($1 method, $2 url, optional $3 JSON body). Sets pub_http_code,
-# pub_resp_file, and pub_api_err on failure. Never passes the token in argv.
+# pub_resp_file, and pub_api_err on failure. Never passes the token in argv. A dry run
+# that reaches anything but a read stops here.
 publish_api() {
   local method=$1 url=$2 body=${3:-} has_body=${3+yes} rc=0 msg=""
+  [ "$pub_dry_run" != yes ] || [ "$method" = GET ] || die "dry run reached a $method request; nothing sent" 1
   command -v curl >/dev/null 2>&1 || die "curl is not installed; nothing published" 1
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing published" 1
   publish_load_token
@@ -265,26 +271,47 @@ publish_check_allowlist() {
   [ "$matched" = yes ] || die "repository $repo is not in $allow_label; nothing published" 1
 }
 
-# Runs the strict public-text matcher on $4 (described by $3) for repository $1.
-# An unreadable ~/.config/mentat/private-words always fails closed.
-# When $2 is "yes" (dry-run), visibility is not queried and the repository is treated
-# as public (fail closed). On a hit in a real run, allows only when GET /repos/$1
-# succeeds and returns .private == true; any failure counts as public (fail closed).
-# Never prints the matched text.
+# Reads repository $pub_repo with the publisher token, once, into pub_private ("true"
+# only when GitHub says so) and pub_default_branch. A real run and its dry run both
+# make this read, so a missing or rejected token or an unreadable repository fails
+# both alike.
+publish_read_repo() {
+  [ "$pub_repo_read" != yes ] || return 0
+  if ! publish_api GET "https://api.github.com/repos/$pub_repo"; then
+    [ "$pub_http_code" != 401 ] ||
+      die "GitHub rejected the publisher token from Keychain service $PUBLISH_KEYCHAIN_SERVICE ($pub_api_err); nothing published" 1
+    die "could not read repository $pub_repo ($pub_api_err); nothing published" 1
+  fi
+  pub_private=$(jq -r 'if type == "object" and .private == true then "true" else "false" end' "$pub_resp_file" 2>/dev/null) || pub_private=""
+  pub_default_branch=$(jq -r 'if type == "object" and (.default_branch | type) == "string" then .default_branch else empty end' "$pub_resp_file" 2>/dev/null) || pub_default_branch=""
+  pub_repo_read=yes
+}
+
+# Runs the strict public-text matcher on $2 (described by $1) for repository $pub_repo.
+# An unreadable ~/.config/mentat/private-words always fails closed. A hit passes only
+# when publish_read_repo found the repository private. Never prints the matched text.
 publish_check_text() {
-  local repo=$1 dry_run=$2 label=$3 text=$4 hit rc=0 priv=""
+  local label=$1 text=$2 hit rc=0
   hit=$(public_text_match "$text" strict) || rc=$?
   [ "$rc" -ne 1 ] || return 0
   if [ "$rc" -eq 2 ]; then
     die "$label could not be checked because ~/.config/mentat/private-words is unreadable; nothing published" 1
   fi
-  if [ "$dry_run" != yes ]; then
-    if publish_api GET "https://api.github.com/repos/$repo"; then
-      priv=$(jq -r 'if type == "object" and .private == true then "true" else "false" end' "$pub_resp_file" 2>/dev/null)
-      [ "$priv" != true ] || return 0
-    fi
-  fi
+  publish_read_repo
+  [ "$pub_private" != true ] || return 0
   die "$label for a public repository holds $hit; nothing published" 1
+}
+
+# Prints $1 single-quoted for GIT_CONFIG_PARAMETERS, as git -c passes it to hooks.
+publish_sq() {
+  local s=$1 out=""
+  while :; do
+    case "$s" in
+      *\'*) out="$out${s%%\'*}'\\''"; s=${s#*\'} ;;
+      *) out="$out$s"; break ;;
+    esac
+  done
+  printf "'%s'" "$out"
 }
 
 # Reads a single-line non-blank title from file $1 into caller's pub_title.
@@ -366,7 +393,7 @@ publish_check_no_config_hooks() {
 
 publish_push() {
   local usage="usage: mentat publish push <branch> --worktree <path> [--dry-run]"
-  local branch="" wt_arg="" dry_run=no st cur local_def lsha rsha advert remote_def have msgs common
+  local branch="" wt_arg="" dry_run=no st cur local_def lsha rsha advert remote_def have msgs common helper
   while [ $# -gt 0 ]; do
     case "$1" in
       --worktree)
@@ -383,6 +410,7 @@ publish_push() {
   done
   [ -n "$branch" ] && [ -n "$wt_arg" ] || die "$usage" 64
   git check-ref-format "refs/heads/$branch" || die "$usage" 64
+  pub_dry_run=$dry_run
 
   publish_resolve_repo "$wt_arg"
   publish_check_allowlist "$pub_repo"
@@ -413,38 +441,14 @@ publish_push() {
 
   publish_check_no_rewrite "https://github.com/$pub_repo.git"
   publish_check_no_config_hooks
-  publish_check_text "$pub_repo" "$dry_run" "branch name" "$branch"
+  # The real push and its dry run share every read and check below, with the token.
+  publish_read_repo
+  publish_check_text "branch name" "$branch"
 
-  if [ "$dry_run" = yes ]; then
-    rsha="0000000000000000000000000000000000000000"
-    if git -C "$pub_wt" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
-      rsha=$(git -C "$pub_wt" rev-parse --verify -q "refs/remotes/origin/$branch") || die "could not read origin/$branch; nothing pushed" 1
-      git -C "$pub_wt" merge-base --is-ancestor "$rsha" "$lsha" 2>/dev/null ||
-        die "push to $branch is not a fast-forward (origin/$branch is at $rsha); nothing pushed" 1
-    fi
-    have=$(git -C "$pub_wt" for-each-ref --format='^%(objectname)' refs/remotes/origin 2>/dev/null) || have=""
-    # shellcheck disable=SC2086 # $have is a list of ^<sha> exclusions
-    msgs=$(printf '%s\n' "$lsha" $have | git -C "$pub_wt" log --format=%B --stdin --) ||
-      die "could not list outgoing commit messages for $branch; nothing pushed" 1
-    publish_check_text "$pub_repo" yes "outgoing commit message(s)" "$msgs"
-    common=$(git -C "$pub_wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
-    [ -z "$common" ] || common=$(unset CDPATH; cd "$common" 2>/dev/null && pwd -P) || :
-    # Skip chaining to repository-local hooks (such as Git LFS upload) during --dry-run
-    # while still running all of Mentat's own pre-push checks.
-    if ! (cd "$pub_wt" && GIT_TERMINAL_PROMPT=0 GIT_CONFIG_PARAMETERS="'credential.helper='" \
-      MENTAT_OWN_HOOK="pre-push $common" \
-      "$pub_hooks_dir/pre-push" origin "https://github.com/$pub_repo.git" \
-      <<<"refs/heads/$branch $lsha refs/heads/$branch $rsha"); then
-      die "Mentat's git pre-push hook refused $branch; nothing pushed" 1
-    fi
-    printf 'dry-run: would push branch %s (%s) to %s\n' "$branch" "${lsha:0:7}" "$pub_repo"
-    return 0
-  fi
-
-  publish_load_token
+  helper="!$(printf %q "$pub_tmp/cred-helper")"
   if ! advert=$(GIT_TERMINAL_PROMPT=0 git -C "$pub_wt" \
     -c credential.helper= \
-    -c "credential.helper=!$(printf %q "$pub_tmp/cred-helper")" \
+    -c "credential.helper=$helper" \
     ls-remote --symref "https://github.com/$pub_repo.git" 2>/dev/null); then
     die "could not read remote refs for $pub_repo; nothing pushed" 1
   fi
@@ -470,7 +474,25 @@ publish_push() {
   # shellcheck disable=SC2086 # $have is a list of ^<sha> exclusions
   msgs=$(printf '%s\n' "$lsha" $have | git -C "$pub_wt" log --format=%B --stdin --) ||
     die "could not list outgoing commit messages for $branch; nothing pushed" 1
-  publish_check_text "$pub_repo" no "outgoing commit message(s)" "$msgs"
+  publish_check_text "outgoing commit message(s)" "$msgs"
+
+  if [ "$dry_run" = yes ]; then
+    common=$(git -C "$pub_wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
+    [ -z "$common" ] || common=$(unset CDPATH; cd "$common" 2>/dev/null && pwd -P) || :
+    # Mentat's own pre-push checks run as git push runs them: with the credential the
+    # push gives them through GIT_CONFIG_PARAMETERS, so the hook reads the remote's refs
+    # and scans only what the remote lacks, and with the ref line git would send.
+    # MENTAT_OWN_HOOK skips the repository's own hooks (such as Git LFS upload).
+    if ! (cd "$pub_wt" && GIT_TERMINAL_PROMPT=0 \
+      GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'credential.helper=' $(publish_sq "credential.helper=$helper")" \
+      MENTAT_OWN_HOOK="pre-push $common" \
+      "$pub_hooks_dir/pre-push" origin "https://github.com/$pub_repo.git" \
+      <<<"refs/heads/$branch $lsha refs/heads/$branch ${rsha:-0000000000000000000000000000000000000000}"); then
+      die "Mentat's git pre-push hook refused $branch; nothing pushed" 1
+    fi
+    printf 'dry-run: would push branch %s (%s) to %s; nothing sent\n' "$branch" "${lsha:0:7}" "$pub_repo"
+    return 0
+  fi
 
   # Push the pinned commit $lsha directly to the allowlisted GitHub URL (never to
   # remote "origin", whose pushurl config may hold extra destinations), with no tags,
@@ -479,7 +501,7 @@ publish_push() {
   # to "only", push instead of the branch).
   if ! GIT_TERMINAL_PROMPT=0 git -C "$pub_wt" \
     -c credential.helper= \
-    -c "credential.helper=!$(printf %q "$pub_tmp/cred-helper")" \
+    -c "credential.helper=$helper" \
     -c "core.hooksPath=$pub_hooks_dir" \
     push --no-follow-tags --recurse-submodules=no "https://github.com/$pub_repo.git" "$lsha:refs/heads/$branch"; then
     die "git push of $branch to $pub_repo failed" 1
@@ -507,6 +529,7 @@ publish_pr() {
   [ -n "$head" ] && [ -n "$title_file" ] && [ -n "$body_file" ] || die "$usage" 64
   git check-ref-format "refs/heads/$head" || die "$usage" 64
   [ -z "$base" ] || git check-ref-format "refs/heads/$base" || die "$usage" 64
+  pub_dry_run=$dry_run
 
   publish_resolve_repo "$wt_arg"
   publish_check_allowlist "$pub_repo"
@@ -516,26 +539,17 @@ publish_pr() {
   if [ -z "$base" ]; then
     base=$(git -C "$pub_wt" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null)
     base=${base#refs/remotes/origin/}
-    if [ -z "$base" ] && [ "$dry_run" != yes ]; then
-      if publish_api GET "https://api.github.com/repos/$pub_repo"; then
-        base=$(jq -r '.default_branch // empty' "$pub_resp_file" 2>/dev/null)
-      fi
+    if [ -z "$base" ]; then
+      publish_read_repo
+      base=$pub_default_branch
     fi
     [ -n "$base" ] || die "could not determine base branch (pass --base <branch>); nothing published" 1
   fi
   [ "$head" != "$base" ] || die "head branch and base branch are both $head; nothing published" 1
 
-  publish_check_text "$pub_repo" "$dry_run" "pull request title" "$pub_title"
-  publish_check_text "$pub_repo" "$dry_run" "pull request body" "$pub_body"
-
-  if [ "$dry_run" = yes ]; then
-    if [ "$draft" = true ]; then
-      printf 'dry-run: would publish draft pull request for %s -> %s in %s\n' "$head" "$base" "$pub_repo"
-    else
-      printf 'dry-run: would publish pull request for %s -> %s in %s\n' "$head" "$base" "$pub_repo"
-    fi
-    return 0
-  fi
+  publish_check_text "pull request title" "$pub_title"
+  publish_check_text "pull request body" "$pub_body"
+  publish_read_repo
 
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing published" 1
   head_q=$(jq -rn --arg v "$pub_owner:$head" '$v | @uri') || die "could not encode head branch" 1
@@ -544,6 +558,17 @@ publish_pr() {
   fi
   existing_num=$(jq -r --arg h "$head" --arg b "$base" \
     '([.[] | select(.head.ref == $h and .base.ref == $b)] | first | .number) // empty' "$pub_resp_file" 2>/dev/null)
+
+  if [ "$dry_run" = yes ]; then
+    if [ -n "$existing_num" ]; then
+      printf 'dry-run: would update pull request #%s for %s -> %s in %s; nothing sent\n' "$existing_num" "$head" "$base" "$pub_repo"
+    elif [ "$draft" = true ]; then
+      printf 'dry-run: would publish draft pull request for %s -> %s in %s; nothing sent\n' "$head" "$base" "$pub_repo"
+    else
+      printf 'dry-run: would publish pull request for %s -> %s in %s; nothing sent\n' "$head" "$base" "$pub_repo"
+    fi
+    return 0
+  fi
 
   if [ -n "$existing_num" ]; then
     payload=$(jq -n --arg t "$pub_title" --arg b "$pub_body" '{title: $t, body: $b}') || die "could not build update payload" 1
@@ -596,20 +621,22 @@ publish_edit() {
   done
   case "$pr" in '' | *[!0-9]*) die "$usage" 64 ;; esac
   [ -n "$title_file" ] || [ -n "$body_file" ] || die "$usage" 64
+  pub_dry_run=$dry_run
 
   publish_resolve_repo "$wt_arg"
   publish_check_allowlist "$pub_repo"
   if [ -n "$title_file" ]; then
     publish_read_title "$title_file"
-    publish_check_text "$pub_repo" "$dry_run" "pull request title" "$pub_title"
+    publish_check_text "pull request title" "$pub_title"
   fi
   if [ -n "$body_file" ]; then
     publish_read_body "$body_file"
-    publish_check_text "$pub_repo" "$dry_run" "pull request body" "$pub_body"
+    publish_check_text "pull request body" "$pub_body"
   fi
+  publish_read_repo
 
   if [ "$dry_run" = yes ]; then
-    printf 'dry-run: would edit pull request #%s in %s\n' "$pr" "$pub_repo"
+    printf 'dry-run: would edit pull request #%s in %s; nothing sent\n' "$pr" "$pub_repo"
     return 0
   fi
 
@@ -642,14 +669,11 @@ publish_ready() {
     esac
   done
   case "$pr" in '' | *[!0-9]*) die "$usage" 64 ;; esac
+  pub_dry_run=$dry_run
 
   publish_resolve_repo "$wt_arg"
   publish_check_allowlist "$pub_repo"
-
-  if [ "$dry_run" = yes ]; then
-    printf 'dry-run: would mark pull request #%s ready for review in %s\n' "$pr" "$pub_repo"
-    return 0
-  fi
+  publish_read_repo
 
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing published" 1
   if ! publish_api GET "https://api.github.com/repos/$pub_repo/pulls/$pr"; then
@@ -666,22 +690,9 @@ publish_ready() {
   ] | join("\t")' "$pub_resp_file" 2>/dev/null)
   [ -n "$state" ] && [ -n "$head_sha" ] || die "could not parse pull request #$pr metadata" 1
   [ "$state" = open ] || die "pull request #$pr is not open (state: $state); nothing changed" 1
+  [ "$draft" != true ] || [ -n "$node_id" ] || die "pull request #$pr has no GraphQL node_id; cannot mark ready" 1
 
-  if [ "$draft" = true ]; then
-    [ -n "$node_id" ] || die "pull request #$pr has no GraphQL node_id; cannot mark ready" 1
-    # shellcheck disable=SC2016 # $id is a GraphQL variable, not a shell expansion
-    gql='mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }'
-    payload=$(jq -n --arg q "$gql" --arg id "$node_id" '{query: $q, variables: {id: $id}}') || die "could not build GraphQL payload" 1
-    if ! publish_api POST "https://api.github.com/graphql" "$payload"; then
-      die "could not mark pull request #$pr ready for review ($pub_api_err)" 1
-    fi
-    if jq -e '(.errors // []) | length > 0' "$pub_resp_file" >/dev/null 2>&1; then
-      die "GraphQL refused to mark pull request #$pr ready for review" 1
-    fi
-    is_draft=$(jq -r '.data.markPullRequestReadyForReview.pullRequest.isDraft' "$pub_resp_file" 2>/dev/null)
-    [ "$is_draft" = false ] || die "pull request #$pr is still draft after markPullRequestReadyForReview" 1
-  fi
-
+  # The reads that decide whether to request the owner's review come before any write.
   case "$owner_type" in
     Organization) owner_note="no single owner" ;;
     User)
@@ -709,17 +720,37 @@ publish_ready() {
             | if $r != null and $r.state == "APPROVED" and $r.commit_id == $h then "yes" else "no" end' <<<"$all_reviews" 2>/dev/null)
           if [ "$approved" = yes ]; then need_req=no owner_note="already approved on head"; fi
         fi
-        if [ "$need_req" = yes ]; then
-          payload=$(jq -n --arg o "$owner" '{reviewers: [$o]}') || die "could not build reviewer request payload" 1
-          if ! publish_api POST "https://api.github.com/repos/$pub_repo/pulls/$pr/requested_reviewers" "$payload"; then
-            die "could not request review from $owner on pull request #$pr ($pub_api_err)" 1
-          fi
-          owner_note="requested"
-        fi
       fi
       ;;
     *) die "could not determine repository owner type for $pub_repo" 1 ;;
   esac
+
+  if [ "$dry_run" = yes ]; then
+    [ "$need_req" = no ] || owner_note="would request"
+    printf 'dry-run: would mark pull request #%s ready for review in %s (owner review: %s); nothing sent\n' "$pr" "$pub_repo" "$owner_note"
+    return 0
+  fi
+
+  if [ "$draft" = true ]; then
+    # shellcheck disable=SC2016 # $id is a GraphQL variable, not a shell expansion
+    gql='mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }'
+    payload=$(jq -n --arg q "$gql" --arg id "$node_id" '{query: $q, variables: {id: $id}}') || die "could not build GraphQL payload" 1
+    if ! publish_api POST "https://api.github.com/graphql" "$payload"; then
+      die "could not mark pull request #$pr ready for review ($pub_api_err)" 1
+    fi
+    if jq -e '(.errors // []) | length > 0' "$pub_resp_file" >/dev/null 2>&1; then
+      die "GraphQL refused to mark pull request #$pr ready for review" 1
+    fi
+    is_draft=$(jq -r '.data.markPullRequestReadyForReview.pullRequest.isDraft' "$pub_resp_file" 2>/dev/null)
+    [ "$is_draft" = false ] || die "pull request #$pr is still draft after markPullRequestReadyForReview" 1
+  fi
+  if [ "$need_req" = yes ]; then
+    payload=$(jq -n --arg o "$owner" '{reviewers: [$o]}') || die "could not build reviewer request payload" 1
+    if ! publish_api POST "https://api.github.com/repos/$pub_repo/pulls/$pr/requested_reviewers" "$payload"; then
+      die "could not request review from $owner on pull request #$pr ($pub_api_err)" 1
+    fi
+    owner_note="requested"
+  fi
 
   printf 'marked pull request #%s ready in %s (owner review: %s)\n' "$pr" "$pub_repo" "$owner_note"
 }
@@ -739,6 +770,7 @@ publish_comment() {
   done
   case "$pr" in '' | *[!0-9]*) die "$usage" 64 ;; esac
   [ -n "$body_file" ] || die "$usage" 64
+  pub_dry_run=$dry_run
 
   publish_resolve_repo "$wt_arg"
   publish_check_allowlist "$pub_repo"
@@ -751,18 +783,20 @@ publish_comment() {
       die "comment body starts with a reserved Mentat review heading; nothing published" 1 ;;
   esac
 
-  publish_check_text "$pub_repo" "$dry_run" "comment body" "$pub_body"
-
-  if [ "$dry_run" = yes ]; then
-    printf 'dry-run: would comment on pull request #%s in %s\n' "$pr" "$pub_repo"
-    return 0
-  fi
+  publish_check_text "comment body" "$pub_body"
+  publish_read_repo
 
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing published" 1
   # Confirm $pr is an actual pull request (not a plain issue) before posting to the shared issues comments endpoint.
   if ! publish_api GET "https://api.github.com/repos/$pub_repo/pulls/$pr"; then
     die "pull request #$pr was not found in $pub_repo ($pub_api_err); nothing published" 1
   fi
+
+  if [ "$dry_run" = yes ]; then
+    printf 'dry-run: would comment on pull request #%s in %s; nothing sent\n' "$pr" "$pub_repo"
+    return 0
+  fi
+
   payload=$(jq -n --arg b "$pub_body" '{body: $b}') || die "could not build comment payload" 1
   if ! publish_api POST "https://api.github.com/repos/$pub_repo/issues/$pr/comments" "$payload"; then
     die "could not comment on pull request #$pr in $pub_repo ($pub_api_err)" 1
