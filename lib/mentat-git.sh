@@ -1,0 +1,465 @@
+# shellcheck shell=bash
+# mentat-git's code, sourced by bin/mentat-git after it has cleared the caller's
+# environment and fixed PATH. Unlike Mentat's hooks, this is a boundary a sandbox crosses
+# (docs/adr/0018-mentat-git-is-a-boundary-a-sandbox-crosses.md): nothing the caller
+# controls (its environment, arguments, standard input, a worktree's files) may run code,
+# read files or redirect git outside the worktree it names.
+#
+# mentat_git <account home> <subcommand> [arguments]: the account home is the user's own,
+# from the account database, never $HOME. Subcommands:
+#   commit <worktree>  Stages every change in the worktree that the repository's ignore
+#     rules and the user's global ignore file allow, and commits it with the message read
+#     from standard input, through Mentat's own git hooks. 0 committed, or nothing to
+#     commit (nothing changed); 1 refused or failed (the index and branch as they were,
+#     unless git commit moved the branch to its own commit, when the index matches it, or
+#     another git command moved the branch, when the index is as it was); 64 usage. An
+#     interrupt leaves them the same way.
+
+mg_message_max=65536
+mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
+mg_hooks=$mg_root/git-hooks/hooks
+mg_usage="usage: mentat-git commit <worktree> (the message on standard input)"
+
+mg_tmp="" mg_lock="" mg_ref="" mg_start="" mg_tree=""
+# mg_ours: whether the branch mg_ref names now points at this run's own commit: one whose
+# first parent is mg_start, where the branch stood just before git commit (no parent for a
+# branch with no commit yet; a merge in progress adds others), and whose tree is mg_tree,
+# the staged index's. Not when the branch cannot be read, or another git command has moved it.
+mg_ours() {
+  local now first
+  now=$(mg_git rev-parse -q --verify "$mg_ref^{commit}" 2>/dev/null) && [ -n "$now" ] || return 1
+  first=$(mg_git rev-parse -q --verify "$now^1" 2>/dev/null) || first=""
+  [ "$first" = "$mg_start" ] && [ "$(mg_git rev-parse -q --verify "$now^{tree}" 2>/dev/null)" = "$mg_tree" ]
+}
+# mg_cleanup: removes the lock and the temporary folder, with interrupts ignored. Once git
+# commit has moved the branch to this run's own commit, it first installs the index staged
+# for that commit, so an interrupt never leaves the index behind the branch; otherwise it
+# throws it away.
+mg_cleanup() {
+  trap '' INT TERM HUP
+  if [ -n "$mg_lock" ] && [ -n "$mg_ref" ] && [ -f "$mg_tmp/index" ] && mg_ours; then
+    mv -f "$mg_tmp/index" "$mg_gitdir/index" ||
+      printf 'mentat-git: committed, but the worktree'"'"'s index could not be updated (run git reset in %s)\n' "$mg_wt" >&2
+  fi
+  [ -z "$mg_lock" ] || rm -f "$mg_lock"
+  [ -z "$mg_tmp" ] || rm -rf "$mg_tmp"
+  mg_lock="" mg_tmp="" mg_ref=""
+}
+mg_die() { printf 'mentat-git: %s\n' "$1" >&2; mg_cleanup; exit "${2:-1}"; }
+
+# mg_list_has <account home> <repository>: whether the repository's main checkout is a
+# line of the list. Fails closed (exits) when the list is missing, unreadable, holds a NUL,
+# no entry, or an entry that is not a plain absolute path. Blank lines and lines starting
+# with # are skipped; a trailing slash is dropped.
+mg_list_has() {
+  # shellcheck disable=SC2088 # The path as the user writes it, for messages.
+  local list=$1/.config/mentat/git-repos label='~/.config/mentat/git-repos' size entry count=0 found=no cr=$'\r'
+  { [ -e "$list" ] || [ -L "$list" ]; } || mg_die "$label is missing, so mentat-git refuses every repository; nothing changed"
+  [ -f "$list" ] && [ -r "$list" ] || mg_die "$label is unreadable; nothing changed"
+  size=$(wc -c <"$list") && [ "$(LC_ALL=C tr -d '\000' <"$list" | wc -c)" = "$size" ] ||
+    mg_die "$label is unreadable or holds a NUL byte; nothing changed"
+  # Read from the file itself: a here-string would pass through a temporary file outside
+  # the git directory.
+  while IFS= read -r entry || [ -n "$entry" ]; do
+    entry=${entry%"$cr"}
+    case "$entry" in '' | '#'*) continue ;; esac
+    while :; do case "$entry" in ?*/) entry=${entry%/} ;; *) break ;; esac; done
+    case "$entry" in
+      / | [!/]* | *//* | */./* | */../* | */. | */..) mg_die "$label holds an entry that is not a plain absolute path ($entry); nothing changed" ;;
+    esac
+    count=$((count + 1))
+    [ "$entry" != "$2" ] || found=yes
+  done <"$list"
+  [ "$count" -gt 0 ] || mg_die "$label lists no repository, so mentat-git refuses every repository; nothing changed"
+  [ "$found" = yes ]
+}
+
+# mg_resolve <base folder> <path>: prints the physical folder <path> names, relative to
+# <base> when not absolute. Returns 1 when it cannot be entered.
+mg_resolve() {
+  local p=$2
+  case "$p" in /*) ;; *) p=$1/$p ;; esac
+  (unset CDPATH; cd -P -- "$p" 2>/dev/null && pwd -P)
+}
+
+# mg_first_line <file>: prints the first line of at most 4096 bytes of the file.
+mg_first_line() {
+  local line=""
+  IFS= read -r line < <(head -c 4096 "$1" 2>/dev/null) || [ -n "$line" ] || return 1
+  printf '%s\n' "$line"
+}
+
+# mg_dotgit_line: prints the first line of the worktree's .git file (in the current folder),
+# read only through one opened descriptor that is that same regular file with one link: its
+# device, inode, type and link count (fstat, through stat with no file argument) must be
+# those of .git seen without following links. So a .git swapped for a symlink or a hard
+# link to a file outside the worktree is refused, reading nothing more. Prints an empty
+# line for an empty file; returns 1 when it is not that file.
+mg_dotgit_line() {
+  local opened named line=""
+  # shellcheck disable=SC2094 # .git is only read: through the descriptor, and stat on its name.
+  {
+    opened=$(stat -f '%d %i %HT %l' <&3) && named=$(stat -f '%d %i %HT %l' .git) &&
+      [ "$opened" = "$named" ] || return 1
+    case "$opened" in *' Regular File 1') ;; *) return 1 ;; esac
+    IFS= read -r line < <(head -c 4096 <&3) || :
+  } 2>/dev/null 3<.git || return 1
+  printf '%s\n' "$line"
+}
+
+# mg_target <account home> <worktree>: checks the worktree and enters it. Sets mg_common
+# (the main checkout's git directory), mg_gitdir (the worktree's own git directory, found
+# from the repository's records) and mg_wt. The worktree must be
+# <repo>/.claude/worktrees/<name> for a listed <repo>, with no symlink from the root of the
+# file system down to it; it then works from inside the folders it checked.
+mg_target() {
+  local home=$1 wt=$2 name repo d rec line p id="" gd
+  case "$wt" in /*) ;; *) mg_die "the worktree must be an absolute path; nothing changed" ;; esac
+  while :; do case "$wt" in ?*/) wt=${wt%/} ;; *) break ;; esac; done
+  case "$wt" in */.claude/worktrees/?*) ;; *) mg_die "$wt is not in a repository's .claude/worktrees folder; nothing changed" ;; esac
+  repo=${wt%/.claude/worktrees/*}
+  name=${wt##*/}
+  case "$name" in . | ..) mg_die "$wt is not in a repository's .claude/worktrees folder; nothing changed" ;; esac
+  [ "$repo/.claude/worktrees/$name" = "$wt" ] || mg_die "$wt is not directly in a repository's .claude/worktrees folder; nothing changed"
+  mg_list_has "$home" "$repo" || mg_die "repository $repo is not listed in ~/.config/mentat/git-repos; nothing changed"
+
+  # Enter each folder after checking it is one, not a symlink, so a folder swapped for a
+  # symlink afterwards changes nothing here.
+  cd -P -- "$repo" 2>/dev/null && [ "$(pwd -P)" = "$repo" ] ||
+    mg_die "the path to $repo has a symlink or cannot be entered; nothing changed"
+  [ -d .git ] && [ ! -L .git ] || mg_die "$repo/.git is not the repository's own git folder; nothing changed"
+  for d in .claude worktrees "$name"; do
+    [ -d "$d" ] && [ ! -L "$d" ] || mg_die "$wt: $d is a symlink or not a folder; nothing changed"
+    cd -P -- "$d" 2>/dev/null || mg_die "$wt cannot be entered; nothing changed"
+  done
+  [ "$(pwd -P)" = "$wt" ] || mg_die "$wt changed while it was checked; nothing changed"
+  [ -f .git ] && [ ! -L .git ] || mg_die "$wt/.git is not a worktree's .git file (a nested repository or a symlink); nothing changed"
+
+  # The worktree's git directory comes from the repository's records, never from the
+  # worktree's .git file, which must then name the same one.
+  for rec in "$repo/.git/worktrees/"*/gitdir; do
+    [ -f "$rec" ] || continue
+    line=$(mg_first_line "$rec") || continue
+    case "$line" in /*) p=$line ;; *) p=${rec%/gitdir}/$line ;; esac
+    [ "${p##*/}" = .git ] || continue
+    d=$(mg_resolve / "${p%/*}") && [ "$d" = "$wt" ] || continue
+    [ -z "$id" ] || mg_die "two worktree records of $repo name $wt; nothing changed"
+    id=${rec%/gitdir}
+    id=${id##*/}
+  done
+  [ -n "$id" ] || mg_die "$repo has no worktree record for $wt; nothing changed"
+  gd=$repo/.git/worktrees/$id
+  line=$(mg_dotgit_line) ||
+    mg_die "$wt/.git is not a regular file of its own (a symlink, a hard link, or swapped while it was read); nothing changed"
+  case "$line" in "gitdir: "?*) p=${line#gitdir: } ;; *) mg_die "$wt/.git does not name a git folder; nothing changed" ;; esac
+  d=$(mg_resolve "$wt" "$p") && [ "$d" = "$gd" ] ||
+    mg_die "$wt/.git does not match the repository's record for it; nothing changed"
+  line=$(mg_first_line "$gd/commondir") || line=""
+  d=$(mg_resolve "$gd" "$line") && [ -n "$line" ] && [ "$d" = "$repo/.git" ] ||
+    mg_die "the record for $wt does not belong to $repo; nothing changed"
+  mg_common=$repo/.git mg_gitdir=$gd mg_wt=$wt
+}
+
+# mg_env: makes the temporary folder inside the repository's git directory and sets the
+# environment every git command and hook here runs with: no system or global config, the
+# trusted git directory, this worktree, a home and temporary folder of their own, and a
+# gitleaks config of Mentat's own holding only gitleaks' default rules, so the hooks' scan
+# never reads a worktree's .gitleaks.toml (which could allow every finding or, through
+# [extend] path, open a file outside the worktree). MENTAT_SCAN_IN_TMP makes the scan run
+# gitleaks from its own temporary folder, not the worktree, so a worktree's .gitleaksignore
+# (which could hide every finding or, through a symlink, open a file outside the worktree)
+# is never read either. A repository's own gitleaks rules and ignore file are not used here.
+mg_env() {
+  local h nl=$'\n'
+  mg_tmp=$(mktemp -d "$mg_common/mentat-git.XXXXXX") || mg_die "could not make a temporary folder in $mg_common; nothing changed"
+  trap mg_cleanup EXIT
+  trap 'mg_cleanup; exit 130' INT
+  trap 'mg_cleanup; exit 143' TERM
+  trap 'mg_cleanup; exit 129' HUP
+  printf '[extend]\nuseDefault = true\n' >"$mg_tmp/gitleaks.toml" ||
+    mg_die "could not write the gitleaks config in $mg_tmp; nothing changed"
+  export GITLEAKS_CONFIG=$mg_tmp/gitleaks.toml MENTAT_SCAN_IN_TMP=1
+  export HOME=$mg_tmp XDG_CONFIG_HOME=$mg_tmp TMPDIR=$mg_tmp
+  export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+  export GIT_DIR=$mg_gitdir GIT_WORK_TREE=.
+  export GIT_TERMINAL_PROMPT=0 GIT_NO_LAZY_FETCH=1
+  # Each of Mentat's hooks counts as already entered here, so none chains to the
+  # repository's own hook (git-hooks/own-hook.sh).
+  MENTAT_OWN_HOOK=""
+  for h in "$mg_hooks"/*; do
+    MENTAT_OWN_HOOK="${MENTAT_OWN_HOOK:+$MENTAT_OWN_HOOK$nl}${h##*/} $mg_common"
+  done
+  export MENTAT_OWN_HOOK
+}
+
+# mg_config <file> <key> [--type=path]: sets mg_val to the last value of <key> in the
+# git config file, read as data with no includes. 0 found, 1 not set or no such file;
+# exits when the file cannot be read. Never call it in a subshell: its exit must clean up.
+mg_val=""
+mg_config() {
+  local v rc
+  mg_val=""
+  [ -f "$1" ] || return 1
+  v=$(git config --file "$1" --no-includes ${3:+"$3"} --get "$2" 2>/dev/null)
+  rc=$?
+  case "$rc" in
+    0) mg_val=$v ;;
+    1) return 1 ;;
+    *) mg_die "could not read the git config $1; nothing changed" ;;
+  esac
+}
+
+# mg_unsafe_key <key> <value>: prints why a repository config entry is refused, by a fixed
+# list of what makes git run a program (signing included), include another file or move
+# the work tree; returns 1 when it is not on the list.
+mg_unsafe_key() {
+  local v
+  v=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+  case "$1" in
+    include.path | includeif.*.path) printf 'includes another file (%s)' "$1" ;;
+    core.worktree) printf 'moves the work tree (%s)' "$1" ;;
+    core.fsmonitor | commit.gpgsign | tag.gpgsign | push.gpgsign | rebase.gpgsign)
+      case "$v" in false | no | off | 0) return 1 ;; esac
+      printf 'runs a program or signs (%s)' "$1" ;;
+    core.sshcommand | core.gitproxy | core.askpass | core.editor | core.pager | \
+      core.alternaterefscommand | sequence.editor | gpg.program | gpg.*.program | \
+      credential.helper | credential.*.helper | diff.external | diff.*.command | \
+      diff.*.textconv | filter.*.clean | filter.*.smudge | filter.*.process | \
+      merge.*.driver | pager.* | interactive.difffilter | hook.*.command | hook.*.event | \
+      gc.recentobjectshook | uploadpack.packobjectshook | trailer.*.command | \
+      trailer.*.cmd | remote.*.uploadpack | remote.*.receivepack | remote.*.vcs | \
+      remote.*.promisor | extensions.partialclone)
+      printf 'can run a program (%s)' "$1" ;;
+    *) return 1 ;;
+  esac
+}
+
+# mg_own_hooks <folder>: whether the folder holds anything but git's .sample files.
+mg_own_hooks() {
+  local f
+  for f in "$1"/* "$1"/.[!.]*; do
+    { [ -e "$f" ] || [ -L "$f" ]; } || continue
+    case "${f##*/}" in *.sample) ;; *) return 0 ;; esac
+  done
+  return 1
+}
+
+# mg_check_repo: refuses, changing nothing, a repository with hooks of its own, a hooks
+# folder or hooks path that does not resolve to a folder inside its git directory, or config on
+# mg_unsafe_key's list, in the repository's config or this worktree's config.worktree.
+mg_check_repo() {
+  local f entries entry key value why hp="" d
+  # The default hooks folder, when there is one, counts by where it resolves too.
+  if [ -e "$mg_common/hooks" ] || [ -L "$mg_common/hooks" ]; then
+    d=$(mg_resolve / "$mg_common/hooks") ||
+      mg_die "the repository's hooks folder $mg_common/hooks is not a folder that exists, so mentat-git cannot tell where it leads; nothing changed"
+    case "$d" in "$mg_common"/?*) ;; *)
+      mg_die "the repository's hooks folder $mg_common/hooks resolves outside its git directory ($d); nothing changed" ;;
+    esac
+  fi
+  ! mg_own_hooks "$mg_common/hooks" ||
+    mg_die "the repository has git hooks of its own in $mg_common/hooks, which mentat-git does not run; nothing changed"
+  for f in "$mg_common/config" "$mg_gitdir/config.worktree"; do
+    [ -f "$f" ] || continue
+    entries=$(git config --file "$f" --no-includes -z --list 2>/dev/null | tr '\0\n' '\n\t') ||
+      mg_die "could not read $f; nothing changed"
+    while IFS= read -r entry; do
+      [ -n "$entry" ] || continue
+      key=${entry%%$'\t'*}
+      case "$entry" in *$'\t'*) value=${entry#*$'\t'} ;; *) value="" ;; esac
+      if why=$(mg_unsafe_key "$key" "$value"); then
+        mg_die "the repository's config $why, which mentat-git refuses; nothing changed"
+      fi
+      [ "$key" != core.hookspath ] || hp=$value
+    done <<<"$entries"
+  done
+  [ -n "$hp" ] || return 0
+  # A hooks path under the git directory counts by where it resolves, symlinks followed; one
+  # that does not resolve to a folder (not made yet, or not a folder) is refused, so it never
+  # passes through a parent that resolves outside.
+  case "$hp" in
+    "$mg_common"/*/../* | "$mg_common"/../* | "$mg_common"/*/.. | "$mg_common"/..) ;;
+    "$mg_common"/*)
+      d=$(mg_resolve / "$hp") ||
+        mg_die "the repository's core.hooksPath ($hp) is not a folder that exists, so mentat-git cannot tell where it leads; nothing changed"
+      case "$d" in
+        "$mg_common"/?*)
+          ! mg_own_hooks "$d" ||
+            mg_die "the repository has git hooks of its own in $hp, which mentat-git does not run; nothing changed"
+          return 0 ;;
+      esac ;;
+  esac
+  mg_die "the repository's core.hooksPath ($hp) is outside its git directory; nothing changed"
+}
+
+# mg_git <arguments>: git with Mentat's hooks pinned, nothing that runs a program, and the
+# identity and global ignore file mg_commit found.
+mg_args=()
+mg_git() {
+  git -c "core.hooksPath=$mg_hooks" -c core.fsmonitor=false -c commit.gpgSign=false \
+    -c gc.auto=0 -c maintenance.auto=false ${mg_args[@]+"${mg_args[@]}"} "$@"
+}
+
+# mg_setting <account home> <key> [--type=path]: sets mg_val to <key> from this
+# worktree's config.worktree, else the repository's config, else the user's own global
+# config (their ~/.config/git/config, then ~/.gitconfig, the later winning as in git),
+# each read as data with no includes; ~ in a path is the account home. 0 found, 1 not.
+mg_setting() {
+  local f out="" found=1 home_was=$HOME
+  ! mg_config "$mg_gitdir/config.worktree" "$2" ${3:+"$3"} || return 0
+  ! mg_config "$mg_common/config" "$2" ${3:+"$3"} || return 0
+  HOME=$1
+  for f in "$1/.config/git/config" "$1/.gitconfig"; do
+    if mg_config "$f" "$2" ${3:+"$3"}; then out=$mg_val found=0; fi
+  done
+  HOME=$home_was
+  mg_val=$out
+  return "$found"
+}
+
+# mg_no_gitlink: refuses when the index GIT_INDEX_FILE names holds a gitlink (a submodule),
+# reading it only.
+mg_no_gitlink() {
+  local staged
+  staged=$(mg_git ls-files -s) || mg_die "git could not list the index; nothing changed"
+  case "$staged" in 160000\ * | *$'\n'160000\ *) mg_die "$mg_wt has a submodule; nothing changed" ;; esac
+}
+
+# mg_has <folder> <name> <find type>...: whether the folder holds an entry named <name> in
+# any case, of one of the types (lstat only: nothing in it is opened). Exits when find fails.
+mg_has() {
+  local dir=$1 name=$2 t found
+  shift 2
+  for t; do
+    found=$(find "$dir" -mindepth 1 -maxdepth 1 -iname "$name" -type "$t" -print 2>/dev/null) ||
+      mg_die "could not look for nested repositories in $mg_wt; nothing changed"
+    [ -z "$found" ] || return 0
+  done
+  return 1
+}
+
+# mg_no_bare: refuses a worktree holding, outside its own .git, a folder git's own test takes
+# as a repository folder though it has no .git entry (a bare repository): a HEAD file or
+# symlink with an objects and a refs folder, or with a commondir file. Names match in any
+# case, as the file system may not tell them apart; symlinks count, as git follows them. It
+# decides by these names alone and never runs git in such a folder.
+mg_no_bare() {
+  local f dir
+  find . -path ./.git -prune -o -iname HEAD \( -type f -o -type l \) -print0 >"$mg_tmp/heads" 2>/dev/null ||
+    mg_die "could not look for nested repositories in $mg_wt; nothing changed"
+  while IFS= read -r -d '' f; do
+    dir=${f%/*}
+    if { mg_has "$dir" objects d l && mg_has "$dir" refs d l; } || mg_has "$dir" commondir f l; then
+      mg_die "$mg_wt holds a nested bare repository ($dir); nothing changed"
+    fi
+  done <"$mg_tmp/heads"
+}
+
+mg_commit() {
+  local home=$1 wt=$2 name email excludes msg size branch def rc d
+  mg_target "$home" "$wt"
+  mg_env
+  mg_check_repo
+  [ -f "$mg_hooks/pre-commit" ] && [ -x "$mg_hooks/pre-commit" ] && [ -f "$mg_root/git-hooks/own-hook.sh" ] ||
+    mg_die "Mentat's git hooks are missing from $mg_hooks; nothing changed"
+
+  # The repository's identity, else the user's own, both read as data.
+  name="" email=""
+  if mg_setting "$home" user.name; then name=$mg_val; fi
+  if mg_setting "$home" user.email; then email=$mg_val; fi
+  [ -n "$name" ] && [ -n "$email" ] ||
+    mg_die "no commit identity (user.name and user.email) in the repository's or the user's git config; nothing changed"
+  mg_args=(-c "user.name=$name" -c "user.email=$email" -c user.useConfigOnly=true)
+  # The user's global ignore file, where their config resolves it (else git's default),
+  # which git reads as ignore patterns only. A repository's own core.excludesFile would
+  # take its place, so it is refused.
+  if mg_config "$mg_gitdir/config.worktree" core.excludesFile || mg_config "$mg_common/config" core.excludesFile; then
+    mg_die "the repository's config sets core.excludesFile, which would replace the user's own global ignore file, so mentat-git refuses it; nothing changed"
+  fi
+  # A relative one would be read from wherever git runs, so it is refused, not dropped.
+  if mg_setting "$home" core.excludesFile --type=path; then excludes=$mg_val; else excludes=$home/.config/git/ignore; fi
+  case "$excludes" in
+    /*) mg_args+=(-c "core.excludesFile=$excludes") ;;
+    *) mg_die "the user's git config sets core.excludesFile to $excludes, which must be an absolute path or start with ~; nothing changed" ;;
+  esac
+
+  branch=$(mg_git symbolic-ref -q HEAD) || mg_die "$mg_wt is not on a branch; nothing changed"
+  branch=${branch#refs/heads/}
+  # Origin's default branch as last recorded; with no record (no origin, or an origin/HEAD
+  # missing or naming no branch origin has) no branch can be told from it.
+  def=$(mg_git symbolic-ref -q refs/remotes/origin/HEAD) && mg_git rev-parse -q --verify "$def" >/dev/null || def=""
+  case "$def" in refs/remotes/origin/?*) def=${def#refs/remotes/origin/} ;; *)
+    mg_die "origin's default branch is not recorded (refs/remotes/origin/HEAD is missing or names no branch), so mentat-git cannot tell whether $mg_wt is on it; run git remote set-head origin --auto in ${mg_common%/.git} to record it; nothing changed" ;;
+  esac
+  case "$branch" in main | master | "$def") mg_die "$mg_wt is on the default branch $branch; nothing changed" ;; esac
+
+  [ ! -e .gitmodules ] && [ ! -L .gitmodules ] || mg_die "$mg_wt has submodules (.gitmodules); nothing changed"
+  # Any case: on a case-insensitive file system git takes .GIT for .git.
+  if ! d=$(find . -path ./.git -prune -o -iname .git -print 2>/dev/null); then
+    mg_die "could not look for nested repositories in $mg_wt; nothing changed"
+  fi
+  [ -z "$d" ] || mg_die "$mg_wt holds a nested repository (${d%%$'\n'*}); nothing changed"
+  mg_no_bare
+
+  msg=$mg_tmp/message
+  head -c $((mg_message_max + 1)) >"$msg" || mg_die "could not read the commit message from standard input; nothing changed"
+  size=$(wc -c <"$msg") || mg_die "could not read the commit message; nothing changed"
+  [ "$size" -le "$mg_message_max" ] || mg_die "the commit message is longer than $mg_message_max bytes; nothing changed"
+  grep -q '[^[:space:]]' "$msg" || mg_die "the commit message on standard input is missing or blank; nothing changed"
+
+  # Stage into a copy of the index; the worktree's own index changes only after a commit.
+  (set -C; : >"$mg_gitdir/index.lock") 2>/dev/null ||
+    mg_die "the worktree's index is locked by another git command; nothing changed"
+  mg_lock=$mg_gitdir/index.lock
+  if [ -f "$mg_gitdir/index" ]; then
+    cp "$mg_gitdir/index" "$mg_tmp/index" || mg_die "could not copy the index; nothing changed"
+  fi
+  export GIT_INDEX_FILE=$mg_tmp/index
+  # A gitlink already in the index is refused before git add writes any object; the one
+  # after staging catches a nested repository made after the search above.
+  mg_no_gitlink
+  mg_git add -A || mg_die "git could not stage the changes; nothing changed"
+  mg_no_gitlink
+  mg_git diff --cached --quiet --no-ext-diff --no-textconv
+  rc=$?
+  case "$rc" in
+    0) printf 'mentat-git: nothing to commit in %s\n' "$mg_wt"; mg_cleanup; return 0 ;;
+    1) ;;
+    *) mg_die "git could not compare the staged changes; nothing changed" ;;
+  esac
+  # From here mg_cleanup, on any exit or interrupt, installs the staged index once the
+  # branch points at this run's own commit, and throws it away while it does not.
+  mg_tree=$(mg_git write-tree) || mg_die "git could not write the staged tree; the index and branch are as they were"
+  mg_start=$(mg_git rev-parse -q --verify "refs/heads/$branch") || mg_start=""
+  mg_ref=refs/heads/$branch
+  if ! mg_git commit -F "$msg"; then
+    ! mg_ours || mg_die "git commit failed after it moved the branch to its new commit; the worktree's index is updated to match it"
+    d=$(mg_git rev-parse -q --verify "$mg_ref" 2>/dev/null) || d=""
+    [ "$d" = "$mg_start" ] ||
+      mg_die "the commit was refused; nothing committed, and the index is as it was, but another git command moved the branch meanwhile"
+    mg_die "the commit was refused; nothing committed, and the index and branch are as they were"
+  fi
+  if ! mg_ours; then
+    mg_ref=""
+    mg_die "git commit made its commit, but another git command has moved the branch since, so the worktree's index is left as it was"
+  fi
+  if ! mv -f "$mg_tmp/index" "$mg_gitdir/index"; then
+    mg_ref=""
+    mg_die "committed, but the worktree's index could not be updated (run git reset in $mg_wt)"
+  fi
+  mg_cleanup
+}
+
+mentat_git() {
+  local home=$1
+  shift
+  umask 022
+  unset CDPATH
+  case "$home" in /*) ;; *) mg_die "the account's home folder could not be found; nothing changed" ;; esac
+  case "${1:-}" in
+    commit)
+      [ $# -eq 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
+      mg_commit "$home" "$2" ;;
+    *) mg_die "$mg_usage" 64 ;;
+  esac
+}

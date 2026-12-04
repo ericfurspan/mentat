@@ -909,6 +909,8 @@ if out=$(tests/references-cases.sh 2>&1); then printf '%s\n' "$out"; else printf
 if command -v jq >/dev/null 2>&1; then
   behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh)
   outs=$(mktemp -d) || exit 1
+  # mentat-git commit holds its boundary.
+  behavior+=(tests/mentat-git.sh)
   pids=()
   # Background jobs ignore Ctrl-C, and so does all they start. Each script runs in its own
   # process group, so an interrupt stops every group and waits until nothing in it runs.
@@ -1042,6 +1044,13 @@ if command -v shellcheck >/dev/null 2>&1; then
   fi
 else
   fail "shellcheck not installed, shell scripts not checked"
+fi
+
+# mentat-git and its test pass shellcheck, its code given with its entry so the entry's source is followed.
+if command -v shellcheck >/dev/null 2>&1; then
+  if shellcheck bin/mentat-git lib/mentat-git.sh tests/mentat-git.sh; then pass "shellcheck bin/mentat-git lib/mentat-git.sh tests/mentat-git.sh"; else fail "shellcheck bin/mentat-git lib/mentat-git.sh tests/mentat-git.sh"; fi
+else
+  fail "shellcheck not installed, bin/mentat-git and tests/mentat-git.sh not checked"
 fi
 
 if [ "$failures" -gt 0 ]; then

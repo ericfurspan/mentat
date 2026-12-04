@@ -1,0 +1,40 @@
+#!/usr/bin/env -S -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin /bin/bash --noprofile --norc
+# shellcheck shell=bash
+# mentat-git: the git commands an agent's sandbox may run outside the sandbox, on a
+# repository whose main checkout ~/.config/mentat/git-repos lists, without the sandbox
+# writing its git directory. This is a boundary a sandbox crosses, unlike Mentat's hooks
+# (docs/adr/0018-mentat-git-is-a-boundary-a-sandbox-crosses.md).
+#   mentat-git commit <worktree>  Commits every change in <worktree>, which must be
+#     <repository>/.claude/worktrees/<name> on a branch other than main, master and origin's
+#     default branch, which origin/HEAD must record (else it refuses every branch), that the
+#     repository's ignore rules and the user's global ignore file allow, with the message on
+#     standard input (64 KiB at most), through Mentat's own git hooks. 0 committed, or
+#     nothing to commit (nothing changed), 1 refused or failed (nothing committed, the
+#     index and branch as they were, unless git commit moved the branch to its own commit,
+#     when the index matches it, or another git command moved the branch, when the index is
+#     as it was), 64 usage. lib/mentat-git.sh says what it refuses.
+# The line above starts it with no environment but a fixed PATH, before any shell or
+# startup file runs, so nothing the caller sets takes effect: not PATH, HOME, TMPDIR,
+# BASH_ENV, exported shell functions or GIT_ variables. It reads the list from the
+# account's own home folder, never $HOME.
+set -uo pipefail
+
+for t in git gitleaks jq; do
+  command -v "$t" >/dev/null 2>&1 ||
+    { printf 'mentat-git: %s is not on mentat-git'"'"'s fixed PATH (%s); nothing changed\n' "$t" "$PATH" >&2; exit 1; }
+done
+
+# Find this file's real location through any symlinks, then load the code beside it.
+src=${BASH_SOURCE[0]}
+while [ -L "$src" ]; do
+  dir=$(cd -P "$(dirname "$src")" && pwd) || exit 1
+  src=$(readlink "$src") || exit 1
+  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+done
+root=$(cd -P "$(dirname "$src")/.." && pwd) || exit 1
+# shellcheck source=lib/mentat-git.sh
+. "$root/lib/mentat-git.sh" || { printf 'mentat-git: missing %s\n' "$root/lib/mentat-git.sh" >&2; exit 1; }
+
+# With HOME unset, ~ is the account's home folder from the account database.
+unset HOME
+mentat_git ~ "$@"

@@ -30,6 +30,7 @@ internal="MENTAT_ROOT bin/mentat sets it for the reviewers module's entries, whi
 MENTAT_OWN_HOOK git-hooks/own-hook.sh sets it for the hooks it runs, so a hook does not run itself again
 MENTAT_PUBLISH_PUSH lib/publish.sh sets it for Mentat's pre-push hook, which then refuses a push whose remote refs it cannot read
 MENTAT_GIT_HOOKS_DIR only tests set it, to point at a copy of the git hooks
+MENTAT_SCAN_IN_TMP lib/mentat-git.sh sets it, so git-hooks/scan runs gitleaks outside the worktree
 MENTAT_REPO lib/shared.sh sets it for the awk program it runs
 MENTAT_HEAD lib/shared.sh sets it for the awk program it runs
 MENTAT_ROOTS lib/shared.sh sets it for the awk program it runs
