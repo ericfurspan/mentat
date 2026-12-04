@@ -303,6 +303,36 @@ mg_no_gitlink() {
   case "$staged" in 160000\ * | *$'\n'160000\ *) mg_die "$mg_wt has a submodule; nothing changed" ;; esac
 }
 
+# mg_has <folder> <name> <find type>...: whether the folder holds an entry named <name> in
+# any case, of one of the types (lstat only: nothing in it is opened). Exits when find fails.
+mg_has() {
+  local dir=$1 name=$2 t found
+  shift 2
+  for t; do
+    found=$(find "$dir" -mindepth 1 -maxdepth 1 -iname "$name" -type "$t" -print 2>/dev/null) ||
+      mg_die "could not look for nested repositories in $mg_wt; nothing changed"
+    [ -z "$found" ] || return 0
+  done
+  return 1
+}
+
+# mg_no_bare: refuses a worktree holding, outside its own .git, a folder git's own test takes
+# as a repository folder though it has no .git entry (a bare repository): a HEAD file or
+# symlink with an objects and a refs folder, or with a commondir file. Names match in any
+# case, as the file system may not tell them apart; symlinks count, as git follows them. It
+# decides by these names alone and never runs git in such a folder.
+mg_no_bare() {
+  local f dir
+  find . -path ./.git -prune -o -iname HEAD \( -type f -o -type l \) -print0 >"$mg_tmp/heads" 2>/dev/null ||
+    mg_die "could not look for nested repositories in $mg_wt; nothing changed"
+  while IFS= read -r -d '' f; do
+    dir=${f%/*}
+    if { mg_has "$dir" objects d l && mg_has "$dir" refs d l; } || mg_has "$dir" commondir f l; then
+      mg_die "$mg_wt holds a nested bare repository ($dir); nothing changed"
+    fi
+  done <"$mg_tmp/heads"
+}
+
 mg_commit() {
   local home=$1 wt=$2 name email excludes msg size branch def rc d
   mg_target "$home" "$wt"
@@ -341,6 +371,7 @@ mg_commit() {
     mg_die "could not look for nested repositories in $mg_wt; nothing changed"
   fi
   [ -z "$d" ] || mg_die "$mg_wt holds a nested repository (${d%%$'\n'*}); nothing changed"
+  mg_no_bare
 
   msg=$mg_tmp/message
   head -c $((mg_message_max + 1)) >"$msg" || mg_die "could not read the commit message from standard input; nothing changed"

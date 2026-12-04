@@ -392,6 +392,19 @@ else
   printf 'SKIP: mentat-git d: a nested repository named .GIT (the file system is case-sensitive)\n'
 fi
 
+# A folder git's own test takes as a repository folder, with no .git entry: a HEAD with an
+# objects and a refs folder, or with a commondir file, in any case of the names.
+bare_case() { # <setup> <what it is>
+  fresh; printf 'x\n' >"$wt/f.txt"
+  eval "$1"
+  before=$(state)
+  run "m"
+  check "d: $2 refuses" 'refused "holds a nested bare repository"'
+}
+bare_case 'git init -q --bare "$wt/sub dir/bare clone"' "a nested bare repository"
+bare_case 'mkdir "$wt/linked" && printf "ref: refs/heads/main\n" >"$wt/linked/HEAD" && printf "../../x\n" >"$wt/linked/commondir"' "a folder with a HEAD and a commondir file"
+bare_case 'mkdir -p "$wt/mixed/Objects" "$wt/mixed/REFS" && printf "ref: refs/heads/main\n" >"$wt/mixed/Head" && : >"$wt/mixed/Objects/o" && : >"$wt/mixed/REFS/r"' "a bare repository's names in another case"
+
 fresh; printf 'x\n' >"$wt/f.txt"
 printf '[submodule "s"]\n\tpath = s\n\turl = ./s\n' >"$wt/.gitmodules"
 before=$(state)
