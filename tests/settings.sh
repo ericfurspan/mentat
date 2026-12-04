@@ -38,7 +38,9 @@ MENTAT_ROOTS lib/shared.sh sets it for the awk program it runs
 MENTAT_REVIEW_MODEL_DEFAULT lib/review.sh assigns it, as the one place the review default is named
 MENTAT_REVIEW_INTERVAL_SECONDS only tests set it, to shorten how often a review polls CI
 MENTAT_CI_TIMEOUT_SECONDS only tests set it, to shorten the wait for CI
-MENTAT_CI_GRACE_SECONDS only tests set it, to shorten the wait for CI to start"
+MENTAT_CI_GRACE_SECONDS only tests set it, to shorten the wait for CI to start
+MENTAT_WAIT_MERGE_INTERVAL_SECONDS only tests set it, to shorten how often mentat wait-merge reads
+MENTAT_WAIT_MERGE_LIMIT_SECONDS only tests set it, to shorten how long mentat wait-merge's reads may fail"
 internal_names=$(printf '%s\n' "$internal" | cut -d' ' -f1)
 
 # The code: scripts, hooks, skills, agents and rules, tracked or new, never tests or docs.

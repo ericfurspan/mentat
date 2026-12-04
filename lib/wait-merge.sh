@@ -1,0 +1,70 @@
+# shellcheck shell=bash
+# mentat wait-merge: waits, read-only, until one of the given pull requests is no longer
+# open. Sourced by bin/mentat.
+
+WAIT_MERGE_INTERVAL_SECONDS="${MENTAT_WAIT_MERGE_INTERVAL_SECONDS:-60}"
+WAIT_MERGE_LIMIT_SECONDS="${MENTAT_WAIT_MERGE_LIMIT_SECONDS:-1800}"
+wait_merge_usage="usage: mentat wait-merge <pull request number>..."
+
+# mentat wait-merge <N>...: each round reads every listed pull request once with
+# gh pr view <N> --json state,mergedBy, and calls nothing else. After a round where any is
+# no longer open, prints "#N merged by <login>" or "#N closed" for each such, in the order
+# given, and exits 0; that holds even when another's failures reached the limit in the same
+# round. A read fails when gh exits non-zero or its output is not OPEN, CLOSED or MERGED
+# with a merger's login; a usable read ends that pull request's failure streak. When one
+# pull request's streak has lasted WAIT_MERGE_LIMIT_SECONDS since its first failure, prints
+# its last error and exits 2 at once. Rounds are WAIT_MERGE_INTERVAL_SECONDS apart.
+# 64 on usage errors: no number, or an argument that is not a positive whole number without
+# leading zeros. A repeated number is read once a round.
+wait_merge_command() {
+  local a prs=() seen=" " i n now json state login reply done_lines worst="" worst_err=""
+  local fail_since=() last_err=()
+  [ $# -ge 1 ] || die "$wait_merge_usage" 64
+  for a in "$@"; do
+    case "$a" in '' | 0* | *[!0-9]*) die "$wait_merge_usage" 64 ;; esac
+    case "$seen" in *" $a "*) continue ;; esac
+    seen="$seen$a " prs+=("$a")
+  done
+  reply=$(mktemp) || die "could not make a temporary file" 1
+  # shellcheck disable=SC2064 # the path is fixed now
+  trap "rm -f '$reply'" EXIT
+  for i in "${!prs[@]}"; do fail_since[i]="" last_err[i]=""; done
+
+  while :; do
+    done_lines="" worst=""
+    for i in "${!prs[@]}"; do
+      n=${prs[i]} state="" login=""
+      if json=$(gh pr view "$n" --json state,mergedBy 2>"$reply"); then
+        state=$(printf '%s' "$json" | jq -r '.state | strings' 2>/dev/null)
+        login=$(printf '%s' "$json" | jq -r '.mergedBy.login? // empty | strings' 2>/dev/null)
+        case "$state" in
+          OPEN | CLOSED) ;;
+          MERGED) [ -n "$login" ] || state="" ;;
+          *) state="" ;;
+        esac
+        [ -n "$state" ] || printf 'gh gave no usable state: %s\n' "$(printf '%s' "$json" | head -c 200)" >"$reply"
+      fi
+      if [ -z "$state" ]; then
+        now=$(date -u +%s)
+        [ -n "${fail_since[i]}" ] || fail_since[i]=$now
+        last_err[i]=$(tr '\n' ' ' <"$reply" | sed 's/ *$//')
+        [ -n "${last_err[i]}" ] || last_err[i]="gh exited non-zero with no message"
+        if [ -z "$worst" ] && [ $((now - fail_since[i])) -ge "$WAIT_MERGE_LIMIT_SECONDS" ]; then
+          worst=$n worst_err=${last_err[i]}
+        fi
+        continue
+      fi
+      fail_since[i]=""
+      case "$state" in
+        MERGED) done_lines="$done_lines#$n merged by $login"$'\n' ;;
+        CLOSED) done_lines="$done_lines#$n closed"$'\n' ;;
+      esac
+    done
+    if [ -n "$done_lines" ]; then
+      printf '%s' "$done_lines"
+      exit 0
+    fi
+    [ -z "$worst" ] || die "could not read pull request #$worst for $WAIT_MERGE_LIMIT_SECONDS seconds; last error: $worst_err" 2
+    sleep "$WAIT_MERGE_INTERVAL_SECONDS"
+  done
+}
