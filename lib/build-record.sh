@@ -43,6 +43,102 @@ build_summary() { # $1 comments JSON, $2 login, $3 commits JSON
     + (if ($none | length) > 0 then "; not covered: " + ($none | join(", ")) else "" end)'
 }
 
+# Only agents that did not build the newest changes review them. A reviewer, claude for
+# the local review and its MENTAT_REVIEWERS name otherwise, is eligible on a head when no
+# build record names it for the head's round: the pull request's commits the head reaches
+# and the last head an eligible reviewer finished on, other than this head, does not
+# reach; every commit the head reaches when there is no such head or it is no longer
+# among the commits. Reviewed heads are walked oldest first, each round from the heads
+# before it. With $own yes (outside reviewers off or none listed) Claude is eligible on
+# every head, its own build included; with $need yes (outside reviewers listed) a round
+# holding a commit no record covers has no eligible reviewer. A reviewed head no longer
+# among the commits cannot be walked: its reviews count and it ends any earlier round.
+# With the commits unread ($c null), only Claude with $own yes is eligible.
+# shellcheck disable=SC2016 # the $ names are jq's own
+REVIEW_ROUND_JQ='
+  def finished: test("^(clean|non-blocking-only|blocking|no-findings|findings)$");
+  (if $c == null then {} else $c | map({key: .sha, value: .parents}) | from_entries end) as $g |
+  def reach($p): {seen: {($p): true}, todo: [$p]}
+    | until(.todo == []; .todo[0] as $x | .todo |= .[1:]
+      | reduce ($g[$x] // [])[] as $y (.; if .seen[$y] then . else .seen[$y] = true | .todo += [$y] end))
+    | .seen;
+  (reduce $r[] as $x ({}; reduce $x.commits[] as $s (.; .[$s] = ((.[$s] // []) as $o | $o + ($x.names - $o))))) as $by |
+  def round($s; $a): ([$a[] | select(. != $s)] | last) as $p |
+    if $c == null then {from: $p, built: {}, uncovered: [], unread: true}
+    elif $g[$s] == null then {from: $p, built: {}, uncovered: [$s]}
+    else reach($s) as $n | (if $p == null or $g[$p] == null then {} else reach($p) end) as $o |
+      [$c[].sha | select($n[.] and ($o[.] | not))] as $in |
+      {from: (if $p != null and $g[$p] != null then $p else null end),
+       built: (reduce $in[] as $x ({}; reduce ($by[$x] // [])[] as $m (.; .[$m] = $x))),
+       uncovered: [$in[] | select($by[.] == null)]}
+    end;
+  def eligible($i; $n): ($n == "claude" and $own == "yes")
+    or (($i.unread | not) and $i.built[$n] == null and ($need != "yes" or ($i.uncovered | length) == 0));
+  def fin($l): if $l[0] == "local" then (if $l[2] != "incomplete" then ["claude"] else [] end)
+    else [$l[4] | split(";")[] | split("=") | select(length == 2 and (.[1] | finished)) | .[0]] end;
+  ($lines | split("\n") | map(select(length > 0) | split(" "))) as $L |
+  (reduce $L[] as $l ({anchors: [], out: []};
+    $l[1] as $s |
+    if $s == $h then .out += [{l: $l}]
+    elif $c != null and $g[$s] == null then (if (fin($l) | length) > 0 then .anchors += [$s] else . end) | .out += [{l: $l, keep: true}]
+    else round($s; .anchors) as $i |
+      (if any(fin($l)[]; eligible($i; .)) then .anchors += [$s] else . end) | .out += [{l: $l, i: $i}]
+    end)) as $w |
+  round($h; $w.anchors) as $hi |
+  if $want == "head" then $hi
+  else $w.out[] | (.i // $hi) as $i | .l as $l |
+    if .keep then $l | join(" ")
+    elif $l[0] == "local" then select($l[2] == "incomplete" or eligible($i; "claude")) | $l | join(" ")
+    else $l[:4] + [$l[4] | split(";") | map(split("=") as $p |
+        if ($p | length) == 2 and ($p[1] | finished) and (eligible($i; $p[0]) | not) then "\($p[0])=\($p[1])-ineligible" else . end) | join(";")] | join(" ")
+    end
+  end'
+
+# Sets the caller's round_lines, status_comments_json lines $1 with each finished review by
+# a reviewer not eligible on its head left out (a local line) or marked "<result>-ineligible"
+# (an outside reviewer's), and round_head, the round of head $4 as JSON: from (the head it
+# starts after, or null for the whole pull request), built (each name a record gives for it,
+# with the newest commit it built) and uncovered (its commits no record covers). $2 is the
+# comments JSON by account $3; $5 the commits JSON (build_commits), or empty when unread;
+# $6 own and $7 need, yes or no, as REVIEW_ROUND_JQ says.
+# shellcheck disable=SC2034 # round_lines and round_head are the caller's
+review_rounds() { # $1 lines, $2 comments JSON, $3 login, $4 head, $5 commits JSON or "", $6 own, $7 need
+  local recs
+  recs=$(build_records_json "$3" <<<"$2") || return 1
+  round_lines=$(jq -rn --arg lines "$1" --argjson r "$recs" --argjson c "${5:-null}" --arg h "$4" --arg own "$6" --arg need "$7" --arg want lines "$REVIEW_ROUND_JQ") || return 1
+  round_head=$(jq -cn --arg lines "$1" --argjson r "$recs" --argjson c "${5:-null}" --arg h "$4" --arg own "$6" --arg need "$7" --arg want head "$REVIEW_ROUND_JQ") || return 1
+}
+
+# Sets the caller's round_own and round_need from the outside reviewers here
+# (reviewers_here, which sets and clears an EXIT trap, so call it before setting one): with
+# names listed, records are needed (need yes); off or none listed, Claude reviews its own
+# build too (own yes) and no record is needed; unknown, neither.
+# shellcheck disable=SC2034,SC2154 # round_own and round_need are the caller's; reviewers_here sets reviewers
+review_own_need() {
+  reviewers_here
+  round_own=no round_need=no
+  case "$reviewers" in
+    on) if [ -n "$reviewers_list" ]; then round_need=yes; else round_own=yes; fi ;;
+    off) round_own=yes ;;
+  esac
+}
+
+# Whether reviewer $1 is eligible on the head review_rounds read, with own $2 and need $3:
+# returns 0, or prints why not and returns 1.
+review_eligible() { # $1 name, $2 own, $3 need
+  local why
+  why=$(jq -r --arg n "$1" --arg own "$2" --arg need "$3" '
+    (if .from == null then "the whole pull request" else "the commits since \(.from[0:7])" end) as $round |
+    if $n == "claude" and $own == "yes" then empty
+    elif .unread then "the commits of the pull request could not be read"
+    elif .built[$n] != null then "\($n) built \(.built[$n][0:7]), in \($round)"
+    elif $need == "yes" and (.uncovered | length) > 0 then "no build record covers \([.uncovered[][0:7]] | join(", ")), in \($round)"
+    else empty end' <<<"$round_head") || why="the build records could not be read"
+  [ -n "$why" ] || return 0
+  printf '%s\n' "$why"
+  return 1
+}
+
 # mentat build-record <PR> --head <commit> <name>...: posts the build record of the
 # pull request's head, which must be <commit>, naming who built the commits since the
 # previous record whose head is still in the pull request's commits (other than the head
