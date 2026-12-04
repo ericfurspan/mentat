@@ -558,7 +558,7 @@ printf '[user]\n\tname = Account User\n' >"$home/.gitconfig"; before=$(state)
 run "m"
 check "g: a name with no email refuses" 'refused "no commit identity"'
 
-# mentat-git worktree <repository> <branch>.
+# mentat-git worktree <branch>, run from inside the repository.
 # wstate: what a refused or failed worktree run must leave as it was: every branch with its
 # commit and upstream, the worktree records, the repository's config, index and HEAD, every
 # entry of its git directory, and every file and folder of the main checkout (.claude too).
@@ -570,11 +570,12 @@ wstate() {
     find "$repo" -path "$common" -prune -o -print | LC_ALL=C sort
   } 2>&1
 }
-# wrun <branch> [repository]: mentat_git worktree with the invented account home, under env -i
-# and run_path; its standard output in $tmp/stdout, its errors in $tmp/out.
+# wrun <branch> [current folder]: mentat_git worktree with the invented account home, under
+# env -i and run_path, from the folder (the repository by default); its standard output in
+# $tmp/stdout, its errors in $tmp/out.
 wrun() {
-  env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
-    '. "$1/lib/mentat-git.sh" && mentat_git "$2" worktree "$3" "$4"' _ "$root" "$home" "${2-$repo}" "$1" \
+  (cd "${2-$repo}" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && mentat_git "$2" worktree "$3"' _ "$root" "$home" "$1") \
     </dev/null >"$tmp/stdout" 2>"$tmp/out"
   rc=$?
 }
@@ -614,6 +615,12 @@ git -C "$repo" worktree remove --force "$wt" && git -C "$repo" branch -q -D feat
 wrun new
 check "h: with no .claude folder, it is made and the worktree in it" 'made new new && no_upstream new'
 
+# The repository is the listed one the current folder is in, however deep.
+fresh
+mkdir -p "$wt/sub dir"
+wrun new "$wt/sub dir"
+check "h: run from a folder deep inside the repository, the worktree is made in it" 'made new new'
+
 # i. An existing local branch checked out nowhere: the worktree made on it, the branch as it was.
 fresh
 git -C "$repo" branch free main && git -C "$repo" config branch.free.remote origin &&
@@ -624,7 +631,7 @@ check "i: an existing branch's worktree is made on it, exit 0" 'made free free'
 check "i: the existing branch is as it was, its upstream setting kept" '[ "$(git -C "$repo" rev-parse free)" = "$o" ] && [ "$(git -C "$repo" config branch.free.merge)" = refs/heads/free ]'
 
 # j. Refused, nothing made.
-wrefuse() { # <setup> <branch> <what is refused> <message> [repository]
+wrefuse() { # <setup> <branch> <what is refused> <message> [current folder]
   local why=$4
   fresh
   eval "$1"
@@ -651,13 +658,26 @@ wrefuse 'mkdir "$tmp/r/outside" && ln -s "$tmp/r/outside" "$repo/.claude/worktre
 wrefuse 'ln -s "$tmp/r/nowhere" "$repo/.claude/worktrees/new"' new "a dangling symlink of that name" "already exists"
 wrefuse 'mkdir "$tmp/r/outside" && mv "$repo/.claude/worktrees" "$tmp/r/outside/worktrees" && ln -s "$tmp/r/outside/worktrees" "$repo/.claude/worktrees"' new "a symlinked worktrees folder" "worktrees is a symlink or not a folder"
 wrefuse 'mv "$repo/.claude" "$repo/real claude" && ln -s "real claude" "$repo/.claude"' new "a symlinked .claude folder" ".claude is a symlink or not a folder"
-wrefuse 'ln -s "$repo" "$tmp/r/repo link" && printf "%s\n" "$tmp/r/repo link" >"$home/.config/mentat/git-repos"' new "a listed repository path through a symlink" "has a symlink" "$tmp/r/repo link"
 wrefuse 'git -C "$repo" symbolic-ref --delete refs/remotes/origin/HEAD' new "no origin/HEAD" "default branch is not recorded"
 wrefuse 'git -C "$repo" update-ref -d refs/remotes/origin/main' new "an origin/HEAD naming a missing origin/main" "default branch is not recorded"
-wrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' new "a repository not listed" "is not listed"
+wrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' new "a repository not listed" "is in no repository listed"
 wrefuse 'rm "$home/.config/mentat/git-repos"' new "a missing list" "git-repos is missing"
-wrefuse : new "a relative repository path" "the repository must be an absolute path" "relative/repo"
-wrefuse : new "the worktree in place of the repository" "is not listed" "$wt"
+
+# The command's form: the repository comes from the current folder's path alone.
+wform() { # <setup> <what is refused> <message> <current folder>
+  local why=$3
+  fresh
+  eval "$1"
+  before=$(wstate)
+  wrun new "$4"
+  check "j: run from $2 refuses, nothing made" 'wrefused "$why" && no_marker'
+}
+wform 'mkdir "$tmp/r/away"' "a folder in no listed repository" "the current folder .* is in no repository listed" "$tmp/r/away"
+wform 'mkdir "$repo 2"' "a folder whose path only starts with the listed one's" "is in no repository listed" "$repo 2"
+wform 'printf "%s\n%s\n" "$repo" "$wt" >"$home/.config/mentat/git-repos"' "a folder two listed repositories hold" "is in more than one repository listed" "$wt"
+wform 'ln -s "$repo" "$tmp/r/repo link" && printf "%s\n" "$tmp/r/repo link" >"$home/.config/mentat/git-repos"' "the repository through a symlink the list names" "is in no repository listed" "$tmp/r/repo link"
+# A .git file in the current folder naming the listed repository's records is never read.
+wform 'mkdir "$tmp/r/away" && printf "gitdir: %s\n" "$gitdir" >"$tmp/r/away/.git"' "an unlisted folder whose .git file names the listed repository" "is in no repository listed" "$tmp/r/away"
 
 # Program-running config is refused before anything runs; the user's global config runs nothing.
 wunsafe() { # <name> <setup command> <refusal>
@@ -810,19 +830,20 @@ exec "$entry" "$@" <"$msg"
 EOF
 chmod +x "$tmp/launch"
 # entry_run <payload> <what it is> <state function> <the entry's arguments>...: the entry
-# file with that payload, and the case's checks, under the name of its subcommand.
+# file with that payload, run from the invented repository (never from a folder a real
+# account's list may hold), and the case's checks, under the name of its subcommand.
 entry_run() {
   local kind=$1 payload=$2 st=$3 sub=$4
   shift 3
   rm -f "$marker"; rm -rf "$tmp/hostile tmp"; mkdir -p "$tmp/hostile tmp"
   before=$($st)
-  "$tmp/launch" "$kind" "$entry" "$marker" "$tmp/message" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@" >"$tmp/out" 2>&1
+  (cd "$repo" && exec "$tmp/launch" "$kind" "$entry" "$marker" "$tmp/message" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@") >"$tmp/out" 2>&1
   rc=$?
-  check "f: $sub with a hostile $payload, the entry file ends in the list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|repository .* is not listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+  check "f: $sub with a hostile $payload, the entry file ends in the list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|repository .* is not listed|the current folder .* is in no repository listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
   check "f: $sub with a hostile $payload takes no effect: no marker, no temporary file, nothing changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$($st)" = "$before" ]'
 }
 for sub in commit worktree; do
-  case "$sub" in commit) set -- state commit "$wt" ;; worktree) set -- wstate worktree "$repo" new ;; esac
+  case "$sub" in commit) set -- state commit "$wt" ;; worktree) set -- wstate worktree new ;; esac
   entry_run bash_env "BASH_ENV" "$@"
   entry_run functions "exported function" "$@"
   entry_run path "PATH" "$@"
@@ -833,9 +854,9 @@ printf '' | "$entry" commit relative >"$tmp/out" 2>&1; rc=$?
 check "f: the entry file refuses a relative path" '[ "$rc" = 1 ] && grep -q "must be an absolute path" "$tmp/out"'
 "$entry" commit >"$tmp/out" 2>&1; rc=$?
 check "f: the entry file prints its usage and exits 64 with no worktree" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: mentat-git commit <worktree>" "$tmp/out"'
-"$entry" worktree relative new </dev/null >"$tmp/out" 2>&1; rc=$?
-check "f: the entry file refuses a relative repository path for worktree" '[ "$rc" = 1 ] && grep -q "the repository must be an absolute path" "$tmp/out"'
-"$entry" worktree "$repo" >"$tmp/out" 2>&1; rc=$?
-check "f: the entry file prints its usage and exits 64 for worktree with no branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <repository> <branch>" "$tmp/out"'
+(cd "$repo" && exec "$entry" worktree "$repo" new) </dev/null >"$tmp/out" 2>&1; rc=$?
+check "f: the entry file prints its usage and exits 64 for worktree given a repository and a branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch> (from inside the repository)" "$tmp/out"'
+(cd "$repo" && exec "$entry" worktree) </dev/null >"$tmp/out" 2>&1; rc=$?
+check "f: the entry file prints its usage and exits 64 for worktree with no branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch>" "$tmp/out"'
 
 [ "$failures" -eq 0 ] || exit 1

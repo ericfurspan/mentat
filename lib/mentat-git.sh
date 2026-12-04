@@ -14,17 +14,18 @@
 #     unless git commit moved the branch to its own commit, when the index matches it, or
 #     another git command moved the branch, when the index is as it was); 64 usage. An
 #     interrupt leaves them the same way.
-#   worktree <repository> <branch>  Makes <repository>/.claude/worktrees/<name>, <name> the
-#     branch with each / made -, on the branch when it is a local branch checked out
-#     nowhere, else on a new branch with no upstream from origin's default branch as last
-#     fetched, through Mentat's own git hooks; <repository> is a listed main checkout. Prints
+#   worktree <branch>  Makes <repository>/.claude/worktrees/<name>, <name> the branch with
+#     each / made -, on the branch when it is a local branch checked out nowhere, else on a
+#     new branch with no upstream from origin's default branch as last fetched, through
+#     Mentat's own git hooks; <repository> is the one listed main checkout that is the
+#     current folder or holds it, found by path alone. Prints
 #     the worktree's path: 0 made; 1 refused or failed (nothing made: no folder, record or
 #     new branch, an existing branch as it was), also on an interrupt; 64 usage.
 
 mg_message_max=65536
 mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
 mg_hooks=$mg_root/git-hooks/hooks
-mg_usage="usage: mentat-git commit <worktree> (the message on standard input), or mentat-git worktree <repository> <branch>"
+mg_usage="usage: mentat-git commit <worktree> (the message on standard input), or mentat-git worktree <branch> (from inside the repository)"
 
 mg_tmp="" mg_lock="" mg_ref="" mg_start="" mg_tree=""
 # What a worktree run has made so far, which mg_cleanup removes unless it succeeded: the
@@ -100,10 +101,12 @@ mg_die() { printf 'mentat-git: %s\n' "$1" >&2; mg_cleanup; exit "${2:-1}"; }
 # mg_list_has <account home> <repository>: whether the repository's main checkout is a
 # line of the list. Fails closed (exits) when the list is missing, unreadable, holds a NUL,
 # no entry, or an entry that is not a plain absolute path. Blank lines and lines starting
-# with # are skipped; a trailing slash is dropped.
+# with # are skipped; a trailing slash is dropped. Sets mg_list to the entries, one per line.
+mg_list=""
 mg_list_has() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
   local list=$1/.config/mentat/git-repos label='~/.config/mentat/git-repos' size entry count=0 found=no cr=$'\r'
+  mg_list=""
   { [ -e "$list" ] || [ -L "$list" ]; } || mg_die "$label is missing, so mentat-git refuses every repository; nothing changed"
   [ -f "$list" ] && [ -r "$list" ] || mg_die "$label is unreadable; nothing changed"
   size=$(wc -c <"$list") && [ "$(LC_ALL=C tr -d '\000' <"$list" | wc -c)" = "$size" ] ||
@@ -118,10 +121,33 @@ mg_list_has() {
       / | [!/]* | *//* | */./* | */../* | */. | */..) mg_die "$label holds an entry that is not a plain absolute path ($entry); nothing changed" ;;
     esac
     count=$((count + 1))
+    mg_list="$mg_list$entry"$'\n'
     [ "$entry" != "$2" ] || found=yes
   done <"$list"
   [ "$count" -gt 0 ] || mg_die "$label lists no repository, so mentat-git refuses every repository; nothing changed"
   [ "$found" = yes ]
+}
+
+# mg_list_holding <account home> <folder>: sets mg_found to the one listed main checkout
+# that is the folder or holds it, comparing paths only (nothing in the folder is read).
+# Refuses (exits) when none does, or more than one.
+mg_found=""
+mg_list_holding() {
+  local rest entry
+  mg_found=""
+  mg_list_has "$1" "" || :
+  rest=$mg_list
+  while [ -n "$rest" ]; do
+    entry=${rest%%$'\n'*}
+    rest=${rest#*$'\n'}
+    case "$2/" in "$entry"/*) ;; *) continue ;; esac
+    [ "$entry" != "$mg_found" ] || continue
+    [ -z "$mg_found" ] ||
+      mg_die "the current folder $2 is in more than one repository listed in ~/.config/mentat/git-repos ($mg_found and $entry); nothing changed"
+    mg_found=$entry
+  done
+  [ -n "$mg_found" ] ||
+    mg_die "the current folder $2 is in no repository listed in ~/.config/mentat/git-repos; nothing changed"
 }
 
 # mg_resolve <base folder> <path>: prints the physical folder <path> names, relative to
@@ -518,9 +544,12 @@ mg_commit() {
 mg_lower() { tr '[:upper:]' '[:lower:]'; }
 
 mg_worktree() {
-  local home=$1 repo=$2 branch=$3 name lower refs n oid rec p new=no nl=$'\n'
-  case "$repo" in /*) ;; *) mg_die "the repository must be an absolute path; nothing changed" ;; esac
-  while :; do case "$repo" in ?*/) repo=${repo%/} ;; *) break ;; esac; done
+  local home=$1 branch=$2 repo here name lower refs n oid rec p new=no nl=$'\n'
+  # The repository is the listed main checkout the current folder is, or is in, by its
+  # path alone: nothing in the folder (no .git file) is read to find it.
+  here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
+  mg_list_holding "$home" "$here"
+  repo=$mg_found
   mg_repo "$home" "$repo"
   mg_common=$repo/.git mg_gitdir=$repo/.git
   mg_env
@@ -596,8 +625,8 @@ mentat_git() {
       [ $# -eq 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
       mg_commit "$home" "$2" ;;
     worktree)
-      [ $# -eq 3 ] && [ -n "$2" ] && [ -n "$3" ] || mg_die "$mg_usage" 64
-      mg_worktree "$home" "$2" "$3" ;;
+      [ $# -eq 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
+      mg_worktree "$home" "$2" ;;
     *) mg_die "$mg_usage" 64 ;;
   esac
 }

@@ -13,9 +13,10 @@
 #     index and branch as they were, unless git commit moved the branch to its own commit,
 #     when the index matches it, or another git command moved the branch, when the index is
 #     as it was), 64 usage. lib/mentat-git.sh says what it refuses.
-#   mentat-git worktree <repository> <branch>  Makes <repository>/.claude/worktrees/<name>
-#     (<name> the branch with each / made -), <repository> a listed main checkout, on the
-#     branch when it is a local branch checked out nowhere, else on a new branch with no
+#   mentat-git worktree <branch>  Makes <repository>/.claude/worktrees/<name> (<name> the
+#     branch with each / made -), <repository> the one listed main checkout that is the
+#     current folder or holds it, found by its path alone (refused when none or more than
+#     one does), on the branch when it is a local branch checked out nowhere, else on a new branch with no
 #     upstream from origin's default branch as last fetched (no fetch). It refuses main,
 #     master and origin's default branch, an invalid name, a branch checked out elsewhere,
 #     an existing folder, a symlink on the way to it and a missing origin/<default>. 0 made
