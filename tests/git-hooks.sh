@@ -700,6 +700,19 @@ else
     cd "$live_repo" || exit 2
     PATH="$live_path" "$root/git-hooks/scan" --text "commit messages"
   )
+  # The repository's .gitleaksignore, committed first and holding the finding's stdin
+  # fingerprint for every line of the staged diff, hides it from an ordinary scan.
+  rm -f "$STUB/calls" || exit 1
+  git -C "$live_repo" reset -q --hard "$live_h" || exit 1
+  for ((i = 1; i <= 60; i++)); do printf ':github-pat:%s\n' "$i"; done >"$live_repo/.gitleaksignore" &&
+    git -C "$live_repo" add .gitleaksignore && git -C "$live_repo" commit -q -m ignore &&
+    printf 'line one\nval = %s\n' "$live_tok" >"$live_repo/live hit.txt" &&
+    git -C "$live_repo" add "live hit.txt" || exit 1
+  PATH="$live_path" A commit -q -m "add ignored live secret"; rc=$?
+  check "live gitleaks: pre-commit honors the repository's .gitleaksignore" \
+    '[ "$rc" = 0 ] && [ ! -e "$STUB/calls" ] && git -C "$live_repo" cat-file -e "HEAD:live hit.txt"'
+  git -C "$live_repo" reset -q --hard "$live_h" || exit 1
+
   rm -f "$STUB/calls" || exit 1
   printf 'subject\n\nval = %s\n' "$live_tok" | live_scan >"$STUB/out" 2>&1; rc=$?
   check "live gitleaks: scan --text refuses an invented secret, naming the label and never printing the secret" \

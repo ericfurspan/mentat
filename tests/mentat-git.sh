@@ -195,6 +195,23 @@ if env -i PATH="$fixed" /bin/bash --noprofile --norc -c 'command -v gitleaks && 
   printf 'plain clean content\n' >"$wt/clean.txt"
   run "live clean"
   check "c: (live gitleaks) mentat-git's own config loads, and a clean change commits" '[ "$rc" = 0 ] && in_head clean.txt'
+  # A worktree .gitleaksignore never hides a finding: gitleaks reads it from its current
+  # folder, following a symlink, so it would also open a file outside the worktree. It is
+  # committed first, so the staged diff holds only the secret, and it holds the finding's
+  # stdin fingerprint for every line of that diff.
+  ignore_fps=""
+  for ((i = 1; i <= 60; i++)); do ignore_fps="${ignore_fps}:github-pat:$i"$'\n'; done
+  ignore_cases() { # <setup of the worktree's .gitleaksignore> <what it is>
+    fresh
+    eval "$1"
+    git -C "$wt" add .gitleaksignore && git -C "$wt" commit -q -m ignore || exit 1
+    printf 'val = %s\n' "$live_tok" >"$wt/live hit.txt"
+    before=$(state)
+    run "add secret"
+    check "c: (live gitleaks) a worktree .gitleaksignore $2 does not hide the secret" 'refused "commit was refused" && grep -qxF "github-pat in live hit.txt" "$tmp/out" && eval "$hidden"'
+  }
+  ignore_cases 'printf "%s" "$ignore_fps" >"$wt/.gitleaksignore"' "holding the finding's fingerprint"
+  ignore_cases 'printf "%s" "$ignore_fps" >"$tmp/r/outside ignore" && ln -s "$tmp/r/outside ignore" "$wt/.gitleaksignore"' "symlinked to an outside file holding the fingerprint"
   run_path=$tmp/stub:$fixed
 else
   printf 'SKIP: mentat-git c: live gitleaks checks (gitleaks or jq is not on the entry'"'"'s fixed PATH %s)\n' "$fixed"
