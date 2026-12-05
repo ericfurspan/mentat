@@ -1160,7 +1160,7 @@ fi
 
 # mentat-git and its test pass shellcheck, its code given with its entry so the entry's source is followed.
 if command -v shellcheck >/dev/null 2>&1; then
-  if shellcheck bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh tests/mentat-git.sh tests/mentat-git-publish.sh; then pass "shellcheck bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh tests/mentat-git.sh tests/mentat-git-publish.sh"; else fail "shellcheck bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh tests/mentat-git.sh tests/mentat-git-publish.sh"; fi
+  if shellcheck bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh tests/mentat-git.sh tests/mentat-git-publish.sh; then pass "shellcheck bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh tests/mentat-git.sh tests/mentat-git-publish.sh"; else fail "shellcheck bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh tests/mentat-git.sh tests/mentat-git-publish.sh"; fi
 else
   fail "shellcheck not installed, bin/mentat-git, tests/mentat-git.sh and tests/mentat-git-publish.sh not checked"
 fi
