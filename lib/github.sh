@@ -457,7 +457,7 @@ gt_text_body() {
   if [ -n "$p_body_file" ]; then
     [ "$p_body_file" != - ] || gt_fail "the tokens read no body from standard input; name a file"
     [ -f "$p_body_file" ] && [ -r "$p_body_file" ] || gt_fail "could not read $p_body_file"
-    gt_text=$(cat "$p_body_file"; printf x) || gt_fail "could not read $p_body_file"
+    gt_text=$(cat "$p_body_file" && printf x) || gt_fail "could not read $p_body_file"
     gt_text=${gt_text%x}
   elif [ -n "$p_body" ]; then
     gt_text=$p_body

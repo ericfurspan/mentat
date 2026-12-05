@@ -190,6 +190,17 @@ check "issue edit adds a label and a blocked-by link by the blocker's id" \
   '[ "$rc" = 0 ] && requests_are "POST https://api.github.com/repos/example-org/example-repo/issues/5/labels publish
 GET https://api.github.com/repos/example-org/example-repo/issues/7 read
 POST https://api.github.com/repos/example-org/example-repo/issues/5/dependencies/blocked_by publish" && grep -q "\"issue_id\":7007" "$STUB/bodies"'
+# A body file read only in part, or not at all, fails the write and sends nothing.
+mkdir -p "$root/badcat"
+printf '#!/bin/sh\nprintf partial\nexit 1\n' >"$root/badcat/cat"
+chmod +x "$root/badcat/cat"
+rc=$(PATH="$root/badcat:$PATH"; tok pr comment 5 --body-file "$root/body file")
+check "a body file that fails part-way through its read fails the write and sends nothing" '[ "$rc" = 1 ] && [ ! -f "$STUB/requests" ]'
+printf 'Hidden.\n' >"$root/unreadable body"
+chmod 000 "$root/unreadable body"
+rc=$(tok pr edit 5 --body-file "$root/unreadable body")
+check "an unreadable body file fails the write and sends nothing" '[ "$rc" = 1 ] && [ ! -f "$STUB/requests" ]'
+
 rc=$(tok pr merge 5)
 check "the token backend refuses a merge and sends nothing" '[ "$rc" != 0 ] && [ ! -f "$STUB/requests" ]'
 rc=$(tok api -X PUT repos/example-org/example-repo/pulls/5/merge)
