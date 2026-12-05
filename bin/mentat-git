@@ -5,7 +5,7 @@
 # writing its git directory. This is a boundary a sandbox crosses, unlike Mentat's hooks
 # (docs/adr/0018-mentat-git-is-a-boundary-a-sandbox-crosses.md).
 #   mentat-git commit <worktree> --tree <id> --base <commit>  Commits the tree <id> that the
-#     agent staged inside its sandbox first, its objects as a pack in
+#     agent staged inside its sandbox first with mentat-stage, its objects as a pack in
 #     <worktree>/.mentat-stage/stage.pack (100 MiB at most), on <commit>, where the branch of
 #     <worktree> must point. <worktree> must be <repository>/.claude/worktrees/<name> on a
 #     branch other than main, master and origin's default branch, which origin/HEAD must
