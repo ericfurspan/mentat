@@ -13,15 +13,17 @@
 #     index and branch as they were, unless git commit moved the branch to its own commit,
 #     when the index matches it, or another git command moved the branch, when the index is
 #     as it was), 64 usage. lib/mentat-git.sh says what it refuses.
-#   mentat-git worktree <branch>  Makes <repository>/.claude/worktrees/<name> (<name> the
+#   mentat-git worktree <branch> [--agent <name>]  Makes <repository>/.claude/worktrees/<name> (<name> the
 #     branch with each / made -), <repository> the one listed main checkout that is the
 #     current folder or holds it, found by its path alone (refused when none or more than
 #     one does), on the branch when it is a local branch checked out nowhere, else on a new branch with no
 #     upstream from origin's default branch as last fetched (no fetch). It refuses main,
 #     master and origin's default branch, an invalid name, a branch checked out elsewhere,
-#     an existing folder, a symlink on the way to it and a missing origin/<default>. 0 made
-#     (its path printed alone), 1 refused or failed (nothing made, an existing branch as it
-#     was), 64 usage.
+#     an existing folder, a symlink on the way to it and a missing origin/<default>. With
+#     --agent, it records in the worktree's own record in the git directory the agent and
+#     branch it made the worktree for, which mentat-git publish requires. 0 made (its path
+#     printed alone), 1 refused or failed (nothing made, an existing branch as it was), 64
+#     usage.
 #   mentat-git fetch --agent <name>  In the same repository, fetches the branches of origin's
 #     github.com repository (from an https, ssh:// or git@github.com: origin, as mentat
 #     publish takes it) over HTTPS into refs/remotes/origin/, records origin's default branch
@@ -31,9 +33,22 @@
 #     fetches without one. It refuses another origin, a url rewrite of it, an HTTP header or
 #     cookie file in the repository's config and an invalid name. 0 fetched, 1 refused or failed (a missing, rejected or expired token on a private
 #     repository named by its Keychain item), 64 usage.
+#   mentat-git publish push <worktree> --agent <name> [--dry-run]  Pushes the worktree's
+#     branch, fast-forward only, to origin's github.com repository when the worktree (checked
+#     as commit checks it) was made by worktree --agent <name> for that branch, the repository
+#     is in ~/.config/mentat/publish-repos and the branch is not origin's default branch as
+#     github.com reports it; through the public-text check and Mentat's pre-push hook, with
+#     the token in the Keychain item of service mentat-publish-github. lib/mentat-git.sh says
+#     what it refuses. 0 pushed, 1 refused or failed (nothing sent), 64 usage.
+#   mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run]
+#     Opens a draft pull request from the same worktree's branch, checked the same way, into
+#     origin's default branch as github.com reports it, unless one is open from that branch
+#     already; the body on standard input (65536 bytes at most, empty only with
+#     --empty-body), title and body through the public-text check. 0 opened, 1 refused or
+#     failed (nothing sent), 64 usage.
 # The line above starts it with no environment but a fixed PATH, before any shell or
 # startup file runs, so nothing the caller sets takes effect: not PATH, HOME, TMPDIR,
-# BASH_ENV, exported shell functions or GIT_ variables. It reads the list from the
+# BASH_ENV, exported shell functions or GIT_ variables. It reads its lists from the
 # account's own home folder, never $HOME.
 set -uo pipefail
 

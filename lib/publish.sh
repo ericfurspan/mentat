@@ -292,7 +292,7 @@ publish_read_repo() {
 # when publish_read_repo found the repository private. Never prints the matched text.
 publish_check_text() {
   local label=$1 text=$2 hit rc=0
-  hit=$(public_text_match "$text" strict) || rc=$?
+  hit=$(public_text_match "${HOME:-}" "$text" strict) || rc=$?
   [ "$rc" -ne 1 ] || return 0
   if [ "$rc" -eq 2 ]; then
     die "$label could not be checked because ~/.config/mentat/private-words is unreadable; nothing published" 1

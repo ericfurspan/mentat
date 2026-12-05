@@ -66,7 +66,7 @@ refuse() {
 # locale before matching, since the shell walk below sets LC_ALL=C.
 private_text() {
   if [ -n "$lc_set" ]; then LC_ALL=$lc_val; else unset LC_ALL; fi
-  public_text_match "$1"
+  public_text_match "$home" "$1"
 }
 deny() { refuse "this text for a public repository holds $1, so it was not published. Take it out of the text, or of the file the text comes from."; }
 # unread_deny <class>: denies a gh write whose text the hook cannot read, saying how to
