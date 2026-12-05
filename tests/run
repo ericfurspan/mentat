@@ -622,10 +622,11 @@ done
 # agent_tools <file>: prints the frontmatter's tools list joined by ", ", or "not a list".
 agent_tools() {
   awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
-    on && /^[ ]+- / { v = $0; sub(/^[ ]+- /, "", v); out = out (n++ ? ", " : "") v; next } { on = 0 }
+    function add(e) { if (e !~ /^[A-Za-z][A-Za-z0-9_]*$/) bad = 1; out = out (n++ ? ", " : "") e }
+    on && /^[ ]+- / { v = $0; sub(/^[ ]+- /, "", v); sub(/[ ]+$/, "", v); add(v); next } { on = 0 }
     NR > 1 && /^tools:/ { v = $0; sub(/^tools:[ ]*/, "", v)
       if (v == "") on = 1
-      else if (v ~ /^\[[^][]*\][ ]*$/) { gsub(/^\[[ ]*|[ ]*\][ ]*$/, "", v); gsub(/[ ]*,[ ]*/, ", ", v); out = v; n = (v != "") }
+      else if (v ~ /^\[[^][]*\][ ]*$/) { gsub(/^\[[ ]*|[ ]*\][ ]*$/, "", v); k = split(v, e, /[ ]*,[ ]*/); for (i = 1; i <= k; i++) add(e[i]) }
       else bad = 1 }
     END { if (bad || !n) print "not a list"; else print out }' "$1"
 }
@@ -633,10 +634,12 @@ tools_fixture=$(mktemp -d) || exit 1
 printf '%s\n' '---' 'name: a' 'tools: Read, Grep' '---' >"$tools_fixture/string.md"
 printf '%s\n' '---' 'name: a' 'tools:' '  - Read' '  - Grep' 'effort: high' '---' '  - Edit' >"$tools_fixture/block.md"
 printf '%s\n' '---' 'name: a' 'tools: [Read,Grep]' '---' >"$tools_fixture/flow.md"
-if [ "$(agent_tools "$tools_fixture/string.md")|$(agent_tools "$tools_fixture/block.md")|$(agent_tools "$tools_fixture/flow.md")" = "not a list|Read, Grep|Read, Grep" ]; then
-  pass "the agent tools check reads a YAML flow or block list in the frontmatter only and refuses a comma-separated string"
+printf '%s\n' '---' 'name: a' 'tools:' '  - Read, Grep' '---' >"$tools_fixture/joined.md"
+printf '%s\n' '---' 'name: a' 'tools: ["Read, Grep"]' '---' >"$tools_fixture/quoted.md"
+if [ "$(agent_tools "$tools_fixture/string.md")|$(agent_tools "$tools_fixture/block.md")|$(agent_tools "$tools_fixture/flow.md")|$(agent_tools "$tools_fixture/joined.md")|$(agent_tools "$tools_fixture/quoted.md")" = "not a list|Read, Grep|Read, Grep|not a list|not a list" ]; then
+  pass "the agent tools check reads a YAML flow or block list of one tool name an entry, in the frontmatter only, and refuses a comma-separated string or an entry holding several"
 else
-  fail "the agent tools check must read a YAML flow or block list in the frontmatter only and refuse a comma-separated string"
+  fail "the agent tools check must read a YAML flow or block list of one tool name an entry, in the frontmatter only, and refuse a comma-separated string or an entry holding several"
 fi
 rm -rf "$tools_fixture"
 for pair in 'agents/plan-checker.md|Read, Grep, Glob' 'agents/builder.md|Read, Edit, Write, Bash, Grep, Glob'; do
