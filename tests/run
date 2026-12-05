@@ -1103,7 +1103,11 @@ if command -v jq >/dev/null 2>&1; then
   for p in $packaged; do
     m_bad=""
     for m in .claude-plugin .codex-plugin .antigravity-plugin; do
-      [ -f "$p/$m/plugin.json" ] || m_bad="$m_bad $p/$m/plugin.json is missing;"
+      if [ ! -f "$p/$m/plugin.json" ]; then
+        m_bad="$m_bad $p/$m/plugin.json is missing;"
+      elif ! jq -s -e 'length == 1 and (.[0] | type) == "object"' "$p/$m/plugin.json" >/dev/null 2>&1; then
+        m_bad="$m_bad $p/$m/plugin.json is not exactly one JSON object;"
+      fi
     done
     if [ -z "$m_bad" ]; then
       for k in name description version; do
