@@ -5,12 +5,20 @@
 # arguments. Sourced by lib/shared.sh.
 #
 # By default gh_call runs gh, with the sign-in the session holds. github_use_tokens
-# <read helper> <publish helper> switches it, for the rest of the process, to Mentat's own
-# requests with curl: reads take the read token and writes the publish token, each helper
-# printing curl's Authorization header on its pipe when run with "header", as mentat-git's
-# token helper does, so no token is in an argument, a file or a log. The switch is set
-# below each time this file is sourced, so the environment cannot preset it; only a
+# <read helper> <publish helper> <account home> switches it, for the rest of the process, to
+# Mentat's own requests with curl: reads take the read token and writes the publish token,
+# each helper printing curl's Authorization header on its pipe when run with "header", as
+# mentat-git's token helper does, so no token is in an argument, a file or a log. The switch
+# is set below each time this file is sourced, so the environment cannot preset it; only a
 # caller's github_use_tokens selects the tokens.
+#
+# The token write path takes mentat publish's checks: each write goes only to a repository
+# that <account home>/.config/mentat/publish-repos names (missing, unreadable or invalid
+# refuses every one); a title or body sent passes the strict public-text check with that
+# home's private word list, a hit passing only when GitHub reports the repository private;
+# and a comment or comment edit whose first non-blank line starts with a heading Mentat's
+# reviews and build records reserve is refused, unless Mentat's own command posts it
+# through gh_own_post. Each refusal sends nothing.
 #
 # The token backend takes the forms Mentat uses, and refuses any other (exit 1, nothing
 # sent): api (GET, --paginate following rel="next" only on https://api.github.com/, --jq,
@@ -21,19 +29,34 @@
 # issue close and issue comment. A pull request or issue is a number, or its github.com
 # URL; the repository is -R/--repo, else the one origin's github.com URL names.
 
+# shellcheck source=lib/public-text-match.sh
+. "${BASH_SOURCE[0]%/*}/public-text-match.sh" || return 1
+
 gh_backend=gh
 gh_read_helper=""
 gh_publish_helper=""
+gh_home=""
+gt_own_post=""
 
-# github_use_tokens <read helper> <publish helper>: selects the token backend. 1 when either
-# is not a runnable file.
+# github_use_tokens <read helper> <publish helper> <account home>: selects the token
+# backend, its writes checked with the lists in the account home. 1 when either helper is
+# not a runnable file, or the home is not an absolute path to a folder.
 github_use_tokens() {
   local h
   for h in "$1" "$2"; do
     case "$h" in /*) ;; *) printf 'mentat: a token helper must be named by its full path\n' >&2; return 1 ;; esac
     [ -f "$h" ] && [ -x "$h" ] || { printf 'mentat: the token helper %s is not a runnable file\n' "$h" >&2; return 1; }
   done
-  gh_read_helper=$1 gh_publish_helper=$2 gh_backend=tokens
+  case "${3:-}" in /*) [ -d "$3" ] ;; *) false ;; esac ||
+    { printf 'mentat: the tokens need the account home folder, by its full path, for their lists\n' >&2; return 1; }
+  gh_read_helper=$1 gh_publish_helper=$2 gh_home=$3 gh_backend=tokens
+}
+
+# gh_own_post <gh arguments>...: gh_call for a comment Mentat's own command writes (a review
+# or a build record), which may start with a reserved heading.
+gh_own_post() {
+  local gt_own_post=yes
+  gh_call "$@"
 }
 
 # gh_call <gh arguments>...: one gh command, through gh or the tokens.
@@ -269,6 +292,7 @@ gt_req() {
   local helper=$gh_read_helper extra=() msg
   [ "$1" = read ] || helper=$gh_publish_helper
   case "$3" in https://api.github.com/*) ;; *) gt_fail "refusing a request outside https://api.github.com/" ;; esac
+  [ "$1:$2" = publish:GET ] || [ "$1" = read ] || gt_write_check "$3" "${4:-}"
   [ -z "${4:-}" ] || extra=(-H 'Content-Type: application/json' --data-binary "@$4")
   rm -f "$gt_tmp/reply" "$gt_tmp/headers"
   if ! gt_code=$("$helper" header | curl -q -sS --proto =https --max-redirs 0 --connect-timeout 30 -X "$2" -H @- \
@@ -283,6 +307,81 @@ gt_req() {
       gt_fail "${msg:-GitHub refused the request} (HTTP $gt_code)"
       ;;
   esac
+}
+
+# gt_write_check <URL> [body file]: the token write path's checks, before a write with the
+# publish token is sent: the repository it writes (from the URL, or for GraphQL the one the
+# command named) is on the publish allowlist, the title and body in the JSON body pass the
+# strict public-text check, and a comment does not start with a reserved heading.
+gt_write_check() {
+  local repo text first k
+  if [[ $1 =~ ^https://api\.github\.com/repos/([^/?]+/[^/?]+)([/?]|$) ]]; then
+    repo=${BASH_REMATCH[1]}
+  elif [ "$1" = https://api.github.com/graphql ] && [ -n "${gt_owner:-}" ]; then
+    repo=$gt_owner/$gt_name
+  else
+    gt_fail "the tokens write only to a repository's own endpoints; nothing sent"
+  fi
+  gt_listed "$repo"
+  [ -n "${2:-}" ] || return 0
+  for k in title body; do
+    text=$(jq -r --arg k "$k" 'if type == "object" and (.[$k] | type) == "string" then .[$k] + "x" else empty end' "$2") ||
+      gt_fail "could not read the request to check it; nothing sent"
+    [ -n "$text" ] || continue
+    gt_public "$repo" "the $k" "${text%x}"
+  done
+  [ -z "$gt_own_post" ] || return 0
+  case "$1" in */issues/[0-9]*/comments | */issues/comments/[0-9]*) ;; *) return 0 ;; esac
+  first=$(jq -r '.body // ""' "$2" | awk '{ sub(/\r$/, ""); sub(/^[ \t]+/, "") } /[^[:space:]]/ { print; exit }')
+  case "$first" in
+    "## Local "* | "## Outside "* | "## Mentat review"* | "## Build record "*)
+      gt_fail "the comment starts with a heading reserved for Mentat's reviews and build records; nothing sent" ;;
+  esac
+}
+
+# gt_listed <owner/name>: refuses unless the account's publish allowlist names the
+# repository, in any case. The list is read as mentat-git reads it: blank lines and lines
+# starting with # skipped, every other an exact owner/name.
+gt_listed() {
+  # shellcheck disable=SC2088 # The path as the user writes it, for messages.
+  local list=$gh_home/.config/mentat/publish-repos label='~/.config/mentat/publish-repos' entry o r count=0 found=no want cr=$'\r' size
+  [ -n "$gh_home" ] || gt_fail "the tokens have no account home for $label; nothing sent"
+  { [ -e "$list" ] || [ -L "$list" ]; } || gt_fail "$label is missing in the account's home, so the tokens write to no repository; nothing sent"
+  [ -f "$list" ] && [ -r "$list" ] || gt_fail "$label is unreadable; nothing sent"
+  size=$(wc -c <"$list") && [ "$(LC_ALL=C tr -d '\000' <"$list" | wc -c)" = "$size" ] ||
+    gt_fail "$label is unreadable or holds a NUL byte; nothing sent"
+  want=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  while IFS= read -r entry || [ -n "$entry" ]; do
+    entry=${entry%"$cr"}
+    case "$entry" in *[![:space:]]*) ;; *) continue ;; esac
+    case "$entry" in '#'*) continue ;; esac
+    o="" r=""
+    case "$entry" in */*/*) ;; */*) o=${entry%%/*} r=${entry#*/} ;; esac
+    case "$o" in -* | *- | *[!A-Za-z0-9-]*) o="" ;; esac
+    case "$r" in . | .. | *[!A-Za-z0-9._-]*) r="" ;; esac
+    [ -n "$o" ] && [ -n "$r" ] || gt_fail "$label holds an entry that is not owner/name ($entry); nothing sent"
+    count=$((count + 1))
+    [ "$(printf '%s' "$entry" | tr '[:upper:]' '[:lower:]')" != "$want" ] || found=yes
+  done <"$list"
+  [ "$count" -gt 0 ] || gt_fail "$label lists no repository, so the tokens write to no repository; nothing sent"
+  [ "$found" = yes ] || gt_fail "$1 is not in $label; nothing sent"
+}
+
+# gt_public <owner/name> <what> <text>: the strict public-text check, with the account
+# home's private word list, as mentat publish runs it: a hit passes only when GitHub, read
+# with the read token, reports the repository private.
+gt_public() {
+  local hit rc=0
+  hit=$(public_text_match "$gh_home" "$3" strict) || rc=$?
+  case "$rc" in
+    0) ;;
+    1) return 0 ;;
+    2) gt_fail "$2 could not be checked, as ~/.config/mentat/private-words is unreadable; nothing sent" ;;
+    *) gt_fail "$2 could not be checked (the public-text check failed); nothing sent" ;;
+  esac
+  gt_req read GET "https://api.github.com/repos/$1"
+  [ "$(jq -r '.private == true' "$gt_tmp/reply" 2>/dev/null)" != true ] || return 0
+  gt_fail "$2 for a public repository holds $hit; nothing sent"
 }
 
 # gt_next: the next page's URL from the last reply's Link header, if any.

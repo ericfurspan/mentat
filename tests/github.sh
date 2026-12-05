@@ -76,6 +76,8 @@ case "$method $url" in
   "GET $repo/pulls/5")
     if [ "$accept" = application/vnd.github.diff ]; then reply='diff --git a/x b/x'; else reply='{"node_id":"PR_example5","html_url":"https://github.com/example-org/example-repo/pull/5"}'; fi ;;
   "POST $repo/issues/5/comments") code=201 reply='{"html_url":"https://github.com/example-org/example-repo/pull/5#issuecomment-11"}' ;;
+  "GET $api/repos/private-org/private-repo") reply='{"full_name":"private-org/private-repo","private":true,"default_branch":"main"}' ;;
+  "POST $api/repos/private-org/private-repo/issues/5/comments") code=201 reply='{"html_url":"https://github.com/private-org/private-repo/issues/5#issuecomment-12"}' ;;
   "POST $repo/pulls") code=201 reply='{"html_url":"https://github.com/example-org/example-repo/pull/8"}' ;;
   "PATCH $repo/pulls/5" | "PATCH $repo/issues/5") reply='{"html_url":"https://github.com/example-org/example-repo/issues/5"}' ;;
   "PATCH $repo/issues/comments/9") reply='{"id":9}' ;;
@@ -99,16 +101,31 @@ export PATH="$root/bin:$PATH"
 
 git -C "$root/repo" init -q && git -C "$root/repo" remote add origin https://github.com/example-org/example-repo.git
 printf 'Body text.\n' >"$root/body file"
+# The account home the tokens' writes read their lists from: the publish allowlist and the
+# private word list, as mentat-git's are.
+acct="$root/account home"
+mkdir -p "$acct/.config/mentat"
+printf '# invented\nExample-Org/Example-Repo\nprivate-org/private-repo\n' >"$acct/.config/mentat/publish-repos"
+printf 'StubPrivateWord\n' >"$acct/.config/mentat/private-words"
 
 reset() { rm -f "$STUB/gh" "$STUB/curl-argv" "$STUB/requests" "$STUB/bodies"; }
 # tok <gh arguments>...: the transport with the token backend selected, in the stub
 # repository; stdout in $root/out, stderr in $root/err; prints the exit status.
 tok() {
   reset
-  (cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" || exit 70; github_use_tokens "$2" "$3" || exit 71; shift 3; gh_call "$@"' _ \
-    "$top" "$root/helpers/read" "$root/helpers/publish" "$@") >"$root/out" 2>"$root/err"
+  (cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" || exit 70; github_use_tokens "$2" "$3" "$4" || exit 71; shift 4; gh_call "$@"' _ \
+    "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" "$@") >"$root/out" 2>"$root/err"
   echo $?
 }
+# own <gh arguments>...: as tok, through gh_own_post, as Mentat's own review and build-record
+# posts go.
+own() {
+  reset
+  (cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" || exit 70; github_use_tokens "$2" "$3" "$4" || exit 71; shift 4; gh_own_post "$@"' _ \
+    "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" "$@") >"$root/out" 2>"$root/err"
+  echo $?
+}
+no_write() { ! grep -qv '^GET ' "$STUB/requests" 2>/dev/null; }
 # cmd <mentat arguments>...: bin/mentat under bash 3.2 in the stub repository.
 cmd() {
   reset
@@ -122,7 +139,7 @@ no_token_in_args() { ! grep -qF -e "$READ_TOKEN" -e "$PUB_TOKEN" "$STUB/curl-arg
 # the account that posts the comments it matches.
 rc=$(reset; cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && gh_login' _ "$top" 2>"$root/err" >"$root/out"; echo $?)
 check "gh_login asks gh by default" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = gh-account-example ] && [ "$(cat "$STUB/gh")" = "api user --jq .login" ] && [ ! -f "$STUB/requests" ]'
-rc=$(reset; cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && github_use_tokens "$2" "$3" && gh_login' _ "$top" "$root/helpers/read" "$root/helpers/publish" 2>"$root/err" >"$root/out"; echo $?)
+rc=$(reset; cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && github_use_tokens "$2" "$3" "$4" && gh_login' _ "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" 2>"$root/err" >"$root/out"; echo $?)
 check "gh_login with tokens reads the publishing account's login with the publish token" \
   '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = publisher-example ] && requests_are "GET https://api.github.com/user publish" && [ ! -f "$STUB/gh" ] && no_token_in_args'
 
@@ -131,8 +148,10 @@ reset
 (cd "$root/repo" && env gh_backend=tokens gh_read_helper="$root/helpers/read" gh_publish_helper="$root/helpers/publish" \
   github_backend=tokens /bin/bash "$mentat" pr view 5 --json state) >"$root/out" 2>"$root/err"
 check "the environment cannot select the token backend" '[ "$(cat "$STUB/gh")" = "pr view 5 --json state" ] && [ ! -f "$STUB/requests" ]'
-rc=$(cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && github_use_tokens "$2/missing" "$3"' _ "$top" "$root/helpers" "$root/helpers/publish" 2>/dev/null; echo $?)
+rc=$(cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && github_use_tokens "$2/missing" "$3" "$4"' _ "$top" "$root/helpers" "$root/helpers/publish" "$acct" 2>/dev/null; echo $?)
 check "github_use_tokens refuses a helper that is not a runnable file" '[ "$rc" != 0 ]'
+rc=$(cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && github_use_tokens "$2" "$3"' _ "$top" "$root/helpers/read" "$root/helpers/publish" 2>/dev/null; echo $?)
+check "github_use_tokens refuses with no account home for the write path's lists" '[ "$rc" != 0 ]'
 
 # Reads take the read token, writes the publish token, and no token is in any argument.
 rc=$(tok api --paginate repos/example-org/example-repo/issues/5/comments)
@@ -234,10 +253,55 @@ rc=$(tok repo view --json nameWithOwner --jq .nameWithOwner)
 check "an origin URL ending .git/ names the repository without .git" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = example-org/example-repo ] && requests_are "GET https://api.github.com/repos/example-org/example-repo read"'
 git -C "$root/repo" remote set-url origin https://github.com/example-org/example-repo.git
 # The tool the outside review requires is the one the transport runs: gh, or curl with the tokens.
-rc=$(cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && gh_needs && github_use_tokens "$2" "$3" && gh_needs' _ "$top" "$root/helpers/read" "$root/helpers/publish" 2>"$root/err" >"$root/out"; echo $?)
+rc=$(cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && gh_needs && github_use_tokens "$2" "$3" "$4" && gh_needs' _ "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" 2>"$root/err" >"$root/out"; echo $?)
 check "gh_needs names gh by default and curl with the tokens" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "gh
 curl" ]'
 check "the outside review requires the tool gh_needs names, not gh itself" 'grep -qF "for n in git \"\$(gh_needs)\" jq; do" "$top/plugins/mentat-reviewers/lib/outside.sh" && ! grep -qE "for n in [^;]* gh[ ;]" "$top/plugins/mentat-reviewers/lib/outside.sh"'
+
+# The token write path: every write goes to a repository the account's publish allowlist
+# names, its title and body pass the strict public-text check (a hit passes only when GitHub
+# reports the repository private), and a comment Mentat's commands did not post themselves
+# cannot start with a heading Mentat's reviews and build records reserve.
+rc=$(tok issue comment 5 -R other-org/other-repo --body-file "$root/body file")
+check "the token write path refuses a repository outside publish-repos and sends nothing" \
+  '[ "$rc" = 1 ] && no_write && grep -q "other-org/other-repo is not in ~/.config/mentat/publish-repos" "$root/err"'
+rc=$(tok api --method PATCH repos/other-org/other-repo/issues/comments/9 -F "body=@$root/body file")
+check "the token write path refuses an api comment edit outside publish-repos" '[ "$rc" = 1 ] && no_write && grep -q "is not in ~/.config/mentat/publish-repos" "$root/err"'
+mv "$acct/.config/mentat/publish-repos" "$acct/.config/mentat/publish-repos.off"
+rc=$(tok issue comment 5 --body-file "$root/body file")
+check "the token write path refuses every repository with no publish-repos" '[ "$rc" = 1 ] && no_write && grep -q "publish-repos is missing" "$root/err"'
+mv "$acct/.config/mentat/publish-repos.off" "$acct/.config/mentat/publish-repos"
+rc=$(tok api repos/other-org/other-repo/issues/5/comments)
+check "reads need no allowlist entry" '[ "$rc" = 1 ] && requests_are "GET https://api.github.com/repos/other-org/other-repo/issues/5/comments read"'
+printf 'Mentions StubPrivateWord here.\n' >"$root/private body"
+rc=$(tok issue comment 5 --body-file "$root/private body")
+check "the token write path refuses a private word in a body for a public repository, sends nothing" \
+  '[ "$rc" = 1 ] && no_write && requests_are "GET https://api.github.com/repos/example-org/example-repo read" && grep -q "the body for a public repository holds a configured private name" "$root/err"'
+rc=$(tok pr create --title "Fix in $acct/x" --body-file "$root/body file" --head feat/example)
+check "the token write path refuses the account home's path in a title, sends nothing" '[ "$rc" = 1 ] && no_write && grep -q "the title for a public repository holds a local path" "$root/err"'
+rc=$(tok issue comment 5 -R private-org/private-repo --body-file "$root/private body")
+check "a private word passes for a private repository" '[ "$rc" = 0 ] && grep -q "^POST https://api.github.com/repos/private-org/private-repo/issues/5/comments publish" "$STUB/requests"'
+chmod 000 "$acct/.config/mentat/private-words"
+rc=$(tok issue comment 5 --body-file "$root/body file")
+chmod 644 "$acct/.config/mentat/private-words"
+check "the token write path refuses every write while the private word list is unreadable" '[ "$rc" = 1 ] && no_write && grep -q "private-words is unreadable" "$root/err"'
+printf '\n  ## Build record of 0123456\n\nInvented.\n' >"$root/record body"
+rc=$(tok pr comment 5 --body-file "$root/record body")
+check "the token write path refuses a comment starting with the build record heading" '[ "$rc" = 1 ] && no_write && grep -q "reserved" "$root/err"'
+printf '## Local review\n\nInvented.\n' >"$root/review body"
+rc=$(tok api --method PATCH repos/example-org/example-repo/issues/comments/9 -F "body=@$root/review body")
+check "the token write path refuses a comment edit to a reserved review heading" '[ "$rc" = 1 ] && no_write && grep -q "reserved" "$root/err"'
+rc=$(tok pr close 5 --comment "## Outside review of something")
+check "the token write path refuses a closing comment with a reserved heading" '[ "$rc" = 1 ] && no_write'
+rc=$(own pr comment 5 --body-file "$root/review body")
+check "Mentat's own post (gh_own_post) may start with a reserved heading" '[ "$rc" = 0 ] && grep -q "^POST .*/issues/5/comments publish" "$STUB/requests"'
+rc=$(cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && github_use_tokens "$2" "$3" "$4" && gh_own_post pr comment 5 --body-file "$5" >/dev/null && gh_call pr comment 5 --body-file "$5"' _ \
+  "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" "$root/review body" 2>"$root/err" >/dev/null; echo $?)
+check "an own post leaves later posts checked for reserved headings" '[ "$rc" = 1 ] && grep -q "reserved" "$root/err"'
+reset
+(cd "$root/repo" && env gt_own_post=yes /bin/bash -c '. "$1/lib/github.sh" && github_use_tokens "$2" "$3" "$4" && gh_call pr comment 5 --body-file "$5"' _ \
+  "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" "$root/review body") >/dev/null 2>"$root/err"
+check "the environment cannot mark a post as Mentat's own" 'no_write && grep -q "reserved" "$root/err"'
 
 rc=$(tok pr merge 5)
 check "the token backend refuses a merge and sends nothing" '[ "$rc" != 0 ] && [ ! -f "$STUB/requests" ]'
