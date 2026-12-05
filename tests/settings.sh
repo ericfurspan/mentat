@@ -10,7 +10,7 @@
 # default as that value in backticks. A setting with no such default in code is listed in
 # words: one read by `printenv <name>` as "The `<definition>.md` definition's own model.", the
 # definition being the agents/ file its reading line names, its file name in a code span; any
-# other as off ("Off...").
+# other, a printenv read on lines naming no agent definition included, as off ("Off...").
 # The MENTAT_REVIEWERS row names the reviewers the mentat-reviewers module's adapter files ship.
 # Prints PASS/FAIL per check; exits 1 on any FAIL.
 # shellcheck disable=SC2016
@@ -134,17 +134,18 @@ while IFS= read -r n; do
     else
       fail "$n's listed default is \"$doc_default\", but the code's is \`$code_default\`"
     fi
-  elif printenv_lines=$(grep -E "printenv $n([^A-Z0-9_]|\$)" <<<"$code"); then
+  elif printenv_lines=$(grep -E "printenv $n([^A-Z0-9_]|\$)" <<<"$code") &&
+    agents=$(while IFS= read -r a; do
+      if [ -n "$a" ] && [ -f "agents/$a.md" ]; then printf '%s ' "$a"; fi
+    done < <(grep -oE 'mentat:[a-z-]+' <<<"$printenv_lines" | sed 's/^mentat://' | sort -u)) &&
+    [ -n "$agents" ]; then
     # Read by printenv in a skill to set a subagent's model: the default is the definition's
     # own model, the definition being the one agents/ file the reading line names as mentat:<name>.
-    agents=""
-    while IFS= read -r a; do
-      [ -n "$a" ] && [ -f "agents/$a.md" ] && agents="$agents $a"
-    done < <(grep -oE 'mentat:[a-z-]+' <<<"$printenv_lines" | sed 's/^mentat://' | sort -u)
-    agents=${agents# }
+    # A printenv read on lines naming no agent definition is checked as off, below.
+    agents=${agents% }
     case "$agents" in
-      '' | *' '*)
-        fail "$n is read by printenv on lines naming no one agent definition (found: ${agents:-none})"
+      *' '*)
+        fail "$n is read by printenv on lines naming more than one agent definition (found: $agents)"
         continue
         ;;
     esac
