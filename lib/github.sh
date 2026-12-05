@@ -203,7 +203,7 @@ gt_main() {
     pr:edit) gt_pr_edit ;;
     pr:ready) gt_pr_ready ;;
     pr:close | issue:close) gt_close ;;
-    pr:comment | issue:comment) gt_target issues && gt_text_body && gt_post_comment ;;
+    pr:comment | issue:comment) gt_target "$(gt_kind)" && gt_text_body && gt_is_pr && gt_post_comment ;;
     issue:create) gt_issue_create ;;
     issue:edit) gt_issue_edit ;;
     *) gt_fail "$group $p_verb is not supported with Mentat's tokens; nothing sent" ;;
@@ -483,6 +483,16 @@ gt_send() {
   gt_req publish "$method" "$url" "$gt_tmp/body"
 }
 
+# gt_kind: pulls for a pr command, else issues, for gt_target.
+gt_kind() { if [ "$p_group" = pr ]; then echo pulls; else echo issues; fi; }
+
+# gt_is_pr: for a pr command, reads that gt_n is a pull request, as gh does, since its
+# comments and close go through the endpoints issues share; fails on an issue's number.
+gt_is_pr() {
+  [ "$p_group" = pr ] || return 0
+  gt_req read GET "$gt_url/pulls/$gt_n"
+}
+
 gt_post_comment() {
   gt_send POST "$gt_url/issues/$gt_n/comments" '{body: $b}' --arg b "$gt_text"
   jq -r '.html_url' "$gt_tmp/reply"
@@ -533,7 +543,8 @@ gt_pr_ready() {
 
 gt_close() {
   local reason=""
-  gt_target issues
+  gt_target "$(gt_kind)"
+  gt_is_pr
   if [ "$p_group" = issue ]; then
     case "$p_reason" in
       "") ;;

@@ -167,7 +167,16 @@ rc=$(tok pr diff 5)
 check "pr diff reads the diff with the read token" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "diff --git a/x b/x" ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/5 read"'
 rc=$(tok pr comment 5 --body-file "$root/body file")
 check "pr comment posts the file with the publish token and prints the comment's URL" \
-  '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "https://github.com/example-org/example-repo/pull/5#issuecomment-11" ] && requests_are "POST https://api.github.com/repos/example-org/example-repo/issues/5/comments publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -r .body)" = "Body text." ] && no_token_in_args'
+  '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "https://github.com/example-org/example-repo/pull/5#issuecomment-11" ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/5 read
+POST https://api.github.com/repos/example-org/example-repo/issues/5/comments publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -r .body)" = "Body text." ] && no_token_in_args'
+# Comments and closes go to the endpoint issues share, so a pr command first reads that the
+# number is a pull request, as gh does, and writes nothing on an issue.
+rc=$(tok pr comment 7 --body-file "$root/body file")
+check "pr comment on an issue's number sends no write" '[ "$rc" = 1 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/7 read"'
+rc=$(tok pr close 7 --comment "Closing.")
+check "pr close --comment on an issue's number sends no write" '[ "$rc" = 1 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/7 read"'
+rc=$(tok pr comment https://github.com/example-org/example-repo/issues/7 --body-file "$root/body file")
+check "pr comment on an issue's URL sends nothing" '[ "$rc" = 1 ] && [ ! -f "$STUB/requests" ]'
 rc=$(tok pr create --title "Example title" --body-file "$root/body file" --head feat/example)
 check "pr create takes the default branch as base and posts with the publish token" \
   '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "https://github.com/example-org/example-repo/pull/8" ] && requests_are "GET https://api.github.com/repos/example-org/example-repo read
