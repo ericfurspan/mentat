@@ -14,8 +14,9 @@
 #     a push, refuses a submodule, runs Mentat's own pre-commit hook on the tree, then moves
 #     the branch only from <commit> and writes the worktree's index from the new commit. 0
 #     committed, or nothing to commit (the tree is <commit>'s; the index is written from
-#     it), 1 refused or failed (nothing committed, the branch and index as they were), 64
-#     usage. lib/mentat-git.sh says what it refuses.
+#     it), 1 refused or failed (nothing committed, the branch and index as they were, or, as
+#     it says, committed with the index left as it was), 64 usage. lib/mentat-git.sh says
+#     what it refuses.
 #   mentat-git worktree <branch> [--agent <name>]  Makes <repository>/.claude/worktrees/<name> (<name> the
 #     branch with each / made -), <repository> the one listed main checkout that is the
 #     current folder or holds it, found by its path alone (refused when none or more than
