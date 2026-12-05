@@ -4,15 +4,18 @@
 # repository whose main checkout ~/.config/mentat/git-repos lists, without the sandbox
 # writing its git directory. This is a boundary a sandbox crosses, unlike Mentat's hooks
 # (docs/adr/0018-mentat-git-is-a-boundary-a-sandbox-crosses.md).
-#   mentat-git commit <worktree>  Commits every change in <worktree>, which must be
-#     <repository>/.claude/worktrees/<name> on a branch other than main, master and origin's
-#     default branch, which origin/HEAD must record (else it refuses every branch), that the
-#     repository's ignore rules and the user's global ignore file allow, with the message on
-#     standard input (64 KiB at most), through Mentat's own git hooks. 0 committed, or
-#     nothing to commit (nothing changed), 1 refused or failed (nothing committed, the
-#     index and branch as they were, unless git commit moved the branch to its own commit,
-#     when the index matches it, or another git command moved the branch, when the index is
-#     as it was), 64 usage. lib/mentat-git.sh says what it refuses.
+#   mentat-git commit <worktree> --tree <id> --base <commit>  Commits the tree <id> that the
+#     agent staged inside its sandbox first, its objects as a pack in
+#     <worktree>/.mentat-stage/stage.pack (100 MiB at most), on <commit>, where the branch of
+#     <worktree> must point. <worktree> must be <repository>/.claude/worktrees/<name> on a
+#     branch other than main, master and origin's default branch, which origin/HEAD must
+#     record (else it refuses every branch). The message is on standard input (64 KiB at
+#     most). It never reads the worktree's files: it checks the pack as a git server checks
+#     a push, refuses a submodule, runs Mentat's own pre-commit hook on the tree, then moves
+#     the branch only from <commit> and writes the worktree's index from the new commit. 0
+#     committed, or nothing to commit (the tree is <commit>'s; the index is written from
+#     it), 1 refused or failed (nothing committed, the branch and index as they were), 64
+#     usage. lib/mentat-git.sh says what it refuses.
 #   mentat-git worktree <branch> [--agent <name>]  Makes <repository>/.claude/worktrees/<name> (<name> the
 #     branch with each / made -), <repository> the one listed main checkout that is the
 #     current folder or holds it, found by its path alone (refused when none or more than
