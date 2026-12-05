@@ -16,7 +16,7 @@ When the maintainer or their own instructions say to hand over, such as at a usa
 
 1. Start nothing new; let the step in flight finish (`rules.md`). Push each finished round only as the implementation rules allow; a failing round stays unpushed, in its record's unpushed field.
 2. For each item held (by branch, pull request or queue), write its next step (`mentat:backlog` "Item shape") as its hand-over record:
-   `Now: handed over by <lead> at <date, time>; branch <name|none>; pull request <full URL, as the tracker's adapter writes it|none>; pushed head <full commit id|none>; last finished: <step>; next: <step>; waits on: <what|nothing>; unpushed or uncommitted: <each worktree with such work, and each local branch with unpushed commits and no worktree, by branch|none>.`
+   `Now: handed over by <lead> at <date, time>; branch <name|none>; pull request <full URL, as the tracker's adapter writes it|none>; pushed head <full commit id|none>; last finished: <step>; built: <makers of unrecorded pushed commits|none>; next: <step>; waits on: <what|nothing>; unpushed or uncommitted: <each worktree with such work, and each local branch with unpushed commits and no worktree, by branch|none>.`
 3. End with one message naming each item handed over, with no command to copy.
 
 ## Taking over

@@ -9,7 +9,8 @@
 # skill line reading it by printenv gives as "unset or empty, <words> is `<value>`". The list writes such a
 # default as that value in backticks. A setting with no such default in code is listed in
 # words: one read by `printenv <name>` as "The `<definition>.md` definition's own model.", the
-# definition being the agents/ file its reading line names, its file name in a code span; any
+# definition being the agents/ file its reading line names, its file name in a code span, or as
+# "The session's model." when that definition's frontmatter pins no model; any
 # other as off ("Off...").
 # The MENTAT_REVIEWERS row names the reviewers the mentat-reviewers module's adapter files ship.
 # Prints PASS/FAIL per check; exits 1 on any FAIL.
@@ -148,11 +149,16 @@ while IFS= read -r n; do
         continue
         ;;
     esac
-    expected="The \`$agents.md\` definition's own model."
-    if [ "$doc_default" = "$expected" ]; then
-      pass "$n's listed default is the $agents.md definition's own model"
+    # A definition that pins no model runs on the session's model.
+    if awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit 1 } NR > 1 && /^model:/ { found = 1; exit 0 } END { exit !found }' "agents/$agents.md"; then
+      expected="The \`$agents.md\` definition's own model." runs="the $agents.md definition's own model"
     else
-      fail "$n's listed default is \"$doc_default\", but unset it runs the $agents.md definition's own model: \"$expected\""
+      expected="The session's model." runs="the session's model, as $agents.md pins none"
+    fi
+    if [ "$doc_default" = "$expected" ]; then
+      pass "$n's listed default is $runs"
+    else
+      fail "$n's listed default is \"$doc_default\", but unset it runs $runs: \"$expected\""
     fi
   else
     # Read in shell code with no default: unset or empty is off.
