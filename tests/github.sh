@@ -246,4 +246,8 @@ api --hostname example.com user
 api https://example.com/user
 EOF
 
+# Skills name Mentat's commands, not gh's, for GitHub reads and writes.
+left=$(cd "$top" && { printf '%s\0' rules.md; git ls-files -z -- 'skills/*.md' 'agents/*.md' 'plugins/*/skills/*.md' 'plugins/*/agents/*.md'; } | xargs -0 grep -nE '(^|[^a-z-])gh (pr|issue|api) ')
+check "no skill, agent or rules text names gh pr, gh issue or gh api" '[ -z "$left" ] || { printf "%s\n" "$left"; false; }'
+
 [ "$failures" -eq 0 ] || exit 1
