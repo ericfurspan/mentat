@@ -71,6 +71,9 @@ fresh() {
 
 # gitstate: every path in the git folder and every file's contents.
 gitstate() { (cd "$common" && find . | LC_ALL=C sort && find . -type f -exec shasum {} + | LC_ALL=C sort) 2>&1; }
+# wtfiles: every path in the worktree but its .git file and .mentat-stage, and every file's
+# contents.
+wtfiles() { (cd "$wt" && find . -path ./.git -prune -o -path ./.mentat-stage -prune -o -print | LC_ALL=C sort && find . -path ./.mentat-stage -prune -o -type f -exec shasum {} + | LC_ALL=C sort) 2>&1; }
 
 # stage_run [worktree]: runs mentat-stage under /bin/bash from $where (default the
 # worktree), its standard output to $out, standard error to $tmp/err, exit code to $rc.
@@ -126,11 +129,12 @@ printf 'u\n' >"$wt/x.userignored"
 printf 'i\n' >"$wt/x.infoignored"
 printf 'only on other\n' >"$wt/same as other.txt"
 mkdir "$wt/.mentat-stage" && printf 'stale\n' >"$wt/.mentat-stage/stale"
-before=$(gitstate) index_before=$(shasum "$gitdir/index")
+before=$(gitstate) index_before=$(shasum "$gitdir/index") files_before=$(wtfiles)
 stage_run
-after=$(gitstate) index_after=$(shasum "$gitdir/index")
+after=$(gitstate) index_after=$(shasum "$gitdir/index") files_after=$(wtfiles)
 check "1: exit 0, nothing on standard error, one line: --tree <id> --base <the worktree's HEAD>" '[ "$rc" = 0 ] && [ ! -s "$tmp/err" ] && parsed && [ "$head" = "$(git -C "$wt" rev-parse HEAD)" ]'
 check "1: nothing in the git folder changed (every path and file) and the worktree's index is untouched" '[ -n "$before" ] && [ "$before" = "$after" ] && [ "$index_before" = "$index_after" ]'
+check "1: the worktree's own files are as they were, and .mentat-stage ends holding only its .gitignore and the pack" '[ -n "$files_before" ] && [ "$files_before" = "$files_after" ] && [ "$(ls -A "$wt/.mentat-stage" | tr "\n" " ")" = ".gitignore stage.pack " ]'
 check "1: the pack is complete: git index-pack --strict takes it with only the repository's objects beside it" 'unpack'
 check "1: the tree is what the base is with every change made" '[ "$(qgit show "$tree:kept.txt")" = changed ] && [ "$(qgit show "$tree:new file.txt")" = new ] && [ "$(qgit show "$tree:real dir/f.txt")" = inside ]'
 check "1: a deleted file is staged as deleted" '[ -z "$(entry gone.txt)" ] && [ -n "$(git -C "$repo" ls-tree "$head" -- gone.txt)" ]'

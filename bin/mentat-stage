@@ -34,10 +34,11 @@ export TMPDIR=$s/tmp GIT_INDEX_FILE=$s/index
 sgit() { GIT_OBJECT_DIRECTORY=$s/objects GIT_ALTERNATE_OBJECT_DIRECTORIES="\"$alt\"" git -C "$wt" "$@"; }
 { sgit read-tree "$base" && sgit add -A && tree=$(sgit write-tree); } || die "git could not stage $wt (its error above)"
 
-# The pack holds the objects of the tree that are not the base's, less any the repository
-# has already (checked against its own objects alone), each object it needs being in it or
-# in the repository. It is written beside its name and then moved there.
-{ sgit rev-list --objects "$tree" --not "$base" | cut -d ' ' -f 1 |
+# The pack holds the objects of the tree that are not in the base's tree, less any the
+# repository has already (checked against its own objects alone: git may have written a copy
+# of one it could not touch), each object it needs being in it or in the repository. It is
+# written beside its name and then moved there.
+{ sgit rev-list --objects "$tree" --not "$base^{tree}" | cut -d ' ' -f 1 |
   git -C "$wt" cat-file --batch-check='%(objectname)' | sed -n 's/ missing$//p' |
   sgit pack-objects -q --stdout >"$s/stage.pack.new" && mv -f -- "$s/stage.pack.new" "$s/stage.pack"; } ||
   die "git could not pack the staged tree of $wt (its error above)"
