@@ -52,6 +52,16 @@
 #     inside the sandbox. 0 merged, or nothing to merge (origin's default branch is in
 #     <commit>); 3 the merge conflicts, its paths named (nothing changed); 1 refused or failed
 #     (nothing changed, or as it says); 64 usage.
+#   combine --agent <name> [<head>...]  Makes <repository>/.claude/worktrees/combined-<random>,
+#     <repository> found as worktree finds it, detached at the combined commit the combined test
+#     runs on: origin's default branch as last fetched with each head (a full commit id the
+#     repository has) merged in order, made from git objects alone as mentat worktree merge
+#     makes it, its symlinks checked out as worktree checks them out; its own record names
+#     the agent and the commit. No branch moves. Prints "base <commit>", "merged <head>" for
+#     each head, "combined <commit>" and "worktree <path>": 0 made; 3 a head conflicts with
+#     the base alone or only with the heads before it, its paths named (nothing made); 1
+#     refused or failed (nothing made but, at most, the combined commit's objects), also on an
+#     interrupt; 64 usage.
 #   publish push <worktree> --agent <name> [--dry-run]  Pushes the branch of <worktree>, an
 #     agent worktree checked as commit checks it whose own record names <name> and that branch
 #     (worktree --agent), to origin's github.com repository over HTTPS, fast-forward only,
@@ -89,7 +99,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> [<head>...] (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -774,7 +784,7 @@ mg_merge() {
 mg_lower() { tr '[:upper:]' '[:lower:]'; }
 
 mg_worktree() {
-  local home=$1 branch=$2 agent=${3:-} resume=${4:-} repo here name lower refs n oid rec p id line held top new=no
+  local home=$1 branch=$2 agent=${3:-} resume=${4:-} repo here name lower refs n oid new=no nl=$'\n'
   # The repository is the listed main checkout the current folder is, or is in, by its
   # path alone: nothing in the folder (no .git file) is read to find it.
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
@@ -811,38 +821,8 @@ mg_worktree() {
     new=yes
   fi
 
-  # Walk down from the repository, entering each folder on the way after checking it is one
-  # (no symlink) and that the folder entered is that same one (device and inode), and stay
-  # in the deepest that exists. A sandbox can rename or swap these folders at any time, so
-  # from here nothing is reached through their paths: git makes the worktree inside the git
-  # directory, which no sandbox can write, and one rename relative to the folder held here
-  # puts it in place. Each step is told by how deep the walk is, never by its name, which
-  # the branch's may equal (a branch named worktrees).
   name=${branch//\//-}
-  held="" top=""
-  for p in .claude worktrees "$name"; do
-    if [ ! -e "$p" ] && [ ! -L "$p" ]; then top=$p; break; fi
-    [ "$held" != /.claude/worktrees ] || mg_die "$repo/.claude/worktrees/$name already exists; nothing changed"
-    id=$(stat -f '%d %i %HT' -- "$p" 2>/dev/null) && [ "${id#* * }" = Directory ] ||
-      mg_die "$repo/.claude/worktrees: $p is a symlink or not a folder; nothing changed"
-    cd -P -- "$p" 2>/dev/null && [ "$(stat -f '%d %i %HT' . 2>/dev/null)" = "$id" ] ||
-      mg_die "$repo/.claude/worktrees: $p changed while it was checked; nothing changed"
-    held=$held/$p
-  done
-  [ "$(pwd -P)" = "$repo$held" ] || mg_die "$repo$held changed while it was checked; nothing changed"
-
-  # The worktree is made at the same place under the temporary folder, so git's record of it
-  # is named after it; mg_new_src is the folder the rename moves.
-  mg_new_tmpwt=$mg_tmp/w/.claude/worktrees/$name
-  mkdir -p -- "$mg_tmp/w/.claude/worktrees" || mg_die "could not make a folder in $mg_tmp; nothing changed"
-  case "$held" in
-    '') mg_new_src=$mg_tmp/w/.claude ;;
-    /.claude) mg_new_src=$mg_tmp/w/.claude/worktrees ;;
-    *) mg_new_src=$mg_new_tmpwt ;;
-  esac
-  # git makes the records folder when there is none; removed again only while empty.
-  [ -e "$mg_common/worktrees" ] || [ -L "$mg_common/worktrees" ] || mg_new_records=yes
-
+  mg_hold "$repo" "$name"
   # A new branch is made only where no branch of that name is (the empty old value), with no
   # upstream, so a branch another command made meanwhile is never taken over or deleted.
   if [ "$new" = yes ]; then
@@ -853,39 +833,86 @@ mg_worktree() {
     fi
     mg_new_ref=refs/heads/$branch mg_new_oid=$oid
   fi
-  # git's own output and the hooks' go to standard error; standard output holds the path. A
+  # The agent it is made for, and its branch, which mentat-git publish and merge require.
+  mg_put "$repo" "$name" "${agent:+agent $agent${nl}branch refs/heads/$branch}" "$branch"
+  printf '%s\n' "$repo/.claude/worktrees/$name"
+}
+
+# mg_hold <repository> <folder name>: from the repository's main checkout (the current
+# folder), walks down to .claude/worktrees, entering each folder on the way after checking it
+# is one (no symlink) and that the folder entered is that same one (device and inode), and
+# stays in the deepest that exists (mg_held, relative to the repository; mg_top is the first
+# one missing). A sandbox can rename or swap these folders at any time, so from here nothing
+# is reached through their paths: git makes the worktree inside the git directory, which no
+# sandbox can write, and one rename relative to the folder held here puts it in place
+# (mg_put). Each step is told by how deep the walk is, never by its name, which the folder
+# name may equal (a branch named worktrees). Refuses a folder of that name already there.
+mg_held="" mg_top=""
+mg_hold() {
+  local repo=$1 name=$2 p id
+  mg_held="" mg_top=""
+  for p in .claude worktrees "$name"; do
+    if [ ! -e "$p" ] && [ ! -L "$p" ]; then mg_top=$p; break; fi
+    [ "$mg_held" != /.claude/worktrees ] || mg_die "$repo/.claude/worktrees/$name already exists; nothing changed"
+    id=$(stat -f '%d %i %HT' -- "$p" 2>/dev/null) && [ "${id#* * }" = Directory ] ||
+      mg_die "$repo/.claude/worktrees: $p is a symlink or not a folder; nothing changed"
+    cd -P -- "$p" 2>/dev/null && [ "$(stat -f '%d %i %HT' . 2>/dev/null)" = "$id" ] ||
+      mg_die "$repo/.claude/worktrees: $p changed while it was checked; nothing changed"
+    mg_held=$mg_held/$p
+  done
+  [ "$(pwd -P)" = "$repo$mg_held" ] || mg_die "$repo$mg_held changed while it was checked; nothing changed"
+
+  # The worktree is made at the same place under the temporary folder, so git's record of it
+  # is named after it; mg_new_src is the folder the rename moves.
+  mg_new_tmpwt=$mg_tmp/w/.claude/worktrees/$name
+  mkdir -p -- "$mg_tmp/w/.claude/worktrees" || mg_die "could not make a folder in $mg_tmp; nothing changed"
+  case "$mg_held" in
+    '') mg_new_src=$mg_tmp/w/.claude ;;
+    /.claude) mg_new_src=$mg_tmp/w/.claude/worktrees ;;
+    *) mg_new_src=$mg_new_tmpwt ;;
+  esac
+  # git makes the records folder when there is none; removed again only while empty.
+  [ -e "$mg_common/worktrees" ] || [ -L "$mg_common/worktrees" ] || mg_new_records=yes
+}
+
+# mg_put <repository> <folder name> <agent record> <commit or branch> [--detach]: after
+# mg_hold, makes the worktree on the branch (or detached at the commit) in the temporary
+# folder and puts it in place at <repository>/.claude/worktrees/<folder name>, with the agent
+# record, when not empty, in its own record folder. Unmade on any failure (mg_cleanup).
+mg_put() {
+  local repo=$1 name=$2 record=$3 rev=$4 rec line id where=$1/.claude/worktrees/$2
+  # git's own output and the hooks' go to standard error; standard output is the caller's. A
   # committed symlink is checked out as a plain file holding its target (core.symlinks
   # false), so nothing outside the sandbox that reads the worktree follows one out of it.
-  mg_git -c core.symlinks=false worktree add -q -- "$mg_new_tmpwt" "$branch" >&2 ||
-    mg_die "git could not make the worktree $repo/.claude/worktrees/$name; nothing made"
+  mg_git -c core.symlinks=false worktree add -q ${5:+"$5"} -- "$mg_new_tmpwt" "$rev" >&2 ||
+    mg_die "git could not make the worktree $where; nothing made"
   mg_record_of "$mg_new_tmpwt"
-  [ -n "$mg_new_id" ] || mg_die "git made no record of the worktree $repo/.claude/worktrees/$name; nothing made"
+  [ -n "$mg_new_id" ] || mg_die "git made no record of the worktree $where; nothing made"
 
   # The record and the worktree's .git file name where the worktree will be, written while
   # both are inside the git directory: relative, as git wrote them, else absolute.
   rec=$mg_common/worktrees/$mg_new_id
   line=$(mg_first_line "$rec/gitdir") || line=""
   case "$line" in
-    /*) printf '%s\n' "$repo/.claude/worktrees/$name/.git" >"$rec/gitdir" &&
+    /*) printf '%s\n' "$where/.git" >"$rec/gitdir" &&
           printf 'gitdir: %s\n' "$rec" >"$mg_new_tmpwt/.git" ;;
     *) printf '../../../.claude/worktrees/%s/.git\n' "$name" >"$rec/gitdir" &&
          printf 'gitdir: ../../../.git/worktrees/%s\n' "$mg_new_id" >"$mg_new_tmpwt/.git" ;;
-  esac || mg_die "could not record where the worktree $repo/.claude/worktrees/$name goes; nothing made"
+  esac || mg_die "could not record where the worktree $where goes; nothing made"
   # The worktree keeps core.symlinks false in its own config, in its record folder, so git
   # there sees those plain files as the symlinks committed and a commit keeps them so.
   git config --file "$rec/config.worktree" core.symlinks false ||
-    mg_die "could not set core.symlinks for the worktree $repo/.claude/worktrees/$name; nothing made"
-  # The agent it is made for, and its branch, in its own record folder, which mentat-git
-  # publish requires and which goes with the record (mg_unmake, git worktree remove).
-  if [ -n "$agent" ]; then
-    printf 'agent %s\nbranch refs/heads/%s\n' "$agent" "$branch" >"$rec/$mg_agent_file" ||
-      mg_die "could not record the agent $agent for the worktree $repo/.claude/worktrees/$name; nothing made"
+    mg_die "could not set core.symlinks for the worktree $where; nothing made"
+  # The agent record goes with the worktree's own record (mg_unmake, git worktree remove).
+  if [ -n "$record" ]; then
+    printf '%s\n' "$record" >"$rec/$mg_agent_file" ||
+      mg_die "could not record the agent for the worktree $where; nothing made"
   fi
   # git reads a worktree's own config only with extensions.worktreeConfig in the repository's,
   # set before the worktree is in place, so a failure here unmakes it.
   if ! mg_config "$mg_common/config" extensions.worktreeconfig --type=bool || [ "$mg_val" != true ]; then
     git config --file "$mg_common/config" extensions.worktreeConfig true ||
-      mg_die "could not set extensions.worktreeConfig in $mg_common/config for the worktree $repo/.claude/worktrees/$name; nothing made"
+      mg_die "could not set extensions.worktreeConfig in $mg_common/config for the worktree $where; nothing made"
   fi
 
   # The rename: mv into the held folder (.) moves the source to ./<its name> with one
@@ -896,14 +923,89 @@ mg_worktree() {
   mg_new_moving=yes
   mv -f -- "$mg_new_src" . 2>/dev/null
   { [ ! -e "$mg_new_src" ] && [ ! -L "$mg_new_src" ]; } ||
-    mg_die "could not put the worktree in place at $repo/.claude/worktrees/$name (something was made on the way meanwhile); nothing made"
-  if [ "$(pwd -P)" != "$repo$held" ] || [ "$(stat -f '%d %i' -- "$top" 2>/dev/null)" != "$id" ]; then
-    mv -f -- "$top" "${mg_new_src%/*}" 2>/dev/null
-    mg_die "$repo$held changed while the worktree was made; nothing made"
+    mg_die "could not put the worktree in place at $where (something was made on the way meanwhile); nothing made"
+  if [ "$(pwd -P)" != "$repo$mg_held" ] || [ "$(stat -f '%d %i' -- "$mg_top" 2>/dev/null)" != "$id" ]; then
+    mv -f -- "$mg_top" "${mg_new_src%/*}" 2>/dev/null
+    mg_die "$repo$mg_held changed while the worktree was made; nothing made"
   fi
   mg_new_src="" mg_new_ref="" mg_new_oid=""
   mg_cleanup
-  printf '%s\n' "$repo/.claude/worktrees/$name"
+}
+
+# mg_keep_objects: moves the loose objects the quarantine holds into the repository's objects,
+# leaving any it has already.
+mg_keep_objects() {
+  local f d
+  for f in "$mg_tmp/objects"/[0-9a-f][0-9a-f]/*; do
+    [ -f "$f" ] || continue
+    d=${f%/*}
+    d=$mg_common/objects/${d##*/}
+    { [ -d "$d" ] || mkdir -- "$d"; } && { [ -e "$d/${f##*/}" ] || mv -- "$f" "$d/"; } || return 1
+  done
+}
+
+# mg_combine <account home> <agent> [<head>...]: makes a worktree for the combined test, in
+# the repository's .claude/worktrees folder, detached at origin's default branch as last
+# fetched with each head merged in order, from git objects alone (merge-tree and commit-tree,
+# git's work tree an empty folder of the run's own), as mentat worktree merge makes the
+# combined commit; a head that conflicts refuses, nothing made. No branch moves, and nothing
+# is pushed.
+mg_combine() {
+  local home=$1 agent=$2 here repo base cur h report="" name
+  shift 2
+  mg_nothing="nothing made"
+  mg_valid_agent "$agent" ||
+    mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing made"
+  for h in "$@"; do
+    mg_oid "$h" || mg_die "each head must be a full object id (40 or 64 lowercase hexadecimal digits); nothing made"
+  done
+  # The repository, found as worktree finds it.
+  here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
+  mg_list_holding "$home" "$here"
+  repo=$mg_found
+  mg_repo "$home" "$repo"
+  mg_common=$repo/.git mg_gitdir=$repo/.git
+  mg_env
+  mg_check_repo
+  mg_default "the heads merge onto it"
+  base=$(mg_git rev-parse -q --verify "refs/remotes/origin/$mg_def^{commit}") || mg_die "origin/$mg_def is not a commit; nothing made"
+  for h in "$@"; do
+    [ "$(mg_git cat-file -t "$h" 2>/dev/null)" = commit ] || mg_die "$h is not a commit in $repo; nothing made"
+  done
+
+  # Its folder is named after the temporary folder's random suffix, so each run makes a new
+  # one; the way to it is checked first, so a refusal there leaves no object behind either.
+  name=combined-${mg_tmp##*.}
+  mg_hold "$repo" "$name"
+
+  # The merges, in a quarantine: a conflict leaves no object behind. Each head is checked
+  # against the base alone first, so one that conflicts with it is said so even when it would
+  # merge onto the heads before it.
+  mkdir -- "$mg_tmp/e" || mg_die "could not make a folder in $mg_tmp; nothing made"
+  mg_quarantine
+  mg_args=(-C "$mg_tmp/e")
+  cur=$base
+  for h in "$@"; do
+    if [ "$cur" != "$base" ] && ! GIT_WORK_TREE=$mg_tmp/e GIT_INDEX_FILE=$mg_tmp/e.index mg_merge_tree "$base" "$h"; then
+      mg_die "$h conflicts with the base alone in $mg_paths; nothing made (leave it out and run combine again)" 3
+    fi
+    if ! GIT_WORK_TREE=$mg_tmp/e GIT_INDEX_FILE=$mg_tmp/e.index mg_merge_tree "$cur" "$h"; then
+      [ "$cur" != "$base" ] ||
+        mg_die "$h conflicts with the base alone in $mg_paths; nothing made (leave it out and run combine again)" 3
+      mg_die "$h conflicts only with the heads before it in $mg_paths; nothing made (leave it out and run combine again)" 3
+    fi
+    { cur=$(GIT_AUTHOR_NAME=mentat GIT_AUTHOR_EMAIL=mentat@localhost.invalid GIT_COMMITTER_NAME=mentat \
+      GIT_COMMITTER_EMAIL=mentat@localhost.invalid mg_git commit-tree "$mg_tree" -p "$cur" -p "$h" \
+      -m "mentat combined test: merge $h" </dev/null) && mg_oid "$cur"; } ||
+      mg_die "git could not make the combined commit for $h; nothing made"
+    report="${report}merged $h"$'\n'
+  done
+  mg_args=()
+  mg_unquarantine
+  mg_keep_objects || mg_die "could not move the combined commit's objects into $mg_common/objects; nothing made"
+
+  mg_put "$repo" "$name" "agent $agent"$'\n'"detached $cur" "$cur" --detach
+  printf 'base %s\n%scombined %s\nworktree %s\n' "$base" "$report" "$cur" "$repo/.claude/worktrees/$name"
 }
 
 # mg_sq <text>: prints the text single-quoted for sh.
@@ -1447,6 +1549,12 @@ mentat_git() {
       [ -z "$agent" ] || mg_valid_agent "$agent" ||
         mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
       mg_worktree "$home" "$branch" "$agent" "$resume" ;;
+    combine)
+      [ $# -ge 3 ] && [ "$2" = --agent ] && [ -n "$3" ] || mg_die "$mg_usage" 64
+      agent=$3
+      shift 3
+      for wt in "$@"; do [ "$wt" != --agent ] || mg_die "$mg_usage" 64; done
+      mg_combine "$home" "$agent" "$@" ;;
     merge)
       [ $# -ge 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
       wt=$2

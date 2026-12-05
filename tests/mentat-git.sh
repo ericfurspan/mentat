@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for mentat-git commit, worktree and fetch (bin/mentat-git and lib/mentat-git.sh), on real git
+# Behavior tests for mentat-git commit, worktree, fetch, merge and combine (bin/mentat-git and lib/mentat-git.sh), on real git
 # repositories at paths with spaces. The caller's environment is tested through the entry
 # file alone, which reads the real account's list and so refuses every invented
 # repository: a hostile environment must still end in that refusal, with no marker file
@@ -1425,6 +1425,118 @@ run_path=$tmp/stub:$fixed
 check "t: merge failing as it moves the branch leaves the branch and the worktree's index as they were" '[ "$rc" = 1 ] && grep -q "^mentat-git: feat/m could not be moved from $head" "$tmp/out" && [ "$(git -C "$repo" rev-parse feat/m)" = "$head" ] && [ "$(shasum <"$gitdir/index")" = "$idx" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ]'
 rm -rf "$tmp/term"
 
+# mentat-git combine --agent <name> [<head>...]: a throwaway worktree at origin's default
+# branch as last fetched with the heads merged in order, from git objects alone.
+# c_mk <commit> <mode> <path> <content>: prints a commit on <commit> that sets <path> to the
+# content (a symlink's target for mode 120000), made from objects alone.
+c_mk() {
+  local idx=$tmp/r/mk-index b t
+  rm -f "$idx"
+  GIT_INDEX_FILE=$idx git -C "$repo" read-tree "$1" &&
+    b=$(printf '%s' "$4" | git -C "$repo" hash-object -w --stdin) &&
+    GIT_INDEX_FILE=$idx git -C "$repo" update-index --add --cacheinfo "$2,$b,$3" &&
+    t=$(GIT_INDEX_FILE=$idx git -C "$repo" write-tree) && rm -f "$idx" &&
+    git -C "$repo" commit-tree "$t" -p "$1" -m "set $3"
+}
+# cfresh: fresh, with heads off its first commit $m0: $h1 adding "one file.txt" and a symlink
+# to an outside file, $h2 adding two.txt, $hx changing kept.txt and $hy adding "one file.txt"
+# otherwise; origin's default branch $m1, $m0 with kept.txt changed, so $hx conflicts with it
+# alone and $hy only with $h1.
+cfresh() {
+  fresh
+  m0=$(git -C "$repo" rev-parse main)
+  mkdir -p "$tmp/r/outside" && printf 'outside secret\n' >"$tmp/r/outside/secret" || exit 1
+  h1=$(c_mk "$m0" 100644 "one file.txt" one) && h1=$(c_mk "$h1" 120000 "a link" "$tmp/r/outside/secret") &&
+    h2=$(c_mk "$m0" 100644 two.txt two) && m1=$(c_mk "$m0" 100644 kept.txt "kept, base") &&
+    hx=$(c_mk "$m0" 100644 kept.txt "kept, x") && hy=$(c_mk "$m0" 100644 "one file.txt" y) &&
+    git -C "$repo" update-ref refs/remotes/origin/main "$m1" || exit 1
+  heads=$(git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads/)
+}
+# crun [arguments after combine]...: mentat_git combine with those arguments (by default
+# --agent codex $h1 $h2), with the invented account home, from the repository.
+crun() {
+  [ $# -gt 0 ] || set -- --agent codex "$h1" "$h2"
+  craw "$@"
+}
+# craw [arguments after combine]...: the same with exactly those arguments.
+craw() {
+  (cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" combine "$@"' _ "$root" "$home" "$@") \
+    </dev/null >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+# cpath: the worktree path combine printed.
+cpath() { sed -n 's/^worktree //p' "$tmp/stdout"; }
+# crefused <code> <what>: refused with that exit and mentat-git's message, nothing printed, and
+# nothing made or changed (objects included).
+crefused() { [ "$rc" = "$1" ] && grep -q "^mentat-git: .*$2" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(wstate)" = "$before" ]; }
+
+# u. Two heads merged in order onto origin's default branch, in a detached worktree in the
+# repository's .claude/worktrees folder; no branch is moved.
+cfresh
+crun
+p=$(cpath)
+c=$(git -C "$p" rev-parse HEAD 2>/dev/null)
+check "u: combine prints the base, each head merged, the combined commit and the worktree, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "$(printf "base %s\nmerged %s\nmerged %s\ncombined %s\nworktree %s" "$m1" "$h1" "$h2" "$c" "$p")" ]'
+check "u: the worktree is a new folder in .claude/worktrees, detached at the combined commit" 'case "$p" in "$repo/.claude/worktrees/combined-"?*) true ;; *) false ;; esac && ! git -C "$p" symbolic-ref -q HEAD >/dev/null && [ "$(git -C "$p" rev-parse --path-format=absolute --git-common-dir)" = "$common" ]'
+check "u: the combined commit is the base with each head merged in order" '[ "$(git -C "$p" rev-parse HEAD^2)" = "$h2" ] && [ "$(git -C "$p" rev-parse HEAD^1^2)" = "$h1" ] && [ "$(git -C "$p" rev-parse HEAD^1^1)" = "$m1" ] && [ "$(cat "$p/kept.txt")" = "kept, base" ] && [ "$(cat "$p/one file.txt")" = one ] && [ "$(cat "$p/two.txt")" = two ]'
+check "u: a symlink in a head is checked out as a plain file holding its target, and git there sees no change" '[ ! -L "$p/a link" ] && [ "$(cat "$p/a link")" = "$tmp/r/outside/secret" ] && [ "$(git -C "$p" config core.symlinks)" = false ] && [ -z "$(git -C "$p" status --porcelain)" ]'
+check "u: the worktree's own record names the agent and the commit it is detached at" '[ "$(cat "$(git -C "$p" rev-parse --absolute-git-dir)/mentat-agent")" = "$(printf "agent codex\ndetached %s" "$c")" ]'
+check "u: no branch moved, and nothing is left in the git directory" '[ "$(git -C "$repo" for-each-ref --format="%(refname) %(objectname)" refs/heads/)" = "$heads" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ]'
+cfresh
+crun --agent codex
+p=$(cpath)
+check "u: with no head, the worktree is at origin's default branch" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "$(printf "base %s\ncombined %s\nworktree %s" "$m1" "$m1" "$p")" ] && [ "$(git -C "$p" rev-parse HEAD)" = "$m1" ]'
+
+# v. Refused, nothing made or changed (objects included).
+crefuse() { # <setup> <what is refused> <code> <message> [arguments after combine], the last two expanded after cfresh and the setup.
+  local setup=$1 what=$2 code=$3 why
+  cfresh
+  eval "$setup"
+  eval "why=\"$4\""
+  eval "set -- ${5-}"
+  before=$(wstate)
+  crun "$@"
+  check "v: $what refuses, nothing made" 'crefused "$code" "$why"'
+}
+crefuse : "a head that conflicts with the base alone" 3 '$hx conflicts with the base alone in kept.txt; nothing made' '--agent codex "$h1" "$hx" "$h2"'
+crefuse : "a head that conflicts only with the heads before it" 3 '$hy conflicts only with the heads before it in one file.txt; nothing made' '--agent codex "$h1" "$h2" "$hy"'
+crefuse : "a head that is not a full object id" 1 "must be a full object id" '--agent codex "${h1:0:7}"'
+crefuse : "a head that is no commit" 1 'is not a commit' '--agent codex "$(git -C "$repo" rev-parse "$h1^{tree}")"'
+crefuse : "an invalid agent name" 1 "is not a valid agent name" '--agent ../codex "$h1"'
+crefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed" 1 "is in no repository listed"
+crefuse 'git -C "$repo" symbolic-ref --delete refs/remotes/origin/HEAD' "no origin/HEAD" 1 "default branch is not recorded"
+crefuse 'cp "$tmp/stub/mark" "$common/hooks/post-checkout"' "a hook of the repository's own" 1 "git hooks of its own"
+crefuse 'mv "$repo/.claude/worktrees" "$tmp/r/outside/worktrees" && ln -s "$tmp/r/outside/worktrees" "$repo/.claude/worktrees"' "a symlinked worktrees folder" 1 "worktrees is a symlink or not a folder"
+for a in "" "--agent" "$zero" "--agent codex --agent codex"; do
+  cfresh
+  before=$(wstate)
+  # shellcheck disable=SC2086 # Each case is its words.
+  craw $a
+  check "v: combine ${a:-with no arguments} prints its usage and exits 64, nothing made" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git combine --agent <name> \[<head>...\] (from inside the repository)" "$tmp/out" && [ "$(wstate)" = "$before" ]'
+done
+
+# A failure partway, once git worktree add made the worktree: it failing, or an interrupt
+# (TERM) to mentat-git, leaves no folder or record (at most the combined objects, unreachable).
+mkdir -p "$tmp/term"
+for how in fail term; do
+  cfresh
+  before=$(wstate | grep -v '^\./objects/')
+  case "$how" in
+    fail) act='"$g" "$@"; exit 1' ;;
+    term) act='"$g" "$@"; kill -TERM "$PPID"; exit 0' ;;
+  esac
+  printf '#!/bin/bash\ng=%s\nfor a; do [ "$a" != add ] || { %s; }; done\nexec "$g" "$@"\n' "$(printf '%q' "$real_git")" "$act" >"$tmp/term/git"
+  chmod +x "$tmp/term/git"
+  run_path=$tmp/term:$tmp/stub:$fixed
+  crun
+  run_path=$tmp/stub:$fixed
+  want=1
+  [ "$how" = fail ] || want=143
+  check "v: combine with git worktree add made, then $how, leaves no folder or record" '[ "$rc" = "$want" ] && [ ! -s "$tmp/stdout" ] && [ "$(wstate | grep -v "^\./objects/")" = "$before" ]'
+done
+rm -rf "$tmp/term"
+
 # f. A hostile caller's environment, through the entry file. The real account's list
 # never names this invented repository, so each run must end in the list's refusal (the
 # list missing, a symlink or in a linked folder, or the repository not listed), with no
@@ -1480,12 +1592,13 @@ entry_run() {
   check "f: $sub with a hostile $payload takes no effect: no marker, no temporary file, nothing changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$($st)" = "$before" ]'
 }
 git -C "$repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1
-for sub in commit worktree fetch merge; do
+for sub in commit worktree fetch merge combine; do
   case "$sub" in
     commit) set -- state commit "$wt" --tree "$zero" --base "$zero" ;;
     worktree) set -- wstate worktree new ;;
     fetch) set -- wstate fetch --agent codex ;;
     merge) set -- state merge "$wt" --agent codex --head "$zero" ;;
+    combine) set -- wstate combine --agent codex ;;
   esac
   entry_run bash_env "BASH_ENV" "$@"
   entry_run functions "exported function" "$@"

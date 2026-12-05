@@ -47,6 +47,13 @@
 #     is written from it, and it prints the command that brings the files up inside the
 #     sandbox. 0 merged or nothing to merge, 3 a conflict (its paths named, nothing changed), 1
 #     refused or failed, 64 usage.
+#   mentat-git combine --agent <name> [<head>...]  In the same repository as worktree, makes
+#     a worktree for the combined test in .claude/worktrees, detached at origin's default
+#     branch as last fetched with each head merged in order from git objects alone, as
+#     mentat worktree merge makes the combined commit, its symlinks checked out as plain
+#     files; no branch moves and nothing is pushed. It prints the base, each head merged, the
+#     combined commit and the worktree's path. 0 made, 3 a head conflicts (named with its
+#     paths and whether with the base alone; nothing made), 1 refused or failed, 64 usage.
 #   mentat-git publish push <worktree> --agent <name> [--dry-run]  Pushes the worktree's
 #     branch, fast-forward only, to origin's github.com repository when the worktree (checked
 #     as commit checks it) was made by worktree --agent <name> for that branch, the repository
