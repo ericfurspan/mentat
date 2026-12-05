@@ -124,7 +124,7 @@ fresh_stop() {
   local word=commits
   [ -n "$fresh_behind" ] && [ "$fresh_behind" -gt 0 ] || return 0
   [ "$fresh_behind" != 1 ] || word=commit
-  die "the checkout is behind origin's default branch $fresh_def: HEAD lacks $fresh_behind $word on it. Update the checkout and run $1 again. This is not a tool failure: do not go on with Claude Code's own view alone." 5
+  die "the checkout is behind origin's default branch $fresh_def: HEAD lacks $fresh_behind $word on it. Update the checkout and run $1 again. This is not a tool failure: do not go on with the lead's own view alone." 5
 }
 
 # Prints origin's default branch for the repository at $1: the branch the remote's HEAD
