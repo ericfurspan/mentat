@@ -71,7 +71,14 @@ adapter_run() {
   case "$adapter_rc" in
     0) ;;
     3)
-      if [ "$(cat "$out")" = "no answer: timeout" ]; then adapter_fail "the Antigravity runner's own time limit passed"; fi
+      # The local line is Mentat's own words for the runner's fixed words, never its text;
+      # the quota line wins over any other.
+      if grep -qxF "no answer: usage quota reached" "$out"; then adapter_fail "Antigravity gave no answer" "Antigravity's usage quota was reached"; fi
+      case "$(cat "$out")" in
+        "no answer: timeout") adapter_fail "the Antigravity runner's own time limit passed" ;;
+        "no answer: guard check failed: "*) adapter_fail "Antigravity gave no answer" "the Antigravity runner's guard check failed" ;;
+        "no answer: guard check could not run: "*) adapter_fail "Antigravity gave no answer" "the Antigravity runner's guard check could not run" ;;
+      esac
       adapter_fail "Antigravity gave no answer" ;;
     4) adapter_fail "Antigravity's reply was discarded for a step it must not take" ;;
     *) adapter_fail "the Antigravity runner exited with status $adapter_rc" ;;
