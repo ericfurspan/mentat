@@ -159,8 +159,12 @@ skills/backlog/SKILL.md|Ending a session|the turn that resolves the handoff ends
 skills/backlog/SKILL.md|Ending a session|- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open
 skills/backlog/SKILL.md|Ending a session|- "You can close or archive this session." otherwise.
 skills/backlog/SKILL.md|Ending a session|No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running
-skills/review/SKILL.md|Final check|one line each, then the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's). Stop.
+skills/review/SKILL.md|Final check|Name no call made without them; end with the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's). Stop.
 skills/build/SKILL.md||Its last line is the one \`mentat:backlog\` "Ending a session" gives, one line for the whole message. Then end.
+skills/build/SKILL.md||8. End with one message, worded as \`mentat:plan\` "Decisions" says:
+skills/build/SKILL.md||and each call made without the maintainer for an item that ends the run with no pull request.
+skills/build/SKILL.md||It holds only what the maintainer acts on or must know before merging: no step already done, no part with nothing in it, no other subject (an answer already posted in its thread stays there) and not the push notification sent after it.
+rules.md|What goes to the maintainer|Log other calls in the pull request; with none, in \`mentat:build\`'s final message.
 skills/backlog/SKILL.md|Ending a session|an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending
 skills/review/after-ready.md||tell the maintainer the new head was not reviewed, with no new "Ready to merge: #N", ending with the session line, which waits until #N merges or closes.
 skills/review/after-ready.md||The session line is the last line \`mentat:backlog\` "Ending a session" gives.
