@@ -1165,7 +1165,8 @@ mg_publish_pr() {
     --title "$title" --body-file "$mg_tmp/body" --base "$base" --head "$mg_branch"
   IFS= read -r link <"$reply" || [ -n "$link" ] || link=""
   num=${link##*/pull/}
-  case "$link" in "https://github.com/$mg_slug/pull/"?*) ;; *) num="" ;; esac
+  # GitHub's link names the repository in its own letter case, which origin's URL may not.
+  case "$(printf '%s' "$link" | mg_lower)" in "https://github.com/$slug_lc/pull/"?*) ;; *) num="" ;; esac
   case "$num" in '' | *[!0-9]*) mg_die "github.com answered with no pull request link; it may have opened one from $mg_branch" ;; esac
   mg_cleanup
   printf 'mentat-git: opened draft pull request #%s: %s\n' "$num" "$link"

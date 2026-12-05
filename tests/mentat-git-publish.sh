@@ -131,7 +131,8 @@ if [ "\$hdr" != "Authorization: Bearer \$(cat "\$ps/accepted")" ]; then
   echo no >>"\$ps/curl-auth"; code=401 body='{"message":"Bad credentials"}'
 else
   echo yes >>"\$ps/curl-auth"
-  case "\$m \$u" in
+  # GitHub takes an owner and repository name in any case.
+  case "\$m \$(printf '%s' "\$u" | tr '[:upper:]' '[:lower:]')" in
     "GET https://api.github.com/repos/invented-owner/invented-repo")
       p=false; [ ! -f "\$ps/private" ] || p=true
       body=\$(printf '{"private": %s, "default_branch": "%s"}' "\$p" "\$(cat "\$ps/default")") ;;
@@ -392,6 +393,9 @@ check "11a pr (4): it first looked for an open pull request with that head" 'gre
 check "11a pr (7): curl ran with -q first and no config file, the token only on its standard input, HOME in the git directory" 'curl_clean'
 check "11a pr: every request went through Mentat's GitHub transport (lib/github.sh)" '[ "$(grep -c -- "-H User-Agent: mentat " "$ps/curl.args")" = "$(wc -l <"$ps/curl.args" | tr -d " ")" ] && ! grep -q "User-Agent: mentat-git" "$ps/curl.args"'
 check "11a pr (7): the token is in no argument, environment, output, log or file in the git directory, and nothing is left there" 'no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
+pstart 'git -C "$repo" config remote.origin.url https://github.com/Invented-Owner/Invented-Repo.git'
+prun "Body." pr "$wt" --agent codex --title "Add a change"
+check "11a pr: an origin URL in another letter case than GitHub's link opens the draft and prints that link" 'opened'
 pstart 'printf "develop\n" >"$ps/default"'
 prun "Body." pr "$wt" --agent codex --title "Add a change"
 check "11a pr (4): the base is origin's default branch as github.com reports it" 'opened && posted "Add a change" "Body." develop'
