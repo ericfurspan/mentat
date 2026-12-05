@@ -4,7 +4,7 @@ Read this before briefing an implementer, before each push and again after a com
 
 ## Briefs
 
-The implementer is the plugin's `agents/builder.md` agent (in Claude Code, `mentat:builder`). Right before every call, run `printenv MENTAT_BUILDER_MODEL`, never reading the whole environment, and pass its value as the call's model; unset or empty, the call sets none and the agent's own runs.
+The implementer is the plugin's `agents/builder.md` agent (in Claude Code, `mentat:builder`). Right before every call, run `printenv MENTAT_BUILDER_MODEL`, never reading the whole environment, and pass its value as the call's model; unset or empty, the call sets none and the session's runs.
 
 A brief names the branch, the session's own checkout and the main checkout ("One implementer per branch"), the AGENTS.md files that apply, what to change and what to leave alone, how the result will be checked, the test command, and any existing design the change keeps that could affect its goal. A brief for an item carries its current assumptions list as given, read from its agent records right before the brief, when one stands (`../backlog/records.md` "Assumptions"). A brief for an item's first round names the earlier queued items not yet merged and tells the implementer to stop before committing and report when its work needs one's change ("Needs an earlier item").
 

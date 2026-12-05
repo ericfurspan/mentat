@@ -613,13 +613,49 @@ for f in agents/builder.md agents/plan-checker.md; do
     fail "$f must be a tracked file"
   fi
 done
-for want in 'tools: Read, Grep, Glob' 'effort: high'; do
-  if awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit 1 } NR > 1 && $0 == want { found = 1; exit 0 } END { exit !found }' want="$want" agents/plan-checker.md; then
-    pass "agents/plan-checker.md's frontmatter sets $want"
+# Claude Code and Antigravity load the same two files, and Antigravity reads tools only as a YAML
+# list, so each file gives its tools as a YAML list (flow or block) of exactly these entries, and
+# pins no model: unset, the subagent model settings leave each on the session's model.
+# agent_tools <file>: prints the frontmatter's tools list joined by ", ", or "not a list".
+agent_tools() {
+  awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
+    on && /^[ ]+- / { v = $0; sub(/^[ ]+- /, "", v); out = out (n++ ? ", " : "") v; next } { on = 0 }
+    NR > 1 && /^tools:/ { v = $0; sub(/^tools:[ ]*/, "", v)
+      if (v == "") on = 1
+      else if (v ~ /^\[[^][]*\][ ]*$/) { gsub(/^\[[ ]*|[ ]*\][ ]*$/, "", v); gsub(/[ ]*,[ ]*/, ", ", v); out = v; n = (v != "") }
+      else bad = 1 }
+    END { if (bad || !n) print "not a list"; else print out }' "$1"
+}
+tools_fixture=$(mktemp -d) || exit 1
+printf '%s\n' '---' 'name: a' 'tools: Read, Grep' '---' >"$tools_fixture/string.md"
+printf '%s\n' '---' 'name: a' 'tools:' '  - Read' '  - Grep' 'effort: high' '---' '  - Edit' >"$tools_fixture/block.md"
+printf '%s\n' '---' 'name: a' 'tools: [Read,Grep]' '---' >"$tools_fixture/flow.md"
+if [ "$(agent_tools "$tools_fixture/string.md")|$(agent_tools "$tools_fixture/block.md")|$(agent_tools "$tools_fixture/flow.md")" = "not a list|Read, Grep|Read, Grep" ]; then
+  pass "the agent tools check reads a YAML flow or block list in the frontmatter only and refuses a comma-separated string"
+else
+  fail "the agent tools check must read a YAML flow or block list in the frontmatter only and refuse a comma-separated string"
+fi
+rm -rf "$tools_fixture"
+for pair in 'agents/plan-checker.md|Read, Grep, Glob' 'agents/builder.md|Read, Edit, Write, Bash, Grep, Glob'; do
+  f=${pair%%|*} want=${pair#*|}
+  got=$(agent_tools "$f")
+  if [ "$got" = "$want" ]; then
+    pass "$f's frontmatter lists exactly the tools $want, as a YAML list"
   else
-    fail "agents/plan-checker.md's frontmatter must set $want"
+    fail "$f's frontmatter must list exactly the tools $want as a YAML list (found: $got)"
+  fi
+  if awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit 1 } NR > 1 && /^model:/ { found = 1; exit 0 } END { exit !found }' "$f"; then
+    fail "$f's frontmatter must pin no model, so the session's model or the setting's runs"
+  else
+    pass "$f's frontmatter pins no model"
   fi
 done
+want='effort: high'
+if awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit 1 } NR > 1 && $0 == want { found = 1; exit 0 } END { exit !found }' want="$want" agents/plan-checker.md; then
+  pass "agents/plan-checker.md's frontmatter sets $want"
+else
+  fail "agents/plan-checker.md's frontmatter must set $want"
+fi
 # The builder runs in its own worktree, in the background.
 for want in 'isolation: worktree' 'background: true'; do
   if awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit 1 } NR > 1 && $0 == want { found = 1; exit 0 } END { exit !found }' want="$want" agents/builder.md; then
