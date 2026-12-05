@@ -200,6 +200,18 @@ printf 'Hidden.\n' >"$root/unreadable body"
 chmod 000 "$root/unreadable body"
 rc=$(tok pr edit 5 --body-file "$root/unreadable body")
 check "an unreadable body file fails the write and sends nothing" '[ "$rc" = 1 ] && [ ! -f "$STUB/requests" ]'
+# Owner and repository names are ones GitHub allows: never . or .., which a request path
+# would resolve to another endpoint.
+for r in ../x a/.. ./b -x/b x/b/c; do
+  rc=$(tok pr diff 5 -R "$r")
+  check "-R $r is refused and sends nothing" '[ "$rc" = 1 ] && [ ! -f "$STUB/requests" ] && grep -q "not a repository" "$root/err"'
+done
+rc=$(tok pr diff 5 -R example-org/example-repo)
+check "-R with a valid name reads that repository" '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/5 read"'
+git -C "$root/repo" remote set-url origin https://github.com/example-org/example-repo.git/
+rc=$(tok repo view --json nameWithOwner --jq .nameWithOwner)
+check "an origin URL ending .git/ names the repository without .git" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = example-org/example-repo ] && requests_are "GET https://api.github.com/repos/example-org/example-repo read"'
+git -C "$root/repo" remote set-url origin https://github.com/example-org/example-repo.git
 
 rc=$(tok pr merge 5)
 check "the token backend refuses a merge and sends nothing" '[ "$rc" != 0 ] && [ ! -f "$STUB/requests" ]'

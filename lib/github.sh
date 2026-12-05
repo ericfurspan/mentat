@@ -224,12 +224,16 @@ gt_repo() {
       ssh://git@github.com/*) r=${r#ssh://git@github.com/} ;;
       *) gt_fail "origin is not a github.com repository; name the repository with -R" ;;
     esac
-    r=${r%.git}
     r=${r%/}
+    r=${r%.git}
   fi
   r=${r#github.com/}
-  [[ $r =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || gt_fail "not a repository: $r"
+  # Names GitHub allows, as mentat-git checks origin's: never . or .., which a request path
+  # would resolve to another endpoint.
+  case "$r" in */*/* | */ | /*) gt_fail "not a repository: $r" ;; */*) ;; *) gt_fail "not a repository: $r" ;; esac
   gt_owner=${r%%/*} gt_name=${r#*/}
+  case "$gt_owner" in '' | -* | *- | *[!A-Za-z0-9-]*) gt_fail "not a repository: $r" ;; esac
+  case "$gt_name" in '' | . | .. | *[!A-Za-z0-9._-]*) gt_fail "not a repository: $r" ;; esac
   gt_url=https://api.github.com/repos/$r
 }
 
