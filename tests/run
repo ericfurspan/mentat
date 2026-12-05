@@ -63,7 +63,7 @@ fi
 # costs only as facts or estimates with their basis; the plan check flags each it can see.
 # The Ready line starts with an icon that every repeat or forward keeps, and its first showing in the
 # maintainer's chat sends one push; holds, blocks and questions get neither. Moving on to the next
-# item to plan proposes an order once and plans through it. A pull request body goes to gh from a
+# item to plan proposes an order once and plans through it. A pull request body goes to mentat pr from a
 # file. The maintainer's objection to an item's design, plan or pull request is recorded as a
 # decisions line, and a later plan lists and answers each one and is asked, not as a small request.
 # The agreement question opens with a restatement to confirm; a reply only fixing it is asked again,
@@ -226,7 +226,7 @@ plugins/mentat-lead/skills/grill/SKILL.md||Its labeled lines are one short plain
 plugins/mentat-lead/skills/grill/SKILL.md||When not all fit, it says how many are left out; a reply asking for them gets them and the same question. Then the question. Its answers:
 plugins/mentat-lead/skills/grill/SKILL.md||A reply correcting a line, with or without a yes, is "Change something" for that decision.
 plugins/mentat-lead/skills/lead/SKILL.md|Taking over|A changed spec sends the item to planning (\`mentat:plan\`); else \`spec: differs\`, to \`mentat:review\`, after the Hold question if Ready.
-plugins/mentat-lead/skills/lead/SKILL.md|Taking over|4. With a pull request recorded, run \`gh pr view <URL> --json headRefOid,state\` and, where \`mentat:review\` "Spec" applies, \`mentat status <N> --request <file>\`; a host that cannot run them reports the record and stops.
+plugins/mentat-lead/skills/lead/SKILL.md|Taking over|4. With a pull request recorded, run \`mentat pr view <URL> --json headRefOid,state\` and, where \`mentat:review\` "Spec" applies, \`mentat status <N> --request <file>\`; a host that cannot run them reports the record and stops.
 skills/build/SKILL.md||or a branch of an item this session took over (\`helpers.md\` "Recovery"), does not alone leave its item out
 skills/build/SKILL.md||exit 1 means the branch exists, which is the lock, so skip the item unless it is this run's own unfinished one or one this session took over
 skills/build/SKILL.md|Held items|When this session cannot tell from its own record (for a taken-over item, its hand-over record, \`helpers.md\` "Recovery") which items it held, or what step 3 read for them, none starts.
@@ -242,7 +242,7 @@ skills/build/helpers.md|Recovery|A pull request of one that the take-over read f
 skills/build/helpers.md|After merge|run \`mentat worktree cleanup <N> <branch>\` for this session's branch, one it took over ("Recovery") included, never another session's.
 docs/adr/0019-another-session-continues-a-handed-over-item-on-the-maintainers-word.md||Now a session the maintainer tells to take over a lead's items checks each against its hand-over record, the tracker and git
 skills/build/SKILL.md|Held items|When the maintainer says in this session that a pull request one waits on merged, or this session's wait does (\`helpers.md\` "After merge"), and \`../review/after-ready.md\` has read it merged and done its after-merge steps, the run resumes step 6 for its held items, in queue order, with step 6's re-checks.
-skills/build/SKILL.md|Held items|No item starts, and no blocked pull request resumes, on a merge only the recovery read found (\`helpers.md\` "Recovery"), a wait read after a compaction or resume since it started, or the agents' own account (\`gh api user\`) made, with no word from the maintainer in this session:
+skills/build/SKILL.md|Held items|No item starts, and no blocked pull request resumes, on a merge only the recovery read found (\`helpers.md\` "Recovery"), a wait read after a compaction or resume since it started, or the agents' own account (\`mentat api user\`) made, with no word from the maintainer in this session:
 skills/build/helpers.md|Recovery|with \`mentat status <N>\` for an open one, and its item's stage.
 skills/build/helpers.md|Recovery|or after merge, as \`SKILL.md\` "Held items" limits, each after-merge step running unless its item or branch already shows it done, as a Done item or a deleted branch does; the repository's post-merge steps run again).
 skills/build/helpers.md|After merge|Where a background command's end wakes the session, the wait (\`mentat:backlog\` "Ending a session") is one background \`mentat wait-merge\` over its Ready, held and blocked pull requests not handed over, replacing any running, and none in a turn that handled its exit 2.
@@ -253,7 +253,7 @@ skills/build/helpers.md|Blocked pull requests|has been read merged after the mai
 skills/review/after-ready.md||When the maintainer says #N merged, or a wait stands for it (\`../build/helpers.md\` "After merge"), first read #N's state
 skills/backlog/SKILL.md|Ending a session|Every turn ending while the session holds a Ready, held or blocked pull request of its own first starts the wait \`../build/helpers.md\` "After merge" gives, where that applies, line or no line.
 skills/backlog/SKILL.md|Ending a session|such as "Keep this session open until you merge PR #N (<item id>).", adding "and say so here" only where no such wait runs.
-skills/pr/SKILL.md||Pass the body to \`gh pr create\` and \`gh pr edit\` with \`--body-file\`, naming a file written in an earlier call.
+skills/pr/SKILL.md||Pass the body to \`mentat pr create\` and \`mentat pr edit\` with \`--body-file\`, naming a file written in an earlier call.
 skills/pr/SKILL.md||Decisions and Risks always goes under its own \`## Decisions and Risks\` heading, whatever risk or decision section the template has, since \`mentat status\` reads that heading;
 skills/pr/SKILL.md||the \`Head:\` line for the new head, removing every pointer ("Writing Decisions and Risks");
 skills/pr/SKILL.md||so they say where things stand now, keeping the pointers while the head is unchanged.
@@ -1018,7 +1018,7 @@ if out=$(tests/references-cases.sh 2>&1); then printf '%s\n' "$out"; else printf
 # the ones used here.
 # They run at once, each into its own file, and print whole in this order.
 if command -v jq >/dev/null 2>&1; then
-  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh)
+  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh)
   outs=$(mktemp -d) || exit 1
   # mentat-git commit, worktree, fetch and publish hold their boundary, and mentat-stage makes
   # the pack mentat-git commit takes.
@@ -1148,7 +1148,7 @@ fi
 
 # Shell scripts pass shellcheck.
 if command -v shellcheck >/dev/null 2>&1; then
-  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh bin/mentat-stage tests/mentat-stage.sh)
+  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh bin/mentat-stage tests/mentat-stage.sh)
   if shellcheck "${checked[@]}"; then
     pass "shellcheck ${checked[*]}"
   else

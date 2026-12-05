@@ -22,7 +22,7 @@ build_records_json() { # $1 this account's login (reads raw comments JSON from s
 # Reads pull request $2's commits in repository $1 from GitHub, as one JSON array of
 # {sha, parents: [...]} in GitHub's order.
 build_commits() { # $1 repo, $2 pull request
-  gh api --paginate "repos/$1/pulls/$2/commits" | jq -cs 'add // [] | map({sha, parents: [.parents[].sha]})'
+  gh_call api --paginate "repos/$1/pulls/$2/commits" | jq -cs 'add // [] | map({sha, parents: [.parents[].sha]})'
 }
 
 # The text after "built: " in mentat status, from comments JSON $1 by account $2 and
@@ -167,17 +167,17 @@ build_record_command() {
   list=${names// /, }
 
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing posted"
-  if ! repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
+  if ! repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
     die "could not read the repository with gh; nothing posted"
   fi
-  if ! me=$(gh api user --jq .login) || [ -z "$me" ]; then die "could not read which GitHub account gh is signed in as; nothing posted"; fi
-  info=$(gh pr view "$pr" --json headRefOid,baseRefName) || die "could not read pull request #$pr; nothing posted"
+  if ! me=$(gh_login) || [ -z "$me" ]; then die "could not read which GitHub account gh is signed in as; nothing posted"; fi
+  info=$(gh_call pr view "$pr" --json headRefOid,baseRefName) || die "could not read pull request #$pr; nothing posted"
   head=$(jq -r '.headRefOid // empty' <<<"$info")
   base=$(jq -r '.baseRefName // empty' <<<"$info")
   { [ -n "$head" ] && [ -n "$base" ]; } || die "could not read pull request #$pr; nothing posted"
   [ "$head" = "$want" ] || die "the head of #$pr is $head, not $want; nothing posted" 3
   commits=$(build_commits "$repo" "$pr") || die "could not read the commits of #$pr; nothing posted"
-  recs=$(gh api --paginate "repos/$repo/issues/$pr/comments" | build_records_json "$me") || die "could not read the comments on #$pr; nothing posted"
+  recs=$(gh_call api --paginate "repos/$repo/issues/$pr/comments" | build_records_json "$me") || die "could not read the comments on #$pr; nothing posted"
   # The first line is the previous record's head, or empty for the base; then each commit
   # the head reaches and that head does not, in GitHub's order. Reach is followed through
   # the parents among the pull request's own commits, so a merge counts as any commit.
@@ -211,10 +211,10 @@ build_record_command() {
     while read -r n; do printf -- '  - %s\n' "$n"; done <<<"$range"
   } >"$body" || die "could not write the record; nothing posted"
   if held=$(held_comment "$(cat "$body")" "$repo"); then die "$held"; fi
-  if ! tmp=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$tmp" ]; then
+  if ! tmp=$(gh_call pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$tmp" ]; then
     die "could not read pull request #$pr; nothing posted"
   fi
   [ "$tmp" = "$head" ] || die "the head of #$pr moved from $head to $tmp; nothing posted" 3
-  url=$(gh pr comment "$pr" --body-file "$body") || die "could not post the build record on #$pr"
+  url=$(gh_call pr comment "$pr" --body-file "$body") || die "could not post the build record on #$pr"
   printf 'posted the build record of %s on #%s (%s commits, built by %s): %s\n' "$head" "$pr" "$count" "$list" "$url"
 }
