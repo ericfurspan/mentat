@@ -1316,6 +1316,115 @@ for n in "bad name" -x ../codex "codex'" .codex "$(printf 'a%.0s' {1..65})"; do
   frefuse : "the agent name $n" "is not a valid agent name" --agent "$n"
 done
 
+# mentat-git merge <worktree> --agent <name> --head <commit>: origin's default branch as last
+# fetched merged into the worktree's branch from git objects alone.
+# mfresh: fresh, then $wt the worktree mentat-git worktree feat/m --agent codex made, with one
+# commit ($head); origin's default branch one commit ahead ($up), changing kept.txt and adding
+# a file at a path with a space and a symlink to an outside file. $gitdir is the worktree's own.
+mfresh() {
+  fresh
+  start=$(git -C "$repo" rev-parse main)
+  warun feat/m --agent codex
+  [ "$rc" = 0 ] || exit 1
+  wt=$repo/.claude/worktrees/feat-m
+  gitdir=$(git -C "$wt" rev-parse --absolute-git-dir)
+  printf 'mine\n' >"$wt/mine.txt" && git -C "$wt" add mine.txt && git -C "$wt" commit -q -m mine || exit 1
+  head=$(git -C "$wt" rev-parse HEAD)
+  mkdir -p "$tmp/r/outside" && printf 'outside secret\n' >"$tmp/r/outside/secret" || exit 1
+  printf 'theirs\n' >"$repo/their file.txt" && printf 'kept, theirs\n' >"$repo/kept.txt" &&
+    ln -s "$tmp/r/outside/secret" "$repo/their link" || exit 1
+  git -C "$repo" add kept.txt "their file.txt" "their link" && git -C "$repo" commit -q -m theirs &&
+    git -C "$repo" update-ref refs/remotes/origin/main main || exit 1
+  up=$(git -C "$repo" rev-parse main)
+}
+# mrun [arguments after the worktree]...: mentat_git merge of $wt with those arguments (by
+# default --agent codex --head $head), with the invented account home, under env -i and
+# run_path; its standard output in $tmp/stdout, its errors in $tmp/out.
+mrun() {
+  [ $# -gt 0 ] || set -- --agent codex --head "$head"
+  (cd "$tmp" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && h=$2 w=$3 && shift 3 && mentat_git "$h" merge "$w" "$@"' _ "$root" "$home" "$wt" "$@") \
+    </dev/null >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+# mrefused <code> <what>: refused with that exit and mentat-git's message, nothing printed on
+# standard output, and nothing changed (objects included).
+mrefused() { [ "$rc" = "$1" ] && grep -q "^mentat-git: .*$2" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(state)" = "$before" ]; }
+
+# s. A clean merge: a merge commit of the head and origin's default branch moves the branch,
+# the worktree's index is written from it, and its files are left for the sandbox to bring up
+# with the command printed, which checks out the symlink as a plain file.
+mfresh
+mrun
+new=$(git -C "$repo" rev-parse feat/m)
+check "s: merge makes a merge commit of the head and origin's default branch on the branch, exit 0" '[ "$rc" = 0 ] && [ "$(git -C "$repo" rev-parse feat/m^1)" = "$head" ] && [ "$(git -C "$repo" rev-parse feat/m^2)" = "$up" ] && [ "$(git -C "$repo" log -1 --format=%B feat/m)" = "Merge remote-tracking branch '"'"'origin/main'"'"' into feat/m" ] && [ "$(git -C "$repo" log -1 --format="%an <%ae>" feat/m)" = "Account User <account@example.test>" ]'
+check "s: the merge commit holds both sides, the symlink a symlink" '[ "$(git -C "$repo" show feat/m:mine.txt)" = mine ] && [ "$(git -C "$repo" show "feat/m:their file.txt")" = theirs ] && [ "$(git -C "$repo" show feat/m:kept.txt)" = "kept, theirs" ] && [ "$(git -C "$repo" ls-tree feat/m "their link" | cut -c1-6)" = 120000 ]'
+check "s: the worktree's index is written from the merge commit, its files left as they were, nothing left in the git directory" 'git -C "$wt" diff --cached --quiet HEAD && [ ! -e "$wt/their file.txt" ] && [ "$(cat "$wt/kept.txt")" = kept ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ]'
+check "s: Mentat's pre-commit hook scanned the merge with mentat-git's own gitleaks config" 'own_config'
+check "s: merge prints what it made and the command that brings the worktree's files up" '[ "$(sed -n 1p "$tmp/stdout")" = "mentat-git: merged origin/main (${up:0:7}) into feat/m as ${new:0:7}; the worktree'"'"'s files are as they were, so bring them up inside your sandbox with:" ] && [ "$(wc -l <"$tmp/stdout")" -eq 2 ]'
+(cd "$wt" && eval "$(sed -n 2p "$tmp/stdout")") >/dev/null 2>&1
+check "s: the printed command brings the worktree's files up, the symlink a plain file holding its target, and git status is clean" '[ "$(cat "$wt/their file.txt")" = theirs ] && [ "$(cat "$wt/kept.txt")" = "kept, theirs" ] && [ ! -L "$wt/their link" ] && [ "$(cat "$wt/their link")" = "$tmp/r/outside/secret" ] && [ -z "$(git -C "$wt" status --porcelain)" ]'
+
+# Nothing to merge: origin's default branch is in the head already.
+mfresh
+git -C "$repo" update-ref refs/remotes/origin/main "$start" || exit 1
+before=$(state)
+mrun
+check "s: with origin's default branch in the head already, merge changes nothing, exit 0" '[ "$rc" = 0 ] && grep -qx "mentat-git: feat/m has origin/main (${start:0:7}) already; nothing to merge" "$tmp/stdout" && [ "$(state)" = "$before" ]'
+
+# t. Refused, nothing changed: no object, ref, index or file.
+mfresh
+printf 'kept, mine\n' >"$wt/kept.txt" && printf 'mine too\n' >"$wt/their file.txt" &&
+  git -C "$wt" add -A && git -C "$wt" commit -q -m clash || exit 1
+head=$(git -C "$wt" rev-parse HEAD)
+before=$(state)
+mrun
+check "t: a conflicting merge exits 3 naming each conflicting path, nothing changed" 'mrefused 3 "merging origin/main into feat/m conflicts in kept.txt, their file.txt" && ! grep -q "theirs\|mine" "$tmp/out"'
+# mrefuse <setup> <what is refused> <code> <message> [arguments after the worktree]: the
+# message and arguments are expanded after mfresh and the setup, so they see this case's ids.
+mrefuse() {
+  local setup=$1 what=$2 code=$3 why
+  mfresh
+  eval "$setup"
+  eval "why=\"$4\""
+  eval "set -- ${5-}"
+  before=$(state)
+  mrun "$@"
+  check "t: $what refuses, nothing changed" 'mrefused "$code" "$why"'
+}
+mrefuse : "a branch moved from the head given" 1 'feat/m is at $head, not the head $start (it moved' '--agent codex --head "$start"'
+mrefuse : "another agent" 1 "was not made for the agent antigravity" '--agent antigravity --head "$head"'
+mrefuse 'git -C "$wt" switch -q -c feat/other' "a worktree on another branch than the one recorded" 1 "is on feat/other, not the branch recorded for it"
+mrefuse 'wt="$repo/.claude/worktrees/wt one" head=$(git -C "$wt" rev-parse HEAD)' "a worktree with no agent record" 1 "has no record of the agent it was made for"
+mrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed" 1 "is not listed in ~/.config/mentat/git-repos"
+mrefuse 'git -C "$repo" symbolic-ref --delete refs/remotes/origin/HEAD' "no origin/HEAD" 1 "default branch is not recorded"
+mrefuse 'cp "$tmp/stub/mark" "$common/hooks/pre-merge-commit"' "a hook of the repository's own" 1 "git hooks of its own"
+mrefuse 'git -C "$repo" config merge.m.driver "$prog" && printf "* merge=m\n" >"$repo/.gitattributes"' "a merge driver in the repository's config" 1 "can run a program (merge.m.driver)"
+mrefuse : "a head that is not a full object id" 1 "must be a full object id" '--agent codex --head "${head:0:7}"'
+mrefuse : "an invalid agent name" 1 "is not a valid agent name" '--agent ../codex --head "$head"'
+# A likely secret coming in from origin's default branch: Mentat's pre-commit hook refuses.
+mrefuse 'printf "token = stubmatchedtext\n" >"$repo/their secret.txt" && git -C "$repo" add "their secret.txt" && git -C "$repo" commit -q -m secret && git -C "$repo" update-ref refs/remotes/origin/main main' "a merge bringing a likely secret" 1 "merge was refused"
+for a in "--agent codex" "--head $zero" "--agent codex --head" "--agent codex --head $zero extra" "--agent codex --agent codex --head $zero"; do
+  mfresh
+  before=$(state)
+  # shellcheck disable=SC2086 # Each case is its words.
+  mrun $a
+  check "t: merge <worktree> $a prints its usage and exits 64, nothing changed" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git merge <worktree> --agent <name> --head <commit>" "$tmp/out" && [ "$(state)" = "$before" ]'
+done
+
+# A failure partway: git update-ref failing as the branch would move leaves the branch and the
+# worktree's index as they were and nothing in the git directory (at most objects unreachable).
+mfresh
+idx=$(shasum <"$gitdir/index")
+mkdir -p "$tmp/term"
+at_git update-ref 'exit 1'
+: >"$tmp/pid"
+run_path=$tmp/term:$tmp/stub:$fixed
+mrun
+run_path=$tmp/stub:$fixed
+check "t: merge failing as it moves the branch leaves the branch and the worktree's index as they were" '[ "$rc" = 1 ] && grep -q "^mentat-git: feat/m could not be moved from $head" "$tmp/out" && [ "$(git -C "$repo" rev-parse feat/m)" = "$head" ] && [ "$(shasum <"$gitdir/index")" = "$idx" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ]'
+rm -rf "$tmp/term"
+
 # f. A hostile caller's environment, through the entry file. The real account's list
 # never names this invented repository, so each run must end in the list's refusal (the
 # list missing, a symlink or in a linked folder, or the repository not listed), with no
@@ -1371,11 +1480,12 @@ entry_run() {
   check "f: $sub with a hostile $payload takes no effect: no marker, no temporary file, nothing changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$($st)" = "$before" ]'
 }
 git -C "$repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1
-for sub in commit worktree fetch; do
+for sub in commit worktree fetch merge; do
   case "$sub" in
     commit) set -- state commit "$wt" --tree "$zero" --base "$zero" ;;
     worktree) set -- wstate worktree new ;;
     fetch) set -- wstate fetch --agent codex ;;
+    merge) set -- state merge "$wt" --agent codex --head "$zero" ;;
   esac
   entry_run bash_env "BASH_ENV" "$@"
   entry_run functions "exported function" "$@"

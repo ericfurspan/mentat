@@ -42,6 +42,16 @@
 #     item of service mentat-read-github and account <name>, which its own credential helper
 #     gives to https github.com alone; with no such item it fetches without one. 0 fetched;
 #     1 refused or failed (a line names the item when github.com wants a credential); 64 usage.
+#   merge <worktree> --agent <name> --head <commit>  Merges origin's default branch as last
+#     fetched into the branch of <worktree>, an agent worktree checked as commit checks it
+#     whose own record names <name> and that branch, from git objects alone (merge-tree and
+#     commit-tree, git's work tree an empty folder of its own), with a merge commit made as
+#     commit makes one, its message git merge's own, after Mentat's pre-commit hook scans it.
+#     The branch moves only from <commit>, and the worktree's index is written from the merge;
+#     its files are never read or written, so it prints the command that brings them up
+#     inside the sandbox. 0 merged, or nothing to merge (origin's default branch is in
+#     <commit>); 3 the merge conflicts, its paths named (nothing changed); 1 refused or failed
+#     (nothing changed, or as it says); 64 usage.
 #   publish push <worktree> --agent <name> [--dry-run]  Pushes the branch of <worktree>, an
 #     agent worktree checked as commit checks it whose own record names <name> and that branch
 #     (worktree --agent), to origin's github.com repository over HTTPS, fast-forward only,
@@ -79,7 +89,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -545,8 +555,8 @@ mg_default() {
 # (mg_stage_copy). Git's work tree is an empty folder of its own, and the pack's objects
 # stay in a quarantine in the temporary folder until every check has passed.
 mg_commit() {
-  local home=$1 wt=$2 tree=$3 base=$4 name email msg size branch cur line pack q f new subject merge=""
-  local parents=() params
+  local home=$1 wt=$2 tree=$3 base=$4 msg size branch cur line pack q f new subject merge=""
+  local parents=()
   { mg_oid "$tree" && mg_oid "$base"; } ||
     mg_die "the tree and the base must each be a full object id (40 or 64 lowercase hexadecimal digits); nothing changed"
   mg_target "$home" "$wt"
@@ -559,13 +569,7 @@ mg_commit() {
   [ -f "$mg_hooks/pre-commit" ] && [ -x "$mg_hooks/pre-commit" ] && [ -f "$mg_root/git-hooks/own-hook.sh" ] ||
     mg_die "Mentat's git hooks are missing from $mg_hooks; nothing changed"
 
-  # The repository's identity, else the user's own, both read as data.
-  name="" email=""
-  if mg_setting "$home" user.name; then name=$mg_val; fi
-  if mg_setting "$home" user.email; then email=$mg_val; fi
-  [ -n "$name" ] && [ -n "$email" ] ||
-    mg_die "no commit identity (user.name and user.email) in the repository's or the user's git config; nothing changed"
-  mg_args=(-C "$mg_tmp/wt" -c "user.name=$name" -c "user.email=$email" -c user.useConfigOnly=true)
+  mg_identity "$home"
 
   branch=$(mg_git symbolic-ref -q HEAD) || mg_die "$mg_wt is not on a branch; nothing changed"
   branch=${branch#refs/heads/}
@@ -626,9 +630,7 @@ mg_commit() {
   # Mentat's pre-commit hook, run directly on an index read from the tree, with git's
   # options as mg_git sets them and the quarantine's objects in reach.
   mg_index "$tree" "$mg_tmp/index" || mg_die "git could not read the staged tree into an index; nothing changed"
-  params="$(mg_sq "core.hooksPath=$mg_hooks") $(mg_sq core.fsmonitor=false) $(mg_sq gc.auto=0) $(mg_sq maintenance.auto=false)"
-  GIT_INDEX_FILE=$mg_tmp/index GIT_CONFIG_PARAMETERS=$params "$mg_hooks/pre-commit" ||
-    mg_die "the commit was refused; nothing committed, and the index and branch are as they were"
+  mg_scan "$mg_tmp/index" || mg_die "the commit was refused; nothing committed, and the index and branch are as they were"
 
   # The pack goes into the repository's objects (its index last, so git never sees a pack
   # without one); the commit is then written there.
@@ -654,6 +656,118 @@ mg_commit() {
     mg_die "committed ${new:0:7} on $branch, but the worktree's index could not be written from it (run git reset in $mg_wt)"
   mg_cleanup
   printf 'mentat-git: committed %s on %s: %s\n' "${new:0:7}" "$branch" "$subject"
+}
+
+# mg_identity <account home>: sets mg_args to git's folder, the run's own empty work tree
+# $mg_tmp/wt, and the commit identity: the repository's, else the user's own, both read as data.
+mg_identity() {
+  local name="" email=""
+  if mg_setting "$1" user.name; then name=$mg_val; fi
+  if mg_setting "$1" user.email; then email=$mg_val; fi
+  [ -n "$name" ] && [ -n "$email" ] ||
+    mg_die "no commit identity (user.name and user.email) in the repository's or the user's git config; nothing changed"
+  mg_args=(-C "$mg_tmp/wt" -c "user.name=$name" -c "user.email=$email" -c user.useConfigOnly=true)
+}
+
+# mg_scan <index file>: Mentat's pre-commit hook, run directly on the index, with git's options
+# as mg_git sets them, from the current folder (the run's own empty work tree).
+mg_scan() {
+  local params
+  params="$(mg_sq "core.hooksPath=$mg_hooks") $(mg_sq core.fsmonitor=false) $(mg_sq gc.auto=0) $(mg_sq maintenance.auto=false)"
+  GIT_INDEX_FILE=$1 GIT_CONFIG_PARAMETERS=$params "$mg_hooks/pre-commit"
+}
+
+# mg_quarantine: sends the objects git writes from here on to a folder of the run's own, with
+# the repository's objects as alternates, until mg_unquarantine; mg_cleanup removes them.
+mg_quarantine() {
+  mkdir -p -- "$mg_tmp/objects" || mg_die "could not make a folder in $mg_tmp; $mg_nothing"
+  export GIT_OBJECT_DIRECTORY=$mg_tmp/objects GIT_ALTERNATE_OBJECT_DIRECTORIES
+  GIT_ALTERNATE_OBJECT_DIRECTORIES=$(mg_alternate "$mg_common/objects")
+}
+mg_unquarantine() { unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES; }
+
+# mg_merge_tree <ours> <theirs>: git merge-tree --write-tree of the two commits, from git
+# objects alone. Sets mg_tree to the merged tree, or on a conflict returns 1 with mg_paths the
+# conflicting paths (as git quotes them), comma-separated; exits when git fails.
+mg_tree="" mg_paths=""
+mg_merge_tree() {
+  local out rc=0
+  mg_tree="" mg_paths=""
+  out=$(mg_git merge-tree --write-tree --name-only --no-messages "$1" "$2" 2>"$mg_tmp/merge-errors") || rc=$?
+  case "$rc" in
+    0 | 1) mg_tree=${out%%$'\n'*} ;;
+    *) cat -- "$mg_tmp/merge-errors" >&2
+       mg_die "git could not merge $2 into $1 (git's error above; merge-tree needs git 2.38 or later); $mg_nothing" ;;
+  esac
+  mg_oid "$mg_tree" || mg_die "git merge-tree gave no tree for $2 into $1; $mg_nothing"
+  [ "$rc" = 1 ] || return 0
+  mg_paths=$(printf '%s\n' "$out" | awk 'NR > 1 && $0 != "" { printf "%s%s", (n++ ? ", " : ""), $0 }')
+  return 1
+}
+
+# mg_merge <account home> <worktree> <agent> <head>: merges origin's default branch as last
+# fetched into the branch of an agent's worktree from git objects alone (merge-tree and
+# commit-tree), with git's work tree an empty folder of the run's own, so the worktree's files
+# are never read or written; the caller brings them up inside its sandbox with the command it
+# prints. The objects stay in a quarantine until the merge is clean and Mentat's pre-commit
+# hook passed it.
+mg_merge() {
+  local home=$1 wt=$2 agent=$3 head=$4 lower cur up tree new msg
+  mg_nothing="nothing changed"
+  mg_oid "$head" || mg_die "the head must be a full object id (40 or 64 lowercase hexadecimal digits); nothing changed"
+  mg_valid_agent "$agent" ||
+    mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
+  mg_target "$home" "$wt"
+  mg_env
+  mkdir -- "$mg_tmp/wt" || mg_die "could not make a folder in $mg_tmp; nothing changed"
+  export GIT_WORK_TREE=$mg_tmp/wt
+  mg_check_repo
+  [ -f "$mg_hooks/pre-commit" ] && [ -x "$mg_hooks/pre-commit" ] && [ -f "$mg_root/git-hooks/own-hook.sh" ] ||
+    mg_die "Mentat's git hooks are missing from $mg_hooks; nothing changed"
+  mg_agent_tie "$agent"
+  mg_default "$mg_branch is it"
+  lower=$(printf '%s' "$mg_branch" | mg_lower)
+  case "$lower" in main | master | "$(printf '%s' "$mg_def" | mg_lower)")
+    mg_die "$mg_wt is on the default branch $mg_branch (or main or master); nothing changed" ;;
+  esac
+  mg_identity "$home"
+  cd -- "$mg_tmp/wt" || mg_die "could not enter $mg_tmp/wt; nothing changed"
+
+  cur=$(mg_git rev-parse -q --verify "refs/heads/$mg_branch^{commit}" 2>/dev/null) || cur=""
+  [ "$cur" = "$head" ] ||
+    mg_die "$mg_branch is at ${cur:-no commit}, not the head $head (it moved; read it again); nothing changed"
+  up=$(mg_git rev-parse -q --verify "refs/remotes/origin/$mg_def^{commit}") || mg_die "origin/$mg_def is not a commit; nothing changed"
+  if mg_git merge-base --is-ancestor "$up" "$head"; then
+    mg_cleanup
+    printf 'mentat-git: %s has origin/%s (%s) already; nothing to merge\n' "$mg_branch" "$mg_def" "${up:0:7}"
+    return 0
+  fi
+
+  # Checked in the quarantine: a conflict, or the hook's refusal, leaves no object behind.
+  mg_quarantine
+  mg_merge_tree "$head" "$up" ||
+    mg_die "merging origin/$mg_def into $mg_branch conflicts in $mg_paths; mentat-git takes no conflicting merge, so ask the maintainer to merge it; nothing changed" 3
+  tree=$mg_tree
+  mg_index "$tree" "$mg_tmp/index" || mg_die "git could not read the merged tree into an index; nothing changed"
+  mg_scan "$mg_tmp/index" || mg_die "the merge was refused; nothing changed"
+  # The same merge again, into the repository's objects, then its commit.
+  mg_unquarantine
+  mg_merge_tree "$head" "$up" && [ "$mg_tree" = "$tree" ] ||
+    mg_die "git could not write the merge into the repository's objects; nothing merged, and the branch and index are as they were"
+  msg="Merge remote-tracking branch 'origin/$mg_def' into $mg_branch"
+  printf '%s\n' "$msg" >"$mg_tmp/message" || mg_die "could not write the merge message in $mg_tmp; nothing changed"
+  { new=$(mg_git commit-tree "$tree" -p "$head" -p "$up" -F "$mg_tmp/message") && mg_oid "$new"; } ||
+    mg_die "git could not make the merge commit; nothing merged, and the branch and index are as they were"
+  # From moving the branch to writing the index, an interrupt waits, as in commit.
+  trap '' INT TERM HUP
+  mg_git update-ref -m "merge: $msg" "refs/heads/$mg_branch" "$new" "$head" ||
+    mg_die "$mg_branch could not be moved from $head (another command moved it meanwhile); nothing merged, and the index is as it was"
+  { mg_index "$new" "$mg_tmp/index" && mv -f -- "$mg_tmp/index" "$mg_gitdir/index"; } ||
+    mg_die "merged origin/$mg_def into $mg_branch as ${new:0:7}, but the worktree's index could not be written from it (run git reset in $mg_wt)"
+  mg_cleanup
+  printf "mentat-git: merged origin/%s (%s) into %s as %s; the worktree's files are as they were, so bring them up inside your sandbox with:\n" \
+    "$mg_def" "${up:0:7}" "$mg_branch" "${new:0:7}"
+  printf 'git -C %s diff-tree -p --binary %s %s | git -C %s apply\n' "$(mg_sq "$mg_wt")" "$head" "$new" "$(mg_sq "$mg_wt")"
 }
 
 # mg_lower: prints standard input in lower case.
@@ -1001,15 +1115,15 @@ mg_publish_lists() {
 
 # mg_agent_tie <agent>: refuses unless the worktree's own record in the git directory names
 # the agent (mentat-git worktree --agent wrote it) and the branch the worktree is on now.
-# Sets mg_branch to that branch.
+# Sets mg_branch to that branch. Its refusals end with mg_nothing.
 mg_agent_tie() {
   local rec=$mg_gitdir/$mg_agent_file a="" b="" cur
   [ -f "$rec" ] && [ ! -L "$rec" ] ||
-    mg_die "$mg_wt has no record of the agent it was made for (mentat-git worktree <branch> --agent <name> makes one); nothing sent"
+    mg_die "$mg_wt has no record of the agent it was made for (mentat-git worktree <branch> --agent <name> makes one); $mg_nothing"
   { IFS= read -r a; IFS= read -r b; } <"$rec" 2>/dev/null || :
-  [ "$a" = "agent $1" ] || mg_die "$mg_wt was not made for the agent $1; nothing sent"
-  cur=$(mg_git symbolic-ref -q HEAD) || mg_die "$mg_wt is not on a branch; nothing sent"
-  [ "$b" = "branch $cur" ] || mg_die "$mg_wt is on ${cur#refs/heads/}, not the branch recorded for it; nothing sent"
+  [ "$a" = "agent $1" ] || mg_die "$mg_wt was not made for the agent $1; $mg_nothing"
+  cur=$(mg_git symbolic-ref -q HEAD) || mg_die "$mg_wt is not on a branch; $mg_nothing"
+  [ "$b" = "branch $cur" ] || mg_die "$mg_wt is on ${cur#refs/heads/}, not the branch recorded for it; $mg_nothing"
   mg_branch=${cur#refs/heads/}
 }
 
@@ -1333,6 +1447,20 @@ mentat_git() {
       [ -z "$agent" ] || mg_valid_agent "$agent" ||
         mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
       mg_worktree "$home" "$branch" "$agent" "$resume" ;;
+    merge)
+      [ $# -ge 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
+      wt=$2
+      shift 2
+      # --agent <name> and --head <commit>, each once, in either order.
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
+          --head) [ $# -ge 2 ] && [ -z "$base" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; base=$2; shift 2 ;;
+          *) mg_die "$mg_usage" 64 ;;
+        esac
+      done
+      [ -n "$agent" ] && [ -n "$base" ] || mg_die "$mg_usage" 64
+      mg_merge "$home" "$wt" "$agent" "$base" ;;
     fetch)
       [ $# -eq 3 ] && [ "$2" = --agent ] && [ -n "$3" ] || mg_die "$mg_usage" 64
       mg_valid_agent "$3" ||
