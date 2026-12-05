@@ -347,7 +347,7 @@ result_word() {
 ci_old_job="" ci_old_run="" ci_old_attempt="" ci_old_id="" ci_old_name=""
 ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> <epoch finished> <label> <name>" per check, <label> being "<run id>:<attempt>:<job id>" for a check labeled never started, "failed:<run id>:<run attempt>:<job id>" for one labeled failed, "new" for the rerun job's new attempt while it runs, else "-"
   local runs state epoch conclusion id url name ns run cr replaced=no
-  runs=$(gh api --paginate "repos/$1/commits/$2/check-runs" | jq -rs '.[].check_runs[] |
+  runs=$(gh_call api --paginate "repos/$1/commits/$2/check-runs" | jq -rs '.[].check_runs[] |
     [(if .status != "completed" then "pending" elif (.conclusion | IN("success", "neutral", "skipped")) then "pass" else "fail" end),
      ((.completed_at // "1970-01-01T00:00:00Z") | fromdateiso8601 | tostring),
      (.conclusion // "-"), (.id // "-" | tostring), (.details_url // "-"), .name] | join("\t")') || return 1
@@ -369,7 +369,7 @@ ci_lines() { # $1 repo, $2 commit, $3 any to label: prints "<pass|fail|pending> 
       case "$ns" in
         # A single-job run's old attempt is left out once the read lists its latest attempt's
         # job's own check run (the one the job's check_run_url names).
-        replaced:*) cr=$(gh api "repos/$1/actions/jobs/${ns#replaced:}" | jq -r '.check_run_url // "" | sub(".*/check-runs/"; "")') || cr=""
+        replaced:*) cr=$(gh_call api "repos/$1/actions/jobs/${ns#replaced:}" | jq -r '.check_run_url // "" | sub(".*/check-runs/"; "")') || cr=""
           case "$cr" in '' | *[!0-9]*) ;; *) ! awk -F'\t' -v id="$cr" '$4 == id { f = 1 } END { exit !f }' <<<"$runs" || continue ;; esac
           state=pending ns=- ;;
         stale) state=pending ns=- ;;
@@ -398,7 +398,7 @@ ci_unsettled() {
 # cannot be read.
 ci_replaces() {
   local job
-  job=$(gh api "repos/$1/actions/jobs/$2") || return 0
+  job=$(gh_call api "repos/$1/actions/jobs/$2") || return 0
   jq -r --argjson run "$ci_old_run" --argjson a "$ci_old_attempt" --arg id "$3" --arg name "$ci_old_name" '
     if ((.check_run_url // "") | endswith("/check-runs/" + $id)) and .run_id == $run and (.run_attempt // 0) > $a
       and ($name == "" or .name == $name)
@@ -427,7 +427,7 @@ ci_failed() {
   local job
   job=$(ci_job_of "$3")
   [ -n "$job" ] || return 0
-  gh api "repos/$1/actions/jobs/$job" | jq -r --arg id "$2" --arg job "$job" '
+  gh_call api "repos/$1/actions/jobs/$job" | jq -r --arg id "$2" --arg job "$job" '
     select((.check_run_url // "") | endswith("/check-runs/" + $id)) | "failed:\(.run_id):\(.run_attempt):\($job)"' 2>/dev/null || return 0
 }
 # For cancelled check run $2 of repository $1, with details_url $3: prints "<run id>:<n>:<job
@@ -446,12 +446,12 @@ ci_never_started() {
   local job run_id seen
   job=$(ci_job_of "$3")
   [ -n "$job" ] || return 0
-  run_id=$(gh api "repos/$1/actions/jobs/$job" | jq -r --arg id "$2" 'select(((.check_run_url // "") | endswith("/check-runs/" + $id))
+  run_id=$(gh_call api "repos/$1/actions/jobs/$job" | jq -r --arg id "$2" 'select(((.check_run_url // "") | endswith("/check-runs/" + $id))
     and (.runner_name // "") == "" and ((.steps // []) | length) == 0) | .run_id') || return 0
   case "$run_id" in '' | *[!0-9]*) return 0 ;; esac
-  gh api "repos/$1/check-runs/$2/annotations" | jq -e 'any(.[]; (.message // "") | contains("was not acquired by"))' >/dev/null || return 0
+  gh_call api "repos/$1/check-runs/$2/annotations" | jq -e 'any(.[]; (.message // "") | contains("was not acquired by"))' >/dev/null || return 0
   # Every attempt's jobs, each once (an attempt's list may also carry jobs it did not rerun).
-  seen=$(gh api --paginate "repos/$1/actions/runs/$run_id/jobs?filter=all" | jq -rs --argjson id "$job" '
+  seen=$(gh_call api --paginate "repos/$1/actions/runs/$run_id/jobs?filter=all" | jq -rs --argjson id "$job" '
     [.[].jobs[]] | unique_by(.id) | (map(select(.id == $id)) | first) as $me
     | if $me == null then "other"
       elif (group_by(.run_attempt) | all(length == 1)) then
@@ -486,7 +486,7 @@ ci_spent() {
   while read -r id a ns cr; do
     [ -n "$id" ] || continue
     if [ "$ns" = ns ] && [[ $cr =~ ^[0-9]+$ ]] &&
-      gh api "repos/$1/check-runs/$cr/annotations" | jq -e 'any(.[]; (.message // "") | contains("was not acquired by"))' >/dev/null; then
+      gh_call api "repos/$1/check-runs/$cr/annotations" | jq -e 'any(.[]; (.message // "") | contains("was not acquired by"))' >/dev/null; then
       continue
     fi
     echo "attempt $a, job $id"
@@ -498,7 +498,7 @@ ci_spent() {
 ci_moved() {
   local now
   [ -n "$2" ] || return 0
-  if now=$(gh pr view "$2" --json headRefOid --jq .headRefOid) && [ -n "$now" ] && [ "$now" != "$1" ]; then
+  if now=$(gh_call pr view "$2" --json headRefOid --jq .headRefOid) && [ -n "$now" ] && [ "$now" != "$1" ]; then
     die "the head moved from $1; run $3 again" 3
   fi
 }
@@ -506,7 +506,7 @@ ci_moved() {
 # MERGEABLE, exits 4 when CONFLICTING (or 3 when the head moved from
 # commit $1, saying to run $3 again), and returns 1 for any other value or a failed read.
 ci_merge() { # $1 commit, $2 pull request, $3 command to run again
-  merge=$(gh pr view "$2" --json mergeable --jq .mergeable) || merge=failed
+  merge=$(gh_call pr view "$2" --json mergeable --jq .mergeable) || merge=failed
   case "$merge" in
     MERGEABLE) return 0 ;;
     CONFLICTING)
@@ -616,21 +616,21 @@ ci() {
   case "$pr" in '' | *[!0-9]*) die "$CI_USAGE" 64 ;; esac
   # Before a rerun request, a failed read refuses the rerun.
   if [ -n "$job" ]; then fail=10; else fail=1; fi
-  if ! repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
+  if ! repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
     die "could not read the repository with gh" "$fail"
   fi
-  if ! head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$head" ]; then die "could not read pull request #$pr" "$fail"; fi
+  if ! head=$(gh_call pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$head" ]; then die "could not read pull request #$pr" "$fail"; fi
   if [ -n "$job" ]; then
     # What the wait needs to know the job's new attempt by: its run and its run attempt; and
     # the old attempt's own check run (the one the job's check_run_url names), to leave out.
-    IFS=$'\t' read -r ci_old_run ci_old_attempt ci_old_id sha < <(gh api "repos/$repo/actions/jobs/$job" | jq -r '[.run_id, .run_attempt, (.check_run_url // "" | sub(".*/check-runs/"; "")), .head_sha] | map(. // "" | tostring) | join("\t")')
+    IFS=$'\t' read -r ci_old_run ci_old_attempt ci_old_id sha < <(gh_call api "repos/$repo/actions/jobs/$job" | jq -r '[.run_id, .run_attempt, (.check_run_url // "" | sub(".*/check-runs/"; "")), .head_sha] | map(. // "" | tostring) | join("\t")')
     case "$ci_old_run$ci_old_attempt$ci_old_id" in *[!0-9]*) ci_old_run="" ;; esac
     if [ -z "$ci_old_run" ] || [ -z "$ci_old_attempt" ] || [ -z "$ci_old_id" ] || [ -z "$sha" ]; then die "could not read job $job; nothing rerun" 10; fi
     # A push since the job ran made its cancellation obsolete: the head's own CI decides.
     [ "$sha" = "$head" ] || die "the head moved from $sha, job $job's commit, to $head; nothing rerun; run mentat ci again" 3
     run=$ci_old_run
     # The jobs of all the run's attempts: a single-job run holds one job in each attempt.
-    if ! jobs=$(gh api --paginate "repos/$repo/actions/runs/$run/jobs?filter=all" | jq -c -s '[.[].jobs[]] | unique_by(.id)') ||
+    if ! jobs=$(gh_call api --paginate "repos/$repo/actions/runs/$run/jobs?filter=all" | jq -c -s '[.[].jobs[]] | unique_by(.id)') ||
       ! count=$(jq 'group_by(.run_attempt) | map(length) | max' <<<"$jobs"); then
       die "could not read the jobs of run $run; nothing rerun" 10
     fi
@@ -673,9 +673,9 @@ ci() {
       if [ -z "${label%%failed:*}" ]; then
         name=$(awk -v l="$label" '$1 == "fail" && $3 == l { sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); print; exit }' <<<"$lines")
         if [ -z "$tip" ]; then
-          base=$(gh api "repos/$repo" | jq -r '.default_branch // ""') || base=""
+          base=$(gh_call api "repos/$repo" | jq -r '.default_branch // ""') || base=""
           [ -n "$base" ] || die "could not read the default branch of $repo; nothing rerun" 10
-          tip=$(gh api "repos/$repo/git/ref/heads/$base" | jq -r '.object.sha // ""') || tip=""
+          tip=$(gh_call api "repos/$repo/git/ref/heads/$base" | jq -r '.object.sha // ""') || tip=""
           [ -n "$tip" ] || die "could not read the tip of $base; nothing rerun" 10
         fi
         base_lines=$(ci_lines "$repo" "$tip") || die "could not read CI on $base ($tip), so check $name is not confirmed passing there; nothing rerun" 10
@@ -688,7 +688,7 @@ ci() {
       fi
       [ "$finished" = no ] || [ "$base_state" = pending ] || break
       if [ "$finished" = no ]; then
-        status=$(gh api "repos/$repo/actions/runs/$run" | jq -r '.status // ""') || status=""
+        status=$(gh_call api "repos/$repo/actions/runs/$run" | jq -r '.status // ""') || status=""
         case "$status" in
           completed) finished=yes; continue ;;
           queued | in_progress | waiting | requested | pending | action_required) ;;
@@ -705,9 +705,9 @@ ci() {
       ci_pause
       secs=$((secs + REVIEW_INTERVAL_SECONDS))
     done
-    if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then die "could not read pull request #$pr; nothing rerun" 10; fi
+    if ! now=$(gh_call pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then die "could not read pull request #$pr; nothing rerun" 10; fi
     [ "$now" = "$head" ] || die "the head moved from $head; nothing rerun; run mentat ci again" 3
-    gh api -X POST "repos/$repo/actions/jobs/$job/rerun" >/dev/null || die "GitHub did not rerun job $job" 11
+    gh_call api -X POST "repos/$repo/actions/jobs/$job/rerun" >/dev/null || die "GitHub did not rerun job $job" 11
     if [ -n "$tip" ]; then
       printf 'Rerunning job %s, which failed at attempt %s and passed on %s (%s)\n' "$job" "$attempt" "$base" "$tip"
     else
@@ -716,7 +716,7 @@ ci() {
     ci_old_job=$job
   fi
   wait_for_ci "$repo" "$head" "$pr" "mentat ci"
-  if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then die "could not read pull request #$pr"; fi
+  if ! now=$(gh_call pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then die "could not read pull request #$pr"; fi
   [ "$now" = "$head" ] || die "the head moved from $head; run mentat ci again" 3
   printf 'CI passed on %s\n' "$head"
 }
@@ -732,7 +732,7 @@ read_issues() { # $1 pr, $2 pull request JSON
     [ -n "$ref" ] || continue
     irepo=${ref% *}; n=${ref##* }
     case "$irepo/$n" in */*/*[!0-9]* | *[!A-Za-z0-9._/-]*) not_reviewed "could not read the issues #$1 closes" ;; esac
-    issues="$issues$(gh issue view "$n" --repo "$irepo" --json title,body --jq '"Issue '"$irepo"'#'"$n"': \(.title)\n\n\(.body)"')" || not_reviewed "could not read issue $irepo#$n, which #$1 closes"
+    issues="$issues$(gh_call issue view "$n" --repo "$irepo" --json title,body --jq '"Issue '"$irepo"'#'"$n"': \(.title)\n\n\(.body)"')" || not_reviewed "could not read issue $irepo#$n, which #$1 closes"
     issues="$issues"$'\n\n'
   done <<<"$(jq -r '.closingIssuesReferences[]? | "\(.repository.owner.login)/\(.repository.name) \(.number)"' <<<"$2")"
 }

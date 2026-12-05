@@ -34,7 +34,7 @@ wait_merge_command() {
     done_lines="" worst=""
     for i in "${!prs[@]}"; do
       n=${prs[i]} state="" login=""
-      if json=$(gh pr view "$n" --json state,mergedBy 2>"$reply"); then
+      if json=$(gh_call pr view "$n" --json state,mergedBy 2>"$reply"); then
         state=$(printf '%s' "$json" | jq -r '.state | strings' 2>/dev/null)
         login=$(printf '%s' "$json" | jq -r '.mergedBy.login? // empty | strings' 2>/dev/null)
         case "$state" in

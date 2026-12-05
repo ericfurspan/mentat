@@ -140,13 +140,13 @@ status_heads() {
 # when the answer needs it; one that fails gives "unknown (<why>)" and stops nothing.
 status_owner_review() {
   local owner=${1%%/*} kind state requested
-  kind=$(gh api "repos/$1" --jq .owner.type) || kind=""
+  kind=$(gh_call api "repos/$1" --jq .owner.type) || kind=""
   case "$kind" in
     Organization) echo "no single owner"; return ;;
     User) ;;
     *) echo "unknown (could not read the repository owner)"; return ;;
   esac
-  if ! state=$(gh pr view "$2" --json author,reviews | jq -r --arg o "$owner" --arg h "$3" '
+  if ! state=$(gh_call pr view "$2" --json author,reviews | jq -r --arg o "$owner" --arg h "$3" '
     ([.reviews[] | select(.author.login == $o and .state != "PENDING")] | sort_by(.submittedAt) | last) as $r
     | if .author.login == $o then "author"
       elif $r != null and $r.state == "APPROVED" and $r.commit.oid == $h then "approved on head"
@@ -154,7 +154,7 @@ status_owner_review() {
     echo "unknown (could not read the reviews)"; return
   fi
   if [ -n "$state" ]; then echo "$state"; return; fi
-  if ! requested=$(gh pr view "$2" --json reviewRequests | jq -r --arg o "$owner" 'any(.reviewRequests[]; .login == $o)'); then
+  if ! requested=$(gh_call pr view "$2" --json reviewRequests | jq -r --arg o "$owner" 'any(.reviewRequests[]; .login == $o)'); then
     echo "unknown (could not read the requested reviewers)"; return
   fi
   if [ "$requested" = true ]; then echo requested; else echo "not requested"; fi
@@ -169,7 +169,7 @@ status_owner_review() {
 # that heading.
 status_calls_section() {
   local body cr=$'\r'
-  if ! body=$(gh pr view "$1" --json body --jq .body); then
+  if ! body=$(gh_call pr view "$1" --json body --jq .body); then
     echo "unknown (could not read the description)"; return
   fi
   body=${body//$cr/}
@@ -216,12 +216,12 @@ status() {
     case "$request" in *[![:space:]]*) ;; *) die "the agreed request file is empty: $request_file" ;; esac
     if ! fp=$(request_fingerprint "$request") || [ -z "$fp" ]; then die "could not fingerprint the agreed request"; fi
   fi
-  if ! repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
+  if ! repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
     die "could not read the repository with gh"
   fi
-  if ! me=$(gh api user --jq .login) || [ -z "$me" ]; then die "could not read which GitHub account gh is signed in as"; fi
-  if ! head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$head" ]; then die "could not read pull request #$pr"; fi
-  comments=$(gh api --paginate "repos/$repo/issues/$pr/comments") || die "could not read the comments on #$pr"
+  if ! me=$(gh_login) || [ -z "$me" ]; then die "could not read which GitHub account gh is signed in as"; fi
+  if ! head=$(gh_call pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$head" ]; then die "could not read pull request #$pr"; fi
+  comments=$(gh_call api --paginate "repos/$repo/issues/$pr/comments") || die "could not read the comments on #$pr"
   lines=$(status_comments_json "$me" <<<"$comments") || die "could not read the comments on #$pr"
   commits=$(build_commits "$repo" "$pr") || commits=""
   # Only finished reviews by reviewers eligible on their head count (review_rounds); with the
