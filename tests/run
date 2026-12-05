@@ -124,7 +124,8 @@ skills/plan/SKILL.md|Steps|and how the result is checked, and any departure from
 agents/plan-checker.md||Flag each of these as its own point, naming the line or the missing part:
 agents/plan-checker.md||where the idea holds a survey that found a practice, a departure from the strongest one that applies with no reason of either kind: a concrete gap it leaves for this problem, or a less complex option that also meets the bar;
 agents/plan-checker.md||the current way, tools or past choices given as a reason rather than as a cost of changing them (weighing doing nothing is not this);
-agents/plan-checker.md||a cost in the proposal or a recorded question stated as a figure or duration with no source or basis named.
+agents/plan-checker.md||a cost in the proposal or a recorded question stated as a figure or duration with no source or basis named;
+agents/plan-checker.md||each part of the plan whose removal leaves the goal met and breaks nothing an AGENTS.md requires, written as \`Not needed: <part> - <what removing it loses, or nothing>\`: check every requirement and every file, setting or line it adds or changes, small ones such as a README or documentation line included; matching how similar things are already listed or set is not a need.
 AGENTS.md||Weigh a change to Mentat as \`skills/plan/decisions.md\` "Recommendations" says a recommendation rests
 skills/plan/SKILL.md||holding the proposal, answers and survey
 skills/plan/SKILL.md||The spec carries the decided situations as one numbered requirement, one lettered line per situation, beyond the usual one or two lines.
@@ -158,8 +159,12 @@ skills/backlog/SKILL.md|Ending a session|the turn that resolves the handoff ends
 skills/backlog/SKILL.md|Ending a session|- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open
 skills/backlog/SKILL.md|Ending a session|- "You can close or archive this session." otherwise.
 skills/backlog/SKILL.md|Ending a session|No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running
-skills/review/SKILL.md|Final check|one line each, then the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's). Stop.
+skills/review/SKILL.md|Final check|Name no call made without them; end with the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's). Stop.
 skills/build/SKILL.md||Its last line is the one \`mentat:backlog\` "Ending a session" gives, one line for the whole message. Then end.
+skills/build/SKILL.md||8. End with one message, worded as \`mentat:plan\` "Decisions" says:
+skills/build/SKILL.md||and each call made without the maintainer for an item that ends the run with no pull request.
+skills/build/SKILL.md||It holds only what the maintainer acts on or must know before merging: no step already done, no part with nothing in it, no other subject (an answer already posted in its thread stays there) and not the push notification sent after it.
+rules.md|What goes to the maintainer|Log other calls in the pull request; with none, in \`mentat:build\`'s final message.
 skills/backlog/SKILL.md|Ending a session|an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending
 skills/review/after-ready.md||tell the maintainer the new head was not reviewed, with no new "Ready to merge: #N", ending with the session line, which waits until #N merges or closes.
 skills/review/after-ready.md||The session line is the last line \`mentat:backlog\` "Ending a session" gives.
@@ -973,8 +978,9 @@ if out=$(tests/references-cases.sh 2>&1); then printf '%s\n' "$out"; else printf
 if command -v jq >/dev/null 2>&1; then
   behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh)
   outs=$(mktemp -d) || exit 1
-  # mentat-git commit, worktree, fetch and publish hold their boundary.
-  behavior+=(tests/mentat-git.sh tests/mentat-git-publish.sh)
+  # mentat-git commit, worktree, fetch and publish hold their boundary, and mentat-stage makes
+  # the pack mentat-git commit takes.
+  behavior+=(tests/mentat-git.sh tests/mentat-git-publish.sh tests/mentat-stage.sh)
   pids=()
   # Background jobs ignore Ctrl-C, and so does all they start. Each script runs in its own
   # process group, so an interrupt stops every group and waits until nothing in it runs.
@@ -1100,7 +1106,7 @@ fi
 
 # Shell scripts pass shellcheck.
 if command -v shellcheck >/dev/null 2>&1; then
-  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh)
+  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh bin/mentat-stage tests/mentat-stage.sh)
   if shellcheck "${checked[@]}"; then
     pass "shellcheck ${checked[*]}"
   else

@@ -675,6 +675,15 @@ reset; rc=$(runrc --require-ci --request "$root/req dir/agreed request.md" 7)
 check "--require-ci before --request with CI passed posts with fingerprint (exit 0)" '[ "$rc" = 0 ] && posted && grep -q "BEGIN AGREED REQUEST DATA" "$STUB/prompt" && grep -qx -- "- Agreed request fingerprint: $REQ_FP" "$STUB/comment"'
 reset; rc=$(runrc --request "$root/req dir/agreed request.md" --require-ci 7)
 check "--require-ci after --request, with CI passed, posts as usual (exit 0)" '[ "$rc" = 0 ] && posted && grep -qx -- "- Agreed request fingerprint: $REQ_FP" "$STUB/comment"'
+# The options after the number, or on both sides of it, review as they do before it.
+reset; rc=$(runrc 7 --request "$root/req dir/agreed request.md" --require-ci)
+check "--request and --require-ci after the number review with Claude and post the request's fingerprint, as before it (exit 0)" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls" && heading clean "$REQ_FP" && [ -s "$STUB/merge_reads" ]'
+reset; rc=$(runrc --require-ci 7 --request "$root/req dir/agreed request.md")
+check "--require-ci before the number and --request after it review with Claude and post the request's fingerprint (exit 0)" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls" && heading clean "$REQ_FP" && [ -s "$STUB/merge_reads" ]'
+reset; echo '{"check_runs":[]}' >"$STUB/check_runs.json"; rc=$(runrc 7 --require-ci)
+check "--require-ci after the number with no CI check on the head exits 4 before launching Claude, as before it" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -qx "No CI checks ran on $H" "$STUB/out"'
+reset; rc=$(runrc 7 --request "")
+check "--request \"\" after the number is not reviewed (exit 1), as before it, and Claude does not run" '[ "$rc" = 1 ] && grep -q "not reviewed: .*request file name for #7 is empty" "$STUB/out" && [ ! -f "$STUB/prompt" ] && ! posted'
 # --require-ci: GitHub runs no pull_request workflow while a pull request conflicts with
 # its base branch, so only a mergeable one passes.
 conflict="Pull request #7 conflicts with its base branch, so its tests did not run on $H. Resolve the conflict and push."

@@ -63,10 +63,12 @@
 #     reviewer may review this head (each built its round, or a commit of the round has no
 #     build record; each named, nothing ran or was posted), 9 the comment held by the
 #     publish check (kept in a local file).
-#     Both review modes take `--request <file>` and `--require-ci`, after --outside if
-#     given, in any order before the number: `mentat review --request <file> <PR>`. Any
-#     other option, such as a retired mode of one reviewer, prints the usage line, which
-#     names --outside, and exits 64. With --require-ci, a head where no CI
+#     Both review modes take `--request <file>` and `--require-ci`, like --outside each at
+#     most once and in any order before, after or on both sides of the number:
+#     `mentat review --request <file> <PR>` and `mentat review <PR> --request <file>` are one
+#     review. The word after --request is always its file. Any other option, such as a
+#     retired mode of one reviewer, a repeated one or a second number, prints the usage
+#     line, which names --outside, and exits 64. With --require-ci, a head where no CI
 #     check ran, or a pull request that conflicts with its base branch or whose merge state
 #     cannot be read, exits 4 like failed CI, posting nothing; without it, such a head is
 #     reviewed and posted.
@@ -158,8 +160,10 @@
 #     origin/<default> and FETCH_HEAD as they are. The time limit is
 #     MENTAT_REVIEW_TIMEOUT_SECONDS. A reviewer may search the web here (never in review).
 #   review --outside and second-opinion belong to the mentat-reviewers module: mentat
-#     hands each, with the arguments after its mode, to the module's entry
-#     mentat-review-outside or mentat-second-opinion, in this checkout's
+#     hands review --outside, with its other options in the order --request <file>
+#     (whenever given), --require-ci, the number, and second-opinion, with the arguments
+#     after its mode, to the module's entry mentat-review-outside or
+#     mentat-second-opinion, in this checkout's
 #     plugins/mentat-reviewers/bin or else on PATH, and exits 64 with neither. The module's
 #     settings for each reviewer it ships are in docs/settings.md.
 #   mentat check  Checks what Mentat itself needs, changing nothing but a temporary ref
@@ -303,9 +307,16 @@ handover() {
 case "${1:-}" in
   review)
     shift
-    if [ "${1:-}" = --outside ]; then shift; handover review-outside "$@"; fi
     # Any other option, a retired mode included, is a usage error here.
     review_args "" "$@"
+    # shellcheck disable=SC2154 # outside_given, request_given, request_file and require_ci are set by review_args
+    if [ "$outside_given" = yes ]; then
+      # The options rebuilt in the order every module version reads, without --outside.
+      set --
+      [ "$request_given" = no ] || set -- --request "$request_file"
+      [ "$require_ci" = no ] || set -- "$@" --require-ci
+      handover review-outside "$@" "$pr"
+    fi
     review_timeout
     # shellcheck disable=SC2154 # pr is set by review_args
     review_local claude "$pr" ;;

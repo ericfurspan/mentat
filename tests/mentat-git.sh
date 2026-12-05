@@ -58,7 +58,7 @@ cp "$tmp/stub/mark" "$prog"
 
 # fresh: a repository at $repo (main, with origin/HEAD naming main) and a worktree $wt on
 # feat/x; an invented account home $home whose list names $repo and whose ~/.gitconfig
-# gives an identity and a global ignore file.
+# gives an identity.
 fresh() {
   rm -rf "$tmp/r" "$marker" "$tmp/stub/calls" "$tmp/stub/configs"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
@@ -74,29 +74,59 @@ fresh() {
   git -C "$repo" worktree add -q -b feat/x "$wt" || exit 1
   gitdir=$common/worktrees/$(basename "$(git -C "$wt" rev-parse --git-dir)")
   printf '# invented\n\n%s\n' "$repo" >"$home/.config/mentat/git-repos"
-  printf '[user]\n\tname = Account User\n\temail = account@example.test\n[core]\n\texcludesFile = ~/my ignores\n' >"$home/.gitconfig"
-  printf '*.userignored\n' >"$home/my ignores"
+  printf '[user]\n\tname = Account User\n\temail = account@example.test\n' >"$home/.gitconfig"
 }
 
-# state: what a refused or empty run must leave as it was: the index's bytes, HEAD, the
-# branch, every ref, the git directory's top entries (no temporary folder or lock left),
-# the worktree's git folder and its files.
+# state: what a refused run must leave as it was: the index's bytes, HEAD, the branch, every
+# ref, the git directory's top entries (no temporary folder or lock left), the worktree's git
+# folder, every object file of the repository, and the worktree's files but for .mentat-stage
+# (the sandbox's own folder, which stage writes and the c cases check on their own).
 state() {
   { shasum "$gitdir/index" || echo no index
     git -C "$repo" for-each-ref
     cat "$gitdir/HEAD"
     ls -A "$common" "$gitdir"
-    (cd "$wt" && find . -path ./.git -prune -o -print | LC_ALL=C sort)
+    (cd "$common/objects" && find . | LC_ALL=C sort)
+    (cd "$wt" && find . -path ./.git -prune -o -path ./.mentat-stage -prune -o -print | LC_ALL=C sort)
   } 2>&1
 }
 
-# run <message> [worktree]: mentat_git commit with the invented account home, the message
-# on stdin, under env -i and run_path: the entry's fixed PATH with the stub first.
+# stage [worktree]: stages the worktree's files as an agent does inside its sandbox, which
+# cannot write the git directory: with the tests' own git, an index and objects of a scratch
+# repository of its own whose objects borrow the repository's (so nothing is written in the
+# repository), its ignore rules the worktree's and .mentat-stage left out. Writes the objects
+# of the tree as a pack to <worktree>/.mentat-stage/stage.pack and sets tree and base (the
+# worktree's branch).
+scratch=$tmp/scratch
+sgit() { GIT_DIR=$scratch GIT_INDEX_FILE=$scratch/index git "$@"; }
+stage() {
+  local w=${1-$wt}
+  rm -rf "$scratch" && git init -q --bare "$scratch" || return 1
+  printf '%s\n' "$common/objects" >"$scratch/objects/info/alternates"
+  printf '/.mentat-stage/\n' >>"$scratch/info/exclude"
+  base=$(git -C "$w" rev-parse HEAD) && sgit read-tree "$base" && GIT_WORK_TREE=$w sgit add -A &&
+    tree=$(sgit write-tree) || return 1
+  mkdir -p "$w/.mentat-stage" && pack_of "$tree" >"$w/.mentat-stage/stage.pack"
+}
+# pack_of <object>...: a pack of the objects reachable from them, from the scratch repository.
+pack_of() { sgit rev-list --objects "$@" --not "$base" | sgit pack-objects -q --stdout; }
+
+# commit_run <message> [worktree]: mentat_git commit of $tree on $base with the invented
+# account home, the message on stdin, under env -i and run_path: the entry's fixed PATH with
+# the stub first. Its process id goes to $tmp/pid.
 run_path=$tmp/stub:$fixed
-run() {
+commit_run() {
   printf '%s' "$1" | env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
-    '. "$1/lib/mentat-git.sh" && mentat_git "$2" commit "$3"' _ "$root" "$home" "${2-$wt}" >"$tmp/out" 2>&1
+    'printf "%s\n" "$$" >"$1"; . "$2/lib/mentat-git.sh" && mentat_git "$3" commit "$4" --tree "$5" --base "$6"' \
+    _ "$tmp/pid" "$root" "$home" "${2-$wt}" "$tree" "$base" >"$tmp/out" 2>&1
   rc=$?
+}
+# run <message> [worktree]: stages the worktree, when it is one, and commits it; for a path
+# that is none, the ids are invented.
+zero=0000000000000000000000000000000000000000
+run() {
+  if [ -f "${2-$wt}/.git" ] && stage "${2-$wt}" >/dev/null 2>&1; then :; else tree=$zero base=$zero; fi
+  commit_run "$@"
 }
 # refused <what>: the case was refused (exit 1, mentat-git's message) with nothing changed.
 refused() { [ "$rc" = 1 ] && grep -q "^mentat-git: .*$1" "$tmp/out" && [ "$(state)" = "$before" ]; }
@@ -115,58 +145,230 @@ own_config() {
 }
 head_msg() { git -C "$wt" log -1 --format=%B; }
 in_head() { git -C "$wt" cat-file -e "HEAD:$1" 2>/dev/null; }
+# clean: git status shows nothing (but the sandbox's own .mentat-stage), and nothing is left
+# in the git directory: no temporary folder and no lock.
+clean() {
+  local p
+  [ -z "$(git -C "$wt" status --porcelain -- . ':!.mentat-stage')" ] && [ -z "$(find "$common" -name '*.lock')" ] || return 1
+  for p in "$common"/*mentat-git* "$common"/*lock*; do [ ! -e "$p" ] || return 1; done
+}
 
-# a. Changes are staged, but for what the repository's or the user's ignore rules
-# exclude, and committed through Mentat's hooks with the user's identity.
+# 7a. A normal commit: the staged tree committed on the base through Mentat's hooks with the
+# user's identity; the branch and the worktree's index hold it.
 fresh
 printf 'changed\n' >"$wt/kept.txt"
 printf 'new\n' >"$wt/new file.txt"
-printf 'x\n' >"$wt/a.repoignored"
-printf 'x\n' >"$wt/b.userignored"
 h=$(git -C "$wt" rev-parse HEAD)
 run $'add things\n\nbody line\n'
-check "a: commits every change, exit 0" '[ "$rc" = 0 ] && [ "$(git -C "$wt" rev-parse HEAD^)" = "$h" ] && [ "$(head_msg)" = "$(printf "add things\n\nbody line")" ]'
-check "a: stages new and changed files" 'in_head "new file.txt" && [ "$(git -C "$wt" show HEAD:kept.txt)" = changed ]'
-check "a: leaves out what the repository's and the user's own ignore files exclude" '! in_head a.repoignored && ! in_head b.userignored'
-check "a: commits with the user's own identity, read from their config" '[ "$(git -C "$wt" log -1 --format="%an <%ae> %cn <%ce>")" = "Account User <account@example.test> Account User <account@example.test>" ]'
-check "a: Mentat's pre-commit hook scanned it, with its temporary files and home in the git directory" '[ -s "$tmp/stub/calls" ] && ! grep -qv "^$common/mentat-git\.[^/|]*|$common/mentat-git\.[^/|]*\$" "$tmp/stub/calls"'
-check "a: the scan's gitleaks config is mentat-git's own file in the git directory, with only the default rules" 'own_config'
-check "a: the worktree's index holds the commit, and nothing is left in the git directory" '[ -z "$(git -C "$wt" status --porcelain --untracked-files=no)" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ] && [ ! -e "$gitdir/index.lock" ]'
-check "a: the main checkout and its branch are untouched" '[ "$(git -C "$repo" rev-parse main)" = "$h" ]'
+check "7a: commits the staged tree on the base, one parent, exit 0" '[ "$rc" = 0 ] && [ "$(git -C "$wt" rev-parse HEAD^)" = "$h" ] && [ "$(git -C "$wt" rev-parse "HEAD^{tree}")" = "$tree" ] && ! git -C "$wt" rev-parse -q --verify HEAD^2 >/dev/null && [ "$(head_msg)" = "$(printf "add things\n\nbody line")" ]'
+check "7a: the commit holds the new and changed files" 'in_head "new file.txt" && [ "$(git -C "$wt" show HEAD:kept.txt)" = changed ]'
+check "7a: commits with the user's own identity, read from their config" '[ "$(git -C "$wt" log -1 --format="%an <%ae> %cn <%ce>")" = "Account User <account@example.test> Account User <account@example.test>" ]'
+check "7a: Mentat's pre-commit hook scanned it, with its temporary files and home in the git directory" '[ -s "$tmp/stub/calls" ] && ! grep -qv "^$common/mentat-git\.[^/|]*|$common/mentat-git\.[^/|]*\$" "$tmp/stub/calls"'
+check "7a: the scan's gitleaks config is mentat-git's own file in the git directory, with only the default rules" 'own_config'
+check "7a: the branch and the worktree's index hold the commit, git status is clean, and nothing is left in the git directory" '[ "$(git -C "$wt" rev-parse "feat/x^{tree}")" = "$tree" ] && [ "$(git -C "$wt" write-tree)" = "$tree" ] && clean'
+check "7a: the staged pack is left where it was (the trusted side removes nothing in the worktree)" '[ -f "$wt/.mentat-stage/stage.pack" ]'
+check "7a: the main checkout and its branch are untouched" '[ "$(git -C "$repo" rev-parse main)" = "$h" ]'
+
+# The message is cleaned up as git commit -F cleans it: blank lines at either end and
+# trailing spaces dropped, runs of blank lines made one.
+fresh; printf 'x\n' >"$wt/f.txt"
+run $'\n\nsubject  \n\n\n\nbody\n\n'
+check "7a: the message is cleaned up as git commit -F cleans it" '[ "$rc" = 0 ] && [ "$(head_msg)" = "$(printf "subject\n\nbody")" ]'
 
 fresh
 git -C "$repo" config user.name "Repo Identity" && git -C "$repo" config user.email repo@example.test
 printf 'x\n' >"$wt/f.txt"
 run "repo identity"
-check "a: the repository's identity comes before the user's" '[ "$rc" = 0 ] && [ "$(git -C "$wt" log -1 --format="%an <%ae>")" = "Repo Identity <repo@example.test>" ]'
+check "7a: the repository's identity comes before the user's" '[ "$rc" = 0 ] && [ "$(git -C "$wt" log -1 --format="%an <%ae>")" = "Repo Identity <repo@example.test>" ]'
 
+# 7b. Every worktree file made unreadable once the pack is made: nothing reads them.
 fresh
-printf '[user]\n\tname = Account User\n\temail = account@example.test\n' >"$home/.gitconfig"
-mkdir -p "$home/.config/git" && printf '*.xdgignored\n' >"$home/.config/git/ignore"
-printf 'x\n' >"$wt/c.xdgignored"; printf 'x\n' >"$wt/d.txt"
-run "default ignore"
-check "a: with no excludesFile set, the user's default global ignore file applies" '[ "$rc" = 0 ] && in_head d.txt && ! in_head c.xdgignored'
+printf 'changed\n' >"$wt/kept.txt"
+mkdir "$wt/sub dir" && printf 's\n' >"$wt/sub dir/s.txt"
+stage || exit 1
+unread=$(cd "$wt" && find . -path ./.git -prune -o -path ./.mentat-stage -prune -o -type f -print)
+(cd "$wt" && printf '%s\n' "$unread" | while IFS= read -r f; do chmod 000 "$f"; done && chmod 000 "sub dir")
+commit_run "unreadable"
+(cd "$wt" && chmod 755 "sub dir" && printf '%s\n' "$unread" | while IFS= read -r f; do chmod 644 "$f"; done)
+check "7b: with every worktree file unreadable once the pack is made, the commit still succeeds" '[ -n "$unread" ] && [ "$rc" = 0 ] && [ "$(git -C "$wt" rev-parse "HEAD^{tree}")" = "$tree" ] && [ "$(git -C "$wt" show "HEAD:sub dir/s.txt")" = s ] && clean'
 
+# 7c. The stage folder or pack not what it must be: refused before anything is read through
+# it, nothing changed, the stage folder as it was. The outside pack is a valid one.
+stage_state() { (cd "$wt" && find .mentat-stage -exec stat -f '%N %HT %i %l %z' {} + 2>&1 | LC_ALL=C sort); ls -lA "$tmp/r/outside" 2>&1; }
+stage_case() { # <setup, after staging> <what it is> <refusal>
+  local why=$3
+  fresh; printf 'x\n' >"$wt/f.txt"; mkdir -p "$tmp/r/outside"
+  stage || exit 1
+  eval "$1"
+  before=$(state) sbefore=$(stage_state)
+  commit_run "m"
+  check "7c: $2 refuses, nothing changed" 'refused "$why" && [ "$(stage_state)" = "$sbefore" ]'
+}
+notdir=".mentat-stage is missing, a symlink or not a folder"
+notreg="stage.pack is not a regular file of its own"
+stage_case 'rm -rf "$wt/.mentat-stage"' "no .mentat-stage" "$notdir"
+stage_case 'mv "$wt/.mentat-stage" "$tmp/r/outside/stage" && ln -s "$tmp/r/outside/stage" "$wt/.mentat-stage"' ".mentat-stage a symlink to an outside folder holding a valid pack" "$notdir"
+stage_case 'rm -rf "$wt/.mentat-stage" && : >"$wt/.mentat-stage"' ".mentat-stage a file" "$notdir"
+stage_case 'rm "$wt/.mentat-stage/stage.pack"' "no stage.pack" "$notreg"
+stage_case 'mv "$wt/.mentat-stage/stage.pack" "$tmp/r/outside/pack" && ln -s "$tmp/r/outside/pack" "$wt/.mentat-stage/stage.pack"' "stage.pack a symlink to an outside valid pack" "$notreg"
+stage_case 'ln "$wt/.mentat-stage/stage.pack" "$tmp/r/outside/pack"' "stage.pack a hard link to an outside file" "$notreg"
+stage_case 'rm "$wt/.mentat-stage/stage.pack" && mkfifo "$wt/.mentat-stage/stage.pack"' "stage.pack a FIFO (never opened, so the run does not wait)" "$notreg"
+stage_case 'rm "$wt/.mentat-stage/stage.pack" && mkdir "$wt/.mentat-stage/stage.pack"' "stage.pack a folder" "$notreg"
+
+# The folder or the pack swapped after its check: a stat put first on PATH runs the real one
+# on the first check of the name, then swaps it, with no race. The folder is swapped for
+# another real folder holding the same valid pack, so only the device-and-inode check after
+# entering it tells them apart; the pack, for a symlink to an outside copy, so only the
+# opened descriptor's device and inode tell them apart.
+swap_case() { # <name stat is first given> <swap> <what it is> <refusal>
+  local why=$4
+  fresh; printf 'x\n' >"$wt/f.txt"; mkdir -p "$tmp/r/outside" "$tmp/swap"
+  stage || exit 1
+  printf '#!/bin/bash\nfor a; do\n  if [ "$a" = %s ] && [ ! -e %s ]; then : >%s; /usr/bin/stat "$@"; rc=$?; %s; exit "$rc"; fi\ndone\nexec /usr/bin/stat "$@"\n' \
+    "$(printf '%q' "$1")" "$(printf '%q' "$tmp/swap/done")" "$(printf '%q' "$tmp/swap/done")" "$2" >"$tmp/swap/stat"
+  chmod +x "$tmp/swap/stat"
+  before=$(state)
+  run_path=$tmp/swap:$tmp/stub:$fixed
+  commit_run "m"
+  run_path=$tmp/stub:$fixed
+  check "7c: $3 refuses, nothing changed" '[ -e "$tmp/swap/done" ] && refused "$why"'
+  rm -rf "$tmp/swap"
+}
+q_wt=$(printf '%q' "$wt") q_out=$(printf '%q' "$tmp/r/outside")
+swap_case .mentat-stage "/bin/mv $q_wt/.mentat-stage $q_out/aside && /bin/mkdir $q_wt/.mentat-stage && /bin/cp $q_out/aside/stage.pack $q_wt/.mentat-stage/" \
+  ".mentat-stage swapped for another folder between its check and entering it" ".mentat-stage changed while it was checked"
+swap_case stage.pack "/bin/mv $q_wt/.mentat-stage/stage.pack $q_out/pack && /bin/ln -s $q_out/pack $q_wt/.mentat-stage/stage.pack" \
+  "stage.pack swapped for a symlink to an outside valid pack between its check and its opening" "$notreg"
+
+# 7d. A pack that cannot be taken: refused, and nothing kept (state compares every object
+# file of the repository and finds no temporary folder).
+pack_case() { # <setup, after staging> <what it is> <refusal>
+  local why=$3
+  fresh; printf 'invented content only this case writes\n' >"$wt/f.txt"
+  stage || exit 1
+  blob=$(sgit rev-parse "$tree:f.txt")
+  eval "$1"
+  before=$(state)
+  commit_run "m"
+  check "7d: $2 refuses, nothing kept" 'refused "$why" && ! git -C "$repo" cat-file -e "$blob" 2>/dev/null'
+}
+pack_case 'rm "$wt/.mentat-stage/stage.pack" && dd if=/dev/zero of="$wt/.mentat-stage/stage.pack" bs=1 count=0 seek=104857601 2>/dev/null' "a pack over 100 MiB" "larger than 104857600 bytes"
+pack_case 'printf "not a pack\n" >"$wt/.mentat-stage/stage.pack"' "a malformed pack" "the staged pack is malformed"
+pack_case ': >"$wt/.mentat-stage/stage.pack"' "an empty pack file" "the staged pack is malformed"
+pack_case 'printf "%s\n" "$tree" | sgit pack-objects -q --stdout >"$wt/.mentat-stage/stage.pack"' "a pack missing a blob the tree needs" "the staged pack is malformed"
+pack_case 'tree=$blob' "a tree id that names a blob in the pack" "is not a tree"
+pack_case 'tree=$base' "a tree id that names a commit" "is not a tree"
+pack_case 'tree=$(printf "%s" "$tree" | tr 0-9a-f 1-9a-f0)' "a tree id that is in neither the pack nor the repository" "is not a tree"
+pack_case 'tree="HEAD^{tree}"' "a tree given as a revision, not an object id" "must each be a full object id"
+pack_case 'base=main' "a base given as a branch name, not an object id" "must each be a full object id"
+
+# 7e. A gitlink anywhere in the tree, or a .gitmodules at its root in any case: refused.
+tree_case() { # <setup, after staging, which sets tree> <what it is> <refusal>
+  local why=$3
+  fresh; printf 'x\n' >"$wt/f.txt"
+  stage || exit 1
+  eval "$1"
+  pack_of "$tree" >"$wt/.mentat-stage/stage.pack" || exit 1
+  before=$(state)
+  commit_run "m"
+  check "7e: $2 refuses, nothing kept" 'refused "$why"'
+}
+gitlink='sub=$(printf "160000 commit %s\tmodule\n" "$base" | sgit mktree) && tree=$( { sgit ls-tree "$tree"; printf "040000 tree %s\tdeep\n" "$sub"; } | sgit mktree)'
+tree_case "$gitlink" "a gitlink in a folder of the tree" "has a submodule (a gitlink)"
+tree_case 'tree=$( { sgit ls-tree "$tree"; printf "160000 commit %s\tmodule\n" "$base"; } | sgit mktree)' "a gitlink at the root of the tree" "has a submodule (a gitlink)"
+tree_case 'printf "[submodule \"s\"]\n\tpath = s\n\turl = ./s\n" >"$wt/.gitmodules" && stage' "a .gitmodules at the root" "has a .gitmodules file at its root"
+tree_case 'printf "[submodule \"s\"]\n\tpath = s\n\turl = ./s\n" >"$wt/.GitModules" && stage' "a .GitModules (another case) at the root" "has a .gitmodules file at its root"
+
+# 7f. The branch moved since the base: refused before the stage folder is looked at (here
+# there is none, which would be refused otherwise), nothing changed.
 fresh; printf 'x\n' >"$wt/f.txt"
-printf '[user]\n\tname = Account User\n\temail = account@example.test\n[core]\n\texcludesFile = my ignores\n' >"$home/.gitconfig"
+stage || exit 1
+git -C "$wt" commit -q --allow-empty -m moved || exit 1
+rm -rf "$wt/.mentat-stage"
 before=$(state)
-run "relative ignore"
-check "a: a relative core.excludesFile in the user's config refuses, naming the setting" 'refused "core.excludesFile .*must be an absolute path or start with ~"'
+commit_run "m"
+check "7f: a branch moved since the base refuses before the pack is read, nothing changed" 'refused "feat/x is at .*, not the base $base"'
 
-# b. Nothing to commit.
+# 7g. Nothing to commit: the staged tree is the base's. The worktree's index, which another
+# command changed, is replaced from the branch's commit; the branch and objects are as they were.
 fresh
-printf 'x\n' >"$wt/e.repoignored"
-before=$(state)
-run "nothing"
-check "b: nothing to commit exits 0 and changes nothing" '[ "$rc" = 0 ] && grep -q "nothing to commit" "$tmp/out" && [ "$(state)" = "$before" ]'
+printf 'x\n' >"$wt/f.txt" && git -C "$wt" add f.txt && rm "$wt/f.txt" || exit 1
+stage || exit 1
+h=$(git -C "$wt" rev-parse HEAD) objs=$(cd "$common/objects" && find . | LC_ALL=C sort)
+commit_run "nothing"
+check "7g: nothing to commit exits 0, saying so, the branch and objects as they were" '[ "$rc" = 0 ] && grep -q "nothing to commit" "$tmp/out" && [ "$(git -C "$wt" rev-parse HEAD)" = "$h" ] && [ "$(cd "$common/objects" && find . | LC_ALL=C sort)" = "$objs" ]'
+check "7g: nothing to commit replaces the worktree's index from the branch's commit" 'git -C "$wt" diff --cached --quiet && clean'
 
-# c. Mentat's hook refuses a likely secret.
+# 7h. A merge in progress: two parents, the merge state files removed as git commit removes them.
+fresh
+git -C "$repo" branch side main && git -C "$repo" worktree add -q "$tmp/r/side" side || exit 1
+printf 's\n' >"$tmp/r/side/s.txt" && git -C "$tmp/r/side" add -A && git -C "$tmp/r/side" commit -q -m side || exit 1
+git -C "$wt" merge -q --no-ff --no-commit side >/dev/null 2>&1 || exit 1
+[ -f "$gitdir/MERGE_HEAD" ] && [ -f "$gitdir/MERGE_MSG" ] || exit 1
+h=$(git -C "$wt" rev-parse HEAD)
+run "merge side"
+check "7h: a merge in progress commits with both parents, and the index holds the commit" '[ "$rc" = 0 ] && [ "$(git -C "$wt" rev-parse HEAD^1)" = "$h" ] && [ "$(git -C "$wt" rev-parse HEAD^2)" = "$(git -C "$repo" rev-parse side)" ] && in_head s.txt && clean'
+check "7h: the merge state files are removed" '[ ! -e "$gitdir/MERGE_HEAD" ] && [ ! -e "$gitdir/MERGE_MSG" ] && [ ! -e "$gitdir/MERGE_MODE" ] && [ ! -e "$gitdir/AUTO_MERGE" ]'
+
+# A git put first on PATH that, at the first run of git <word>, runs <act> (with $g the real
+# git, and $p the run's process id), else the real git.
+real_git=$(env -i PATH="$fixed" /bin/bash --noprofile --norc -c 'command -v git') || exit 1
+mkdir -p "$tmp/term"
+at_git() { # <word> <act>
+  printf '#!/bin/bash\ng=%s p=$(cat %s)\nfor a; do\n  if [ "$a" = %s ] && [ ! -e %s ]; then : >%s; %s; fi\ndone\nexec "$g" "$@"\n' \
+    "$(printf '%q' "$real_git")" "$(printf '%q' "$tmp/pid")" "$1" "$(printf '%q' "$tmp/term/done")" "$(printf '%q' "$tmp/term/done")" "$2" >"$tmp/term/git"
+  chmod +x "$tmp/term/git"
+  rm -f "$tmp/term/done"
+}
+
+# 7i. Two commits at once in one worktree, of the same tree on the same base: the first's
+# update-ref waits while a whole second commit runs. Only the second, whose update-ref finds
+# the base, moves the branch; the first refuses, its commit left unreachable.
+fresh; printf 'x\n' >"$wt/f.txt"
+stage || exit 1
+printf 'second\n' >"$tmp/term/msg"
+at_git update-ref "env -i PATH=$(printf '%q' "$tmp/stub:$fixed") /bin/bash --noprofile --norc -c '. \"\$1/lib/mentat-git.sh\" && mentat_git \"\$2\" commit \"\$3\" --tree \"\$4\" --base \"\$5\"' _ $(printf '%q ' "$root" "$home" "$wt" "$tree" "$base") <$(printf '%q' "$tmp/term/msg") >$(printf '%q' "$tmp/term/second") 2>&1"
+h=$(git -C "$wt" rev-parse HEAD)
+run_path=$tmp/term:$tmp/stub:$fixed
+commit_run "outer"
+run_path=$tmp/stub:$fixed
+check "7i: of two commits at once, only the one whose update-ref finds the base moves the branch" '[ "$(git -C "$wt" log -1 --format=%s)" = second ] && [ "$(git -C "$wt" rev-parse HEAD^)" = "$h" ] && [ "$(git -C "$wt" rev-parse "HEAD^{tree}")" = "$tree" ] && clean'
+check "7i: the other refuses, its commit unreachable" '[ "$rc" = 1 ] && grep -q "^mentat-git: feat/x could not be moved from $base" "$tmp/out" && [ -z "$(git -C "$repo" log --all --format=%s | grep -x outer)" ]'
+
+# 7j. A run killed (KILL, which nothing can catch) at any point: no lock is left, and
+# staging and committing again recovers.
+for word in index-pack read-tree commit-tree update-ref; do
+  fresh; printf 'x\n' >"$wt/f.txt"
+  stage || exit 1
+  at_git "$word" '"$g" "$@"; kill -KILL "$p"; exit 1'
+  run_path=$tmp/term:$tmp/stub:$fixed
+  # (The shell's own note of the kill goes nowhere.)
+  { commit_run "killed"; } 2>/dev/null
+  run_path=$tmp/stub:$fixed
+  killed=$rc
+  nolock=$(find "$common" -name '*.lock')
+  run "again"
+  check "7j: a run killed after git $word leaves no lock, and staging and committing again recovers" '[ "$killed" = 137 ] && [ -z "$nolock" ] && [ "$rc" = 0 ] && in_head f.txt && [ "$(git -C "$wt" rev-parse "HEAD^{tree}")" = "$tree" ] && [ -z "$(git -C "$wt" status --porcelain -- . ":!.mentat-stage")" ] && [ -z "$(find "$common" -name "*.lock")" ]'
+done
+rm -rf "$tmp/term"
+
+# 7k. A pack holding an object the tree does not need: kept in the repository, unreachable,
+# so a push never sends it.
+fresh; printf 'x\n' >"$wt/f.txt"
+stage || exit 1
+extra=$(printf 'extra only this case writes\n' | sgit hash-object -w --stdin) || exit 1
+{ sgit rev-list --objects "$tree" --not "$base"; printf '%s\n' "$extra"; } | sgit pack-objects -q --stdout >"$wt/.mentat-stage/stage.pack" || exit 1
+commit_run "extra"
+git init -q --bare "$tmp/r/remote.git" && git -C "$wt" push -q "$tmp/r/remote.git" feat/x 2>/dev/null
+check "7k: an object the tree does not need is kept, unreachable, and never pushed" '[ "$rc" = 0 ] && git -C "$repo" cat-file -e "$extra" && [ -z "$(git -C "$repo" rev-list --objects --all | grep "^$extra")" ] && git --git-dir="$tmp/r/remote.git" cat-file -e "feat/x:f.txt" && ! git --git-dir="$tmp/r/remote.git" cat-file -e "$extra" 2>/dev/null'
+
+# Mentat's hook refuses a likely secret: nothing committed, and nothing kept.
 fresh
 printf 'token = stubmatchedtext\n' >"$wt/secret file.txt"
 printf 'changed\n' >"$wt/kept.txt"
 before=$(state)
 run "add secret"
-check "c: the hook's refusal is shown, nothing committed, the index and branch as before" 'refused "commit was refused" && grep -q "commit refused: gitleaks flags a likely secret" "$tmp/out" && grep -qF "stub-rule in secret file.txt" "$tmp/out"'
+check "c: the hook's refusal is shown, nothing committed or kept, the index and branch as before" 'refused "commit was refused" && grep -q "commit refused: gitleaks flags a likely secret" "$tmp/out" && grep -qF "stub-rule in secret file.txt" "$tmp/out"'
 
 # A worktree's .gitleaks.toml is never the scan's config: neither one that allows
 # everything nor one whose [extend] path names a file outside the worktree.
@@ -223,65 +425,6 @@ else
   printf 'SKIP: mentat-git c: live gitleaks checks (gitleaks or jq is not on the entry'"'"'s fixed PATH %s)\n' "$fixed"
 fi
 
-# An interrupt (TERM) to mentat-git while git commit runs, which mentat-git handles once
-# git commit returns: a git put first on PATH sends it after the real git commit moved the
-# branch, or instead of running it. The index then matches the branch either way.
-real_git=$(env -i PATH="$fixed" /bin/bash --noprofile --norc -c 'command -v git') || exit 1
-mkdir -p "$tmp/term"
-interrupt() { # <after | before | fail (the real git commit, then exit 1 with no interrupt) | moved>
-  # moved: the real git commit, then, with no interrupt, another git command moves the
-  # branch to a commit of its own (a child of where it stood, with that commit's tree) and
-  # records it in $tmp/term/moved.
-  local act g
-  g=$(printf '%q' "$real_git")
-  case "$1" in
-    after) act="$g \"\$@\"; rc=\$?; kill -TERM \"\$PPID\"" ;;
-    before) act='rc=1; kill -TERM "$PPID"' ;;
-    fail) act="$g \"\$@\"; rc=1" ;;
-    moved) act="$g \"\$@\"; rc=\$?; s=\$($g rev-parse HEAD) && c=\$(GIT_AUTHOR_NAME=Other GIT_AUTHOR_EMAIL=other@example.test GIT_COMMITTER_NAME=Other GIT_COMMITTER_EMAIL=other@example.test $g commit-tree \"\$s^{tree}\" -p \"\$s\" -m other) && $g update-ref HEAD \"\$c\" && printf '%s\\n' \"\$c\" >$(printf '%q' "$tmp/term/moved")" ;;
-  esac
-  printf '#!/bin/bash\nfor a; do [ "$a" != commit ] || { %s; exit "$rc"; }; done\nexec %s "$@"\n' \
-    "$act" "$(printf '%q' "$real_git")" >"$tmp/term/git"
-  chmod +x "$tmp/term/git"
-  run_path=$tmp/term:$tmp/stub:$fixed
-  run "interrupted"
-  run_path=$tmp/stub:$fixed
-}
-fresh; printf 'x\n' >"$wt/f.txt"
-h=$(git -C "$wt" rev-parse HEAD)
-interrupt after
-check "c: an interrupt after git commit moved the branch leaves the index holding the commit, and nothing in the git directory" '[ "$rc" = 143 ] && [ "$(git -C "$wt" rev-parse HEAD^)" = "$h" ] && in_head f.txt && [ -z "$(git -C "$wt" status --porcelain --untracked-files=no)" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ] && [ ! -e "$gitdir/index.lock" ]'
-fresh; printf 'x\n' >"$wt/f.txt"
-before=$(state)
-interrupt before
-check "c: an interrupt before git commit moved the branch leaves the index and branch as they were" '[ "$rc" = 143 ] && [ "$(state)" = "$before" ]'
-fresh; printf 'x\n' >"$wt/f.txt"
-h=$(git -C "$wt" rev-parse HEAD)
-interrupt fail
-check "c: git commit failing after it moved the branch says so and leaves the index holding the commit" '[ "$rc" = 1 ] && grep -q "^mentat-git: git commit failed after it moved the branch" "$tmp/out" && [ "$(git -C "$wt" rev-parse HEAD^)" = "$h" ] && [ -z "$(git -C "$wt" status --porcelain --untracked-files=no)" ] && [ ! -e "$gitdir/index.lock" ]'
-# The hook refuses a secret while another git command moves the branch: the staged index is
-# not this run's commit, so the index stays as it was and the branch as that command left it.
-fresh; printf 'token = stubmatchedtext\n' >"$wt/secret file.txt"
-idx=$(shasum "$gitdir/index")
-interrupt moved
-check "c: a refused commit while another command moved the branch leaves the index as it was and the branch where that command put it" '[ "$rc" = 1 ] && grep -q "commit refused: gitleaks flags a likely secret" "$tmp/out" && grep -q "^mentat-git: the commit was refused; nothing committed.*another git command moved the branch" "$tmp/out" && [ -s "$tmp/term/moved" ] && [ "$(git -C "$wt" rev-parse HEAD)" = "$(cat "$tmp/term/moved")" ] && [ "$(shasum "$gitdir/index")" = "$idx" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ] && [ ! -e "$gitdir/index.lock" ]'
-# The same once git commit made its commit: the branch no longer points at it, so the
-# index stays as it was.
-fresh; printf 'x\n' >"$wt/f.txt"
-idx=$(shasum "$gitdir/index")
-interrupt moved
-check "c: a commit made while another command then moved the branch says so and leaves the index as it was" '[ "$rc" = 1 ] && grep -q "^mentat-git: git commit made its commit, but another git command has moved the branch since" "$tmp/out" && [ "$(git -C "$wt" rev-parse HEAD)" = "$(cat "$tmp/term/moved")" ] && [ "$(shasum "$gitdir/index")" = "$idx" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ] && [ ! -e "$gitdir/index.lock" ]'
-rm -rf "$tmp/term"
-# A merge in progress in the worktree commits as git commit makes it, with two parents; it is
-# still this run's own commit, so the index then holds it.
-fresh
-git -C "$repo" branch side main && git -C "$repo" worktree add -q "$tmp/r/side" side || exit 1
-printf 's\n' >"$tmp/r/side/s.txt" && git -C "$tmp/r/side" add -A && git -C "$tmp/r/side" commit -q -m side || exit 1
-git -C "$wt" merge -q --no-ff --no-commit side >/dev/null 2>&1 || exit 1
-h=$(git -C "$wt" rev-parse HEAD)
-run "merge side"
-check "a: a merge in progress commits with both parents, and the index holds the commit" '[ "$rc" = 0 ] && [ "$(git -C "$wt" rev-parse HEAD^1)" = "$h" ] && [ "$(git -C "$wt" rev-parse HEAD^2)" = "$(git -C "$repo" rev-parse side)" ] && in_head s.txt && [ -z "$(git -C "$wt" status --porcelain --untracked-files=no)" ]'
-
 # d. Unsafe targets.
 fresh; printf 'x\n' >"$wt/f.txt"; before=$(state)
 rm "$home/.config/mentat/git-repos"; run "m"
@@ -326,6 +469,37 @@ before=$(state)
 run "m" "$tmp/r/repo link/.claude/worktrees/wt one"
 check "d: a listed path through a symlink refuses" 'refused "has a symlink"'
 
+# The list and its folder: the list must be no symlink, and ~/.config/mentat must resolve to
+# the account home's own .config/mentat. Each link leads to a list naming the repository,
+# so reading through it would commit.
+lcase() { # <setup> <what is refused> <message>
+  local why=$3
+  fresh; printf 'x\n' >"$wt/f.txt"
+  mkdir -p "$tmp/r/elsewhere" && cp "$home/.config/mentat/git-repos" "$tmp/r/elsewhere/listed" || exit 1
+  eval "$1"
+  before=$(state)
+  run "m"
+  check "d: $2 refuses, reading nothing" 'refused "$why" && no_marker'
+}
+lcase 'ln -sf "$tmp/r/elsewhere/listed" "$home/.config/mentat/git-repos"' "a list that is a symlink" "/.config/mentat/git-repos is a symlink; nothing changed"
+lcase 'mv "$home/.config" "$tmp/r/elsewhere/.config" && ln -s "$tmp/r/elsewhere/.config" "$home/.config"' "a symlinked ~/.config" "/.config/mentat/git-repos is not in the account home's own .config/mentat folder"
+lcase 'mv "$home/.config/mentat" "$tmp/r/elsewhere/mentat" && ln -s ../../elsewhere/mentat "$home/.config/mentat"' "a symlinked ~/.config/mentat" "/.config/mentat/git-repos is not in the account home's own .config/mentat folder"
+for gone in .config/mentat .config; do
+  fresh; printf 'x\n' >"$wt/f.txt"; before=$(state)
+  rm -rf "${home:?}/$gone"; run "m"
+  check "d: no ~/$gone refuses as a missing list" 'refused "~/.config/mentat/git-repos is missing"'
+done
+# A home itself reached through a link, or under one: both sides resolve, so its list is read.
+fresh; printf 'x\n' >"$wt/f.txt"
+mv "$home" "$tmp/r/real home" && ln -s "real home" "$home" || exit 1
+run "m"
+check "d: an account home that is a symlink to a physical folder reads its list" '[ "$rc" = 0 ] && in_head f.txt'
+fresh; printf 'x\n' >"$wt/f.txt"
+mkdir "$tmp/r/real" && mv "$home" "$tmp/r/real/account home" && ln -s real "$tmp/r/link" || exit 1
+home="$tmp/r/link/account home"
+run "m"
+check "d: an account home under a symlinked folder reads its list" '[ "$rc" = 0 ] && in_head f.txt'
+
 fresh; printf 'x\n' >"$wt/f.txt"
 git -C "$repo" worktree add -q -b feat/other "$repo/.claude/worktrees/other"
 other=$(cat "$repo/.claude/worktrees/other/.git")
@@ -344,25 +518,28 @@ q_done=$(printf '%q' "$tmp/swap/done") q_git=$(printf '%q' "$wt/.git") q_out=$(p
 printf '#!/bin/bash\nif [ ! -e %s ]; then : >%s; /bin/rm -f %s && /bin/ln -s %s %s; fi\nexec /usr/bin/head "$@"\n' \
   "$q_done" "$q_done" "$q_git" "$q_out" "$q_git" >"$tmp/swap/head"
 chmod +x "$tmp/swap/head"
+stage || exit 1
 before=$(state)
 run_path=$tmp/swap:$tmp/stub:$fixed
-run "m"
+commit_run "m"
 run_path=$tmp/stub:$fixed
 check "d: a .git file swapped for a symlink to an outside file between its check and its read refuses" '[ -e "$tmp/swap/done" ] && [ -L "$wt/.git" ] && refused "is not a regular file of its own"'
 rm -rf "$tmp/swap"
 
 fresh; printf 'x\n' >"$wt/f.txt"
+stage || exit 1
 cp "$wt/.git" "$tmp/r/outside git" && rm "$wt/.git" && ln "$tmp/r/outside git" "$wt/.git"
 before=$(state)
-run "m"
+commit_run "m"
 check "d: a .git file hard-linked to an outside file refuses" 'refused "is not a regular file of its own"'
 
 fresh; printf 'x\n' >"$wt/f.txt"
+stage || exit 1
 mkdir -p "$tmp/r/elsewhere"
 git init -q "$tmp/r/elsewhere/fake"
 printf 'gitdir: %s\n' "$tmp/r/elsewhere/fake/.git" >"$wt/.git"
 before=$(state)
-run "m"
+commit_run "m"
 check "d: a .git file naming a git folder outside the repository refuses" 'refused "does not match"'
 
 fresh; printf 'x\n' >"$wt/f.txt"
@@ -404,55 +581,13 @@ no_default 'git -C "$repo" update-ref --no-deref -d refs/remotes/origin/HEAD && 
 no_default 'git -C "$repo" update-ref -d refs/remotes/origin/main' "an origin/HEAD naming a branch origin does not have"
 no_default 'git -C "$repo" symbolic-ref --delete refs/remotes/origin/HEAD && git -C "$repo" update-ref --no-deref refs/remotes/origin/HEAD main' "an origin/HEAD that names no branch"
 
+# A nested repository in the worktree is never searched for: git outside the sandbox never
+# sees the worktree, so only the staged tree counts, where staging made it a gitlink (7e).
 fresh; printf 'x\n' >"$wt/f.txt"
-git init -q "$wt/sub dir/nested"
+git init -q "$wt/sub dir/nested" && git -C "$wt/sub dir/nested" commit -q --allow-empty -m inner || exit 1
 before=$(state)
-run "m"
-check "d: a nested repository refuses" 'refused "nested repository"'
-
-# On a case-insensitive file system git takes a folder's .GIT file for its .git, so a
-# nested repository named that way would make git add read a repository outside the
-# worktree before any refusal.
-fresh; printf 'x\n' >"$wt/f.txt"
-git init -q "$tmp/r/outside repo" && git -C "$tmp/r/outside repo" commit -q --allow-empty -m x || exit 1
-mkdir "$wt/sub" && printf 'gitdir: %s\n' "$tmp/r/outside repo/.git" >"$wt/sub/.GIT"
-if [ -e "$wt/sub/.git" ]; then
-  before=$(state)
-  run "m"
-  check "d: a nested repository named .GIT on a case-insensitive file system refuses" 'refused "nested repository"'
-else
-  printf 'SKIP: mentat-git d: a nested repository named .GIT (the file system is case-sensitive)\n'
-fi
-
-# A folder git's own test takes as a repository folder, with no .git entry: a HEAD with an
-# objects and a refs folder, or with a commondir file, in any case of the names.
-bare_case() { # <setup> <what it is>
-  fresh; printf 'x\n' >"$wt/f.txt"
-  eval "$1"
-  before=$(state)
-  run "m"
-  check "d: $2 refuses" 'refused "holds a nested bare repository"'
-}
-bare_case 'git init -q --bare "$wt/sub dir/bare clone"' "a nested bare repository"
-bare_case 'mkdir "$wt/linked" && printf "ref: refs/heads/main\n" >"$wt/linked/HEAD" && printf "../../x\n" >"$wt/linked/commondir"' "a folder with a HEAD and a commondir file"
-bare_case 'mkdir -p "$wt/mixed/Objects" "$wt/mixed/REFS" && printf "ref: refs/heads/main\n" >"$wt/mixed/Head" && : >"$wt/mixed/Objects/o" && : >"$wt/mixed/REFS/r"' "a bare repository's names in another case"
-
-fresh; printf 'x\n' >"$wt/f.txt"
-printf '[submodule "s"]\n\tpath = s\n\turl = ./s\n' >"$wt/.gitmodules"
-before=$(state)
-run "m"
-check "d: a submodule refuses" 'refused "has submodules"'
-
-# A gitlink already on the branch, with no .gitmodules and an empty folder where it sits,
-# is refused before anything is staged: no object is written for the new file.
-fresh
-git -C "$wt" update-index --add --cacheinfo "160000,$(git -C "$wt" rev-parse HEAD),sub" && git -C "$wt" commit -q -m sub || exit 1
-mkdir "$wt/sub"
-printf 'invented content only this case writes\n' >"$wt/f.txt"
-blob=$(git hash-object "$wt/f.txt")
-before=$(state)
-run "m"
-check "d: a gitlink already in the index refuses, writing no object" 'refused "has a submodule" && ! git -C "$repo" cat-file -e "$blob" 2>/dev/null'
+run "nested"
+check "6: a nested repository staged as a gitlink refuses by the tree alone" 'refused "has a submodule (a gitlink)"'
 
 fresh; printf 'x\n' >"$wt/f.txt"
 rm "$wt/.git" && git init -q "$tmp/r/inner" && mv "$tmp/r/inner/.git" "$wt/.git"
@@ -465,9 +600,10 @@ unsafe() { # <name> <setup command> <refusal>: the setup makes config that would
   local why=$3
   fresh
   printf 'x\n' >"$wt/f.txt"
+  stage || exit 1
   eval "$2"
   before=$(state)
-  run "m"
+  commit_run "m"
   check "e: $1 refuses, running nothing" 'refused "$why" && no_marker'
 }
 unsafe "a hook of the repository's own" 'cp "$tmp/stub/mark" "$common/hooks/pre-commit"' "git hooks of its own"
@@ -489,9 +625,6 @@ check "e: a conditional include on a remote URL with credentials refuses printin
 unsafe "a config hook" 'git -C "$repo" config hook.m.command "$prog" && git -C "$repo" config hook.m.event pre-commit' "can run a program (hook.m."
 unsafe "core.worktree" 'git -C "$repo" config core.worktree "$tmp/r"' "moves the work tree"
 unsafe "program config in the worktree's own config" 'git -C "$repo" config extensions.worktreeConfig true && git -C "$wt" config --worktree core.fsmonitor "$prog"' "core.fsmonitor"
-# A repository's own core.excludesFile would drop the user's global ignore file.
-unsafe "core.excludesFile in the repository's config" 'printf "*.other\n" >"$tmp/r/repo ignores" && git -C "$repo" config core.excludesFile "$tmp/r/repo ignores"' "sets core.excludesFile"
-unsafe "core.excludesFile in the worktree's own config" 'printf "*.other\n" >"$tmp/r/repo ignores" && git -C "$repo" config extensions.worktreeConfig true && git -C "$wt" config --worktree core.excludesFile "$tmp/r/repo ignores"' "sets core.excludesFile"
 
 fresh; printf 'x\n' >"$wt/f.txt"
 mkdir "$common/inside hooks" && git -C "$repo" config core.hooksPath "$common/inside hooks"
@@ -501,6 +634,11 @@ fresh; printf 'x\n' >"$wt/f.txt"
 git -C "$repo" config commit.gpgSign false && git -C "$repo" config core.fsmonitor false
 run "off"
 check "e: signing and fsmonitor turned off are allowed" '[ "$rc" = 0 ] && in_head f.txt'
+# Nothing is staged outside the sandbox, so ignore files no longer matter to mentat-git.
+fresh; printf 'x\n' >"$wt/f.txt"
+printf '*.other\n' >"$tmp/r/repo ignores" && git -C "$repo" config core.excludesFile "$tmp/r/repo ignores"
+run "excludes"
+check "6: core.excludesFile in the repository's config is no longer refused" '[ "$rc" = 0 ] && in_head f.txt'
 
 # Mentat's hooks never chain to the repository's own: the hooks folder mentat_git pins,
 # with the environment it sets, skips a repository hook a run had found.
@@ -549,6 +687,23 @@ run "$(head -c 65537 /dev/zero | tr '\0' a)"
 check "f: a message over 64 KiB refuses" 'refused "longer than 65536 bytes"'
 run "$(head -c 65536 /dev/zero | tr '\0' a)"
 check "f: a message of 64 KiB commits" '[ "$rc" = 0 ] && in_head f.txt'
+
+# The command's form: --tree and --base, each once, in either order.
+fresh; printf 'x\n' >"$wt/f.txt"
+stage || exit 1
+before=$(state)
+form() { # <arguments after the worktree>...
+  printf 'm' | env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && h=$2 w=$3 && shift 3 && mentat_git "$h" commit "$w" "$@"' _ "$root" "$home" "$wt" "$@" >"$tmp/out" 2>&1
+  rc=$?
+}
+for a in "" "--tree $tree" "--base $base" "--tree $tree --tree $tree" "--tree $tree --base" "--tree $tree --base $base extra" "--tree $tree --other $base"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  form $a
+  check "1: commit ${a:-with no options} prints its usage and exits 64, nothing changed" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: mentat-git commit <worktree> --tree <id> --base <commit>" "$tmp/out" && [ "$(state)" = "$before" ]'
+done
+form --base "$base" --tree "$tree"
+check "1: --base before --tree commits" '[ "$rc" = 0 ] && in_head f.txt'
 
 # g. No commit identity.
 fresh; printf 'x\n' >"$wt/f.txt"
@@ -709,6 +864,9 @@ wrefuse 'git -C "$repo" symbolic-ref --delete refs/remotes/origin/HEAD' new "no 
 wrefuse 'git -C "$repo" update-ref -d refs/remotes/origin/main' new "an origin/HEAD naming a missing origin/main" "default branch is not recorded"
 wrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' new "a repository not listed" "is in no repository listed"
 wrefuse 'rm "$home/.config/mentat/git-repos"' new "a missing list" "git-repos is missing"
+wrefuse 'mkdir "$tmp/r/elsewhere" && mv "$home/.config/mentat/git-repos" "$tmp/r/elsewhere/listed" && ln -s "$tmp/r/elsewhere/listed" "$home/.config/mentat/git-repos"' new "a list that is a symlink" "git-repos is a symlink; nothing changed"
+wrefuse 'mkdir "$tmp/r/elsewhere" && mv "$home/.config" "$tmp/r/elsewhere/.config" && ln -s "$tmp/r/elsewhere/.config" "$home/.config"' new "a symlinked ~/.config" "git-repos is not in the account home's own .config/mentat folder"
+wrefuse 'mkdir "$tmp/r/elsewhere" && mv "$home/.config/mentat" "$tmp/r/elsewhere/mentat" && ln -s "$tmp/r/elsewhere/mentat" "$home/.config/mentat"' new "a symlinked ~/.config/mentat" "git-repos is not in the account home's own .config/mentat folder"
 
 # The command's form: the repository comes from the current folder's path alone.
 wform() { # <setup> <what is refused> <message> <current folder>
@@ -1107,7 +1265,8 @@ done
 
 # f. A hostile caller's environment, through the entry file. The real account's list
 # never names this invented repository, so each run must end in the list's refusal (the
-# list missing or the repository not listed), with no marker and nothing changed, though
+# list missing, a symlink or in a linked folder, or the repository not listed), with no
+# marker and nothing changed, though
 # the caller's HOME names a list that does list it.
 fresh; printf 'x\n' >"$wt/f.txt"
 mkdir -p "$tmp/hostile bin" "$tmp/hostile tmp"
@@ -1155,13 +1314,13 @@ entry_run() {
   before=$($st)
   (cd "$repo" && exec "$tmp/launch" "$kind" "$entry" "$marker" "$tmp/message" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@") >"$tmp/out" 2>&1
   rc=$?
-  check "f: $sub with a hostile $payload, the entry file ends in the list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|repository .* is not listed|the current folder .* is in no repository listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+  check "f: $sub with a hostile $payload, the entry file ends in the list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|~/.config/mentat/git-repos is a symlink;|~/.config/mentat/git-repos is not in the account home|repository .* is not listed|the current folder .* is in no repository listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
   check "f: $sub with a hostile $payload takes no effect: no marker, no temporary file, nothing changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$($st)" = "$before" ]'
 }
 git -C "$repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1
 for sub in commit worktree fetch; do
   case "$sub" in
-    commit) set -- state commit "$wt" ;;
+    commit) set -- state commit "$wt" --tree "$zero" --base "$zero" ;;
     worktree) set -- wstate worktree new ;;
     fetch) set -- wstate fetch --agent codex ;;
   esac
@@ -1171,10 +1330,12 @@ for sub in commit worktree fetch; do
   entry_run home "HOME naming a list that lists the repository" "$@"
   entry_run all "environment of every kind (HOME, PATH, TMPDIR, BASH_ENV, functions, GIT_ variables)" "$@"
 done
-printf '' | "$entry" commit relative >"$tmp/out" 2>&1; rc=$?
+printf '' | "$entry" commit relative --tree "$zero" --base "$zero" >"$tmp/out" 2>&1; rc=$?
 check "f: the entry file refuses a relative path" '[ "$rc" = 1 ] && grep -q "must be an absolute path" "$tmp/out"'
 "$entry" commit >"$tmp/out" 2>&1; rc=$?
-check "f: the entry file prints its usage and exits 64 with no worktree" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: mentat-git commit <worktree>" "$tmp/out"'
+check "f: the entry file prints its usage and exits 64 with no worktree" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: mentat-git commit <worktree> --tree <id> --base <commit>" "$tmp/out"'
+"$entry" commit "$wt" >"$tmp/out" 2>&1; rc=$?
+check "f: the entry file prints its usage and exits 64 with no --tree or --base" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: mentat-git commit <worktree> --tree <id> --base <commit>" "$tmp/out"'
 (cd "$repo" && exec "$entry" worktree "$repo" new) </dev/null >"$tmp/out" 2>&1; rc=$?
 check "f: the entry file prints its usage and exits 64 for worktree given a repository and a branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch> \\[--agent <name>\\] (from inside the repository)" "$tmp/out"'
 (cd "$repo" && exec "$entry" worktree) </dev/null >"$tmp/out" 2>&1; rc=$?
@@ -1188,5 +1349,12 @@ done
 before=$(wstate)
 (cd "$repo" && exec "$entry" fetch --agent "../codex") </dev/null >"$tmp/out" 2>&1; rc=$?
 check "o: the entry file refuses an invalid agent name, nothing changed" '[ "$rc" = 1 ] && grep -q "^mentat-git: ../codex is not a valid agent name" "$tmp/out" && [ "$(wstate)" = "$before" ]'
+
+# A stale line whose checkout was removed is not detected: docs/settings.md's git-repos entry
+# says to remove the line with its checkout, and to list only a repository whose git folder
+# no sandbox can write.
+gdoc=$(grep '^- `~/.config/mentat/git-repos`:' "$root/docs/settings.md")
+check "h: docs/settings.md's git-repos entry says to remove a line with its checkout" '[ -n "$gdoc" ] && case "$gdoc" in *"remove its line when you remove its checkout"*) true ;; *) false ;; esac'
+check "h: docs/settings.md's git-repos entry says to list a repository only once no sandbox can write its git folder" 'case "$gdoc" in *"only once no sandbox can write its git folder"*) true ;; *) false ;; esac'
 
 [ "$failures" -eq 0 ] || exit 1

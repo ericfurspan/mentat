@@ -580,11 +580,59 @@ for args in "--require-ci --require-ci 7" "--require-ci" "--require-ci 7 8" "7 -
   rc=$("$mentat" ci $args >"$STUB/out" 2>&1; echo $?)
   check "usage error (exit 64) for: ci $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat ci [--rerun <job id>] [--require-ci] <pull request number>" "$STUB/out"'
 done
-rc=$("$mentat" review 7 --outside >"$STUB/out" 2>&1; echo $?)
-check "an argument after the number is a usage error, not ignored (exit 64)" '[ "$rc" = 64 ] && grep -qF "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number>" "$STUB/out"'
+# mentat review takes its options before, after or on both sides of the number. A copy of
+# core whose module folder holds a stub outside entry, which writes each argument it gets
+# in brackets, one per line, and exits 7; a stub claude notes that it ran.
+src_root=$(cd "$(dirname "$mentat")/.." && pwd) || exit 1
+mkdir -p "$root/core/plugins/mentat-reviewers/bin" && cp -R "$src_root/bin" "$src_root/lib" "$root/core/" || exit 1
+printf '#!/bin/sh\nfor a; do printf "[%%s]\\n" "$a"; done >"$STUB/handed"\nexit 7\n' >"$root/core/plugins/mentat-reviewers/bin/mentat-review-outside"
+printf '#!/bin/sh\necho ran >>"$STUB/claude_ran"\nexit 1\n' >"$root/bin/claude"
+chmod +x "$root/core/plugins/mentat-reviewers/bin/mentat-review-outside" "$root/bin/claude" || exit 1
+review_copy() { reset; "$root/core/bin/mentat" review "$@" >"$STUB/out" 2>&1; echo $?; }
+shown() { [ $# -eq 0 ] || printf '"%s" ' "$@"; }
+# --outside in any position runs the outside entry with the other options in the order
+# --request <file> (whenever given, even empty), --require-ci, the number; never Claude.
+outside_case() { # $1 the arguments it must hand over, one word per line in brackets, $2... the arguments
+  local want=$1
+  shift
+  rc=$(review_copy "$@")
+  check "mentat review $(shown "$@")runs the outside entry with its other options, reads nothing itself and never runs Claude" '[ "$rc" = 7 ] && [ "$(cat "$STUB/handed")" = "$want" ] && [ ! -f "$STUB/calls" ] && [ ! -f "$STUB/claude_ran" ]'
+}
+outside_case "[7]" 7 --outside
+outside_case "[7]" --outside 7
+outside_case $'[--request]\n[f]\n[7]' --request f --outside 7
+outside_case $'[--require-ci]\n[7]' --outside 7 --require-ci
+outside_case $'[--request]\n[a b]\n[--require-ci]\n[7]' --require-ci 7 --outside --request "a b"
+outside_case $'[--request]\n[]\n[7]' 7 --request "" --outside
+# Every other form exits 64 with the usage line, which names --outside, before reading,
+# handing over or running anything.
+usage_case() {
+  rc=$(review_copy "$@")
+  check "mentat review $(shown "$@")exits 64 with the usage line, reading, handing over and running nothing" '[ "$rc" = 64 ] && [ "$(cat "$STUB/out")" = "mentat: usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number>" ] && [ ! -f "$STUB/calls" ] && [ ! -f "$STUB/handed" ] && [ ! -f "$STUB/claude_ran" ]'
+}
+usage_case
+usage_case --require-ci
+usage_case --outside
+usage_case --request f
+usage_case 7 8
+usage_case "" 7
+usage_case 7 ""
+usage_case --outside 7 8
+usage_case --outside --outside 7
+usage_case 7 --outside --outside
+usage_case --outside 7 --outside
+usage_case --require-ci 7 --require-ci
+usage_case --request f 7 --request g
+usage_case --request f --request g 7
+usage_case 7 --request
+usage_case --outside 7 --request
+usage_case 7 --codex
+usage_case --outside --codex
+usage_case --outside 7 --stop
+usage_case 7 --request f --stop
 # A reviewer's own mode is gone: every outside reviewer runs with --outside. Each such
 # flag exits 64 before reading anything, with the usage line, which names --outside.
-for args in "--codex 7" "--codex --request f 7" "--stop 7" "--request f --outside 7"; do
+for args in "--codex 7" "--codex --request f 7" "--stop 7"; do
   reset
   # shellcheck disable=SC2086 # split on purpose
   rc=$("$mentat" review $args >"$STUB/out" 2>&1; echo $?)

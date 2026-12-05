@@ -7,13 +7,20 @@
 #
 # mentat_git <account home> <subcommand> [arguments]: the account home is the user's own,
 # from the account database, never $HOME. Subcommands:
-#   commit <worktree>  Stages every change in the worktree that the repository's ignore
-#     rules and the user's global ignore file allow, and commits it with the message read
-#     from standard input, through Mentat's own git hooks. 0 committed, or nothing to
-#     commit (nothing changed); 1 refused or failed (the index and branch as they were,
-#     unless git commit moved the branch to its own commit, when the index matches it, or
-#     another git command moved the branch, when the index is as it was); 64 usage. An
-#     interrupt leaves them the same way.
+#   commit <worktree> --tree <id> --base <commit>  Commits a tree the agent staged inside its
+#     sandbox first with bin/mentat-stage, on <commit>, where the worktree's branch must point, with the message
+#     read from standard input. It takes the tree as data, never reading the worktree's
+#     files: the tree's objects come as a pack in <worktree>/.mentat-stage/stage.pack, which
+#     it copies (100 MiB at most) and checks as a git server checks a push (index-pack
+#     --strict in a quarantine), refusing a submodule; Mentat's pre-commit hook scans the
+#     tree. Then it moves the pack into the repository's objects, makes the commit
+#     (commit-tree), moves the branch only from <commit> (update-ref) and writes the
+#     worktree's index from the commit. No lock is taken, and it removes nothing in the
+#     worktree (docs/adr/0022-mentat-git-commit-takes-a-staged-tree.md). 0 committed, or
+#     nothing to commit (the tree is <commit>'s, and the index is written from it); 1 refused
+#     or failed (nothing committed, the branch and index as they were, and once the pack is
+#     moved at most it and a commit left unreachable; or, as it says, committed with the
+#     index left as it was); 64 usage.
 #   worktree <branch> [--agent <name>]  Makes <repository>/.claude/worktrees/<name>, <name> the branch with
 #     each / made -, on the branch when it is a local branch checked out nowhere, else on a
 #     new branch with no upstream from origin's default branch as last fetched, through
@@ -59,9 +66,13 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> (the message on standard input), or mentat-git worktree <branch> [--agent <name>] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
 
-mg_tmp="" mg_lock="" mg_ref="" mg_start="" mg_tree=""
+mg_tmp=""
+# The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
+mg_pack_max=104857600
+# The folder in a worktree the agent stages into, and the pack there.
+mg_stage=.mentat-stage mg_stage_pack=stage.pack
 # What a worktree run has made so far, which mg_cleanup removes unless it succeeded. git
 # makes the worktree at mg_new_tmpwt, inside the git directory's temporary folder; one rename
 # then moves mg_new_src (that folder, or the .claude or worktrees folder above it there) into
@@ -106,43 +117,32 @@ mg_unmake() {
   fi
   mg_new_src="" mg_new_tmpwt="" mg_new_id="" mg_new_ref="" mg_new_oid="" mg_new_records="" mg_new_moving=""
 }
-# mg_ours: whether the branch mg_ref names now points at this run's own commit: one whose
-# first parent is mg_start, where the branch stood just before git commit (no parent for a
-# branch with no commit yet; a merge in progress adds others), and whose tree is mg_tree,
-# the staged index's. Not when the branch cannot be read, or another git command has moved it.
-mg_ours() {
-  local now first
-  now=$(mg_git rev-parse -q --verify "$mg_ref^{commit}" 2>/dev/null) && [ -n "$now" ] || return 1
-  first=$(mg_git rev-parse -q --verify "$now^1" 2>/dev/null) || first=""
-  [ "$first" = "$mg_start" ] && [ "$(mg_git rev-parse -q --verify "$now^{tree}" 2>/dev/null)" = "$mg_tree" ]
-}
-# mg_cleanup: removes the lock and the temporary folder, with interrupts ignored. Once git
-# commit has moved the branch to this run's own commit, it first installs the index staged
-# for that commit, so an interrupt never leaves the index behind the branch; otherwise it
-# throws it away. For a worktree run that has not succeeded, it removes what the run made.
+# mg_cleanup: removes the temporary folder, with interrupts ignored. For a worktree run that
+# has not succeeded, it first removes what the run made.
 mg_cleanup() {
   trap '' INT TERM HUP
   mg_unmake
-  if [ -n "$mg_lock" ] && [ -n "$mg_ref" ] && [ -f "$mg_tmp/index" ] && mg_ours; then
-    mv -f "$mg_tmp/index" "$mg_gitdir/index" ||
-      printf 'mentat-git: committed, but the worktree'"'"'s index could not be updated (run git reset in %s)\n' "$mg_wt" >&2
-  fi
-  [ -z "$mg_lock" ] || rm -f "$mg_lock"
   [ -z "$mg_tmp" ] || rm -rf "$mg_tmp"
-  mg_lock="" mg_tmp="" mg_ref=""
+  mg_tmp=""
 }
 mg_die() { printf 'mentat-git: %s\n' "$1" >&2; mg_cleanup; exit "${2:-1}"; }
 
 # mg_list_has <account home> <repository>: whether the repository's main checkout is a
-# line of the list. Fails closed (exits) when the list is missing, unreadable, holds a NUL,
-# no entry, or an entry that is not a plain absolute path. Blank lines and lines starting
-# with # are skipped; a trailing slash is dropped. Sets mg_list to the entries, one per line.
+# line of the list. Fails closed (exits) when the list is missing, a symlink, in a folder
+# that resolves anywhere but the account home's own .config/mentat (both sides resolved, so
+# a link at ~/.config or ~/.config/mentat is refused, a home reached through one is not),
+# unreadable, holds a NUL, no entry, or an entry that is not a plain absolute path. Blank
+# lines and lines starting with # are skipped; a trailing slash is dropped. Sets mg_list to
+# the entries, one per line.
 mg_list=""
 mg_list_has() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
-  local list=$1/.config/mentat/git-repos label='~/.config/mentat/git-repos' size entry count=0 found=no cr=$'\r'
+  local list=$1/.config/mentat/git-repos label='~/.config/mentat/git-repos' size entry count=0 found=no cr=$'\r' home dir
   mg_list=""
   { [ -e "$list" ] || [ -L "$list" ]; } || mg_die "$label is missing, so mentat-git refuses every repository; nothing changed"
+  [ ! -L "$list" ] || mg_die "$label is a symlink; nothing changed"
+  home=$(mg_resolve / "$1") && dir=$(mg_resolve / "$1/.config/mentat") && [ "$dir" = "${home%/}/.config/mentat" ] ||
+    mg_die "$label is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered; nothing changed"
   [ -f "$list" ] && [ -r "$list" ] || mg_die "$label is unreadable; nothing changed"
   size=$(wc -c <"$list") && [ "$(LC_ALL=C tr -d '\000' <"$list" | wc -c)" = "$size" ] ||
     mg_die "$label is unreadable or holds a NUL byte; nothing changed"
@@ -416,7 +416,7 @@ mg_check_repo() {
 }
 
 # mg_git <arguments>: git with Mentat's hooks pinned, nothing that runs a program, and the
-# identity and global ignore file mg_commit found.
+# options a subcommand adds in mg_args (for commit, the folder git starts in and the identity).
 mg_args=()
 mg_git() {
   git -c "core.hooksPath=$mg_hooks" -c core.fsmonitor=false -c commit.gpgSign=false \
@@ -440,42 +440,78 @@ mg_setting() {
   return "$found"
 }
 
-# mg_no_gitlink: refuses when the index GIT_INDEX_FILE names holds a gitlink (a submodule),
-# reading it only.
-mg_no_gitlink() {
-  local staged
-  staged=$(mg_git ls-files -s) || mg_die "git could not list the index; nothing changed"
-  case "$staged" in 160000\ * | *$'\n'160000\ *) mg_die "$mg_wt has a submodule; nothing changed" ;; esac
+# mg_oid <text>: whether the text is a full object id (40 or 64 lowercase hexadecimal
+# digits), so nothing a caller gives git as one is read as a revision or an option.
+mg_oid() {
+  case "$1" in '' | *[!0-9a-f]*) return 1 ;; esac
+  [ "${#1}" -eq 40 ] || [ "${#1}" -eq 64 ]
 }
 
-# mg_has <folder> <name> <find type>...: whether the folder holds an entry named <name> in
-# any case, of one of the types (lstat only: nothing in it is opened). Exits when find fails.
-mg_has() {
-  local dir=$1 name=$2 t found
-  shift 2
-  for t; do
-    found=$(find "$dir" -mindepth 1 -maxdepth 1 -iname "$name" -type "$t" -print 2>/dev/null) ||
-      mg_die "could not look for nested repositories in $mg_wt; nothing changed"
-    [ -z "$found" ] || return 0
-  done
-  return 1
+# mg_stage_copy: copies the staged pack to $mg_tmp/stage.pack, reaching it only through the
+# worktree folder mg_target entered (the current folder), and leaves the current folder in
+# the stage folder. It enters the stage folder as mg_worktree enters folders: after checking
+# it is one (no symlink), and that the folder entered is that same one (device and inode).
+# The pack must be a regular file with one link, checked on its name before it is opened (so
+# a FIFO, whose opening waits for a writer, is never opened), then read only through one
+# opened descriptor whose device, inode, type and link count (fstat, through stat with no
+# file argument) are those of the name, as mg_dotgit_line reads .git. It copies at most
+# mg_pack_max bytes, plus one to tell a larger pack, which it refuses.
+mg_stage_copy() {
+  local where=$mg_wt/$mg_stage id named opened size rc=1
+  local bad="$where/$mg_stage_pack is not a regular file of its own (missing, a symlink, a hard link, another kind of file, or swapped while it was read); nothing changed"
+  id=$(stat -f '%d %i %HT' -- "$mg_stage" 2>/dev/null) && [ "${id#* * }" = Directory ] ||
+    mg_die "$where is missing, a symlink or not a folder (stage the tree into it inside the sandbox first); nothing changed"
+  cd -P -- "$mg_stage" 2>/dev/null && [ "$(stat -f '%d %i %HT' . 2>/dev/null)" = "$id" ] ||
+    mg_die "$where changed while it was checked; nothing changed"
+  named=$(stat -f '%d %i %HT %l' -- "$mg_stage_pack" 2>/dev/null) || mg_die "$bad"
+  case "$named" in *' Regular File 1') ;; *) mg_die "$bad" ;; esac
+  # shellcheck disable=SC2094 # The pack is only read: through the descriptor, and stat on its name.
+  {
+    opened=$(stat -f '%d %i %HT %l' <&3) && [ "$opened" = "$named" ] &&
+      [ "$(stat -f '%d %i %HT %l' -- "$mg_stage_pack")" = "$named" ] && rc=2 &&
+      head -c $((mg_pack_max + 1)) <&3 >"$mg_tmp/stage.pack" && rc=0
+  } 2>/dev/null 3<"$mg_stage_pack"
+  case "$rc" in
+    0) ;;
+    2) mg_die "could not copy $where/$mg_stage_pack; nothing changed" ;;
+    *) mg_die "$bad" ;;
+  esac
+  size=$(wc -c <"$mg_tmp/stage.pack") || mg_die "could not read the copy of $where/$mg_stage_pack; nothing changed"
+  [ "$size" -le "$mg_pack_max" ] ||
+    mg_die "$where/$mg_stage_pack is larger than $mg_pack_max bytes; nothing changed"
 }
 
-# mg_no_bare: refuses a worktree holding, outside its own .git, a folder git's own test takes
-# as a repository folder though it has no .git entry (a bare repository): a HEAD file or
-# symlink with an objects and a refs folder, or with a commondir file. Names match in any
-# case, as the file system may not tell them apart; symlinks count, as git follows them. It
-# decides by these names alone and never runs git in such a folder.
-mg_no_bare() {
-  local f dir
-  find . -path ./.git -prune -o -iname HEAD \( -type f -o -type l \) -print0 >"$mg_tmp/heads" 2>/dev/null ||
-    mg_die "could not look for nested repositories in $mg_wt; nothing changed"
-  while IFS= read -r -d '' f; do
-    dir=${f%/*}
-    if { mg_has "$dir" objects d l && mg_has "$dir" refs d l; } || mg_has "$dir" commondir f l; then
-      mg_die "$mg_wt holds a nested bare repository ($dir); nothing changed"
-    fi
-  done <"$mg_tmp/heads"
+# mg_alternate <folder>: prints the folder as an entry of GIT_ALTERNATE_OBJECT_DIRECTORIES,
+# quoted as git unquotes one, so a : or " in its path is part of it.
+mg_alternate() {
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  printf '"%s"' "$s"
+}
+
+# mg_check_tree <tree>: refuses unless the object is a tree, and a tree with no gitlink (a
+# submodule) anywhere in it and no .gitmodules at its root, in any case, as a file system
+# may not tell cases apart. Reads objects only, never a work tree.
+mg_check_tree() {
+  [ "$(mg_git cat-file -t "$1" 2>/dev/null)" = tree ] ||
+    mg_die "$1 is not a tree in the staged pack or the repository; nothing changed"
+  # Each entry starts a line once its ending NUL is a newline; a name holding a newline can
+  # only add a line, and so a refusal.
+  { mg_git ls-tree -r -z "$1" >"$mg_tmp/entries" && tr '\0' '\n' <"$mg_tmp/entries" >"$mg_tmp/lines"; } ||
+    mg_die "git could not list the staged tree; nothing changed"
+  ! grep -q '^160000 ' "$mg_tmp/lines" ||
+    mg_die "the staged tree has a submodule (a gitlink), which mentat-git refuses; nothing changed"
+  { mg_git ls-tree -z --name-only "$1" >"$mg_tmp/entries" && tr '\0' '\n' <"$mg_tmp/entries" | mg_lower >"$mg_tmp/lines"; } ||
+    mg_die "git could not list the staged tree; nothing changed"
+  ! grep -qx '\.gitmodules' "$mg_tmp/lines" ||
+    mg_die "the staged tree has a .gitmodules file at its root (submodules), which mentat-git refuses; nothing changed"
+}
+
+# mg_index <commit or tree> <index file>: writes the index file from the commit or tree
+# alone: no work tree is read, so it holds no file-stat data.
+mg_index() {
+  rm -f -- "$2" && GIT_INDEX_FILE=$2 mg_git read-tree "$1"
 }
 
 # mg_default <what cannot be told>: sets mg_def to origin's default branch as last
@@ -490,10 +526,22 @@ mg_default() {
   esac
 }
 
+# mg_commit <account home> <worktree> <tree> <base>: commits the tree the agent staged inside
+# its sandbox on the base (docs/adr/0022-mentat-git-commit-takes-a-staged-tree.md). It
+# never reads the worktree's files: only its .git file (mg_target) and the staged pack
+# (mg_stage_copy). Git's work tree is an empty folder of its own, and the pack's objects
+# stay in a quarantine in the temporary folder until every check has passed.
 mg_commit() {
-  local home=$1 wt=$2 name email excludes msg size branch rc d
+  local home=$1 wt=$2 tree=$3 base=$4 name email msg size branch cur line pack q f new subject merge=""
+  local parents=() params
+  { mg_oid "$tree" && mg_oid "$base"; } ||
+    mg_die "the tree and the base must each be a full object id (40 or 64 lowercase hexadecimal digits); nothing changed"
   mg_target "$home" "$wt"
   mg_env
+  # Git never sees the worktree: its work tree is an empty folder of this run's own, where
+  # every git command here starts (-C) and the hook runs.
+  mkdir -- "$mg_tmp/wt" || mg_die "could not make a folder in $mg_tmp; nothing changed"
+  export GIT_WORK_TREE=$mg_tmp/wt
   mg_check_repo
   [ -f "$mg_hooks/pre-commit" ] && [ -x "$mg_hooks/pre-commit" ] && [ -f "$mg_root/git-hooks/own-hook.sh" ] ||
     mg_die "Mentat's git hooks are missing from $mg_hooks; nothing changed"
@@ -504,80 +552,95 @@ mg_commit() {
   if mg_setting "$home" user.email; then email=$mg_val; fi
   [ -n "$name" ] && [ -n "$email" ] ||
     mg_die "no commit identity (user.name and user.email) in the repository's or the user's git config; nothing changed"
-  mg_args=(-c "user.name=$name" -c "user.email=$email" -c user.useConfigOnly=true)
-  # The user's global ignore file, where their config resolves it (else git's default),
-  # which git reads as ignore patterns only. A repository's own core.excludesFile would
-  # take its place, so it is refused.
-  if mg_config "$mg_gitdir/config.worktree" core.excludesFile || mg_config "$mg_common/config" core.excludesFile; then
-    mg_die "the repository's config sets core.excludesFile, which would replace the user's own global ignore file, so mentat-git refuses it; nothing changed"
-  fi
-  # A relative one would be read from wherever git runs, so it is refused, not dropped.
-  if mg_setting "$home" core.excludesFile --type=path; then excludes=$mg_val; else excludes=$home/.config/git/ignore; fi
-  case "$excludes" in
-    /*) mg_args+=(-c "core.excludesFile=$excludes") ;;
-    *) mg_die "the user's git config sets core.excludesFile to $excludes, which must be an absolute path or start with ~; nothing changed" ;;
-  esac
+  mg_args=(-C "$mg_tmp/wt" -c "user.name=$name" -c "user.email=$email" -c user.useConfigOnly=true)
 
   branch=$(mg_git symbolic-ref -q HEAD) || mg_die "$mg_wt is not on a branch; nothing changed"
   branch=${branch#refs/heads/}
   mg_default "$mg_wt is on it"
   case "$branch" in main | master | "$mg_def") mg_die "$mg_wt is on the default branch $branch; nothing changed" ;; esac
-
-  [ ! -e .gitmodules ] && [ ! -L .gitmodules ] || mg_die "$mg_wt has submodules (.gitmodules); nothing changed"
-  # Any case: on a case-insensitive file system git takes .GIT for .git.
-  if ! d=$(find . -path ./.git -prune -o -iname .git -print 2>/dev/null); then
-    mg_die "could not look for nested repositories in $mg_wt; nothing changed"
-  fi
-  [ -z "$d" ] || mg_die "$mg_wt holds a nested repository (${d%%$'\n'*}); nothing changed"
-  mg_no_bare
+  # The tree was staged from the base: a branch that has moved since is refused before the
+  # pack is read.
+  cur=$(mg_git rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null) || cur=""
+  [ "$cur" = "$base" ] ||
+    mg_die "$branch is at ${cur:-no commit}, not the base $base (stage the tree again from where the branch is now); nothing changed"
 
   msg=$mg_tmp/message
   head -c $((mg_message_max + 1)) >"$msg" || mg_die "could not read the commit message from standard input; nothing changed"
   size=$(wc -c <"$msg") || mg_die "could not read the commit message; nothing changed"
   [ "$size" -le "$mg_message_max" ] || mg_die "the commit message is longer than $mg_message_max bytes; nothing changed"
   grep -q '[^[:space:]]' "$msg" || mg_die "the commit message on standard input is missing or blank; nothing changed"
+  # Cleaned up as git commit -F cleans it up.
+  mg_git stripspace <"$msg" >"$mg_tmp/clean" || mg_die "git could not clean up the commit message; nothing changed"
 
-  # Stage into a copy of the index; the worktree's own index changes only after a commit.
-  (set -C; : >"$mg_gitdir/index.lock") 2>/dev/null ||
-    mg_die "the worktree's index is locked by another git command; nothing changed"
-  mg_lock=$mg_gitdir/index.lock
-  if [ -f "$mg_gitdir/index" ]; then
-    cp "$mg_gitdir/index" "$mg_tmp/index" || mg_die "could not copy the index; nothing changed"
+  mg_stage_copy
+  cd -- "$mg_tmp/wt" || mg_die "could not enter $mg_tmp/wt; nothing changed"
+
+  # The pack is checked as a git server checks a push: indexed with --strict (every object
+  # well formed, and every object an object in it needs present) into a quarantine, with the
+  # repository's objects as alternates, so nothing reaches the repository until it is moved.
+  q=$mg_tmp/objects
+  mkdir -p -- "$q/pack" || mg_die "could not make a folder in $mg_tmp; nothing changed"
+  export GIT_OBJECT_DIRECTORY=$q GIT_ALTERNATE_OBJECT_DIRECTORIES
+  GIT_ALTERNATE_OBJECT_DIRECTORIES=$(mg_alternate "$mg_common/objects")
+  line=$(mg_git index-pack --strict --stdin <"$mg_tmp/stage.pack") ||
+    mg_die "the staged pack is malformed, or lacks an object the objects in it need (git's error above); nothing changed"
+  pack=${line#pack$'\t'}
+  { [ "$line" = "pack"$'\t'"$pack" ] && mg_oid "$pack"; } || mg_die "git indexed the staged pack, but did not name it; nothing changed"
+  mg_check_tree "$tree"
+
+  # A tree that is the base's is nothing to commit: the pack is thrown away, and the
+  # worktree's index written from the branch's commit.
+  if [ "$(mg_git rev-parse -q --verify "$base^{tree}" 2>/dev/null)" = "$tree" ]; then
+    { mg_index "$base" "$mg_tmp/index" && mv -f -- "$mg_tmp/index" "$mg_gitdir/index"; } ||
+      mg_die "nothing to commit, but the worktree's index could not be written from the branch's commit"
+    mg_cleanup
+    printf 'mentat-git: nothing to commit in %s\n' "$mg_wt"
+    return 0
   fi
-  export GIT_INDEX_FILE=$mg_tmp/index
-  # A gitlink already in the index is refused before git add writes any object; the one
-  # after staging catches a nested repository made after the search above.
-  mg_no_gitlink
-  mg_git add -A || mg_die "git could not stage the changes; nothing changed"
-  mg_no_gitlink
-  mg_git diff --cached --quiet --no-ext-diff --no-textconv
-  rc=$?
-  case "$rc" in
-    0) printf 'mentat-git: nothing to commit in %s\n' "$mg_wt"; mg_cleanup; return 0 ;;
-    1) ;;
-    *) mg_die "git could not compare the staged changes; nothing changed" ;;
-  esac
-  # From here mg_cleanup, on any exit or interrupt, installs the staged index once the
-  # branch points at this run's own commit, and throws it away while it does not.
-  mg_tree=$(mg_git write-tree) || mg_die "git could not write the staged tree; the index and branch are as they were"
-  mg_start=$(mg_git rev-parse -q --verify "refs/heads/$branch") || mg_start=""
-  mg_ref=refs/heads/$branch
-  if ! mg_git commit -F "$msg"; then
-    ! mg_ours || mg_die "git commit failed after it moved the branch to its new commit; the worktree's index is updated to match it"
-    d=$(mg_git rev-parse -q --verify "$mg_ref" 2>/dev/null) || d=""
-    [ "$d" = "$mg_start" ] ||
-      mg_die "the commit was refused; nothing committed, and the index is as it was, but another git command moved the branch meanwhile"
+
+  # A merge in progress adds each commit MERGE_HEAD names, as git commit does.
+  parents=(-p "$base")
+  if [ -f "$mg_gitdir/MERGE_HEAD" ]; then
+    merge=yes
+    while IFS= read -r line || [ -n "$line" ]; do
+      [ -n "$line" ] || continue
+      mg_oid "$line" && [ "$(mg_git cat-file -t "$line" 2>/dev/null)" = commit ] ||
+        mg_die "MERGE_HEAD in $mg_gitdir names something that is not a commit; nothing changed"
+      parents+=(-p "$line")
+    done <"$mg_gitdir/MERGE_HEAD"
+  fi
+
+  # Mentat's pre-commit hook, run directly on an index read from the tree, with git's
+  # options as mg_git sets them and the quarantine's objects in reach.
+  mg_index "$tree" "$mg_tmp/index" || mg_die "git could not read the staged tree into an index; nothing changed"
+  params="$(mg_sq "core.hooksPath=$mg_hooks") $(mg_sq core.fsmonitor=false) $(mg_sq gc.auto=0) $(mg_sq maintenance.auto=false)"
+  GIT_INDEX_FILE=$mg_tmp/index GIT_CONFIG_PARAMETERS=$params "$mg_hooks/pre-commit" ||
     mg_die "the commit was refused; nothing committed, and the index and branch are as they were"
-  fi
-  if ! mg_ours; then
-    mg_ref=""
-    mg_die "git commit made its commit, but another git command has moved the branch since, so the worktree's index is left as it was"
-  fi
-  if ! mv -f "$mg_tmp/index" "$mg_gitdir/index"; then
-    mg_ref=""
-    mg_die "committed, but the worktree's index could not be updated (run git reset in $mg_wt)"
-  fi
+
+  # The pack goes into the repository's objects (its index last, so git never sees a pack
+  # without one); the commit is then written there.
+  for f in pack rev idx; do
+    [ -e "$q/pack/pack-$pack.$f" ] || [ "$f" = rev ] ||
+      mg_die "git indexed the staged pack, but its .$f file is missing; nothing changed"
+    [ -e "$q/pack/pack-$pack.$f" ] && [ ! -e "$mg_common/objects/pack/pack-$pack.$f" ] || continue
+    mv -- "$q/pack/pack-$pack.$f" "$mg_common/objects/pack/" ||
+      mg_die "could not move the staged pack into the repository's objects; nothing committed, and the index and branch are as they were"
+  done
+  unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+  { new=$(mg_git commit-tree "$tree" "${parents[@]}" -F "$mg_tmp/clean") && mg_oid "$new"; } ||
+    mg_die "git could not make the commit; nothing committed, and the index and branch are as they were"
+  IFS= read -r subject <"$mg_tmp/clean" || :
+  # From moving the branch to writing the index, an interrupt waits, so the index is not left
+  # behind the branch but by a failure, which says so.
+  trap '' INT TERM HUP
+  mg_git update-ref -m "commit${merge:+ (merge)}: $subject" "refs/heads/$branch" "$new" "$base" ||
+    mg_die "$branch could not be moved from $base (another command moved it meanwhile); nothing committed, and the index is as it was"
+  [ -z "$merge" ] || rm -f -- "$mg_gitdir/MERGE_HEAD" "$mg_gitdir/MERGE_MSG" "$mg_gitdir/MERGE_MODE" "$mg_gitdir/AUTO_MERGE" ||
+    printf 'mentat-git: committed, but the merge state files could not all be removed from %s\n' "$mg_gitdir" >&2
+  { mg_index "$new" "$mg_tmp/index" && mv -f -- "$mg_tmp/index" "$mg_gitdir/index"; } ||
+    mg_die "committed ${new:0:7} on $branch, but the worktree's index could not be written from it (run git reset in $mg_wt)"
   mg_cleanup
+  printf 'mentat-git: committed %s on %s: %s\n' "${new:0:7}" "$branch" "$subject"
 }
 
 # mg_lower: prints standard input in lower case.
@@ -1177,15 +1240,26 @@ mg_publish() {
 }
 
 mentat_git() {
-  local home=$1
+  local home=$1 wt tree="" base=""
   shift
   umask 022
   unset CDPATH
   case "$home" in /*) ;; *) mg_die "the account's home folder could not be found; nothing changed" ;; esac
   case "${1:-}" in
     commit)
-      [ $# -eq 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
-      mg_commit "$home" "$2" ;;
+      [ $# -eq 6 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
+      wt=$2
+      shift 2
+      # --tree and --base, each once, in either order.
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --tree) [ -z "$tree" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; tree=$2 ;;
+          --base) [ -z "$base" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; base=$2 ;;
+          *) mg_die "$mg_usage" 64 ;;
+        esac
+        shift 2
+      done
+      mg_commit "$home" "$wt" "$tree" "$base" ;;
     worktree)
       { [ $# -eq 2 ] || { [ $# -eq 4 ] && [ "$3" = --agent ] && [ -n "$4" ]; }; } && [ -n "$2" ] || mg_die "$mg_usage" 64
       [ $# -eq 2 ] || mg_valid_agent "$4" ||
