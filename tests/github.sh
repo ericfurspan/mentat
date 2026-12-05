@@ -64,9 +64,9 @@ printf '%s %s %s\n' "$method" "$url" "$auth" >>"$STUB/requests"
 body=""
 [ -z "$data" ] || { body=$(cat "$data"); printf -- '--- %s\n%s\n' "$url" "$body" >>"$STUB/bodies"; }
 api=https://api.github.com repo=$api/repos/example-org/example-repo
-code=200 link="" reply='{}'
+code=200 link="" extra="" reply='{}'
 case "$method $url" in
-  "GET $api/user") reply='{"login":"publisher-example"}' ;;
+  "GET $api/user") extra='X-OAuth-Scopes: repo, workflow' reply='{"login":"publisher-example"}' ;;
   "GET $repo") reply='{"full_name":"example-org/example-repo","name":"example-repo","private":false,"default_branch":"main","html_url":"https://github.com/example-org/example-repo","owner":{"login":"example-org","node_id":"O_1"}}' ;;
   "GET $repo/issues/5/comments") link="<$repo/issues/5/comments?page=2>; rel=\"next\", <$repo/issues/5/comments?page=2>; rel=\"last\""; reply='[{"id":1}]' ;;
   "GET $repo/issues/5/comments?page=2") reply='[{"id":2}]' ;;
@@ -92,7 +92,7 @@ case "$method $url" in
     esac ;;
   *) code=404 reply='{"message":"Not Found"}' ;;
 esac
-[ -z "$hdr" ] || { printf 'HTTP/2 %s\r\n' "$code"; [ -z "$link" ] || printf 'link: %s\r\n' "$link"; printf '\r\n'; } >"$hdr"
+[ -z "$hdr" ] || { printf 'HTTP/2 %s\r\n' "$code"; [ -z "$link" ] || printf 'link: %s\r\n' "$link"; [ -z "$extra" ] || printf '%s\r\n' "$extra"; printf '\r\n'; } >"$hdr"
 if [ -n "$out" ]; then printf '%s' "$reply" >"$out"; else printf '%s' "$reply"; fi
 printf '%s' "$code"
 STUBEOF
@@ -163,6 +163,9 @@ check "api --paginate refuses a next page off api.github.com" \
   '[ "$rc" != 0 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/issues/6/comments read" && grep -q "api.github.com" "$root/err"'
 rc=$(tok api repos/example-org/example-repo --jq .default_branch)
 check "api --jq filters the reply" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = main ]'
+rc=$(tok api -i user)
+check "api -i prints the reply's headers, then a blank line and its body, as gh does" \
+  '[ "$rc" = 0 ] && grep -q "^X-OAuth-Scopes: repo, workflow" "$root/out" && [ "$(tail -n 1 "$root/out")" = "{\"login\":\"publisher-example\"}" ] && requests_are "GET https://api.github.com/user publish"'
 rc=$(tok api repos/example-org/example-repo/missing)
 check "api fails on an HTTP error, saying so" '[ "$rc" = 1 ] && grep -q "Not Found (HTTP 404)" "$root/err"'
 rc=$(tok api --method PATCH repos/example-org/example-repo/issues/comments/9 -F "body=@$root/body file")
@@ -332,6 +335,7 @@ issue close 5 --reason "not planned"
 issue close 5 --reason duplicate
 issue comment 5 --body-file body.md
 api user
+api -i user
 api --method PATCH repos/example-org/example-repo/issues/comments/9 -F body=@body.md
 api --paginate repos/example-org/example-repo/issues/5/comments
 EOF
