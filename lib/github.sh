@@ -237,6 +237,10 @@ gt_repo() {
   gt_url=https://api.github.com/repos/$r
 }
 
+# gh_needs: the command the selected backend runs, for a caller to require: gh, or curl
+# with the tokens.
+gh_needs() { if [ "$gh_backend" = tokens ]; then echo curl; else echo gh; fi; }
+
 # gt_target <pulls|issues>: sets gt_n and the repository from p_target, a number or the
 # github.com URL of a pull request or issue.
 gt_target() {

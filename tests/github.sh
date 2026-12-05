@@ -212,6 +212,11 @@ git -C "$root/repo" remote set-url origin https://github.com/example-org/example
 rc=$(tok repo view --json nameWithOwner --jq .nameWithOwner)
 check "an origin URL ending .git/ names the repository without .git" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = example-org/example-repo ] && requests_are "GET https://api.github.com/repos/example-org/example-repo read"'
 git -C "$root/repo" remote set-url origin https://github.com/example-org/example-repo.git
+# The tool the outside review requires is the one the transport runs: gh, or curl with the tokens.
+rc=$(cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && gh_needs && github_use_tokens "$2" "$3" && gh_needs' _ "$top" "$root/helpers/read" "$root/helpers/publish" 2>"$root/err" >"$root/out"; echo $?)
+check "gh_needs names gh by default and curl with the tokens" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "gh
+curl" ]'
+check "the outside review requires the tool gh_needs names, not gh itself" 'grep -qF "for n in git \"\$(gh_needs)\" jq; do" "$top/plugins/mentat-reviewers/lib/outside.sh" && ! grep -qE "for n in [^;]* gh[ ;]" "$top/plugins/mentat-reviewers/lib/outside.sh"'
 
 rc=$(tok pr merge 5)
 check "the token backend refuses a merge and sends nothing" '[ "$rc" != 0 ] && [ ! -f "$STUB/requests" ]'

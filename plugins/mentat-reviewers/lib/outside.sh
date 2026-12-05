@@ -108,7 +108,7 @@ outside_review() {
   sweep_leftovers
   review_traps
   read_request "$pr"
-  for n in git gh jq; do command -v "$n" >/dev/null 2>&1 || not_reviewed "$n is not installed"; done
+  for n in git "$(gh_needs)" jq; do command -v "$n" >/dev/null 2>&1 || not_reviewed "$n is not installed"; done
   top=$(git rev-parse --show-toplevel) || not_reviewed "not inside a git repository"
   info=$(gh_call pr view "$pr" --json headRefOid,baseRefName,title,body,closingIssuesReferences) || not_reviewed "could not read pull request #$pr"
   head=$(jq -r '.headRefOid // empty' <<<"$info")
