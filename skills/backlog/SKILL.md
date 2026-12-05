@@ -43,9 +43,9 @@ The steps go in full in the last message of the turn that first leaves the wait 
 
 ## Ending a session
 
-In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build` or `mentat:review`, the turn that resolves the handoff ends with exactly one of these as its last line, once per turn:
+Every turn ending while the session holds a Ready, held or blocked pull request of its own first starts the wait `../build/helpers.md` "After merge" gives, where that applies, line or no line. In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build` or `mentat:review`, the turn that resolves the handoff ends with exactly one of these as its last line, once per turn:
 
-- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>)."; with a Ready, held or blocked pull request of its own, the turn first starts the wait `../build/helpers.md` "After merge" gives, where that applies, and the line adds "and say so here" only where no such wait runs.
+- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>).", adding "and say so here" only where no such wait runs.
 - "You can close or archive this session." otherwise.
 
 No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running, or with no Mentat skill running. Only the maintainer's chat gets it; the `mentat:builder` and `mentat:plan-checker` subagents keep their own reply formats.

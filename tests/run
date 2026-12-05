@@ -236,7 +236,8 @@ skills/build/helpers.md|After merge|A wake is ignored for one handed over, goes 
 skills/build/helpers.md|After merge|When the maintainer's word, this session's wait or the recovery read finds #N merged, run \`mentat worktree cleanup <N> <branch>\`
 skills/build/helpers.md|Blocked pull requests|has been read merged after the maintainer's merge word or wait ("After merge"), or read closed, and none is still open.
 skills/review/after-ready.md||When the maintainer says #N merged, or a wait stands for it (\`../build/helpers.md\` "After merge"), first read #N's state
-skills/backlog/SKILL.md|Ending a session|such as "Keep this session open until you merge PR #N (<item id>)."; with a Ready, held or blocked pull request of its own, the turn first starts the wait \`../build/helpers.md\` "After merge" gives, where that applies, and the line adds "and say so here" only where no such wait runs.
+skills/backlog/SKILL.md|Ending a session|Every turn ending while the session holds a Ready, held or blocked pull request of its own first starts the wait \`../build/helpers.md\` "After merge" gives, where that applies, line or no line.
+skills/backlog/SKILL.md|Ending a session|such as "Keep this session open until you merge PR #N (<item id>).", adding "and say so here" only where no such wait runs.
 skills/pr/SKILL.md||Pass the body to \`gh pr create\` and \`gh pr edit\` with \`--body-file\`, naming a file written in an earlier call.
 skills/pr/SKILL.md||Decisions and Risks always goes under its own \`## Decisions and Risks\` heading, whatever risk or decision section the template has, since \`mentat status\` reads that heading;
 skills/pr/SKILL.md||the \`Head:\` line for the new head, removing every pointer ("Writing Decisions and Risks");
