@@ -8,7 +8,7 @@
 # mentat_git <account home> <subcommand> [arguments]: the account home is the user's own,
 # from the account database, never $HOME. Subcommands:
 #   commit <worktree> --tree <id> --base <commit>  Commits a tree the agent staged inside its
-#     sandbox first, on <commit>, where the worktree's branch must point, with the message
+#     sandbox first with bin/mentat-stage, on <commit>, where the worktree's branch must point, with the message
 #     read from standard input. It takes the tree as data, never reading the worktree's
 #     files: the tree's objects come as a pack in <worktree>/.mentat-stage/stage.pack, which
 #     it copies (100 MiB at most) and checks as a git server checks a push (index-pack
@@ -66,7 +66,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack), or mentat-git worktree <branch> [--agent <name>] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
