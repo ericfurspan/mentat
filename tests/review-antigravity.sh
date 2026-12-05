@@ -136,7 +136,7 @@ fold() { sed -n '/^<details><summary>Antigravity<\/summary>$/,/^<\/details>$/p' 
 # Situation b: a finished review counts as Codex's does.
 reset; rc=$(run)
 check "b: a finished review is clean, posted in its row and its fold, beside Codex's" '[ "$rc" = 0 ] && posted && row antigravity clean && row codex clean && fold | grep -qxF "Antigravity read it all." && fold | grep -qxF "REVIEW RESULT: CLEAN" && grep -q "found no blocking findings on $H" "$STUB/out"'
-check "b: the reply posted holds neither the envelope nor the end token" '! grep -q "agy conversation" "$STUB/comment" && ! grep -qE "^[0-9a-f]{32}$" "$STUB/comment"'
+check "b: the reply posted holds not the envelope but the end token's line" '! grep -q "agy conversation" "$STUB/comment" && fold | grep -qxF "$(tail -n 1 "$STUB/question")"'
 check "b: the runner gets --question <file> and the checkout of the head, and no standard input" '[ "$(sed -n 1p "$STUB/agy_args")" = --question ] && [ "$(wc -l <"$STUB/agy_args" | tr -d " ")" = 3 ] && [ "$(cat "$STUB/agy_head")" = "$H" ] && [ "$(cat "$STUB/agy_stdin")" = 0 ]'
 check "b: a finished review ends Antigravity's failures in a row" '[ "$(cut -d" " -f2,3 "$REC")" = "ok owner/repo#7" ]'
 check "b: the runner's stderr reaches neither the output nor the comment" 'quiet'

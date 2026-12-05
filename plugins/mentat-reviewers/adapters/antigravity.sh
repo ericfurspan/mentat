@@ -81,16 +81,15 @@ adapter_run() {
 
 # Checks the runner's output $1 on exit 0, with end token $2: the envelope's id line and a
 # blank line, then a reply that quotes the token on a line of its own.
-# Writes the reply, without the envelope and the token's line, to $reply.
+# Writes the reply, without the envelope, to $reply.
 agy_reply() { # $1 the runner's output, $2 the end token
   local id re='^agy conversation: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' LC_ALL=C
   id=$(head -n 1 "$1")
   if ! [[ $id =~ $re ]] || [ -n "$(sed -n 2p "$1")" ] || [ "$(wc -l <"$1")" -lt 2 ]; then
     adapter_fail "the Antigravity runner's output was not in the expected form"
   fi
-  tail -n +3 "$1" >"$work/answer" || adapter_fail "could not keep the reply" "" none
-  grep -q '[^[:space:]]' "$work/answer" || adapter_fail "Antigravity returned no reply"
-  LC_ALL=C awk -v t="$2" '$0 == t { found = 1 } END { exit !found }' "$work/answer" ||
+  tail -n +3 "$1" >"$reply" || adapter_fail "could not keep the reply" "" none
+  grep -q '[^[:space:]]' "$reply" || adapter_fail "Antigravity returned no reply"
+  LC_ALL=C awk -v t="$2" '$0 == t { found = 1 } END { exit !found }' "$reply" ||
     adapter_fail "Antigravity did not read the whole change"
-  LC_ALL=C awk -v t="$2" '$0 != t' "$work/answer" >"$reply" || adapter_fail "could not keep the reply" "" none
 }
