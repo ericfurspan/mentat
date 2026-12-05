@@ -227,7 +227,8 @@ skills/build/SKILL.md|Held items|which items it held, or what step 3 read for th
 skills/build/SKILL.md|Keep going|With \`printenv MENTAT_LEAD\` printing \`on\` (read by name, never the whole environment), a session the maintainer asked in its own chat to lead, once its turn's work ends with nothing waiting on them, or only a merge, starts a run with no ids here, after any running run's step 8 message.
 skills/build/SKILL.md|Keep going|It ends a turn only with nothing left to start, naming each open agreed item left (Todo or In Progress, merge waits included) and why: waiting on the maintainer, a merge, a blocked-by link or a plan limit, needing planning, unreadable, a branch lock or no recorded order.
 skills/build/SKILL.md|Keep going|It skips an item this session holds behind an open pull request, named with it, and one recorded \`Agree, build later\` (or an older \`; build: later\`) unless a condition the maintainer set is met.
-skills/build/SKILL.md|Keep going|Their hold or pause parks each item it covers (a pause: every open Todo item), one agreed during a pause getting \`Agree, build later\`; only they lift either.
+skills/build/SKILL.md|Keep going|Their hold or pause parks each item it covers; a pause covers every open Todo item and is recorded as a decisions line on each. Only they lift either.
+skills/build/SKILL.md|Keep going|While such a line stands with \`MENTAT_LEAD\` \`on\`, an agreement question puts \`Agree, build later\` first, and an agreement without the words "and start" records \`Agree, build later\`.
 skills/build/SKILL.md|Keep going|After a compaction or resume it stays the lead, its next start reading the tracker afresh.
 skills/build/SKILL.md||the project's Todo items with a spec, not parked and not waiting on the maintainer, in the tracker's order
 skills/plan/SKILL.md|Starting implementation|After a compaction or resume between an Agree answer and its run, nothing starts but by \`mentat:build\` "Keep going":
@@ -282,7 +283,7 @@ skills/plan/SKILL.md|Steps|opening with what the maintainer is choosing
 skills/plan/SKILL.md|Steps|when it bears on the choice, where the work came from and what the plan takes from that source and leaves
 skills/plan/SKILL.md|Steps|\`Not now\`: commits nothing and opens a talk
 skills/plan/SKILL.md|Steps|once the maintainer says to leave the item, it is not asked again until next planned.
-skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree and start\`)
+skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree and start\`, or as \`mentat:build\` "Keep going" says)
 skills/plan/SKILL.md|Steps|as a restatement for them to confirm: at most two plain lines, in Claude Code's words, of what will be implemented and the answered decisions that most change what they get, pay or risk, the rest behind \`Show the full proposal\`, then the recommended answer's gain
 skills/plan/SKILL.md|Steps|A reply with no Agree answer is not agreement.
 skills/plan/SKILL.md|Steps|A reply saying only that the restatement is wrong, the plan already doing what they meant, gets it fixed and the question asked again.
