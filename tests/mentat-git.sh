@@ -1425,8 +1425,8 @@ run_path=$tmp/stub:$fixed
 check "t: merge failing as it moves the branch leaves the branch and the worktree's index as they were" '[ "$rc" = 1 ] && grep -q "^mentat-git: feat/m could not be moved from $head" "$tmp/out" && [ "$(git -C "$repo" rev-parse feat/m)" = "$head" ] && [ "$(shasum <"$gitdir/index")" = "$idx" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ]'
 rm -rf "$tmp/term"
 
-# mentat-git combine --agent <name> [<head>...]: a throwaway worktree at origin's default
-# branch as last fetched with the heads merged in order, from git objects alone.
+# mentat-git combine --agent <name> <base> [<head>...]: a throwaway worktree at the base the
+# lead pinned, a commit on origin's default branch, with the heads merged in order, from git objects alone.
 # c_mk <commit> <mode> <path> <content>: prints a commit on <commit> that sets <path> to the
 # content (a symlink's target for mode 120000), made from objects alone.
 c_mk() {
@@ -1453,9 +1453,9 @@ cfresh() {
   heads=$(git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads/)
 }
 # crun [arguments after combine]...: mentat_git combine with those arguments (by default
-# --agent codex $h1 $h2), with the invented account home, from the repository.
+# --agent codex $m1 $h1 $h2), with the invented account home, from the repository.
 crun() {
-  [ $# -gt 0 ] || set -- --agent codex "$h1" "$h2"
+  [ $# -gt 0 ] || set -- --agent codex "$m1" "$h1" "$h2"
   craw "$@"
 }
 # craw [arguments after combine]...: the same with exactly those arguments.
@@ -1471,8 +1471,8 @@ cpath() { sed -n 's/^worktree //p' "$tmp/stdout"; }
 # nothing made or changed (objects included).
 crefused() { [ "$rc" = "$1" ] && grep -q "^mentat-git: .*$2" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(wstate)" = "$before" ]; }
 
-# u. Two heads merged in order onto origin's default branch, in a detached worktree in the
-# repository's .claude/worktrees folder; no branch is moved.
+# u. Two heads merged in order onto the base, in a detached worktree in the repository's
+# .claude/worktrees folder; no branch is moved.
 cfresh
 crun
 p=$(cpath)
@@ -1484,9 +1484,29 @@ check "u: a symlink in a head is checked out as a plain file holding its target,
 check "u: the worktree's own record names the agent and the commit it is detached at" '[ "$(cat "$(git -C "$p" rev-parse --absolute-git-dir)/mentat-agent")" = "$(printf "agent codex\ndetached %s" "$c")" ]'
 check "u: no branch moved, and nothing is left in the git directory" '[ "$(git -C "$repo" for-each-ref --format="%(refname) %(objectname)" refs/heads/)" = "$heads" ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ]'
 cfresh
-crun --agent codex
+crun --agent codex "$m1"
 p=$(cpath)
-check "u: with no head, the worktree is at origin's default branch" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "$(printf "base %s\ncombined %s\nworktree %s" "$m1" "$m1" "$p")" ] && [ "$(git -C "$p" rev-parse HEAD)" = "$m1" ]'
+check "u: with no head, the worktree is at the base" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "$(printf "base %s\ncombined %s\nworktree %s" "$m1" "$m1" "$p")" ] && [ "$(git -C "$p" rev-parse HEAD)" = "$m1" ]'
+
+# The base is the one the lead pinned, even once origin's default branch moved past it.
+cfresh
+later=$(c_mk "$m1" 100644 later.txt later) && git -C "$repo" update-ref refs/remotes/origin/main "$later" || exit 1
+crun
+p=$(cpath)
+check "u: a pinned base is used after origin's default branch moved past it" '[ "$rc" = 0 ] && [ "$(sed -n 1p "$tmp/stdout")" = "base $m1" ] && [ "$(git -C "$p" rev-parse HEAD^1^1)" = "$m1" ] && [ ! -e "$p/later.txt" ]'
+
+# w. A head that conflicts is left out, as mentat worktree merge leaves it out, saying whether
+# with the base alone or only with the heads before it, and the worktree is made from the rest.
+cfresh
+crun --agent codex "$m1" "$h1" "$hx" "$h2" "$hy"
+p=$(cpath)
+c=$(git -C "$p" rev-parse HEAD 2>/dev/null)
+check "w: conflicting heads are left out with their paths, the rest combined, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "$(printf "base %s\nmerged %s\nleft out %s: conflicts with the base alone in kept.txt\nmerged %s\nleft out %s: conflicts only with heads before it in one file.txt\ncombined %s\nworktree %s" "$m1" "$h1" "$hx" "$h2" "$hy" "$c" "$p")" ]'
+check "w: the worktree holds the base with only the heads merged" '[ "$(git -C "$p" rev-parse HEAD^2)" = "$h2" ] && [ "$(git -C "$p" rev-parse HEAD^1^2)" = "$h1" ] && [ "$(git -C "$p" rev-parse HEAD^1^1)" = "$m1" ] && [ "$(cat "$p/kept.txt")" = "kept, base" ] && [ "$(cat "$p/one file.txt")" = one ]'
+cfresh
+crun --agent codex "$m1" "$hx"
+p=$(cpath)
+check "w: with every head left out, the worktree is at the base, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "$(printf "base %s\nleft out %s: conflicts with the base alone in kept.txt\ncombined %s\nworktree %s" "$m1" "$hx" "$m1" "$p")" ] && [ "$(git -C "$p" rev-parse HEAD)" = "$m1" ]'
 
 # v. Refused, nothing made or changed (objects included).
 crefuse() { # <setup> <what is refused> <code> <message> [arguments after combine], the last two expanded after cfresh and the setup.
@@ -1499,21 +1519,21 @@ crefuse() { # <setup> <what is refused> <code> <message> [arguments after combin
   crun "$@"
   check "v: $what refuses, nothing made" 'crefused "$code" "$why"'
 }
-crefuse : "a head that conflicts with the base alone" 3 '$hx conflicts with the base alone in kept.txt; nothing made' '--agent codex "$h1" "$hx" "$h2"'
-crefuse : "a head that conflicts only with the heads before it" 3 '$hy conflicts only with the heads before it in one file.txt; nothing made' '--agent codex "$h1" "$h2" "$hy"'
-crefuse : "a head that is not a full object id" 1 "must be a full object id" '--agent codex "${h1:0:7}"'
-crefuse : "a head that is no commit" 1 'is not a commit' '--agent codex "$(git -C "$repo" rev-parse "$h1^{tree}")"'
-crefuse : "an invalid agent name" 1 "is not a valid agent name" '--agent ../codex "$h1"'
+crefuse : "a base not on origin's default branch" 1 '$h2 is not on origin/main as last fetched; nothing made' '--agent codex "$h2" "$h1"'
+crefuse : "a base that is no commit" 1 'is not a commit' '--agent codex "$(git -C "$repo" rev-parse "$m1^{tree}")" "$h1"'
+crefuse : "a head that is not a full object id" 1 "must be a full object id" '--agent codex "$m1" "${h1:0:7}"'
+crefuse : "a head that is no commit" 1 'is not a commit' '--agent codex "$m1" "$(git -C "$repo" rev-parse "$h1^{tree}")"'
+crefuse : "an invalid agent name" 1 "is not a valid agent name" '--agent ../codex "$m1" "$h1"'
 crefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed" 1 "is in no repository listed"
 crefuse 'git -C "$repo" symbolic-ref --delete refs/remotes/origin/HEAD' "no origin/HEAD" 1 "default branch is not recorded"
 crefuse 'cp "$tmp/stub/mark" "$common/hooks/post-checkout"' "a hook of the repository's own" 1 "git hooks of its own"
 crefuse 'mv "$repo/.claude/worktrees" "$tmp/r/outside/worktrees" && ln -s "$tmp/r/outside/worktrees" "$repo/.claude/worktrees"' "a symlinked worktrees folder" 1 "worktrees is a symlink or not a folder"
-for a in "" "--agent" "$zero" "--agent codex --agent codex"; do
+for a in "" "--agent" "$zero" "--agent codex" "--agent codex --agent codex $zero"; do
   cfresh
   before=$(wstate)
   # shellcheck disable=SC2086 # Each case is its words.
   craw $a
-  check "v: combine ${a:-with no arguments} prints its usage and exits 64, nothing made" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git combine --agent <name> \[<head>...\] (from inside the repository)" "$tmp/out" && [ "$(wstate)" = "$before" ]'
+  check "v: combine ${a:-with no arguments} prints its usage and exits 64, nothing made" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git combine --agent <name> <base> \[<head>...\] (from inside the repository)" "$tmp/out" && [ "$(wstate)" = "$before" ]'
 done
 
 # A failure partway, once git worktree add made the worktree: it failing, or an interrupt
@@ -1598,7 +1618,7 @@ for sub in commit worktree fetch merge combine; do
     worktree) set -- wstate worktree new ;;
     fetch) set -- wstate fetch --agent codex ;;
     merge) set -- state merge "$wt" --agent codex --head "$zero" ;;
-    combine) set -- wstate combine --agent codex ;;
+    combine) set -- wstate combine --agent codex "$zero" ;;
   esac
   entry_run bash_env "BASH_ENV" "$@"
   entry_run functions "exported function" "$@"

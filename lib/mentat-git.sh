@@ -52,16 +52,17 @@
 #     inside the sandbox. 0 merged, or nothing to merge (origin's default branch is in
 #     <commit>); 3 the merge conflicts, its paths named (nothing changed); 1 refused or failed
 #     (nothing changed, or as it says); 64 usage.
-#   combine --agent <name> [<head>...]  Makes <repository>/.claude/worktrees/combined-<random>,
+#   combine --agent <name> <base> [<head>...]  Makes <repository>/.claude/worktrees/combined-<random>,
 #     <repository> found as worktree finds it, detached at the combined commit the combined test
-#     runs on: origin's default branch as last fetched with each head (a full commit id the
-#     repository has) merged in order, made from git objects alone as mentat worktree merge
-#     makes it, its symlinks checked out as worktree checks them out; its own record names
-#     the agent and the commit. No branch moves. Prints "base <commit>", "merged <head>" for
-#     each head, "combined <commit>" and "worktree <path>": 0 made; 3 a head conflicts with
-#     the base alone or only with the heads before it, its paths named (nothing made); 1
-#     refused or failed (nothing made but, at most, the combined commit's objects), also on an
-#     interrupt; 64 usage.
+#     runs on: <base>, a commit origin's default branch as last fetched contains, with each
+#     head (a full commit id the repository has) merged in order, made from git objects alone
+#     as mentat worktree merge makes it, its symlinks checked out as worktree checks them out;
+#     its own record names the agent and the commit. A head that conflicts is left out, as
+#     mentat worktree merge leaves it out. No branch moves. Prints "base <commit>", for each
+#     head "merged <head>" or "left out <head>: conflicts with the base alone in <paths>" or
+#     "...: conflicts only with heads before it in <paths>", then "combined <commit>" and
+#     "worktree <path>": 0 made; 1 refused or failed (nothing made but, at most, objects
+#     unreachable), also on an interrupt; 64 usage.
 #   publish push <worktree> --agent <name> [--dry-run]  Pushes the branch of <worktree>, an
 #     agent worktree checked as commit checks it whose own record names <name> and that branch
 #     (worktree --agent), to origin's github.com repository over HTTPS, fast-forward only,
@@ -99,7 +100,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> [<head>...] (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -944,20 +945,21 @@ mg_keep_objects() {
   done
 }
 
-# mg_combine <account home> <agent> [<head>...]: makes a worktree for the combined test, in
-# the repository's .claude/worktrees folder, detached at origin's default branch as last
-# fetched with each head merged in order, from git objects alone (merge-tree and commit-tree,
-# git's work tree an empty folder of the run's own), as mentat worktree merge makes the
-# combined commit; a head that conflicts refuses, nothing made. No branch moves, and nothing
-# is pushed.
+# mg_combine <account home> <agent> <base> [<head>...]: makes a worktree for the combined test,
+# in the repository's .claude/worktrees folder, detached at the base the caller pinned (a
+# commit origin's default branch as last fetched contains) with each head merged in order,
+# from git objects alone (merge-tree and commit-tree, git's work tree an empty folder of the
+# run's own), as mentat worktree merge makes the combined commit: a head that conflicts is left
+# out, said to conflict with the base alone or only with the heads before it. No branch moves,
+# and nothing is pushed.
 mg_combine() {
-  local home=$1 agent=$2 here repo base cur h report="" name
-  shift 2
+  local home=$1 agent=$2 base=$3 here repo cur h report="" name
+  shift 3
   mg_nothing="nothing made"
   mg_valid_agent "$agent" ||
     mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing made"
-  for h in "$@"; do
-    mg_oid "$h" || mg_die "each head must be a full object id (40 or 64 lowercase hexadecimal digits); nothing made"
+  for h in "$base" "$@"; do
+    mg_oid "$h" || mg_die "the base and each head must be a full object id (40 or 64 lowercase hexadecimal digits); nothing made"
   done
   # The repository, found as worktree finds it.
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
@@ -967,32 +969,37 @@ mg_combine() {
   mg_common=$repo/.git mg_gitdir=$repo/.git
   mg_env
   mg_check_repo
-  mg_default "the heads merge onto it"
-  base=$(mg_git rev-parse -q --verify "refs/remotes/origin/$mg_def^{commit}") || mg_die "origin/$mg_def is not a commit; nothing made"
-  for h in "$@"; do
+  mg_default "the base is on it"
+  for h in "$base" "$@"; do
     [ "$(mg_git cat-file -t "$h" 2>/dev/null)" = commit ] || mg_die "$h is not a commit in $repo; nothing made"
   done
+  mg_git merge-base --is-ancestor "$base" "refs/remotes/origin/$mg_def" 2>/dev/null ||
+    mg_die "$base is not on origin/$mg_def as last fetched; nothing made"
 
   # Its folder is named after the temporary folder's random suffix, so each run makes a new
   # one; the way to it is checked first, so a refusal there leaves no object behind either.
   name=combined-${mg_tmp##*.}
   mg_hold "$repo" "$name"
 
-  # The merges, in a quarantine: a conflict leaves no object behind. Each head is checked
-  # against the base alone first, so one that conflicts with it is said so even when it would
-  # merge onto the heads before it.
+  # The merges, in a quarantine until the worktree is made. Each head is checked against the
+  # base alone first, so one that conflicts with it is said so even when it would merge onto
+  # the heads before it.
   mkdir -- "$mg_tmp/e" || mg_die "could not make a folder in $mg_tmp; nothing made"
   mg_quarantine
   mg_args=(-C "$mg_tmp/e")
   cur=$base
   for h in "$@"; do
     if [ "$cur" != "$base" ] && ! GIT_WORK_TREE=$mg_tmp/e GIT_INDEX_FILE=$mg_tmp/e.index mg_merge_tree "$base" "$h"; then
-      mg_die "$h conflicts with the base alone in $mg_paths; nothing made (leave it out and run combine again)" 3
+      report="${report}left out $h: conflicts with the base alone in $mg_paths"$'\n'
+      continue
     fi
     if ! GIT_WORK_TREE=$mg_tmp/e GIT_INDEX_FILE=$mg_tmp/e.index mg_merge_tree "$cur" "$h"; then
-      [ "$cur" != "$base" ] ||
-        mg_die "$h conflicts with the base alone in $mg_paths; nothing made (leave it out and run combine again)" 3
-      mg_die "$h conflicts only with the heads before it in $mg_paths; nothing made (leave it out and run combine again)" 3
+      if [ "$cur" = "$base" ]; then
+        report="${report}left out $h: conflicts with the base alone in $mg_paths"$'\n'
+      else
+        report="${report}left out $h: conflicts only with heads before it in $mg_paths"$'\n'
+      fi
+      continue
     fi
     { cur=$(GIT_AUTHOR_NAME=mentat GIT_AUTHOR_EMAIL=mentat@localhost.invalid GIT_COMMITTER_NAME=mentat \
       GIT_COMMITTER_EMAIL=mentat@localhost.invalid mg_git commit-tree "$mg_tree" -p "$cur" -p "$h" \
@@ -1007,6 +1014,7 @@ mg_combine() {
   mg_put "$repo" "$name" "agent $agent"$'\n'"detached $cur" "$cur" --detach
   printf 'base %s\n%scombined %s\nworktree %s\n' "$base" "$report" "$cur" "$repo/.claude/worktrees/$name"
 }
+
 
 # mg_sq <text>: prints the text single-quoted for sh.
 mg_sq() {
@@ -1550,7 +1558,7 @@ mentat_git() {
         mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
       mg_worktree "$home" "$branch" "$agent" "$resume" ;;
     combine)
-      [ $# -ge 3 ] && [ "$2" = --agent ] && [ -n "$3" ] || mg_die "$mg_usage" 64
+      [ $# -ge 4 ] && [ "$2" = --agent ] && [ -n "$3" ] || mg_die "$mg_usage" 64
       agent=$3
       shift 3
       for wt in "$@"; do [ "$wt" != --agent ] || mg_die "$mg_usage" 64; done
