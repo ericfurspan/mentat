@@ -218,6 +218,15 @@ reset; agy_reply $'Antigravity read some.\nsaid @TOKEN@\nREVIEW RESULT: CLEAN'; 
 reset; echo claude >"$STUB/builder"; echo 1 >"$STUB/codex_exit"; echo 1 >"$STUB/agy_exit"; rc=$(run)
 check "k: a round Claude built, Codex out and Antigravity unfinished: posted, but no reviewer finished" '[ "$rc" = 0 ] && row codex "did not finish (codex exited with status 1)" && row antigravity "did not finish (the Antigravity runner exited with status 1)" && grep -q "but no reviewer finished" "$STUB/out"'
 check "k: mentat status says the head was not reviewed" '(cd "$root/work" && "$mentat" status 7 2>&1) | head -n 1 | grep -qF "head reviewed: no"'
+# The same with Codex not listed: origin's main lists only antigravity for these runs, then
+# goes back to the commit it was at.
+main_was=$(git -C "$root/origin.git" rev-parse main)
+(cd "$root/seed" && git checkout -q main && printf '%s\n' '{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":"antigravity"}}' >.claude/settings.json &&
+  git commit -qam "List only antigravity" && git push -q "$root/origin.git" main && git checkout -q feature)
+reset; echo claude >"$STUB/builder"; echo 1 >"$STUB/agy_exit"; rc=$(run)
+check "k: a round Claude built, only Antigravity listed and unfinished: posted, but no reviewer finished" '[ "$rc" = 0 ] && row antigravity "did not finish (the Antigravity runner exited with status 1)" && ! grep -q "^- codex:" "$STUB/comment" && ! codex_ran && grep -q "but no reviewer finished" "$STUB/out"'
+check "k: with only Antigravity listed, mentat status says the head was not reviewed" '(cd "$root/work" && "$mentat" status 7 2>&1) | head -n 1 | grep -qF "head reviewed: no"'
+git -C "$root/seed" push -qf "$root/origin.git" "$main_was:refs/heads/main"
 
 # Situation j: a second opinion runs like Codex's, under a, g, h and i.
 printf 'Use a smaller model for helpers.\n' >"$root/idea.md"
