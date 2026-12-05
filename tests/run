@@ -302,6 +302,8 @@ skills/plan/SKILL.md|Steps|Situations, only for a change to how work passes betw
 skills/plan/SKILL.md|Steps|Complexity: a plan with more than about 6 distinct situations, unrelated subsystems, or a multi-job async bash state machine becomes separate items, each with its own spec and blocked-by links where needed, agreed and created together.
 skills/plan/decisions.md||budgets and limits, splitting an item, and which independent work comes first.
 skills/build/SKILL.md||Each item is one pull request, implemented and tested as \`helpers.md\` says and described with \`mentat:pr\`. One too big goes back to planning, saying why.
+skills/backlog/SKILL.md|Agreement|first create, in the session's words, each new item (a chat request's or a split's), then do this for each before its branch is cut.
+docs/invariants.md||budgets and limits, splitting an item, and which independent work comes first; the session settles the rest unasked, such as approach, code, tests, wording and the order of dependent work,
 agents/plan-checker.md||Flag a plan with more than about 6 distinct situations, unrelated subsystems, or a multi-job async bash state machine for splitting into separate items.
 agents/plan-checker.md||Flag a plan lacking a situation list when it changes cross-session or cross-agent handoffs, a hand-written parser, or a state machine.
 skills/plan/decisions.md||and any recommendation against the maintainer's earlier answers, goals and recorded objections, adopted plan-check points and the plan's answers to objections; correct a conflict or ask it as revisiting, never override it silently.
