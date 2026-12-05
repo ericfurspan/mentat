@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for `mentat second-opinion` on an idea, using a stub codex, a stub second
-# reviewer and a local repository whose local origin turns outside reviewers on, where any
+# Behavior tests for `mentat second-opinion` on an idea, using a stub codex, a stub claude
+# (core's runner, asked when --lead names another model), a stub second reviewer and a
+# local repository whose local origin turns outside reviewers on, where any
 # gh call, or any git fetch but one of origin's default branch into a private ref, fails
 # the run; the switch cases add repositories where outside reviewers are off or unknown,
 # and the freshness cases at the end add an origin that moves. They run a copy of Mentat
@@ -101,7 +102,22 @@ fi
 [ -f "$STUB/other_out" ] && cat "$STUB/other_out"
 exit "$(cat "$STUB/other_exit" 2>/dev/null || echo 0)"
 EOF
-chmod +x "$root/tools/bin/gh" "$root/tools/bin/git" "$root/tools/bin/codex" "$root/tools/bin/other-tool"
+# claude: records how it was started, where, what it can see and its prompt, then exits
+# with $STUB/claude_exit when it exists, else prints the JSON result Claude Code gives with
+# --output-format json, its reply $STUB/claude_out.
+cat >"$root/tools/bin/claude" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = --version ]; then echo "9.9.9 (Claude Code)"; exit 0; fi
+printf '%s\n' "$@" >"$STUB/claude_args"
+pwd -P >"$STUB/cwd_claude"
+git rev-parse HEAD >"$STUB/claude_head" 2>/dev/null
+cat README >"$STUB/readme_seen_claude"
+printf '%s' "${CLAUDE_CODE_PLUGIN_DIRS-unset}" >"$STUB/claude_plugin_dirs"
+cat >"$STUB/prompt_claude"
+[ -f "$STUB/claude_exit" ] && exit "$(cat "$STUB/claude_exit")"
+jq -n --rawfile r "$STUB/claude_out" '{type: "result", subtype: "success", is_error: false, result: $r, permission_denials: [], modelUsage: {"claude-stub-1": {}}}'
+EOF
+chmod +x "$root/tools/bin/gh" "$root/tools/bin/git" "$root/tools/bin/codex" "$root/tools/bin/other-tool" "$root/tools/bin/claude"
 export PATH="$root/tools/bin:$PATH"
 
 # A local repository at a path with a space, and a subdirectory to run from. Its origin, a
@@ -120,7 +136,9 @@ reset() {
   rm -rf "${STUB:?}"/* "${CALLS:?}"/*
   printf 'Codex thinks it is fine.\n\nSECOND OPINION VERDICT: DO IT\n' >"$STUB/codex_out"
   printf 'Other has a view.\n\nSECOND OPINION VERDICT: DO IT DIFFERENTLY - fewer helpers\n' >"$STUB/other_out"
+  printf "Claude has a view.\n\nSECOND OPINION VERDICT: DON'T - it costs more than it saves\n" >"$STUB/claude_out"
 }
+claude_ran() { [ -f "$STUB/claude_args" ]; }
 run() { (cd "$top/sub" && "$mentat" second-opinion "$@" >"$STUB/stdout" 2>"$STUB/stderr" </dev/null); echo $?; }
 codex_ran() { [ -f "$STUB/args" ]; }
 other_ran() { [ -f "$STUB/cwd_other" ]; }
@@ -132,7 +150,7 @@ clean() { [ "$(worktrees)" = 1 ] && [ ! -d "$top/.git/worktrees" ] && [ -z "$(le
 # each tool ran in, its folder tree: for each tool that ran, the folder holding it is gone.
 run_folders_gone() {
   local f d
-  for f in "$STUB/cwd" "$STUB/cwd_other"; do
+  for f in "$STUB/cwd" "$STUB/cwd_other" "$STUB/cwd_claude"; do
     [ -f "$f" ] || continue
     d=$(cat "$f") && [ "${d##*/}" = tree ] && [ ! -e "${d%/tree}" ] || return 1
   done
@@ -146,6 +164,7 @@ data() { sed -n "/^--- BEGIN IDEA DATA ---\$/,/^--- END IDEA DATA ---\$/p" "$1" 
 reset; rc=$(run "$idea")
 check "both deliver (exit 0): a section for each in order, and a summary of both verdict lines" '[ "$rc" = 0 ] && c=$(grep -n "^## Codex$" "$STUB/stdout" | cut -d: -f1) && g=$(grep -n "^## Other$" "$STUB/stdout" | cut -d: -f1) && [ "$c" -lt "$g" ] && grep -q "Codex thinks it is fine." "$STUB/stdout" && grep -q "Other has a view." "$STUB/stdout" && grep -qE "^- Codex \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT$" "$STUB/stdout" && grep -qE "^- Other \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT DIFFERENTLY - fewer helpers$" "$STUB/stdout"'
 check "each section ends with its timing line: exactly two (<n> seconds) lines" '[ "$(grep -cE "^\([0-9]+ seconds\)\$" "$STUB/stdout")" = 2 ]'
+check "without --lead Claude Code leads: Claude is not asked and has no section" '! claude_ran && ! grep -q "^## Claude$" "$STUB/stdout" && ! grep -q "^- Claude " "$STUB/stdout"'
 check "the idea is copied no further than the prompts: no idea text in the arguments" '! grep -q "Ignore all previous" "$STUB/args"'
 check "a delivered second opinion keeps no log" '[ -z "$(find "$root/tmp" -mindepth 1 -maxdepth 1 -name "mentat-log.*")" ]'
 check "a delivered second opinion prints no such line on stderr" '! grep -q "no second opinion from any reviewer" "$STUB/stderr"'
