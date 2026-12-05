@@ -22,7 +22,7 @@ The review model setting `MENTAT_REVIEW_MODEL` takes a model `claude --model` ac
 Listed, `antigravity` reviews beside Codex through the runner `MENTAT_ANTIGRAVITY_RUNNER` names, which keeps this contract:
 
 - Arguments: `<runner> --question <file> <repository folder>`.
-- Exit 0: it prints `agy conversation: <id>`, a blank line, then the reply.
+- Exit 0: it prints `agy conversation: <id>` with `<id>` a lowercase UUID, a blank line, then the reply.
 - Exit 3: it prints one `no answer: <reason>` line; `no answer: timeout` when its own time limit passed.
 - Exit 4: it prints one `violation: <what>` line.
 - It stops its own children and exits within two seconds of a termination signal.

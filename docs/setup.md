@@ -31,7 +31,7 @@ Remove Mentat with `claude plugin uninstall mentat@mentat --scope <scope>`.
 
 ## Outside reviews
 
-The `mentat-reviewers` module has Codex review each pull request too. Install it at project scope:
+The `mentat-reviewers` module has Codex, and optionally Antigravity through [a runner you name](settings.md#antigravity-runner), review each pull request too. Install it at project scope:
 
 ```bash
 claude plugin install mentat-reviewers@mentat --scope project
@@ -44,7 +44,7 @@ brew install --cask codex
 codex login
 ```
 
-`mentat reviewers` says whether Codex is available, and why not when it cannot use your install.
+`mentat reviewers` says whether Codex is available, and why not.
 
 ## Git hooks
 
