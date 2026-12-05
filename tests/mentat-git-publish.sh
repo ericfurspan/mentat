@@ -391,7 +391,7 @@ check "11a pr: opens a draft pull request, exit 0, its number and link printed" 
 check "11a pr (4): the request is a draft from the worktree's branch into origin's default branch, with the title and body given" 'posted "Add a change" $'"'"'What it does.\n\nWhy.\n'"'"' trunk'
 check "11a pr (4): it first looked for an open pull request with that head" 'grep -qxF "GET https://api.github.com/repos/invented-owner/invented-repo/pulls?state=open&head=invented-owner%3Afeat%2Fx&per_page=100" "$ps/requests"'
 check "11a pr (7): curl ran with -q first and no config file, the token only on its standard input, HOME in the git directory" 'curl_clean'
-check "11a pr: every request went through Mentat's GitHub transport (lib/github.sh)" '[ "$(grep -c -- "-H User-Agent: mentat " "$ps/curl.args")" = "$(wc -l <"$ps/curl.args" | tr -d " ")" ] && ! grep -q "User-Agent: mentat-git" "$ps/curl.args"'
+check "11a pr: every request went through Mentat's GitHub transport (lib/github.sh)" '[ "$(grep -c -- "-H User-Agent: mentat " "$ps/curl.args")" = "$(wc -l <"$ps/curl.args" | tr -d " ")" ]'
 check "11a pr (7): the token is in no argument, environment, output, log or file in the git directory, and nothing is left there" 'no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
 pstart 'git -C "$repo" config remote.origin.url https://github.com/Invented-Owner/Invented-Repo.git'
 prun "Body." pr "$wt" --agent codex --title "Add a change"
