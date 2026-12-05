@@ -115,7 +115,7 @@ while IFS='|' read -r f section want; do
 done <<EOF
 plugins/mentat-linear/skills/linear/SKILL.md|Moving to Linear|Carry the copied spec's fingerprint (\`mentat:backlog\` "Agreement") with any \`Agreed by default\` line only when the two fingerprints match
 plugins/mentat-linear/skills/linear/SKILL.md|Moving to Linear|Otherwise carry no fingerprint, so the item goes back to planning.
-skills/backlog/records.md|Agent records|an older record's \`; build: now\` or \`; build: later\` after it is read as the fingerprint alone.
+skills/backlog/records.md|Agent records|an older record's \`; build: now\` after it is read as the fingerprint alone, and \`; build: later\` as the fingerprint and \`Agree, build later\`, kept wherever the fingerprint is carried.
 skills/backlog/records.md|Agent records|the maintainer's Agree answer that re-records the fingerprint removes it
 skills/plan/SKILL.md||Nothing is implemented before the maintainer agrees. The plan check's \`DO IT\` is not agreement.
 skills/plan/SKILL.md||The maintainer agrees once, and agreed work whose spec is unchanged and that takes in no scope still needing agreement, such as scope triage merged into it, gets no further plan check.
