@@ -1215,6 +1215,14 @@ before=$(wstate)
 frun
 check "n: an item holding more than a token offers nothing and fails naming the item" 'wrefused "the Keychain item of service mentat-read-github and account codex is missing or holds no token" && [ "$(sort -u "$fs/github-offer")" = none ] && no_token'
 
+# q. Pruned: origin's remote-tracking ref of a branch github.com no longer has goes; a local
+# branch of that name stays (fetched compares every local branch).
+ffresh https://github.com/invented-owner/invented-repo.git private "$tok_ok"
+git -C "$repo" update-ref refs/remotes/origin/gone main && git -C "$repo" branch -q gone main || exit 1
+heads=$(git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads/)
+frun
+check "q: fetch prunes origin's ref of a branch github.com no longer has, leaving the local branch of that name" 'fetched && ! git -C "$repo" rev-parse -q --verify refs/remotes/origin/gone >/dev/null'
+
 # o. Refused before the Keychain or github.com is reached, nothing changed.
 frefuse() { # <setup> <what is refused> <message> [arguments after fetch]: exit 64 for a usage message, else 1.
   local why=$3 setup=$1 what=$2 code=1
@@ -1232,6 +1240,7 @@ for u in https://gitlab.example.test/invented-owner/invented-repo.git https://gi
   frefuse 'git -C "$repo" config remote.origin.url "$u"' "an origin of $u" "is not a github.com repository"
 done
 frefuse 'git -C "$repo" config --unset remote.origin.url' "no origin URL" "has no origin URL"
+frefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed (j)" "is in no repository listed"
 frefuse 'git -C "$repo" config "url.$fs/remote.git.insteadOf" https://github.com/invented-owner/' "a url rewrite of github.com (insteadOf)" "config rewrites https://github.com/invented-owner/invented-repo.git"
 frefuse 'git -C "$repo" config "url.$fs/remote.git.pushInsteadOf" https://github.com/' "a url rewrite of github.com (pushInsteadOf)" "config rewrites https://github.com/invented-owner/invented-repo.git"
 frefuse 'git -C "$repo" config credential.helper "!$prog"' "a credential helper in the repository's config" "can run a program (credential.helper)"

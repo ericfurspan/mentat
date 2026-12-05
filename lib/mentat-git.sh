@@ -31,7 +31,7 @@
 #     the worktree's path: 0 made; 1 refused or failed (nothing made: no folder, record or
 #     new branch, an existing branch as it was), also on an interrupt; 64 usage.
 #   fetch --agent <name>  Fetches the branches of origin's github.com repository over HTTPS
-#     into refs/remotes/origin/ and records origin's default branch as origin/HEAD, with no
+#     into refs/remotes/origin/, pruning those of branches it no longer has, and records origin's default branch as origin/HEAD, with no
 #     tags, submodules or automatic maintenance, in the one listed main checkout that is the
 #     current folder or holds it. Its only credential is the read-only token in the Keychain
 #     item of service mentat-read-github and account <name>, which its own credential helper
@@ -910,8 +910,9 @@ mg_fetch() {
     mg_die "github.com reports no default branch for $mg_slug (it may have no branches); nothing fetched"
   fi
 
-  # Branches only, into origin's remote-tracking refs, all or none; git's output to standard error.
-  mg_git fetch --atomic --no-tags --no-recurse-submodules --no-write-fetch-head --no-auto-maintenance \
+  # Branches only, into origin's remote-tracking refs, all or none, pruning those of branches
+  # github.com no longer has; git's output to standard error.
+  mg_git fetch --atomic --prune --no-tags --no-recurse-submodules --no-write-fetch-head --no-auto-maintenance \
     "$url" '+refs/heads/*:refs/remotes/origin/*' >&2 || mg_fetch_failed "fetched its branches"
   mg_git rev-parse -q --verify "refs/remotes/origin/$def^{commit}" >/dev/null ||
     mg_die "fetched $mg_slug, but not its default branch $def, so origin's default branch is not recorded"
