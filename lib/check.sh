@@ -39,7 +39,7 @@ c_finish() {
 # error.
 c_word_list_covers_repos() {
   local names plain exact left="" missing=0 rc=0
-  names=$(gh api -X GET 'user/repos?affiliation=owner,organization_member,collaborator&visibility=private&per_page=100' --paginate --jq '.[].name' 2>/dev/null) || rc=2
+  names=$(gh_call api -X GET 'user/repos?affiliation=owner,organization_member,collaborator&visibility=private&per_page=100' --paginate --jq '.[].name' 2>/dev/null) || rc=2
   if [ "$rc" = 0 ] && [ -n "$names" ]; then
     plain=$(grep -v -e '^[[:space:]]*$' -e '^#' -e '^exact:' "$PRIVATE_WORDS" 2>/dev/null) || [ $? = 1 ] || rc=2
   fi
@@ -233,12 +233,12 @@ check() {
   # Exit status only: gh auth status can print token details.
   if gh auth status >/dev/null 2>&1; then c_ok "gh is signed in"; else c_problem "gh is not signed in here: run gh auth login, or give gh a token another way, such as GH_TOKEN"; c_finish; fi
   [ -z "$list_ok" ] || c_word_list_covers_repos
-  repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) || repo=""
+  repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) || repo=""
   [ -n "$repo" ] || { c_problem "could not tell which GitHub repository this is; run mentat check inside a checkout of it"; c_finish; }
-  if gh api -X GET "repos/$repo" --jq .full_name >/dev/null 2>&1; then c_ok "$repo is readable"
+  if gh_call api -X GET "repos/$repo" --jq .full_name >/dev/null 2>&1; then c_ok "$repo is readable"
   else c_problem "could not read $repo"; c_finish; fi
   [ -e "$KEPT_BRANCHES_FILE" ] || c_finish
-  d=$(gh api -X GET "repos/$repo" --jq .delete_branch_on_merge 2>/dev/null) || d=""
+  d=$(gh_call api -X GET "repos/$repo" --jq .delete_branch_on_merge 2>/dev/null) || d=""
   case "$d" in
     true) c_ok "merged head branches are deleted" ;;
     false) c_warn "merged head branches are kept after merge: turn on 'Automatically delete head branches' in the repository's General settings" ;;

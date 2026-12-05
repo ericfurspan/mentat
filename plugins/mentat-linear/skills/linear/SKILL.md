@@ -68,7 +68,7 @@ Warning for the maintainer: Linear's GitHub integration can post an item's descr
 
 A session listing this project to choose or plan work reads each open item's wait and clears the ended ones, except in `mentat:plan`'s read, typed or not, or while copying a spec for a review. A skill that forbids writes reads them the same way, changes nothing, and names each item that looks done "may be done".
 
-1. Merge wait: for each In Review item whose `Now:` line holds a pull request's full URL, read that pull request with `gh pr view` in its repository. An In Review item with no such URL is left unchanged and named.
+1. Merge wait: for each In Review item whose `Now:` line holds a pull request's full URL, read its state with `mentat pr view <URL> --json state`. An In Review item with no such URL is left unchanged and named.
    - Merged, or closed without merging: make only the item update `after-ready.md` in `mentat:review`'s folder gives for that case, the wait block's steps included after a merge. After a merge, run the repository's own post-merge steps unless the session can establish that they ran, and go on with the listing.
    - Still open, or the lookup fails: leave the item unchanged.
 2. Manual wait: for each open item with a wait block, no merge wait and no linked pull request still open, read its comments.
@@ -85,7 +85,7 @@ A new project's overview holds only what is unique to it: a one-line summary of 
 ## Moving to Linear
 
 1. Create the project as "New project shape" says, with the maintainer as lead and the team's labels ("Labels"), and make sure the team has a started status named In Review.
-2. Move the open issues, holding back any with an open closing pull request or an open blocker (`gh issue view <N> --json blockedBy`) not moving with it, such as one held back or in another repository.
+2. Move the open issues, holding back any with an open closing pull request or an open blocker (`mentat issue view <N> --json blockedBy`) not moving with it, such as one held back or in another repository.
 3. Before copying each spec, compare the issue's current spec fingerprint, computed as `mentat:backlog` "Agreement" says, with the one it records (`records.md` in `mentat:backlog`'s folder). Copy the spec unchanged into the new item's `Spec` document. Carry the issue's current assumptions, and under `Decisions:` each line of its body's `## Decisions` that records an objection of the maintainer's ("Decision lines" in that file), unchanged. Carry the copied spec's fingerprint (`mentat:backlog` "Agreement") with any `Agreed by default` line only when the two fingerprints match and none of its blocked-by links is dead (`mentat:backlog` "Blocked-by links"). Otherwise carry no fingerprint, so the item goes back to planning. All carried goes in one `Agent records` comment on the new item, always with the copied spec's `Spec document: <id>` record: the one exception to issue comments staying on the issue. Re-create each blocked-by link between moved issues as the connector's relation between their new items.
 4. Change the AGENTS.md backlog line to name the project, in a pull request.
 5. Close only the moved issues once that change merges.

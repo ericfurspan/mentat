@@ -6,7 +6,8 @@
 # For Bash it reads the command as the shell would and checks only gh writes: pr create,
 # new, edit, comment, review and close; issue create, new, edit, comment and close;
 # release create and edit; and gh api with a write method, or with fields and no GET,
-# where graphql counts unless its query is known and is no mutation. It checks that
+# where graphql counts unless its query is known and is no mutation; and the same writes
+# through mentat pr, issue and api, which take gh's arguments. It checks that
 # command's own words but its -R/--repo, --template and --recover values, the api
 # endpoint and api --jq and --template values, which only format the reply, and a release
 # asset's folder; and the files it reads (--body-file, -F, --notes-file, --input,
@@ -103,7 +104,7 @@ fi
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || allow "could not read the command"
 # The walk reads bytes, which keeps it fast on long text.
 LC_ALL=C
-re_gh='(^|[^[:alnum:]_.-])gh([^[:alnum:]_.-]|$)'
+re_gh='(^|[^[:alnum:]_.-])(gh|mentat)([^[:alnum:]_.-]|$)'
 [[ $cmd =~ $re_gh ]] || exit 0
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null) || allow "could not read the working folder"
 [ -n "$cwd" ] || cwd=$PWD
@@ -676,7 +677,7 @@ gh_write() {
   [ -z "$why" ] || unread_deny "$why"
   [ -z "$over" ] || note "a file over 1 MB feeds a gh write"
 }
-# run_cmd <command> <pipeline length>: runs what the walk follows: cd, gh, a command whose
+# run_cmd <command> <pipeline length>: runs what the walk follows: cd, gh, mentat, a command whose
 # name is not literal, which may be gh, and writes to files. Any other command that may
 # write the files it names marks them changed.
 run_cmd() {
@@ -698,6 +699,13 @@ run_cmd() {
     case "$name" in
       cd) [ "$n" -ne 1 ] || change_dir "$@" ;;
       gh) gh_write "" "$@" ;;
+      mentat)
+        # mentat pr, issue and api take gh's own arguments (lib/github.sh).
+        if [ $# -gt 0 ] && [ -n "${w_lit[$1]}" ]; then
+          case "${w_text[$1]}" in pr | issue | api) gh_write "" "$@" ;; esac
+        fi
+        ! writes "$name" "$@" || touched "$@"
+        ;;
       *) ! writes "$name" "$@" || touched "$@" ;;
     esac
   else

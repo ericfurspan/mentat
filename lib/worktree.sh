@@ -161,7 +161,7 @@ worktree_cleanup() {
   if ! top=$(git rev-parse --show-toplevel 2>/dev/null) || [ -z "$top" ]; then die "not inside a git checkout; nothing changed" 1; fi
 
   # The pull request: one read. A failed or unusable read is not "not merged".
-  if ! json=$(gh pr view "$pr" --json state,headRefName,headRefOid 2>/dev/null) ||
+  if ! json=$(gh_call pr view "$pr" --json state,headRefName,headRefOid 2>/dev/null) ||
     ! state=$(printf '%s' "$json" | jq -er '.state | strings' 2>/dev/null) ||
     ! head_name=$(printf '%s' "$json" | jq -er '.headRefName | strings' 2>/dev/null) ||
     ! head_oid=$(printf '%s' "$json" | jq -er '.headRefOid | strings' 2>/dev/null) ||
