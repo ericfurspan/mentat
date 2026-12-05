@@ -21,17 +21,20 @@
 #     or failed (nothing committed, the branch and index as they were, and once the pack is
 #     moved at most it and a commit left unreachable; or, as it says, committed with the
 #     index left as it was); 64 usage.
-#   worktree <branch> [--agent <name>]  Makes <repository>/.claude/worktrees/<name>, <name> the branch with
-#     each / made -, on the branch when it is a local branch checked out nowhere, else on a
-#     new branch with no upstream from origin's default branch as last fetched, through
+#   worktree <branch> [--agent <name>] [--resume]  Makes <repository>/.claude/worktrees/<name>, <name> the branch with
+#     each / made -, on a new branch with no upstream from origin's default branch as last
+#     fetched, or with --resume on the branch when it is a local branch checked out nowhere,
+#     through
 #     Mentat's own git hooks; <repository> is the one listed main checkout that is the
 #     current folder or holds it, found by path alone. A committed symlink is checked out as
 #     a plain file holding its target, the worktree's own config keeping core.symlinks false
 #     (with extensions.worktreeConfig set in the repository's config). With --agent, the worktree's own
 #     record in the git directory names the agent and the branch it was made for, which
 #     publish requires. Prints
-#     the worktree's path: 0 made; 1 refused or failed (nothing made: no folder, record or
-#     new branch, an existing branch as it was), also on an interrupt; 64 usage.
+#     the worktree's path: 0 made; 3 the branch exists with no --resume, or another command
+#     made it meanwhile, which is the lock (nothing made); 1 refused or failed (nothing made:
+#     no folder, record or new branch, an existing branch as it was), also on an interrupt;
+#     64 usage.
 #   fetch --agent <name>  Fetches the branches of origin's github.com repository over HTTPS
 #     into refs/remotes/origin/, pruning those of branches it no longer has, and records origin's default branch as origin/HEAD, with no
 #     tags, submodules or automatic maintenance, in the one listed main checkout that is the
@@ -76,7 +79,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -657,7 +660,7 @@ mg_commit() {
 mg_lower() { tr '[:upper:]' '[:lower:]'; }
 
 mg_worktree() {
-  local home=$1 branch=$2 agent=${3:-} repo here name lower refs n oid rec p id line held top new=no
+  local home=$1 branch=$2 agent=${3:-} resume=${4:-} repo here name lower refs n oid rec p id line held top new=no
   # The repository is the listed main checkout the current folder is, or is in, by its
   # path alone: nothing in the folder (no .git file) is read to find it.
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
@@ -681,13 +684,16 @@ mg_worktree() {
   refs=$(mg_git for-each-ref --format='%(refname)' refs/heads/) || mg_die "git could not list the branches; nothing changed"
   n=$(printf '%s\n' "$refs" | mg_lower | grep -cFx "refs/heads/$lower")
   # grep reads all its input here (no -q), so printf never fails on a closed pipe.
+  # An existing branch is the lock another run holds, unless the caller resumes its own.
   if printf '%s\n' "$refs" | grep -Fx "refs/heads/$branch" >/dev/null; then
     [ "$n" -le 1 ] || mg_die "$branch differs only in case from an existing branch; nothing changed"
+    [ -n "$resume" ] || mg_die "the branch $branch already exists, which is the lock (--resume opens a branch of your own); nothing made" 3
     refs=$(mg_git worktree list --porcelain) || mg_die "git could not list the worktrees; nothing changed"
     ! printf '%s\n' "$refs" | mg_lower | grep -Fx "branch refs/heads/$lower" >/dev/null ||
       mg_die "$branch is checked out in a worktree of $repo already; nothing changed"
   else
     [ "$n" -eq 0 ] || mg_die "$branch differs only in case from an existing branch; nothing changed"
+    [ -z "$resume" ] || mg_die "$branch does not exist, so there is nothing to resume; nothing made"
     new=yes
   fi
 
@@ -726,8 +732,11 @@ mg_worktree() {
   # A new branch is made only where no branch of that name is (the empty old value), with no
   # upstream, so a branch another command made meanwhile is never taken over or deleted.
   if [ "$new" = yes ]; then
-    mg_git update-ref -m "mentat-git worktree: from origin/$mg_def" "refs/heads/$branch" "$oid" "" 2>/dev/null ||
-      mg_die "git could not make the branch $branch (another command may have made it); nothing made"
+    if ! mg_git update-ref -m "mentat-git worktree: from origin/$mg_def" "refs/heads/$branch" "$oid" "" 2>/dev/null; then
+      ! mg_git rev-parse -q --verify "refs/heads/$branch" >/dev/null 2>&1 ||
+        mg_die "the branch $branch already exists, which is the lock (another command made it meanwhile); nothing made" 3
+      mg_die "git could not make the branch $branch; nothing made"
+    fi
     mg_new_ref=refs/heads/$branch mg_new_oid=$oid
   fi
   # git's own output and the hooks' go to standard error; standard output holds the path. A
@@ -1289,7 +1298,7 @@ mg_publish() {
 }
 
 mentat_git() {
-  local home=$1 wt tree="" base=""
+  local home=$1 wt tree="" base="" branch agent="" resume=""
   shift
   umask 022
   unset CDPATH
@@ -1310,10 +1319,20 @@ mentat_git() {
       done
       mg_commit "$home" "$wt" "$tree" "$base" ;;
     worktree)
-      { [ $# -eq 2 ] || { [ $# -eq 4 ] && [ "$3" = --agent ] && [ -n "$4" ]; }; } && [ -n "$2" ] || mg_die "$mg_usage" 64
-      [ $# -eq 2 ] || mg_valid_agent "$4" ||
-        mg_die "$4 is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
-      mg_worktree "$home" "$2" "${4:-}" ;;
+      [ $# -ge 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
+      branch=$2
+      shift 2
+      # --agent <name> and --resume, each at most once, in either order.
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
+          --resume) [ -z "$resume" ] || mg_die "$mg_usage" 64; resume=yes; shift ;;
+          *) mg_die "$mg_usage" 64 ;;
+        esac
+      done
+      [ -z "$agent" ] || mg_valid_agent "$agent" ||
+        mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
+      mg_worktree "$home" "$branch" "$agent" "$resume" ;;
     fetch)
       [ $# -eq 3 ] && [ "$2" = --agent ] && [ -n "$3" ] || mg_die "$mg_usage" 64
       mg_valid_agent "$3" ||

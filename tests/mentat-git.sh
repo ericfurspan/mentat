@@ -787,14 +787,36 @@ git -C "$repo" worktree remove --force "$wt" && git -C "$repo" branch -q -D feat
 wrun worktrees
 check "h: with no worktrees folder yet, a branch named worktrees gets its worktree in a new one" 'made worktrees worktrees'
 
-# i. An existing local branch checked out nowhere: the worktree made on it, the branch as it was.
+# warun <branch> <arguments after the branch>...: mentat_git worktree with those arguments.
+warun() {
+  (cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" worktree "$@"' _ "$root" "$home" "$@") \
+    </dev/null >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+# wlocked: the branch exists, which is the lock: exit 3, mentat-git's message, nothing made or changed.
+wlocked() { [ "$rc" = 3 ] && grep -q "^mentat-git: .*already exists, which is the lock" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(wstate)" = "$before" ]; }
+
+# i. An existing local branch checked out nowhere: with --resume, the worktree made on it, the
+# branch as it was; without, the branch is the lock, and nothing is made.
 fresh
 git -C "$repo" branch free main && git -C "$repo" config branch.free.remote origin &&
   git -C "$repo" config branch.free.merge refs/heads/free || exit 1
 o=$(git -C "$repo" rev-parse free)
+before=$(wstate)
 wrun free
-check "i: an existing branch's worktree is made on it, exit 0" 'made free free'
+check "i: an existing branch without --resume is the lock: exit 3, nothing made" 'wlocked'
+warun free --resume
+check "i: with --resume, an existing branch's worktree is made on it, exit 0" 'made free free'
 check "i: the existing branch is as it was, its upstream setting kept" '[ "$(git -C "$repo" rev-parse free)" = "$o" ] && [ "$(git -C "$repo" config branch.free.merge)" = refs/heads/free ]'
+fresh
+before=$(wstate)
+warun free --resume
+check "i: --resume for a branch that does not exist refuses, making no branch" 'wrefused "free does not exist" && ! git -C "$repo" rev-parse -q --verify refs/heads/free >/dev/null'
+fresh
+before=$(wstate)
+wrun feat/x
+check "i: a branch checked out in another worktree, without --resume, is the lock" 'wlocked'
 
 # r. A committed symlink is checked out as a plain file holding its target, never a link
 # that a reader outside the sandbox would follow; the worktree keeps core.symlinks false, so
@@ -828,13 +850,6 @@ check "r: once the lock is gone, a retry makes the worktree" 'made feat/locked f
 # p. worktree --agent <name>: the worktree's own record in the git directory names the agent
 # and the branch it was made for, which mentat-git publish requires; with no --agent there is
 # no such record.
-# warun <branch> <arguments after the branch>...: mentat_git worktree with those arguments.
-warun() {
-  (cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
-    '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" worktree "$@"' _ "$root" "$home" "$@") \
-    </dev/null >"$tmp/stdout" 2>"$tmp/out"
-  rc=$?
-}
 # agent_record <folder name>: the agent record in the worktree's own record folder.
 agent_record() { cat "$(git -C "$repo/.claude/worktrees/$1" rev-parse --absolute-git-dir)/mentat-agent" 2>/dev/null; }
 fresh
@@ -843,8 +858,8 @@ check "p: worktree --agent makes the worktree, its path printed alone" 'made fea
 check "p: worktree --agent records the agent and the branch in the worktree's record in the git directory" '[ "$(agent_record feat-new)" = "$(printf "agent codex\nbranch refs/heads/feat/new")" ]'
 fresh
 git -C "$repo" branch free main || exit 1
-warun free --agent antigravity.1
-check "p: worktree --agent on an existing branch records the agent and that branch" 'made free free && [ "$(agent_record free)" = "$(printf "agent antigravity.1\nbranch refs/heads/free")" ]'
+warun free --resume --agent antigravity.1
+check "p: worktree --resume --agent on an existing branch records the agent and that branch" 'made free free && [ "$(agent_record free)" = "$(printf "agent antigravity.1\nbranch refs/heads/free")" ]'
 fresh
 wrun feat/new
 check "p: worktree with no --agent makes no agent record" 'made feat/new feat-new && [ -z "$(agent_record feat-new)" ] && [ ! -e "$common/worktrees/feat-new/mentat-agent" ]'
@@ -852,21 +867,21 @@ fresh
 before=$(wstate)
 warun feat/new --agent "../codex"
 check "p: worktree --agent with an invalid name refuses, nothing made" 'wrefused "../codex is not a valid agent name"'
-for a in "--agent" "codex" "--agent codex extra" "--other codex"; do
+for a in "--agent" "codex" "--agent codex extra" "--other codex" "--resume --resume" "--agent codex --agent codex"; do
   fresh
   before=$(wstate)
   # shellcheck disable=SC2086 # Each case is its words.
   warun feat/new $a
-  check "p: worktree feat/new $a prints its usage and exits 64, nothing made" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch> \[--agent <name>\] (from inside the repository)" "$tmp/out" && [ "$(wstate)" = "$before" ]'
+  check "p: worktree feat/new $a prints its usage and exits 64, nothing made" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch> \[--agent <name>\] \[--resume\] (from inside the repository)" "$tmp/out" && [ "$(wstate)" = "$before" ]'
 done
 
 # j. Refused, nothing made.
-wrefuse() { # <setup> <branch> <what is refused> <message> [current folder]
+wrefuse() { # <setup> <branch> <what is refused> <message> [current folder [--resume]]
   local why=$4
   fresh
   eval "$1"
   before=$(wstate)
-  wrun "$2" ${5+"$5"}
+  if [ -n "${6-}" ]; then warun "$2" "$6"; else wrun "$2" ${5+"$5"}; fi
   check "j: $3 refuses, nothing made" 'wrefused "$why"'
 }
 wrefuse : main "the branch main" "main is origin's default branch or main or master"
@@ -879,8 +894,8 @@ wrefuse : -x "a name starting with -" "is not a valid branch name"
 wrefuse : a..b "a name with .." "is not a valid branch name"
 wrefuse : HEAD "the name HEAD" "is not a valid branch name"
 wrefuse : "@{-1}" "the name @{-1}" "is not a valid branch name"
-wrefuse : feat/x "a branch checked out in another worktree" "feat/x is checked out in"
-wrefuse 'git -C "$repo" switch -q -c side' side "a branch checked out in the main checkout" "side is checked out in"
+wrefuse : feat/x "a branch checked out in another worktree, with --resume" "feat/x is checked out in" "$repo" --resume
+wrefuse 'git -C "$repo" switch -q -c side' side "a branch checked out in the main checkout, with --resume" "side is checked out in" "$repo" --resume
 wrefuse 'mkdir "$repo/.claude/worktrees/feat-new"' feat/new "an existing folder of that name" "already exists"
 wrefuse 'git -C "$repo" worktree add -q -b a-b "$repo/.claude/worktrees/a-b"' a/b "a name whose folder another branch's worktree has" "already exists"
 wrefuse ': >"$repo/.claude/worktrees/new"' new "an existing file of that name" "already exists"
@@ -1003,7 +1018,7 @@ broken :
 wrun new
 check "k: a new branch whose checkout fails leaves no folder, record or branch" 'wrefused "could not make the worktree" && ! git -C "$repo" rev-parse -q --verify refs/heads/new >/dev/null'
 broken 'git -C "$repo" branch free main'
-wrun free
+warun free --resume
 check "k: an existing branch whose checkout fails is left as it was, with no folder or record" 'wrefused "could not make the worktree"'
 broken 'git -C "$repo" worktree remove --force "$wt" && git -C "$repo" branch -q -D feat/x && rm -rf "$repo/.claude"'
 wrun new
@@ -1014,7 +1029,7 @@ check "k: a failed checkout leaves no .claude folder the run made" 'wrefused "co
 # git made.
 mkdir -p "$tmp/term"
 # The swaps are a sandbox's: it can write the main checkout (.claude included), not .git.
-wbreak() { # <fail | term | hide (git lists no branch, as when one is made meanwhile) | swap-after | swap-before | plant> <branch> [agent, run with worktree --agent]
+wbreak() { # <fail | term | hide (git lists no branch, as when one is made meanwhile) | swap-after | swap-before | plant> <branch> [arguments after the branch]...
   local act g word=add w swap
   g=$(printf '%q' "$real_git")
   w=$(printf '%q' "$repo/.claude/worktrees")
@@ -1039,14 +1054,14 @@ wbreak() { # <fail | term | hide (git lists no branch, as when one is made meanw
   printf '#!/bin/bash\nfor a; do [ "$a" != %s ] || { %s; exit "$rc"; }; done\nexec %s "$@"\n' "$word" "$act" "$g" >"$tmp/term/git"
   chmod +x "$tmp/term/git"
   run_path=$tmp/term:$tmp/stub:$fixed
-  if [ -n "${3-}" ]; then warun "$2" --agent "$3"; else wrun "$2"; fi
+  warun "${@:2}"
   run_path=$tmp/stub:$fixed
 }
 fresh; before=$(wstate)
 wbreak fail new
 check "k: git worktree add failing after it made a new branch's worktree leaves nothing behind" 'wrefused "could not make the worktree"'
 fresh; git -C "$repo" branch free main; before=$(wstate)
-wbreak fail free
+wbreak fail free --resume
 check "k: git worktree add failing after it made an existing branch's worktree leaves the branch as it was" 'wrefused "could not make the worktree"'
 # The repository already has the format git upgrades it to for relative records, as after
 # any earlier relative worktree; git's upgrade itself is not undone.
@@ -1066,7 +1081,7 @@ wbreak hide free
 check "k: a refusal after another command made the branch leaves that branch" 'wrefused "already exists"'
 fresh; git -C "$repo" branch free main; before=$(wstate)
 wbreak hide free
-check "k: a branch another command made meanwhile, at the same commit, is left as it was" 'wrefused "could not make the branch free"'
+check "k: a branch another command made meanwhile, at the same commit, is left as it was, and is the lock" 'wlocked'
 
 # j. A folder on the way swapped for a symlink to an outside folder after the checks: nothing
 # outside is written, removed or run, and nothing is made.
@@ -1079,7 +1094,7 @@ wbreak swap-before new
 check "j: the worktrees folder swapped for a symlink during git worktree add writes nothing outside" '[ ! -e "$tmp/r/outside/new" ] && [ -z "$(ls -A "$tmp/r/outside")" ] && unmade && grep -q "^mentat-git: .*changed while the worktree was made" "$tmp/out" && [ ! -e "$repo/.claude/real wts/new" ]'
 # The same with --agent, failing after the agent record is written: no record is left.
 fresh; mkdir "$tmp/r/outside"
-wbreak swap-before new codex
+wbreak swap-before new --agent codex
 check "p: worktree --agent failing after its records were written leaves no agent record" 'unmade && grep -q "^mentat-git: .*changed while the worktree was made" "$tmp/out" && [ -z "$(find "$common" -name mentat-agent)" ]'
 fresh; mkdir -p "$tmp/r/outside/new"
 wbreak plant new
@@ -1375,7 +1390,7 @@ check "f: the entry file prints its usage and exits 64 with no worktree" '[ "$rc
 "$entry" commit "$wt" >"$tmp/out" 2>&1; rc=$?
 check "f: the entry file prints its usage and exits 64 with no --tree or --base" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: mentat-git commit <worktree> --tree <id> --base <commit>" "$tmp/out"'
 (cd "$repo" && exec "$entry" worktree "$repo" new) </dev/null >"$tmp/out" 2>&1; rc=$?
-check "f: the entry file prints its usage and exits 64 for worktree given a repository and a branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch> \\[--agent <name>\\] (from inside the repository)" "$tmp/out"'
+check "f: the entry file prints its usage and exits 64 for worktree given a repository and a branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch> \\[--agent <name>\\] \\[--resume\\] (from inside the repository)" "$tmp/out"'
 (cd "$repo" && exec "$entry" worktree) </dev/null >"$tmp/out" 2>&1; rc=$?
 check "f: the entry file prints its usage and exits 64 for worktree with no branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch>" "$tmp/out"'
 # o. fetch's --agent, through the entry file: refused before the list is read.

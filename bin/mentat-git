@@ -17,18 +17,19 @@
 #     it), 1 refused or failed (nothing committed, the branch and index as they were, or, as
 #     it says, committed with the index left as it was), 64 usage. lib/mentat-git.sh says
 #     what it refuses.
-#   mentat-git worktree <branch> [--agent <name>]  Makes <repository>/.claude/worktrees/<name> (<name> the
+#   mentat-git worktree <branch> [--agent <name>] [--resume]  Makes <repository>/.claude/worktrees/<name> (<name> the
 #     branch with each / made -), <repository> the one listed main checkout that is the
 #     current folder or holds it, found by its path alone (refused when none or more than
-#     one does), on the branch when it is a local branch checked out nowhere, else on a new branch with no
-#     upstream from origin's default branch as last fetched (no fetch). It refuses main,
+#     one does), on a new branch with no upstream from origin's default branch as last
+#     fetched (no fetch), or with --resume on the branch when it is a local branch checked
+#     out nowhere. An existing branch with no --resume is the lock another run holds. It refuses main,
 #     master and origin's default branch, an invalid name, a branch checked out elsewhere,
 #     an existing folder, a symlink on the way to it and a missing origin/<default>. It checks
 #     out a committed symlink as a plain file, the worktree keeping core.symlinks false. With
 #     --agent, it records in the worktree's own record in the git directory the agent and
 #     branch it made the worktree for, which mentat-git publish requires. 0 made (its path
-#     printed alone), 1 refused or failed (nothing made, an existing branch as it was), 64
-#     usage.
+#     printed alone), 3 the branch exists with no --resume (the lock; nothing made), 1
+#     refused or failed (nothing made, an existing branch as it was), 64 usage.
 #   mentat-git fetch --agent <name>  In the same repository, fetches the branches of origin's
 #     github.com repository (from an https, ssh:// or git@github.com: origin, as mentat
 #     publish takes it) over HTTPS into refs/remotes/origin/, pruning those of branches it no
