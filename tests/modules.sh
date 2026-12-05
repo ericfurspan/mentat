@@ -49,8 +49,9 @@ for m in mentat-linear mentat-lead; do
   check "$settings leaves $m@$mname to each user" '! jq -e --arg k "$m@$mname" ".enabledPlugins | has(\$k)" "$settings" >/dev/null'
 done
 
-# bin/mentat hands review --outside and second-opinion to the reviewers module's entries,
-# with the arguments after the mode and MENTAT_ROOT set to its own folder: the copy in its
+# bin/mentat hands review --outside, with its other options in the order --request <file>,
+# --require-ci, the number, and second-opinion, with the arguments after its mode, to the
+# reviewers module's entries with MENTAT_ROOT set to its own folder: the copy in its
 # plugins/mentat-reviewers/bin, else the entry on PATH, else it exits 64. Each stub entry
 # prints its name and MENTAT_ROOT, then each argument in brackets, and exits 7. PATH holds
 # only the system folders besides, so no copy a session with the module on has there runs.
