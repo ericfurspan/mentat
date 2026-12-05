@@ -813,6 +813,17 @@ printf 'y\n' >"$lwt/y.txt"
 staged=$("$root/bin/mentat-stage" "$lwt" 2>/dev/null) && tree=$(printf '%s' "$staged" | awk '{print $2}') && base=$(printf '%s' "$staged" | awk '{print $4}')
 commit_run "in the symlink worktree" "$lwt"
 check "r: a commit there keeps the symlink a symlink" '[ "$rc" = 0 ] && [ "$(git -C "$repo" ls-tree feat/link link | cut -c1-6)" = 120000 ]'
+# The repository's config cannot take extensions.worktreeConfig (another git holds its lock):
+# nothing made, and once the lock is gone a retry makes the worktree.
+fresh
+: >"$common/config.lock"
+before=$(wstate)
+wrun feat/locked
+check "r: a repository config that cannot be written refuses, nothing made (no branch, worktree or record)" \
+  'wrefused "extensions.worktreeConfig" && ! git -C "$repo" rev-parse -q --verify refs/heads/feat/locked >/dev/null && [ ! -e "$repo/.claude/worktrees/feat-locked" ] && [ -z "$(grep -l "feat-locked" "$common"/worktrees/*/gitdir 2>/dev/null)" ]'
+rm -f "$common/config.lock"
+wrun feat/locked
+check "r: once the lock is gone, a retry makes the worktree" 'made feat/locked feat-locked && [ "$(git -C "$repo" config --bool extensions.worktreeConfig)" = true ]'
 
 # p. worktree --agent <name>: the worktree's own record in the git directory names the agent
 # and the branch it was made for, which mentat-git publish requires; with no --agent there is

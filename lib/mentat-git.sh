@@ -758,6 +758,12 @@ mg_worktree() {
     printf 'agent %s\nbranch refs/heads/%s\n' "$agent" "$branch" >"$rec/$mg_agent_file" ||
       mg_die "could not record the agent $agent for the worktree $repo/.claude/worktrees/$name; nothing made"
   fi
+  # git reads a worktree's own config only with extensions.worktreeConfig in the repository's,
+  # set before the worktree is in place, so a failure here unmakes it.
+  if ! mg_config "$mg_common/config" extensions.worktreeconfig --type=bool || [ "$mg_val" != true ]; then
+    git config --file "$mg_common/config" extensions.worktreeConfig true ||
+      mg_die "could not set extensions.worktreeConfig in $mg_common/config for the worktree $repo/.claude/worktrees/$name; nothing made"
+  fi
 
   # The rename: mv into the held folder (.) moves the source to ./<its name> with one
   # rename(2), which follows no symlink there and fails where anything but an empty folder
@@ -773,11 +779,6 @@ mg_worktree() {
     mg_die "$repo$held changed while the worktree was made; nothing made"
   fi
   mg_new_src="" mg_new_ref="" mg_new_oid=""
-  # git reads a worktree's own config only with extensions.worktreeConfig in the repository's.
-  if ! mg_config "$mg_common/config" extensions.worktreeconfig --type=bool || [ "$mg_val" != true ]; then
-    git config --file "$mg_common/config" extensions.worktreeConfig true ||
-      mg_die "made the worktree $repo/.claude/worktrees/$name, but could not set extensions.worktreeConfig in $mg_common/config, so git there shows its symlinks as changed"
-  fi
   mg_cleanup
   printf '%s\n' "$repo/.claude/worktrees/$name"
 }
