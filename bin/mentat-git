@@ -17,18 +17,19 @@
 #     it), 1 refused or failed (nothing committed, the branch and index as they were, or, as
 #     it says, committed with the index left as it was), 64 usage. lib/mentat-git.sh says
 #     what it refuses.
-#   mentat-git worktree <branch> [--agent <name>]  Makes <repository>/.claude/worktrees/<name> (<name> the
+#   mentat-git worktree <branch> [--agent <name>] [--resume]  Makes <repository>/.claude/worktrees/<name> (<name> the
 #     branch with each / made -), <repository> the one listed main checkout that is the
 #     current folder or holds it, found by its path alone (refused when none or more than
-#     one does), on the branch when it is a local branch checked out nowhere, else on a new branch with no
-#     upstream from origin's default branch as last fetched (no fetch). It refuses main,
+#     one does), on a new branch with no upstream from origin's default branch as last
+#     fetched (no fetch), or with --resume on the branch when it is a local branch checked
+#     out nowhere. An existing branch with no --resume is the lock another run holds. It refuses main,
 #     master and origin's default branch, an invalid name, a branch checked out elsewhere,
 #     an existing folder, a symlink on the way to it and a missing origin/<default>. It checks
 #     out a committed symlink as a plain file, the worktree keeping core.symlinks false. With
 #     --agent, it records in the worktree's own record in the git directory the agent and
 #     branch it made the worktree for, which mentat-git publish requires. 0 made (its path
-#     printed alone), 1 refused or failed (nothing made, an existing branch as it was), 64
-#     usage.
+#     printed alone), 3 the branch exists with no --resume (the lock; nothing made), 1
+#     refused or failed (nothing made, an existing branch as it was), 64 usage.
 #   mentat-git fetch --agent <name>  In the same repository, fetches the branches of origin's
 #     github.com repository (from an https, ssh:// or git@github.com: origin, as mentat
 #     publish takes it) over HTTPS into refs/remotes/origin/, pruning those of branches it no
@@ -39,6 +40,20 @@
 #     fetches without one. It refuses another origin, a url rewrite of it, an HTTP header or
 #     cookie file in the repository's config and an invalid name. 0 fetched, 1 refused or failed (a missing, rejected or expired token on a private
 #     repository named by its Keychain item), 64 usage.
+#   mentat-git merge <worktree> --agent <name> --head <commit>  Merges origin's default branch
+#     as last fetched into the worktree's branch, for a worktree checked as publish checks it,
+#     from git objects alone, never reading or writing the worktree's files: the branch moves
+#     only from <commit>, after Mentat's pre-commit hook scans the merge, the worktree's index
+#     is written from it, and it prints the command that brings the files up inside the
+#     sandbox. 0 merged or nothing to merge, 3 a conflict (its paths named, nothing changed), 1
+#     refused or failed, 64 usage.
+#   mentat-git combine --agent <name> [<head>...]  In the same repository as worktree, makes
+#     a worktree for the combined test in .claude/worktrees, detached at origin's default
+#     branch as last fetched with each head merged in order from git objects alone, as
+#     mentat worktree merge makes the combined commit, its symlinks checked out as plain
+#     files; no branch moves and nothing is pushed. It prints the base, each head merged, the
+#     combined commit and the worktree's path. 0 made, 3 a head conflicts (named with its
+#     paths and whether with the base alone; nothing made), 1 refused or failed, 64 usage.
 #   mentat-git publish push <worktree> --agent <name> [--dry-run]  Pushes the worktree's
 #     branch, fast-forward only, to origin's github.com repository when the worktree (checked
 #     as commit checks it) was made by worktree --agent <name> for that branch, the repository
