@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# mentat-stage [<worktree>]: the first of a sandboxed agent's two commit steps, run inside
+# its sandbox. It stages every change in the worktree (by default the one holding the
+# current folder) on the worktree's HEAD, as git add -A would, with the repository's and the
+# user's own ignore rules as git applies them, and writes the objects of the tree that the
+# repository lacks as a pack to <worktree>/.mentat-stage/stage.pack. It remakes that folder
+# each run, with a .gitignore of * so git leaves it out, and keeps its own index, objects
+# and temporary files there, the repository's objects only read, so it writes nothing in
+# the git folder or anywhere else and needs no network. It prints one line, the arguments
+# the second step takes after the worktree:
+#   --tree <tree id> --base <commit id>
+# so the next command is mentat-git commit <worktree> --tree <id> --base <commit>
+# (docs/adr/0022-mentat-git-commit-takes-a-staged-tree.md). 0 staged, 1 failed (the reason
+# on standard error), 64 usage. It runs inside the sandbox, so it is no security boundary.
+set -uo pipefail
+
+die() { printf 'mentat-stage: %s\n' "$1" >&2; exit "${2:-1}"; }
+[ $# -le 1 ] || die "usage: mentat-stage [<worktree>]" 64
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+
+wt=$(git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null) && [ -n "$wt" ] ||
+  die "${1:-the current folder} is not in a git worktree"
+common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir) || die "git could not find the git folder of $wt"
+base=$(git -C "$wt" rev-parse -q --verify 'HEAD^{commit}') || die "$wt has no commit to stage on"
+s=$wt/.mentat-stage
+{ rm -rf -- "$s" && mkdir -p -- "$s/objects" "$s/tmp" && printf '*\n' >"$s/.gitignore"; } || die "could not remake $s"
+
+# Git's index, new objects and temporary files go in the folder; the repository's objects
+# are read as alternates (quoted, as git reads a path holding a colon).
+alt=${common}/objects
+alt=${alt//\\/\\\\}
+alt=${alt//\"/\\\"}
+export TMPDIR=$s/tmp GIT_INDEX_FILE=$s/index
+sgit() { GIT_OBJECT_DIRECTORY=$s/objects GIT_ALTERNATE_OBJECT_DIRECTORIES="\"$alt\"" git -C "$wt" "$@"; }
+{ sgit read-tree "$base" && sgit add -A && tree=$(sgit write-tree); } || die "git could not stage $wt (its error above)"
+
+# The pack holds the objects of the tree that are not the base's, less any the repository
+# has already (checked against its own objects alone), each object it needs being in it or
+# in the repository. It is written beside its name and then moved there.
+{ sgit rev-list --objects "$tree" --not "$base" | cut -d ' ' -f 1 |
+  git -C "$wt" cat-file --batch-check='%(objectname)' | sed -n 's/ missing$//p' |
+  sgit pack-objects -q --stdout >"$s/stage.pack.new" && mv -f -- "$s/stage.pack.new" "$s/stage.pack"; } ||
+  die "git could not pack the staged tree of $wt (its error above)"
+rm -rf -- "$s/objects" "$s/index" "$s/tmp"
+printf -- '--tree %s --base %s\n' "$tree" "$base"
