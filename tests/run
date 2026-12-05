@@ -53,6 +53,13 @@ else
   fail "skills/backlog/github.md must keep the spec in the issue body's ## Spec section"
 fi
 
+# Splitting an item's work across pull requests is the maintainer's, at planning, not a session call.
+if grep -q "settles the rest, such as [^.]*splitting work" skills/plan/decisions.md; then
+  fail "skills/plan/decisions.md must not list splitting work among the session's calls"
+else
+  pass "skills/plan/decisions.md leaves splitting work out of the session's calls"
+fi
+
 # Planning stops for the maintainer only where a decision is theirs. Each line below is a file, the
 # ## section that must hold the text (empty for the whole file) and the text, separated by |, which
 # only the text may hold (a tab would not do: read merges an empty field between two tabs).
@@ -265,7 +272,7 @@ skills/backlog/records.md|Decision lines|An option the maintainer did not choose
 skills/plan/SKILL.md||and no objection of the maintainer's recorded for the work (\`../backlog/records.md\` "Decision lines"), such as fixing a typo)
 skills/plan/SKILL.md|Small requests|gets steps 1 and 2 and a one-line view
 skills/plan/SKILL.md|Small requests|a one-line view with any fast track (step 5)
-skills/plan/SKILL.md|Steps|Manual steps: ask the maintainer to try nothing before or after the merge, and put no request from them to try something before merging in the spec; what no session tool can check before the merge is left to the maintainer's own look before merging and to normal work, where a failure is filed as a bug.
+skills/plan/SKILL.md|Steps|Manual steps: ask the maintainer to try nothing before or after the merge, and put no request from them to try something before merging in the spec; what no session tool can check before the merge is left to the maintainer's own look before merging and to normal work, filing a failure as a bug.
 skills/plan/SKILL.md|Small requests|answered \`Agree and start\`, \`Agree, build later\` or \`Not now\`, ordered and any objection recorded as step 7 says, and the agreement recorded as step 8 says.
 skills/plan/SKILL.md|Steps|or on an item its work moved from (\`../backlog/records.md\` "Decision lines"), with how the plan meets it or why not.
 skills/plan/SKILL.md|Steps|each maintainer objection and how the plan meets it or why not, crediting them throughout only with what their words, in the session or on the item, or their recorded answers and objections hold;
@@ -292,9 +299,11 @@ skills/plan/session.md||Write to the backlog only what \`SKILL.md\` records for 
 skills/plan/session.md||each call the session settles, logged on its item (\`SKILL.md\` "Decisions"), a fold's lines
 skills/plan/SKILL.md|Decisions|Read \`decisions.md\`, again after a compaction or resume, and follow it (its "Recommendations" section included).
 skills/plan/SKILL.md|Steps|Situations, only for a change to how work passes between sessions or agents, to a hand-written parser, or to a state machine: one line per situation whose outcome differs; flag a plan changing any of these that lacks a situation list.
-skills/plan/SKILL.md|Steps|Complexity: flag a plan with more than about 6 distinct situations, unrelated subsystems, or a multi-job async bash state machine for splitting into smaller pull requests before implementing.
-agents/plan-checker.md||Flag a plan with more than about 6 distinct situations, unrelated subsystems, or a multi-job async bash state machine for splitting into smaller pull requests before implementing.
-agents/plan-checker.md||If a plan lacks a situation list, flag it when it changes cross-session or cross-agent handoffs, a hand-written parser, or a state machine.
+skills/plan/SKILL.md|Steps|Complexity: a plan with more than about 6 distinct situations, unrelated subsystems, or a multi-job async bash state machine becomes separate items, each with its own spec and blocked-by links where needed, agreed in one question.
+skills/plan/decisions.md||budgets and limits, splitting an item, and which independent work comes first.
+skills/build/SKILL.md||Each item is one pull request, implemented and tested as \`helpers.md\` says and described with \`mentat:pr\`. One too big goes back to planning, saying why.
+agents/plan-checker.md||Flag a plan with more than about 6 distinct situations, unrelated subsystems, or a multi-job async bash state machine for splitting into separate items.
+agents/plan-checker.md||Flag a plan lacking a situation list when it changes cross-session or cross-agent handoffs, a hand-written parser, or a state machine.
 skills/plan/decisions.md||and any recommendation against the maintainer's earlier answers, goals and recorded objections, adopted plan-check points and the plan's answers to objections; correct a conflict or ask it as revisiting, never override it silently.
 skills/plan/decisions.md||A named or numbered answer chooses it, with any condition it adds, except one deciding a later close, cancel or raise, whose question is asked when it comes due; a number no answer has, or one with words naming a different answer, is not-ready; a plain yes chooses the first; a reply the asking file defines as an answer is that answer; any other reply is not-ready.
 skills/plan/decisions.md||one still open when the item's pull request passes the ready gate (\`mentat:review\`), or raised after that, goes to a Backlog item instead
