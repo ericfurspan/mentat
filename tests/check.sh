@@ -246,6 +246,10 @@ reset; touch "$STUB/list_unreadable_after_lookup"; rc=$(run); chmod 600 "$LIST"
 check "a failing comparison warns it could not compare, prints no OK line, no name and no path, still exit 0" '[ "$rc" = 0 ] && grep -qx "OK: the private word list is readable" "$STUB/out" && grep -q "^WARN: could not compare the private word list" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && ! grep -qxF "$ALL_MATCH" "$STUB/out" && no_name && ! grep -qF "$HOME" "$STUB/out"'
 # Bash 3.2 writes a here-string to a temporary file, and check changes nothing locally.
 check "lib/check.sh uses no here-string" '! grep -qF "<<<" "$(dirname "$mentat")/../lib/check.sh"'
+# Check reads GitHub through Mentat's transport (lib/github.sh), so it reads the same way
+# with the tokens; only the sign-in check asks gh itself.
+direct_gh=$(grep -nE '(\$\(|^[[:space:]]*|if |&& |\|\| )gh [a-z]' "$(dirname "$mentat")/../lib/check.sh" | grep -v 'gh auth status')
+check "lib/check.sh reads GitHub only through gh_call, but for gh auth status" '[ -z "$direct_gh" ] || { printf "%s\n" "$direct_gh"; false; }'
 
 reset; echo stubkept-whole >"$STUB/repos"; cp "$LIST" "$LIST.keep"; echo stubkept >"$LIST"; rc=$(run); mv "$LIST.keep" "$LIST"
 check "a list line that is only part of a repository name does not cover it" '[ "$rc" = 0 ] && grep -q "^WARN: 1 private repository name(s)" "$STUB/out" && no_name'
