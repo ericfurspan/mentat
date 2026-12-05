@@ -733,18 +733,22 @@ read_issues() { # $1 pr, $2 pull request JSON
     issues="$issues"$'\n\n'
   done <<<"$(jq -r '.closingIssuesReferences[]? | "\(.repository.owner.login)/\(.repository.name) \(.number)"' <<<"$2")"
 }
-# The arguments of mentat review after its mode, for every reviewer: --request <file>
-# and --require-ci, each at most once, in any order, with any flag the function named
-# by $1 takes (it returns 1 for one it does not take), then exactly one pull request
-# number ("review 7 --outside" would otherwise run the Claude review). Sets the caller's
-# request_file, request_given, require_ci and pr; anything else is a usage error.
+# The arguments of mentat review, for every reviewer: --outside, --request <file> and
+# --require-ci, each at most once, and any flag the function named by $1 takes (it
+# returns 1 for one it does not take), before, after or on both sides of exactly one pull
+# request number. The word after --request is always its file. Sets the caller's
+# outside_given, request_file, request_given, require_ci and pr; anything else, another
+# option included, is a usage error.
 REVIEW_USAGE="usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number>"
 review_args() { # $1 function for more flags, or "", $2... the arguments
-  local more=$1 usage=$REVIEW_USAGE
+  local more=$1 usage=$REVIEW_USAGE pr_given=no
   shift
-  request_file="" request_given=no require_ci=no
-  while :; do
-    case "${1:-}" in
+  outside_given=no request_file="" request_given=no require_ci=no pr=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --outside)
+        [ "$outside_given" = no ] || die "$usage" 64
+        outside_given=yes; shift ;;
       --request)
         [ "$request_given" = no ] && [ $# -ge 2 ] || die "$usage" 64
         request_file=$2 request_given=yes; shift 2 ;;
@@ -752,11 +756,13 @@ review_args() { # $1 function for more flags, or "", $2... the arguments
         [ "$require_ci" = no ] || die "$usage" 64
         require_ci=yes; shift ;;
       *)
-        if [ -n "$more" ] && [ $# -gt 0 ] && "$more" "$1"; then shift; else break; fi ;;
+        if [ -n "$more" ] && "$more" "$1"; then shift; continue; fi
+        case "$1" in -*) die "$usage" 64 ;; esac
+        [ "$pr_given" = no ] || die "$usage" 64
+        pr=$1 pr_given=yes; shift ;;
     esac
   done
-  [ $# -eq 1 ] || die "$usage" 64
-  pr=$1
+  [ "$pr_given" = yes ] || die "$usage" 64
 }
 # The agreed request, for a repository with an external backlog (skills/backlog):
 # `mentat review --request <file>`. Reads the caller's request_file once,

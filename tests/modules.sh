@@ -80,7 +80,11 @@ bare=$(cd -P "$tmp/bare" && pwd) || exit 1
 out=$(MENTAT_ROOT=/elsewhere PATH="$tmp/stubs:$sys" "$bare/bin/mentat" second-opinion "a b" "" 2>&1); rc=$?
 check "without the module folder, second-opinion goes to mentat-second-opinion on PATH, with its arguments, MENTAT_ROOT set to core's folder and its exit status" 'handed mentat-second-opinion "$bare" "a b" ""'
 out=$(PATH="$tmp/stubs:$sys" "$bare/bin/mentat" review --outside --request "a b" 7 2>&1); rc=$?
-check "without the module folder, review --outside goes to mentat-review-outside on PATH, with the arguments after --outside" 'handed mentat-review-outside "$bare" --request "a b" 7'
+check "without the module folder, review --outside goes to mentat-review-outside on PATH, with its options without --outside" 'handed mentat-review-outside "$bare" --request "a b" 7'
+# A module of another version gets the options in the order --request <file>, --require-ci,
+# the number, which every version reads, wherever they were given.
+out=$(PATH="$tmp/stubs:$sys" "$bare/bin/mentat" review 7 --require-ci --outside --request "a b" 2>&1); rc=$?
+check "without the module folder, review with --outside and its options after the number hands mentat-review-outside on PATH the options before the number" 'handed mentat-review-outside "$bare" --request "a b" --require-ci 7'
 
 # A copy of core whose module folder holds the stubs.
 mkdir -p "$tmp/core/plugins/mentat-reviewers" && cp -R bin lib "$tmp/core/" && cp -R "$tmp/stubs" "$tmp/core/plugins/mentat-reviewers/bin" || exit 1
@@ -97,14 +101,16 @@ check "with an entry on PATH too, second-opinion goes to the module's copy in th
 # This checkout's own entries: each reads its arguments (a usage error).
 out=$(PATH="$sys" bin/mentat second-opinion 2>&1); rc=$?
 check "with none on PATH, this checkout's mentat-second-opinion runs" '[ "$rc" = 64 ] && [ "$out" = "mentat: usage: mentat second-opinion <file>" ]'
-out=$(PATH="$sys" bin/mentat review --outside --stop 7 2>&1); rc=$?
-check "with none on PATH, this checkout's entry reads review --outside --stop 7 as a usage error" '[ "$rc" = 64 ] && [ "$out" = "mentat: usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number>" ]'
+# MENTAT_REVIEW_TIMEOUT_SECONDS=0 passes bin/mentat, which hands --outside over before it
+# reads the time limit, and is refused inside the entry, before any read.
+out=$(MENTAT_REVIEW_TIMEOUT_SECONDS=0 PATH="$sys" bin/mentat review 7 --outside 2>&1); rc=$?
+check "with none on PATH, this checkout's mentat-review-outside runs for review 7 --outside and refuses MENTAT_REVIEW_TIMEOUT_SECONDS=0" '[ "$rc" = 64 ] && [ "$out" = "mentat: MENTAT_REVIEW_TIMEOUT_SECONDS must be a whole number of 1 or more, not \"0\"" ]'
 # The mode one outside reviewer ran by is gone: it is a usage error that starts nothing.
 out=$(PATH="$tmp/stubs:$sys" "$core/bin/mentat" review --codex 7 2>&1); rc=$?
 check "review --codex 7 exits 64 with the usage line, which names --outside, and hands nothing over" '[ "$rc" = 64 ] && [ "$out" = "mentat: usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number>" ]'
 
 # With neither: the copy of core without the module folder, and nothing on PATH.
-for args in "second-opinion a" "review --outside 7"; do
+for args in "second-opinion a" "review --outside 7" "review 7 --outside" "review --request f 7 --outside --require-ci"; do
   # shellcheck disable=SC2086 # the words are the arguments
   out=$(PATH="$sys" "$tmp/bare/bin/mentat" $args 2>&1); rc=$?
   check "with no entry on PATH or in the checkout, $args exits 64 naming the module and no reviewer" '[ "$rc" = 64 ] && [ "$out" = "mentat: this command needs the mentat-reviewers module, which was not found: turn it on and run again" ]'
