@@ -1224,4 +1224,11 @@ before=$(wstate)
 (cd "$repo" && exec "$entry" fetch --agent "../codex") </dev/null >"$tmp/out" 2>&1; rc=$?
 check "o: the entry file refuses an invalid agent name, nothing changed" '[ "$rc" = 1 ] && grep -q "^mentat-git: ../codex is not a valid agent name" "$tmp/out" && [ "$(wstate)" = "$before" ]'
 
+# A stale line whose checkout was removed is not detected: docs/settings.md's git-repos entry
+# says to remove the line with its checkout, and to list only a repository whose git folder
+# no sandbox can write.
+gdoc=$(grep '^- `~/.config/mentat/git-repos`:' "$root/docs/settings.md")
+check "h: docs/settings.md's git-repos entry says to remove a line with its checkout" '[ -n "$gdoc" ] && case "$gdoc" in *"remove its line when you remove its checkout"*) true ;; *) false ;; esac'
+check "h: docs/settings.md's git-repos entry says to list a repository only once no sandbox can write its git folder" 'case "$gdoc" in *"only once no sandbox can write its git folder"*) true ;; *) false ;; esac'
+
 [ "$failures" -eq 0 ] || exit 1
