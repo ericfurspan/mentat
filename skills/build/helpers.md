@@ -1,10 +1,10 @@
 # Implementers
 
-Read this before briefing an implementer, before each push and again after a compaction or resume. It covers every implementer run: first rounds, CI and review fixes and work after a hold.
+Read this before briefing an implementer, before each push and again after a compaction or resume. It covers every implementer run, fixes and work after a hold included.
 
 ## Briefs
 
-The implementer is the `mentat:builder` subagent. Right before every call, run `printenv MENTAT_BUILDER_MODEL`, never reading the whole environment, and pass its value as the call's model; unset or empty, the call sets none and the agent's own runs.
+The implementer is the `mentat:builder` subagent. Right before every call, run `printenv MENTAT_BUILDER_MODEL`, never reading the whole environment, and pass its value as the call's model, none when unset or empty.
 
 A brief names the branch, the session's own checkout and the main checkout ("One implementer per branch"), the AGENTS.md files that apply, what to change and what to leave alone, how the result will be checked, the test command, and any existing design the change keeps that could affect its goal. A brief for an item carries its current assumptions list as given, read from its agent records right before the brief, when one stands (`../backlog/records.md` "Assumptions"). A brief for an item's first round names the earlier queued items not yet merged and tells the implementer to stop before committing and report when its work needs one's change ("Needs an earlier item").
 
@@ -18,7 +18,7 @@ The main session never changes directory into a worktree: it runs `git -C <path>
 
 ## One implementer per branch
 
-A pull request has one implementer at a time, as `rules.md` asks: each round is a fresh `mentat:builder`, started in the background. The main checkout is the parent of `git rev-parse --path-format=absolute --git-common-dir`. While the implementer runs, the host's lock on its worktree is the lock; the session adds none. When its completion notice arrives, done, stopped or failed, run the main-checkout check.
+A pull request has one implementer at a time, as `rules.md` asks: each round is a fresh `mentat:builder`, started in the background. The main checkout is the parent of `git rev-parse --path-format=absolute --git-common-dir`. While the implementer runs, the host's lock on its worktree is the lock; the session adds none. When it ends, done, stopped or failed, run the main-checkout check.
 
 A round is finished only when its report says the brief's work is done and committed. A report that the work needs an earlier item's unmerged change goes as "Needs an earlier item" says. Any other report finishes nothing: nothing of that round is tested, pushed or reviewed, and the round goes on as "Unfinished" says, or, with no worktree on the branch, with a fresh implementer as "Recovery" says, told what stopped the round. Only a stop the session cannot resolve without the maintainer goes to them first, its worktree kept as it is until they answer. An implementer that ends with no report leaves its round unfinished, handled as "Recovery" says.
 

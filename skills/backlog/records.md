@@ -34,6 +34,8 @@ An objection of the maintainer's to an item's design, plan or pull request (`../
 
 An option the maintainer did not choose in answering a decision is not by itself an objection; an objection recorded as the paragraph above says stays one, with or without a reason.
 
+A decisions line or agreement record for a forwarded answer (`mentat:plan` "Forwarded questions") says this session's starter forwarded it word for word; an external tracker's may name that session; GitHub records say only "forwarded by its starter".
+
 ## Assumptions
 
 An assumption is an unchecked fact a plan relies on that would change the design or the checks if false (`mentat:plan` step 5). It never goes in the spec, and leaves the spec's shape, its limits and the review criteria unchanged. At agreement (`mentat:plan` step 8), those still standing are written in the agent records in this shape, with none written when none stand:
