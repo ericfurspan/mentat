@@ -26,7 +26,8 @@ CLAUDE_REVIEW_EFFORT=high
 
 # Runs Claude in directory $1 on prompt file $2 and writes its reply to $3. On any
 # failure it calls $4 with the reason, which exits. $5 is the folder holding the
-# diff and the log, outside $1, which Claude may also read. $6 is the model and $7
+# diff and the log, outside $1, which Claude may also read; empty, Claude reads only
+# $1 (a second opinion, which has no such folder). $6 is the model and $7
 # what a failure says about it, such as the setting that chose it. Sets the caller's
 # claude_models to the models that ran, from Claude's own report.
 # --safe-mode loads no CLAUDE.md, hooks, skills or installed plugins, but still lists
@@ -38,7 +39,9 @@ CLAUDE_REVIEW_EFFORT=high
 # not Claude's JSON result is not a review.
 run_claude() {
   local dir="$1" prompt="$2" out="$3" fail="$4" data="$5" model="$6" hint="$7" json log rc secs=0 pid n why
-  local args=(-p --safe-mode --restricted --add-dir "$data" --model "$model" --effort "$CLAUDE_REVIEW_EFFORT" --permission-mode dontAsk
+  local args=(-p --safe-mode --restricted)
+  [ -z "$data" ] || args+=(--add-dir "$data")
+  args+=(--model "$model" --effort "$CLAUDE_REVIEW_EFFORT" --permission-mode dontAsk
     --tools "$CLAUDE_REVIEW_TOOLS" --allowedTools "$CLAUDE_REVIEW_TOOLS" --output-format json)
   json="${out%/*}/claude.json" log="${out%/*}/claude.log"
   (cd "$dir" && unset CLAUDE_CODE_PLUGIN_DIRS && exec claude "${args[@]}" <"$prompt") >"$json" 2>"$log" &

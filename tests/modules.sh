@@ -102,7 +102,7 @@ out=$(PATH="$tmp/installed:$sys" "$core/bin/mentat" second-opinion "a b" 2>&1); 
 check "with an entry on PATH too, second-opinion goes to the module's copy in the checkout" 'handed mentat-second-opinion "$core" "a b"'
 # This checkout's own entries: each reads its arguments (a usage error).
 out=$(PATH="$sys" bin/mentat second-opinion 2>&1); rc=$?
-check "with none on PATH, this checkout's mentat-second-opinion runs" '[ "$rc" = 64 ] && [ "$out" = "mentat: usage: mentat second-opinion <file>" ]'
+check "with none on PATH, this checkout's mentat-second-opinion runs" '[ "$rc" = 64 ] && [ "$out" = "mentat: usage: mentat second-opinion [--lead <name>] <file>" ]'
 # MENTAT_REVIEW_TIMEOUT_SECONDS=0 passes bin/mentat, which hands --outside over before it
 # reads the time limit, and is refused inside the entry, before any read.
 out=$(MENTAT_REVIEW_TIMEOUT_SECONDS=0 PATH="$sys" bin/mentat review 7 --outside 2>&1); rc=$?
