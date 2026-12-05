@@ -8,13 +8,29 @@ The review model setting `MENTAT_REVIEW_MODEL` takes a model `claude --model` ac
 | --- | --- | --- | --- |
 | `MENTAT_REVIEW_MODEL` | The model of the local Claude review (`mentat review`): a model `claude --model` accepts, such as `opus`. | `opus` | The default. |
 | `MENTAT_REVIEW_TIMEOUT_SECONDS` | The one time limit, in seconds, of every reviewer: the local Claude review, each outside reviewer in `mentat review --outside` and each in `mentat second-opinion`. A whole number of 1 or more; any other value, set but empty included, exits 64. | `1800` | Refused: exits 64. |
-| `MENTAT_REVIEWERS` | The outside reviewers that `mentat review --outside` and `mentat second-opinion` run, in parallel: names separated by commas or whitespace, each the name of a reviewer the `mentat-reviewers` module ships. Ships: `codex`. Read only from the repository, as above: no outside reviewer runs unless the same committed file also turns the module on (`"enabledPlugins": {"mentat-reviewers@mentat": true}`); a user-scope install does not count. A repository with the module on there runs no outside reviewer until it sets this. | Off: no outside reviewer runs. | Off. |
+| `MENTAT_REVIEWERS` | The outside reviewers that `mentat review --outside` and `mentat second-opinion` run, in parallel: names separated by commas or whitespace, each the name of a reviewer the `mentat-reviewers` module ships. Ships: `codex`, `antigravity`. Read only from the repository, as above: no outside reviewer runs unless the same committed file also turns the module on (`"enabledPlugins": {"mentat-reviewers@mentat": true}`); a user-scope install does not count. A repository with the module on there runs no outside reviewer until it sets this. | Off: no outside reviewer runs. | Off. |
 | `MENTAT_CODEX_MODEL` | The model Codex runs, in reviews (`mentat review --outside`) and second opinions: a model on [Codex's model list](https://learn.chatgpt.com/docs/models). Not checked and with no fallback: a failed Codex run names the model asked for, and a review record whose Codex ran another model adds `(asked for <model>)`. | Off: Codex runs its own default model. | Off. |
+| `MENTAT_ANTIGRAVITY_RUNNER` | The runner the `antigravity` reviewer runs, in reviews and second opinions: the absolute path of an executable file, never looked up on `PATH`, with `~` not expanded. Its contract: [Antigravity runner](#antigravity-runner). | Off: the `antigravity` reviewer does not finish, saying why. | Off. |
 | `MENTAT_PLAN_CHECK_MODEL` | The model of the plan check: a short Claude Code model name, such as `opus`. | The `plan-checker.md` definition's own model. | The default. |
 | `MENTAT_GIT_HOOKS` | Whether agents' `git` runs Mentat's [git hooks](setup.md#git-hooks), which Mentat turns on from each session's start. Unset, they are on when `gitleaks` and `jq` are installed and no hooks path is set. `off`: Mentat does not turn them on; a `GIT_CONFIG_*` entry already in your settings still applies. `on`: also in place of a global or system `core.hooksPath`. A hooks path in `GIT_CONFIG_*` entries is always left alone. Any other value is the default. | `auto` | The default. |
 | `MENTAT_BUILDER_MODEL` | The model of every implementer run: an implementation, a CI fix and a review fix. A short Claude Code model name, such as `opus`. | The `builder.md` definition's own model. | The default. |
 
 `mentat second-opinion` runs every listed, available reviewer on an idea.
+
+## Antigravity runner
+
+Listed, `antigravity` reviews beside Codex through the runner `MENTAT_ANTIGRAVITY_RUNNER` names, which keeps this contract:
+
+- Arguments: `<runner> --question <file> <repository folder>`.
+- Exit 0: it prints `agy conversation: <id>` with `<id>` a lowercase UUID, a blank line, then the reply.
+- Exit 3: it prints one `no answer: <reason>` line. These are its fixed words; other reasons have none:
+  - `no answer: usage quota reached`: it found a usage quota named; this wins over any other reason.
+  - `no answer: timeout`: its own time limit passed.
+  - `no answer: guard check failed: <capabilities>`
+  - `no answer: guard check could not run: <why>`
+- Exit 4: it prints one `violation: <what>` line.
+- It stops its own children and exits within two seconds of a termination signal.
+- Antigravity's read-only guarantee is the runner's; Mentat ships no runner.
 
 ## Other choices
 
