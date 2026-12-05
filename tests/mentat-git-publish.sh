@@ -363,6 +363,28 @@ check "13 push (i): a workflow change with the workflow scope is pushed" '[ "$rc
 start 'printf "repo\n" >"$ps/scopes"'
 prun "" push "$wt" --agent codex
 check "13 push: a push changing no workflow file needs no workflow scope" '[ "$rc" = 0 ] && [ -n "$(remote_head feat/x)" ]'
+# No tip github.com advertises is known here (its default branch moved past the last
+# fetch), so the commits it lacks are unknown: an old workflow change in the branch's
+# history decides nothing, and github.com's own refusal is left to tell a missing scope.
+start "$wf"' && git -C "$repo" push -q "$ps/remote.git" feat/x:refs/heads/trunk &&
+  moved=$(git -C "$ps/remote.git" commit-tree -p trunk -m "moved on github.com" "trunk^{tree}") &&
+  git -C "$ps/remote.git" update-ref refs/heads/trunk "$moved" &&
+  git -C "$wt" commit -q --allow-empty -m "no workflow change" && printf "repo\n" >"$ps/scopes"'
+lsha=$(git -C "$wt" rev-parse HEAD)
+prun "" push "$wt" --agent codex
+check "13 push (i): with no advertised tip known here, a push changing no workflow file is pushed though the scopes lack workflow" '[ "$rc" = 0 ] && [ "$(remote_head feat/x)" = "$lsha" ]'
+# Only an unrelated tip github.com advertises is known here, and its default branch moved
+# past the last fetch: the old workflow change is in origin's last-fetched default branch,
+# which bounds the outgoing commits too.
+start "$wf"' && git -C "$repo" push -q "$ps/remote.git" feat/x:refs/heads/trunk && git -C "$repo" update-ref refs/remotes/origin/main feat/x &&
+  moved=$(git -C "$ps/remote.git" commit-tree -p trunk -m "moved on github.com" "trunk^{tree}") &&
+  git -C "$ps/remote.git" update-ref refs/heads/trunk "$moved" &&
+  side=$(git -C "$repo" commit-tree -m "an unrelated branch" "$(git -C "$repo" mktree </dev/null)") &&
+  git -C "$repo" push -q "$ps/remote.git" "$side:refs/heads/side" &&
+  git -C "$wt" commit -q --allow-empty -m "no workflow change" && printf "repo\n" >"$ps/scopes"'
+lsha=$(git -C "$wt" rev-parse HEAD)
+prun "" push "$wt" --agent codex
+check "13 push (i): with only an unrelated tip known, origin's last-fetched refs bound the scan, so an old workflow change refuses nothing" '[ "$rc" = 0 ] && [ "$(remote_head feat/x)" = "$lsha" ]'
 start "$wf"' && : >"$ps/reject-workflow"'
 prun "" push "$wt" --agent codex
 check "13 push (i): with no scopes header, github.com's workflow refusal is reported as the missing workflow scope" '[ "$rc" = 1 ] && grep -q "^mentat-git: .*changes a workflow file .* lacks the workflow scope" "$tmp/out" && [ -z "$(remote_head feat/x)" ] && no_token'

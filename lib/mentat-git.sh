@@ -1129,11 +1129,18 @@ mg_publish_push() {
     mg_die "git could not list the outgoing commit messages of $mg_branch; nothing sent"
   mg_public "the outgoing commit messages" "$msgs"
   # A workflow file an outgoing commit changes (a merge against each parent, as github.com
-  # counts it) needs the token's workflow scope.
-  # shellcheck disable=SC2086 # $have is a list of ^<object> exclusions.
-  wf=$(printf '%s\n' "$lsha" $have | mg_git log -m --format= --name-only --no-renames --stdin -- .github/workflows) ||
-    mg_die "git could not list the workflow files the outgoing commits of $mg_branch change; nothing sent"
-  wf=$(printf '%s\n' "$wf" | sed -n '/./{p;q;}')
+  # counts it) needs the token's workflow scope. The commits github.com has are bounded by
+  # its advertised tips known here and by origin's refs as last fetched from it. With no
+  # advertised tip known here, the outgoing commits are unknown, so github.com's own refusal
+  # tells it (below).
+  wf=""
+  if [ -n "$have" ]; then
+    # shellcheck disable=SC2086 # $have is a list of ^<object> exclusions.
+    wf=$({ printf '%s\n' "$lsha" $have; mg_git for-each-ref --format='^%(objectname)' refs/remotes/origin/; } |
+      mg_git log -m --format= --name-only --no-renames --stdin -- .github/workflows) ||
+      mg_die "git could not list the workflow files the outgoing commits of $mg_branch change; nothing sent"
+    wf=$(printf '%s\n' "$wf" | sed -n '/./{p;q;}')
+  fi
   [ -z "$wf" ] || mg_workflow_scope "$wf"
 
   # Mentat's pre-push hook refuses a push it cannot check against github.com's refs.
