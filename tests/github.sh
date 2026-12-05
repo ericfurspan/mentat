@@ -249,5 +249,10 @@ EOF
 # Skills name Mentat's commands, not gh's, for GitHub reads and writes.
 left=$(cd "$top" && { printf '%s\0' rules.md; git ls-files -z -- 'skills/*.md' 'agents/*.md' 'plugins/*/skills/*.md' 'plugins/*/agents/*.md'; } | xargs -0 grep -nE '(^|[^a-z-])gh (pr|issue|api) ')
 check "no skill, agent or rules text names gh pr, gh issue or gh api" '[ -z "$left" ] || { printf "%s\n" "$left"; false; }'
+# The token backend reads pr view, pr list and issue view only with --json, so each one the
+# text prescribes names its fields.
+bare=$(cd "$top" && { printf '%s\0' rules.md; git ls-files -z -- 'skills/*.md' 'agents/*.md' 'plugins/*/skills/*.md' 'plugins/*/agents/*.md'; } |
+  xargs -0 grep -noE '`mentat (pr (view|list)|issue view)[^`]*`' | grep -v -e '--json ')
+check "every mentat pr view, pr list and issue view in skill, agent or rules text names its --json fields" '[ -z "$bare" ] || { printf "%s\n" "$bare"; false; }'
 
 [ "$failures" -eq 0 ] || exit 1

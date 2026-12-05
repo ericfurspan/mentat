@@ -68,7 +68,7 @@ Warning for the maintainer: Linear's GitHub integration can post an item's descr
 
 A session listing this project to choose or plan work reads each open item's wait and clears the ended ones, except in `mentat:plan`'s read, typed or not, or while copying a spec for a review. A skill that forbids writes reads them the same way, changes nothing, and names each item that looks done "may be done".
 
-1. Merge wait: for each In Review item whose `Now:` line holds a pull request's full URL, read that pull request with `mentat pr view` in its repository. An In Review item with no such URL is left unchanged and named.
+1. Merge wait: for each In Review item whose `Now:` line holds a pull request's full URL, read its state with `mentat pr view <URL> --json state`. An In Review item with no such URL is left unchanged and named.
    - Merged, or closed without merging: make only the item update `after-ready.md` in `mentat:review`'s folder gives for that case, the wait block's steps included after a merge. After a merge, run the repository's own post-merge steps unless the session can establish that they ran, and go on with the listing.
    - Still open, or the lookup fails: leave the item unchanged.
 2. Manual wait: for each open item with a wait block, no merge wait and no linked pull request still open, read its comments.
