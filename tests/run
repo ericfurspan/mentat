@@ -225,7 +225,7 @@ skills/build/SKILL.md||exit 1 means the branch exists, which is the lock, so ski
 skills/build/SKILL.md|Held items|When this session cannot tell from its own record (for a taken-over item, its hand-over record, \`helpers.md\` "Recovery") which items it held, or what step 3 read for them, none starts.
 skills/build/SKILL.md|Held items|which items it held, or what step 3 read for them, none starts. "Keep going" is the exception.
 skills/build/SKILL.md|Keep going|With \`printenv MENTAT_LEAD\` printing \`on\` (read by name, never the whole environment), a session the maintainer asked in its own chat to lead, once its turn's work ends with nothing but a merge waiting on them, starts a run with no ids here, after any running run's step 8 message.
-skills/build/SKILL.md|Keep going|It ends a turn only with nothing left to start, naming each item left and why, as step 8 does.
+skills/build/SKILL.md|Keep going|It ends a turn only with nothing left to start, naming each open Todo item left and why: waiting on the maintainer, a merge, a blocked-by link or a plan limit, needing planning, unreadable, a branch lock or no recorded order.
 skills/build/SKILL.md|Keep going|It skips an item recorded \`Agree, build later\` (or an older \`; build: later\`) unless a condition the maintainer set is met.
 skills/build/SKILL.md|Keep going|Their hold or pause parks each item it covers (a pause: every open Todo item), one agreed during a pause getting \`Agree, build later\`; only they lift either.
 skills/build/SKILL.md|Keep going|After a compaction or resume it stays the lead, its next start reading the tracker afresh.
