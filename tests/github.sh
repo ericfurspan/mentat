@@ -72,6 +72,7 @@ case "$method $url" in
   "GET $repo/issues/5/comments?page=2") reply='[{"id":2}]' ;;
   "GET $repo/issues/6/comments") link='<https://elsewhere.example/repos/x/y/issues/6/comments?page=2>; rel="next"'; reply='[{"id":3}]' ;;
   "GET $repo/issues/7") reply='{"id":7007,"number":7}' ;;
+  "GET $api/repos/third-org/third-repo/issues/9") reply='{"id":9009,"number":9}' ;;
   "GET $repo/pulls/5")
     if [ "$accept" = application/vnd.github.diff ]; then reply='diff --git a/x b/x'; else reply='{"node_id":"PR_example5","html_url":"https://github.com/example-org/example-repo/pull/5"}'; fi ;;
   "POST $repo/issues/5/comments") code=201 reply='{"html_url":"https://github.com/example-org/example-repo/pull/5#issuecomment-11"}' ;;
@@ -199,6 +200,17 @@ check "issue edit adds a label and a blocked-by link by the blocker's id" \
   '[ "$rc" = 0 ] && requests_are "POST https://api.github.com/repos/example-org/example-repo/issues/5/labels publish
 GET https://api.github.com/repos/example-org/example-repo/issues/7 read
 POST https://api.github.com/repos/example-org/example-repo/issues/5/dependencies/blocked_by publish" && grep -q "\"issue_id\":7007" "$STUB/bodies"'
+# A blocker given by number is in the edited issue's repository, and one given by URL in its own.
+git -C "$root/repo" remote set-url origin https://github.com/other-org/other-repo.git
+rc=$(tok issue edit https://github.com/example-org/example-repo/issues/5 --add-blocked-by 7)
+check "a blocker's number is read in the edited issue's repository, not the checkout's" \
+  '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/issues/7 read
+POST https://api.github.com/repos/example-org/example-repo/issues/5/dependencies/blocked_by publish" && grep -q "\"issue_id\":7007" "$STUB/bodies"'
+git -C "$root/repo" remote set-url origin https://github.com/example-org/example-repo.git
+rc=$(tok issue edit 5 --add-blocked-by https://github.com/third-org/third-repo/issues/9)
+check "a blocker's URL is read in its own repository" \
+  '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/repos/third-org/third-repo/issues/9 read
+POST https://api.github.com/repos/example-org/example-repo/issues/5/dependencies/blocked_by publish" && grep -q "\"issue_id\":9009" "$STUB/bodies"'
 # A body file read only in part, or not at all, fails the write and sends nothing.
 mkdir -p "$root/badcat"
 printf '#!/bin/sh\nprintf partial\nexit 1\n' >"$root/badcat/cat"

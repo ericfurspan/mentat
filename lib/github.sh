@@ -593,7 +593,9 @@ gt_issue_edit() {
   for l in ${p_rm_labels[@]+"${p_rm_labels[@]}"}; do
     gt_req publish DELETE "$own_url/issues/$own_n/labels/$(jq -rn --arg l "$l" '$l | @uri')"
   done
-  # A blocked-by link takes the blocker's id, read from its own repository.
+  # A blocked-by link takes the blocker's id, read from its own repository: a URL's, else
+  # the edited issue's.
+  p_repo=$gt_owner/$gt_name
   for b in ${p_blocked[@]+"${p_blocked[@]}"}; do
     p_target=$b
     gt_target issues
