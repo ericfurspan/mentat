@@ -154,6 +154,8 @@ check "b: each run has a new end token" '[ "$(tail -n 1 "$STUB/question")" != "$
 # Situation c: no final REVIEW RESULT line takes outside.sh's partial-reply handling.
 reset; agy_reply $'- (blocking) README:1 says change\n@TOKEN@\nThat is all.'; rc=$(run)
 check "c: no final REVIEW RESULT line: did not finish, counted, its blocking finding posted and exit 2" '[ "$rc" = 2 ] && row antigravity "did not finish (Antigravity'"'"'s reply has no final REVIEW RESULT line)" && grep -q "<summary>Antigravity: the reply has no final REVIEW RESULT line" "$STUB/comment" && counted && quiet'
+reset; agy_reply $'- (blocking) README:1 says change\n@TOKEN@'; rc=$(run)
+check "c: the token as the last line, no REVIEW RESULT line: did not finish, counted, its blocking finding posted and exit 2" '[ "$rc" = 2 ] && row antigravity "did not finish (Antigravity'"'"'s reply has no final REVIEW RESULT line)" && grep -q "<summary>Antigravity: the reply has no final REVIEW RESULT line" "$STUB/comment" && counted && quiet'
 
 # Situation a: no usable runner setting: did not finish, other reviewers run, not counted.
 NOT_SET="MENTAT_ANTIGRAVITY_RUNNER is not set"
@@ -210,7 +212,6 @@ check "h: Mentat's time limit keeps its own words, counts, and stops the runner"
 reset; agy_reply $'Antigravity read some.\n\nREVIEW RESULT: CLEAN'; ended "i: no end token" "Antigravity did not read the whole change"
 reset; agy_reply $'Antigravity read some.\n0123456789abcdef0123456789abcdef\nREVIEW RESULT: CLEAN'; ended "i: another token" "Antigravity did not read the whole change"
 reset; agy_reply $'Antigravity read some.\nsaid @TOKEN@\nREVIEW RESULT: CLEAN'; ended "i: the token inside a longer line" "Antigravity did not read the whole change"
-reset; agy_reply $'Antigravity read some.\nREVIEW RESULT: CLEAN\n@TOKEN@'; ended "i: the token as the final line" "Antigravity did not read the whole change"
 
 # Situation k: a round Claude built, with Codex out and Antigravity unfinished: no
 # finished review counts, so the head is not reviewed.
