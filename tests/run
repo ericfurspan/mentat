@@ -571,6 +571,7 @@ else
   fail "rules.md, agents and skills must name no host tool, and no host except as \"(in Claude Code, ...)\" (at: $named_hosts)"
 fi
 # A hand-off to a skill loads it: no rule, agent or skill calls a skill by name.
+# shellcheck disable=SC2016
 called=$( { printf '%s\0' rules.md; git ls-files -z -- agents skills 'plugins/*/skills/*'; } | xargs -0 grep -n -E '(^|[^A-Za-z])[Cc]all(s|ing)? `/?mentat(-[a-z]+)?:[a-z-]+`' | cut -d: -f1,2 | tr '\n' ' ')
 if [ -z "$called" ]; then
   pass "rules.md, agents and skills load a skill they hand off to and never call it"
