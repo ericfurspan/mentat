@@ -1,6 +1,6 @@
 # Review stop
 
-Read this at the end of every reviewed head, on resume and after a compaction, from `mentat:review`.
+Read this when `mentat:review` step 3 says.
 
 Once "Ready to merge: #N" was given, `after-ready.md` applies instead.
 
