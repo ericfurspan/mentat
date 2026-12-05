@@ -22,7 +22,7 @@
 #
 # The token backend takes the forms Mentat uses, and refuses any other (exit 1, nothing
 # sent): api (GET, --paginate following rel="next" only on https://api.github.com/, --jq,
-# -f/-F fields; writes only a PATCH of an issue comment and a POST of an Actions job's
+# -i for the reply's headers, -f/-F fields; writes only a PATCH of an issue comment and a POST of an Actions job's
 # rerun; api user, the account that posts, with the publish token), repo view, pr view, pr
 # list and issue view (GraphQL, only the --json fields asked for, shaped as gh gives them),
 # pr diff, pr create, pr edit, pr ready, pr close, pr comment, issue create, issue edit,
@@ -73,7 +73,7 @@ gh_login() { gh_call api user --jq .login; }
 
 # --- mentat pr | issue | api ---
 
-GITHUB_USAGE="usage: mentat pr view|list|diff|create|edit|ready|close|comment ... | mentat issue view|create|edit|close|comment ... | mentat api [--method GET] [--paginate] [--jq <filter>] <path> | mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>, each as gh takes it; never a merge"
+GITHUB_USAGE="usage: mentat pr view|list|diff|create|edit|ready|close|comment ... | mentat issue view|create|edit|close|comment ... | mentat api [--method GET] [--paginate] [-i] [--jq <filter>] <path> | mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>, each as gh takes it; never a merge"
 
 # github_command <pr|issue|api> <arguments>...: checks the form against gt_parse's allowlist,
 # then runs it with gh_call. 64 for any other form, a merge included, running nothing.
@@ -113,7 +113,7 @@ gt_parse() {
   shift
   p_group=$group p_verb="" p_target="" p_repo="" p_json="" p_jq="" p_title="" p_body_file="" p_body=""
   p_base="" p_head="" p_draft=no p_state="" p_limit="" p_reason="" p_comment="" p_paginate=no p_method=""
-  p_endpoint="" p_web=no
+  p_endpoint="" p_web=no p_include=no
   p_reviewers=() p_labels=() p_rm_labels=() p_blocked=() p_fields=()
   case "$group" in
     pr | issue | repo)
@@ -164,6 +164,7 @@ gt_parse() {
       issue:edit:--add-blocked-by) gt_list p_blocked "$v" ;;
       api::-X | api::--method) p_method=$(printf '%s' "$v" | tr '[:lower:]' '[:upper:]') ;;
       api::--paginate) p_paginate=yes ;;
+      api::-i | api::--include) p_include=yes ;;
       api::-F | api::--field) p_fields+=("F$v") ;;
       api::-f | api::--raw-field) p_fields+=("f$v") ;;
       *:-*) gt_bad "$group ${p_verb:+$p_verb }does not take $f here" ;;
@@ -446,6 +447,8 @@ gt_api() {
   fi
   while :; do
     gt_req "$token" "$p_method" "$url" "$body"
+    # -i: the status line and headers, then a blank line, before the body, as gh prints them.
+    [ "$p_include" = no ] || tr -d '\r' <"$gt_tmp/headers" || gt_fail "could not read the reply's headers"
     gt_print
     [ "$p_paginate" = yes ] || break
     next=$(gt_next)

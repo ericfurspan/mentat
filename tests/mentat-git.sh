@@ -796,6 +796,35 @@ wrun free
 check "i: an existing branch's worktree is made on it, exit 0" 'made free free'
 check "i: the existing branch is as it was, its upstream setting kept" '[ "$(git -C "$repo" rev-parse free)" = "$o" ] && [ "$(git -C "$repo" config branch.free.merge)" = refs/heads/free ]'
 
+# r. A committed symlink is checked out as a plain file holding its target, never a link
+# that a reader outside the sandbox would follow; the worktree keeps core.symlinks false, so
+# git there sees no change and a commit keeps the symlink.
+fresh
+mkdir -p "$tmp/r/outside" && printf 'outside secret\n' >"$tmp/r/outside/secret" || exit 1
+ln -s "$tmp/r/outside/secret" "$repo/link" && git -C "$repo" add link && git -C "$repo" commit -q -m link &&
+  git -C "$repo" update-ref refs/remotes/origin/main main || exit 1
+wrun feat/link
+lwt=$repo/.claude/worktrees/feat-link
+check "r: a committed symlink is checked out as a plain file holding its target" 'made feat/link feat-link && [ ! -L "$lwt/link" ] && [ -f "$lwt/link" ] && [ "$(cat "$lwt/link")" = "$tmp/r/outside/secret" ]'
+check "r: the worktree keeps core.symlinks false, and git there sees no change" '[ "$(git -C "$lwt" config core.symlinks)" = false ] && [ -z "$(git -C "$lwt" status --porcelain)" ]'
+check "r: the main checkout still checks out symlinks" '[ -L "$repo/link" ] && [ "$(git -C "$repo" config --bool core.symlinks || echo true)" != false ]'
+printf 'y\n' >"$lwt/y.txt"
+# Staged with mentat-stage itself, which reads the worktree's own config, as an agent stages.
+staged=$("$root/bin/mentat-stage" "$lwt" 2>/dev/null) && tree=$(printf '%s' "$staged" | awk '{print $2}') && base=$(printf '%s' "$staged" | awk '{print $4}')
+commit_run "in the symlink worktree" "$lwt"
+check "r: a commit there keeps the symlink a symlink" '[ "$rc" = 0 ] && [ "$(git -C "$repo" ls-tree feat/link link | cut -c1-6)" = 120000 ]'
+# The repository's config cannot take extensions.worktreeConfig (another git holds its lock):
+# nothing made, and once the lock is gone a retry makes the worktree.
+fresh
+: >"$common/config.lock"
+before=$(wstate)
+wrun feat/locked
+check "r: a repository config that cannot be written refuses, nothing made (no branch, worktree or record)" \
+  'wrefused "extensions.worktreeConfig" && ! git -C "$repo" rev-parse -q --verify refs/heads/feat/locked >/dev/null && [ ! -e "$repo/.claude/worktrees/feat-locked" ] && [ -z "$(grep -l "feat-locked" "$common"/worktrees/*/gitdir 2>/dev/null)" ]'
+rm -f "$common/config.lock"
+wrun feat/locked
+check "r: once the lock is gone, a retry makes the worktree" 'made feat/locked feat-locked && [ "$(git -C "$repo" config --bool extensions.worktreeConfig)" = true ]'
+
 # p. worktree --agent <name>: the worktree's own record in the git directory names the agent
 # and the branch it was made for, which mentat-git publish requires; with no --agent there is
 # no such record.
@@ -1215,6 +1244,14 @@ before=$(wstate)
 frun
 check "n: an item holding more than a token offers nothing and fails naming the item" 'wrefused "the Keychain item of service mentat-read-github and account codex is missing or holds no token" && [ "$(sort -u "$fs/github-offer")" = none ] && no_token'
 
+# q. Pruned: origin's remote-tracking ref of a branch github.com no longer has goes; a local
+# branch of that name stays (fetched compares every local branch).
+ffresh https://github.com/invented-owner/invented-repo.git private "$tok_ok"
+git -C "$repo" update-ref refs/remotes/origin/gone main && git -C "$repo" branch -q gone main || exit 1
+heads=$(git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads/)
+frun
+check "q: fetch prunes origin's ref of a branch github.com no longer has, leaving the local branch of that name" 'fetched && ! git -C "$repo" rev-parse -q --verify refs/remotes/origin/gone >/dev/null'
+
 # o. Refused before the Keychain or github.com is reached, nothing changed.
 frefuse() { # <setup> <what is refused> <message> [arguments after fetch]: exit 64 for a usage message, else 1.
   local why=$3 setup=$1 what=$2 code=1
@@ -1232,6 +1269,7 @@ for u in https://gitlab.example.test/invented-owner/invented-repo.git https://gi
   frefuse 'git -C "$repo" config remote.origin.url "$u"' "an origin of $u" "is not a github.com repository"
 done
 frefuse 'git -C "$repo" config --unset remote.origin.url' "no origin URL" "has no origin URL"
+frefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed (j)" "is in no repository listed"
 frefuse 'git -C "$repo" config "url.$fs/remote.git.insteadOf" https://github.com/invented-owner/' "a url rewrite of github.com (insteadOf)" "config rewrites https://github.com/invented-owner/invented-repo.git"
 frefuse 'git -C "$repo" config "url.$fs/remote.git.pushInsteadOf" https://github.com/' "a url rewrite of github.com (pushInsteadOf)" "config rewrites https://github.com/invented-owner/invented-repo.git"
 frefuse 'git -C "$repo" config credential.helper "!$prog"' "a credential helper in the repository's config" "can run a program (credential.helper)"

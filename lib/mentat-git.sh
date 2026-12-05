@@ -25,13 +25,15 @@
 #     each / made -, on the branch when it is a local branch checked out nowhere, else on a
 #     new branch with no upstream from origin's default branch as last fetched, through
 #     Mentat's own git hooks; <repository> is the one listed main checkout that is the
-#     current folder or holds it, found by path alone. With --agent, the worktree's own
+#     current folder or holds it, found by path alone. A committed symlink is checked out as
+#     a plain file holding its target, the worktree's own config keeping core.symlinks false
+#     (with extensions.worktreeConfig set in the repository's config). With --agent, the worktree's own
 #     record in the git directory names the agent and the branch it was made for, which
 #     publish requires. Prints
 #     the worktree's path: 0 made; 1 refused or failed (nothing made: no folder, record or
 #     new branch, an existing branch as it was), also on an interrupt; 64 usage.
 #   fetch --agent <name>  Fetches the branches of origin's github.com repository over HTTPS
-#     into refs/remotes/origin/ and records origin's default branch as origin/HEAD, with no
+#     into refs/remotes/origin/, pruning those of branches it no longer has, and records origin's default branch as origin/HEAD, with no
 #     tags, submodules or automatic maintenance, in the one listed main checkout that is the
 #     current folder or holds it. Its only credential is the read-only token in the Keychain
 #     item of service mentat-read-github and account <name>, which its own credential helper
@@ -46,7 +48,10 @@
 #     branch name and outgoing commit messages pass the strict public-text check, and the push
 #     Mentat's pre-push hook. The token is the publisher token of mentat publish, in the
 #     Keychain item of service mentat-publish-github, which a helper reads at each request and
-#     gives git through its pipe. --dry-run makes the same reads and checks, running the
+#     gives git through its pipe. A push whose outgoing commits change a file under
+#     .github/workflows is refused when the token lacks the workflow scope: read through the
+#     transport (X-OAuth-Scopes) when github.com names its scopes, else told from github.com's
+#     refusal of the push. --dry-run makes the same reads and checks, running the
 #     pre-push hook as the push would, and sends nothing. 0 pushed; 1 refused or failed; 64 usage.
 #   publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run]  Opens a
 #     draft pull request in that repository, checked as push checks it, with the worktree's
@@ -725,8 +730,10 @@ mg_worktree() {
       mg_die "git could not make the branch $branch (another command may have made it); nothing made"
     mg_new_ref=refs/heads/$branch mg_new_oid=$oid
   fi
-  # git's own output and the hooks' go to standard error; standard output holds the path.
-  mg_git worktree add -q -- "$mg_new_tmpwt" "$branch" >&2 ||
+  # git's own output and the hooks' go to standard error; standard output holds the path. A
+  # committed symlink is checked out as a plain file holding its target (core.symlinks
+  # false), so nothing outside the sandbox that reads the worktree follows one out of it.
+  mg_git -c core.symlinks=false worktree add -q -- "$mg_new_tmpwt" "$branch" >&2 ||
     mg_die "git could not make the worktree $repo/.claude/worktrees/$name; nothing made"
   mg_record_of "$mg_new_tmpwt"
   [ -n "$mg_new_id" ] || mg_die "git made no record of the worktree $repo/.claude/worktrees/$name; nothing made"
@@ -741,11 +748,21 @@ mg_worktree() {
     *) printf '../../../.claude/worktrees/%s/.git\n' "$name" >"$rec/gitdir" &&
          printf 'gitdir: ../../../.git/worktrees/%s\n' "$mg_new_id" >"$mg_new_tmpwt/.git" ;;
   esac || mg_die "could not record where the worktree $repo/.claude/worktrees/$name goes; nothing made"
+  # The worktree keeps core.symlinks false in its own config, in its record folder, so git
+  # there sees those plain files as the symlinks committed and a commit keeps them so.
+  git config --file "$rec/config.worktree" core.symlinks false ||
+    mg_die "could not set core.symlinks for the worktree $repo/.claude/worktrees/$name; nothing made"
   # The agent it is made for, and its branch, in its own record folder, which mentat-git
   # publish requires and which goes with the record (mg_unmake, git worktree remove).
   if [ -n "$agent" ]; then
     printf 'agent %s\nbranch refs/heads/%s\n' "$agent" "$branch" >"$rec/$mg_agent_file" ||
       mg_die "could not record the agent $agent for the worktree $repo/.claude/worktrees/$name; nothing made"
+  fi
+  # git reads a worktree's own config only with extensions.worktreeConfig in the repository's,
+  # set before the worktree is in place, so a failure here unmakes it.
+  if ! mg_config "$mg_common/config" extensions.worktreeconfig --type=bool || [ "$mg_val" != true ]; then
+    git config --file "$mg_common/config" extensions.worktreeConfig true ||
+      mg_die "could not set extensions.worktreeConfig in $mg_common/config for the worktree $repo/.claude/worktrees/$name; nothing made"
   fi
 
   # The rename: mv into the held folder (.) moves the source to ./<its name> with one
@@ -910,8 +927,9 @@ mg_fetch() {
     mg_die "github.com reports no default branch for $mg_slug (it may have no branches); nothing fetched"
   fi
 
-  # Branches only, into origin's remote-tracking refs, all or none; git's output to standard error.
-  mg_git fetch --atomic --no-tags --no-recurse-submodules --no-write-fetch-head --no-auto-maintenance \
+  # Branches only, into origin's remote-tracking refs, all or none, pruning those of branches
+  # github.com no longer has; git's output to standard error.
+  mg_git fetch --atomic --prune --no-tags --no-recurse-submodules --no-write-fetch-head --no-auto-maintenance \
     "$url" '+refs/heads/*:refs/remotes/origin/*' >&2 || mg_fetch_failed "fetched its branches"
   mg_git rev-parse -q --verify "refs/remotes/origin/$def^{commit}" >/dev/null ||
     mg_die "fetched $mg_slug, but not its default branch $def, so origin's default branch is not recorded"
@@ -1064,8 +1082,27 @@ mg_not_default() {
   esac
 }
 
+# mg_workflow_refused <a workflow file the push changes>: refuses the push for the token's
+# missing workflow scope.
+mg_workflow_refused() {
+  mg_die "$mg_branch changes a workflow file (${1:-under .github/workflows}), and the token in $mg_item lacks the workflow scope github.com needs to take it; give that token the workflow scope, or leave the change to the maintainer; nothing pushed"
+}
+
+# mg_workflow_scope <a workflow file the push changes>: reads the token's scopes, which
+# github.com names in X-OAuth-Scopes for a classic token, through the transport, and refuses
+# when they lack workflow. A reply with no such header (a fine-grained token's) refuses
+# nothing here: github.com's own refusal of the push says so (mg_publish_push).
+mg_workflow_scope() {
+  local scopes
+  mg_gh "read the token's scopes" api -i user
+  # The headers end at the first blank line; "has:" marks a header present, even empty.
+  scopes=$(tr -d '\r' <"$mg_tmp/reply" | awk '/^$/ { exit } tolower($0) ~ /^x-oauth-scopes:/ { sub(/^[^:]*:[ \t]*/, ""); print "has:" $0; exit }')
+  [ -n "$scopes" ] || return 0
+  printf '%s\n' "${scopes#has:}" | tr ',' '\n' | tr -d ' \t' | grep -qx workflow || mg_workflow_refused "$1"
+}
+
 mg_publish_push() {
-  local url=https://github.com/$mg_slug.git lsha advert def rsha have msgs params zero=0000000000000000000000000000000000000000
+  local url=https://github.com/$mg_slug.git lsha advert def rsha have msgs params wf zero=0000000000000000000000000000000000000000
   lsha=$(mg_git rev-parse -q --verify "refs/heads/$mg_branch^{commit}") || mg_die "$mg_branch has no commit; nothing sent"
   mg_public "the branch name" "$mg_branch"
 
@@ -1091,6 +1128,20 @@ mg_publish_push() {
   msgs=$(printf '%s\n' "$lsha" $have | mg_git log --format=%B --stdin --) ||
     mg_die "git could not list the outgoing commit messages of $mg_branch; nothing sent"
   mg_public "the outgoing commit messages" "$msgs"
+  # A workflow file an outgoing commit changes (a merge against each parent, as github.com
+  # counts it) needs the token's workflow scope. The commits github.com has are bounded by
+  # its advertised tips known here and by origin's refs as last fetched from it. With no
+  # advertised tip known here, the outgoing commits are unknown, so github.com's own refusal
+  # tells it (below).
+  wf=""
+  if [ -n "$have" ]; then
+    # shellcheck disable=SC2086 # $have is a list of ^<object> exclusions.
+    wf=$({ printf '%s\n' "$lsha" $have; mg_git for-each-ref --format='^%(objectname)' refs/remotes/origin/; } |
+      mg_git log -m --format= --name-only --no-renames --stdin -- .github/workflows) ||
+      mg_die "git could not list the workflow files the outgoing commits of $mg_branch change; nothing sent"
+    wf=$(printf '%s\n' "$wf" | sed -n '/./{p;q;}')
+  fi
+  [ -z "$wf" ] || mg_workflow_scope "$wf"
 
   # Mentat's pre-push hook refuses a push it cannot check against github.com's refs.
   export MENTAT_PUBLISH_PUSH=1
@@ -1107,8 +1158,14 @@ mg_publish_push() {
   fi
   # The pinned commit, to the explicit URL (no remote's pushurl), with no tags or submodules;
   # no + on the refspec, so github.com takes a fast-forward alone. git's output to standard error.
-  mg_git push --no-follow-tags --recurse-submodules=no "$url" "$lsha:refs/heads/$mg_branch" >&2 ||
+  # git's errors are kept to tell github.com's workflow refusal, which a token whose replies
+  # name no scopes (a fine-grained token's) meets only here.
+  if ! mg_git push --no-follow-tags --recurse-submodules=no "$url" "$lsha:refs/heads/$mg_branch" >&2 2>"$mg_tmp/push-errors"; then
+    cat "$mg_tmp/push-errors" >&2
+    ! grep -q 'to create or update workflow' "$mg_tmp/push-errors" || mg_workflow_refused "$wf"
     mg_die "the push was refused or failed (git's error, or Mentat's pre-push hook's, above); nothing pushed"
+  fi
+  cat "$mg_tmp/push-errors" >&2
   mg_cleanup
   printf 'mentat-git: pushed %s (%s) to %s\n' "$mg_branch" "${lsha:0:7}" "$mg_slug"
 }
