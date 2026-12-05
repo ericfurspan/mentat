@@ -4,9 +4,9 @@
 # Checks the marketplace and its module plugins: each manifest parses and matches its
 # marketplace entry, the marketplace lists the core plugin and the four modules, the
 # modules' descriptions stay short, this repository's committed settings turn on
-# the modules it uses, and bin/mentat hands the reviewers module's commands to its
-# entries and reads the removed orchestrator state command as a usage error. Prints PASS/FAIL
-# per case; exits 1 on any FAIL.
+# the modules it uses and list its outside reviewers, and bin/mentat hands the reviewers
+# module's commands to its entries and reads the removed orchestrator state command as a
+# usage error. Prints PASS/FAIL per case; exits 1 on any FAIL.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -45,6 +45,7 @@ check "$settings parses" 'jq -e . "$settings" >/dev/null'
 for m in mentat-reviewers mentat-public-text; do
   check "$settings turns on $m@$mname" '[ -n "$mname" ] && jq -e --arg k "$m@$mname" ".enabledPlugins[\$k] == true" "$settings" >/dev/null'
 done
+check "$settings lists the outside reviewers codex, then antigravity" '[ "$(jq -r ".env.MENTAT_REVIEWERS // empty" "$settings")" = codex,antigravity ]'
 for m in mentat-linear mentat-lead; do
   check "$settings leaves $m@$mname to each user" '! jq -e --arg k "$m@$mname" ".enabledPlugins | has(\$k)" "$settings" >/dev/null'
 done

@@ -116,10 +116,17 @@ reset() {
   printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN\n' >"$STUB/codex_reply"
   agy_reply $'Antigravity read it all.\n\n@TOKEN@\nREVIEW RESULT: CLEAN'
   printf 'runner chatter %s\n' "$MARK" >"$STUB/agy_err"
-  # This account's local Claude review of the head, as a session posts before this one.
+  no_outside_review
+}
+# This account's local Claude review of the head, as a session posts before this one, and
+# no outside review comment yet.
+no_outside_review() {
   jq -n --arg b "## Local Claude review of $H: clean, spec fingerprint none" '[{user: {login: "agent-bot"}, body: $b}]' >"$STUB/issue_comments.json"
 }
 run() { (cd "$root/work" && "$mentat" review --outside 7 >"$STUB/out" 2>&1 <"$root/stdin"); echo $?; }
+# Runs the review again on the same head, as if the last run's comment were not posted, so
+# the record of failures in a row goes on.
+again() { no_outside_review; rm -f "$STUB/comment"; run; }
 posted() { [ -f "$STUB/comment" ]; }
 row() { grep -qxF -- "- $1: $2" "$STUB/comment"; }
 agy_ran() { grep -qx agy "$STUB/calls" 2>/dev/null; }
@@ -189,8 +196,6 @@ ended() { # $1 situation and case, $2 reason
   rc=$(run)
   check "$1: did not finish ($why), counted, and no runner text shows" '[ "$rc" = 0 ] && row antigravity "did not finish ($why)" && row codex clean && grep -qxF "antigravity: did not finish ($why)" "$STUB/out" && counted && quiet'
 }
-reset; printf 'no answer: quota %s\n' "$MARK" >"$STUB/agy_out"; echo 3 >"$STUB/agy_exit"; ended "g: exit 3" "Antigravity gave no answer"
-reset; printf 'violation: ran %s\n' "$MARK" >"$STUB/agy_out"; echo 4 >"$STUB/agy_exit"; ended "g: exit 4" "Antigravity's reply was discarded for a step it must not take"
 reset; printf 'crashed %s\n' "$MARK" >"$STUB/agy_out"; echo 1 >"$STUB/agy_exit"; ended "g: exit 1" "the Antigravity runner exited with status 1"
 reset; echo 7 >"$STUB/agy_exit"; ended "g: exit 7" "the Antigravity runner exited with status 7"
 FORM="the Antigravity runner's output was not in the expected form"
@@ -200,6 +205,46 @@ reset; printf 'agy conversation: not-an-id\n\n%s\n@TOKEN@\nREVIEW RESULT: CLEAN\
 reset; printf '%s\n%s\n@TOKEN@\nREVIEW RESULT: CLEAN\n' "$ENVELOPE" "$MARK" >"$STUB/agy_out"; ended "g: exit 0 with no blank line after the envelope" "$FORM"
 reset; rm -f "$STUB/agy_out"; ended "g: exit 0 with no output" "$FORM"
 reset; printf '%s\n\n\n  \n' "$ENVELOPE" >"$STUB/agy_out"; ended "g: exit 0 with an empty reply after the envelope" "Antigravity returned no reply"
+
+# Situations d and e: exit 3 did not finish, counted. Its local line, which only the
+# maintainer reads, is Mentat's own words chosen from the runner's fixed words, never the
+# runner's text; the quota line wins over any other.
+NO_ANSWER="Antigravity gave no answer"
+QUOTA="mentat: antigravity: Antigravity's usage quota was reached"
+GUARD_FAILED="mentat: antigravity: the Antigravity runner's guard check failed"
+GUARD_NOT_RUN="mentat: antigravity: the Antigravity runner's guard check could not run"
+# The lines that tell the maintainer now, and the local lines about Antigravity.
+told() { grep "^mentat: tell the maintainer now:" "$STUB/out"; }
+said() { grep "^mentat: antigravity: " "$STUB/out"; }
+no_answer() { # $1 situation and case, $2 the runner's output, $3 the local line expected, or empty
+  local rc local_line=$3
+  reset; printf '%s\n' "$2" >"$STUB/agy_out"; echo 3 >"$STUB/agy_exit"; rc=$(run)
+  check "$1: did not finish ($NO_ANSWER), counted, not told now as the first in a row, local line: ${3:-none}" '[ "$rc" = 0 ] && row antigravity "did not finish ($NO_ANSWER)" && row codex clean && grep -qxF "antigravity: did not finish ($NO_ANSWER)" "$STUB/out" && counted && [ -z "$(told)" ] && [ "$(said)" = "$local_line" ] && ! grep -qiE "quota|guard" "$STUB/comment" && quiet'
+}
+no_answer "d: the quota line" "no answer: usage quota reached" "$QUOTA"
+no_answer "d: the quota line wins over a guard check's" "no answer: guard check failed: $MARK"$'\n'"no answer: usage quota reached" "$QUOTA"
+no_answer "d: the quota line wins over the time limit's" "no answer: timeout"$'\n'"no answer: usage quota reached" "$QUOTA"
+no_answer "e: a line that only starts as the quota line's" "no answer: usage quota reached $MARK" ""
+no_answer "e: the guard check failed" "no answer: guard check failed: $MARK" "$GUARD_FAILED"
+no_answer "e: the guard check could not run" "no answer: guard check could not run: $MARK" "$GUARD_NOT_RUN"
+no_answer "e: another reason" "no answer: $MARK" ""
+no_answer "e: no reason" "" ""
+reset; printf 'no answer: usage quota reached\n' >"$STUB/agy_out"; echo 3 >"$STUB/agy_exit"; run >/dev/null; rc=$(again)
+check "d: the second quota failure in a row is told now, with the local line" '[ "$rc" = 0 ] && [ "$(told)" = "mentat: tell the maintainer now: Antigravity has failed 2 times in a row (owner/repo#7): $NO_ANSWER; ${QUOTA#mentat: antigravity: }" ] && [ "$(said)" = "$QUOTA" ] && quiet'
+
+# Situation f: exit 4 did not finish, counted, and the first violation is told now; any
+# other failure is told now only from the second in a row.
+DISCARDED="Antigravity's reply was discarded for a step it must not take"
+reset; printf 'violation: ran %s\n' "$MARK" >"$STUB/agy_out"; echo 4 >"$STUB/agy_exit"; rc=$(run)
+check "f: the first violation: did not finish ($DISCARDED), counted, told now once, and no runner text shows" '[ "$rc" = 0 ] && row antigravity "did not finish ($DISCARDED)" && row codex clean && grep -qxF "antigravity: did not finish ($DISCARDED)" "$STUB/out" && counted && [ "$(told)" = "mentat: tell the maintainer now: Antigravity: $DISCARDED" ] && [ -z "$(said)" ] && quiet'
+rc=$(again)
+check "f: a second violation in a row is told now with the count" '[ "$rc" = 0 ] && [ "$(told)" = "mentat: tell the maintainer now: Antigravity has failed 2 times in a row (owner/repo#7): $DISCARDED" ] && quiet'
+reset; printf 'violation: ran %s\n' "$MARK" >"$STUB/agy_out"; echo 4 >"$STUB/agy_exit"; rc=$(XDG_CACHE_HOME=not-absolute run)
+check "f: the first violation is told now when the record of failures cannot be written" '[ "$rc" = 0 ] && [ "$(told)" = "mentat: tell the maintainer now: Antigravity: $DISCARDED" ] && quiet'
+reset; echo 1 >"$STUB/agy_exit"; rc=$(run)
+check "f: another failure is not told now as the first in a row" '[ "$rc" = 0 ] && counted && [ -z "$(told)" ]'
+rc=$(again)
+check "f: another failure is told now from the second in a row" '[ "$rc" = 0 ] && [ "$(told)" = "mentat: tell the maintainer now: Antigravity has failed 2 times in a row (owner/repo#7): the Antigravity runner exited with status 1" ]'
 
 # Situation h: the runner's own time limit, and Mentat's.
 reset; printf 'no answer: timeout\n' >"$STUB/agy_out"; echo 3 >"$STUB/agy_exit"; ended "h: the runner's own time limit" "the Antigravity runner's own time limit passed"
@@ -245,12 +290,14 @@ check "j: the question is the opinion prompt then the end token, run on a checko
 no_opinion() { # $1 case, $2 reason
   local rc why=$2
   rc=$(opinion)
-  check "j: $1: no second opinion ($why), Codex's stands, never counted" '[ "$rc" = 0 ] && verdict "no second opinion ($why)" && grep -qE "^- Codex \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT$" "$STUB/out" && not_counted && quiet'
+  check "j: $1: no second opinion ($why), Codex's stands, never counted or told now" '[ "$rc" = 0 ] && verdict "no second opinion ($why)" && grep -qE "^- Codex \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT$" "$STUB/out" && not_counted && [ -z "$(told)" ] && quiet'
 }
 opinion_reset; touch "$STUB/no_runner"; no_opinion "unset" "$NOT_SET"
 opinion_reset; MENTAT_ANTIGRAVITY_RUNNER="$root/a dir" no_opinion "a directory" "$NOT_EXE"
 opinion_reset; printf 'violation: ran %s\n' "$MARK" >"$STUB/agy_out"; echo 4 >"$STUB/agy_exit"; no_opinion "exit 4" "Antigravity's reply was discarded for a step it must not take"
 opinion_reset; printf 'no answer: %s\n' "$MARK" >"$STUB/agy_out"; echo 3 >"$STUB/agy_exit"; no_opinion "exit 3" "Antigravity gave no answer"
+opinion_reset; printf 'no answer: usage quota reached\n' >"$STUB/agy_out"; echo 3 >"$STUB/agy_exit"; no_opinion "the quota line" "Antigravity gave no answer"
+check "j: the quota line: the local line says the quota was reached" '[ "$(said)" = "$QUOTA" ]'
 opinion_reset; echo 2 >"$STUB/agy_exit"; no_opinion "exit 2" "the Antigravity runner exited with status 2"
 opinion_reset; printf '%s\nSECOND OPINION VERDICT: DO IT\n' "$MARK" >"$STUB/agy_out"; no_opinion "no envelope" "$FORM"
 opinion_reset; printf 'no answer: timeout\n' >"$STUB/agy_out"; echo 3 >"$STUB/agy_exit"; no_opinion "the runner's own time limit" "the Antigravity runner's own time limit passed"
