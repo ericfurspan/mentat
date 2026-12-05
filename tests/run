@@ -1174,6 +1174,87 @@ else
   fail "claude not installed, the plugin manifests not validated"
 fi
 
+# Codex and Antigravity install core and the Linear and lead modules from the same folders as Claude Code,
+# and no other module. Each packaged plugin's manifests (.claude-plugin, .codex-plugin, .antigravity-plugin)
+# agree on name, description and version (each equal or absent everywhere); each entry of the Codex catalog
+# (.agents/plugins/marketplace.json) names a ./ path, relative to the repository root, to a packaged plugin of
+# its name, and lists each packaged plugin once. Neither host runs Mentat's hooks: each Codex manifest sets
+# hooks to an empty object, since Codex still finds hooks/hooks.json when hooks is absent, null, "" or [],
+# and no packaged plugin has a root plugin.json, which Codex would read first, or a root hooks.json, which
+# Antigravity runs.
+if command -v jq >/dev/null 2>&1; then
+  packaged=". plugins/mentat-linear plugins/mentat-lead"
+  catalog=.agents/plugins/marketplace.json
+  for p in . plugins/*/; do
+    p=${p%/}
+    case " $packaged " in *" $p "*) continue ;; esac
+    if [ -e "$p/.codex-plugin" ] || [ -e "$p/.antigravity-plugin" ]; then
+      fail "$p is not packaged for Codex or Antigravity, but has a .codex-plugin or .antigravity-plugin folder"
+    fi
+  done
+  for p in $packaged; do
+    m_bad=""
+    for m in .claude-plugin .codex-plugin .antigravity-plugin; do
+      if [ ! -f "$p/$m/plugin.json" ]; then
+        m_bad="$m_bad $p/$m/plugin.json is missing;"
+      elif ! jq -s -e 'length == 1 and (.[0] | type) == "object"' "$p/$m/plugin.json" >/dev/null 2>&1; then
+        m_bad="$m_bad $p/$m/plugin.json is not exactly one JSON object;"
+      fi
+    done
+    if [ -z "$m_bad" ]; then
+      for k in name description version; do
+        n=$(jq -c --arg k "$k" '[.[] | .[$k]] | unique | length' -s "$p/.claude-plugin/plugin.json" "$p/.codex-plugin/plugin.json" "$p/.antigravity-plugin/plugin.json")
+        [ "$n" = 1 ] || m_bad="$m_bad its manifests differ on $k;"
+      done
+      jq -e '.hooks == {}' "$p/.codex-plugin/plugin.json" >/dev/null \
+        || m_bad="$m_bad $p/.codex-plugin/plugin.json must set hooks to {} so Codex finds no hooks;"
+    fi
+    [ ! -e "$p/plugin.json" ] || m_bad="$m_bad $p/plugin.json must not exist, so Codex and Antigravity read their own manifests;"
+    [ ! -e "$p/hooks.json" ] || m_bad="$m_bad $p/hooks.json must not exist, so Antigravity runs no hooks;"
+    if [ -z "$m_bad" ]; then
+      pass "$p's Claude Code, Codex and Antigravity manifests agree and load no hooks in Codex or Antigravity"
+    else
+      fail "$p's host manifests:$m_bad"
+    fi
+  done
+  # Fields are joined by the unit separator, not a tab, so read keeps an empty name or path as an empty field.
+  if [ -f "$catalog" ] && entries=$(jq -r '.plugins | if type == "array" then to_entries[] else error("plugins is not an array") end
+      | [.key, .value.name, (.value.source | if type == "string" then . else .path end)] | map(. // "" | tostring) | join("\u001f")' "$catalog"); then
+    c_bad=""
+    seen=""
+    while IFS=$'\x1f' read -r i name path; do
+      [ -n "$i" ] || continue
+      if [ -z "$name" ] || [ -z "$path" ]; then
+        c_bad="$c_bad plugins[$i] has no name or no source path;"
+        continue
+      fi
+      case $path in
+        ./*) root=${path#./}; root=${root%/}; [ -n "$root" ] || root=. ;;
+        *) c_bad="$c_bad $name's path $path does not start with ./;"; continue ;;
+      esac
+      case " $packaged " in
+        *" $root "*)
+          [ "$(jq -r .name "$root/.codex-plugin/plugin.json" 2>/dev/null)" = "$name" ] \
+            || c_bad="$c_bad $name's path $path holds no Codex manifest named $name;"
+          seen="$seen$root"$'\n' ;;
+        *) c_bad="$c_bad $name's path $path is not a packaged plugin's root;" ;;
+      esac
+    done <<<"$entries"
+    for p in $packaged; do
+      [ "$(grep -c -x -F -- "$p" <<<"$seen")" = 1 ] || c_bad="$c_bad $p is not listed exactly once;"
+    done
+    if [ -z "$c_bad" ]; then
+      pass "$catalog lists each packaged plugin once, at its root"
+    else
+      fail "$catalog:$c_bad"
+    fi
+  else
+    fail "$catalog is missing or jq could not read its plugins"
+  fi
+else
+  fail "jq not installed, the Codex and Antigravity manifests not checked"
+fi
+
 # The CI workflow declares permissions, pins every action to a commit, and pins
 # each installed tool (exact npm version for claude-code and codex; version and
 # SHA-256 checksum for shellcheck and gitleaks, with no brew install).

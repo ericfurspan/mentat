@@ -1,0 +1,8 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "mentat",
+  "description": "Workflow rules, skills and hooks for coding agents on GitHub repositories: a repository's maintainer requests a change, the lead agent proposes a plan and has an implementer make it once the maintainer agrees, a fresh-context Claude reviews pull requests, joined by the outside reviewers a repository lists where the reviewers module is on, and the maintainer merges.",
+  "author": { "name": "ericfurspan" },
+  "repository": "https://github.com/ericfurspan/mentat",
+  "license": "MIT"
+}
