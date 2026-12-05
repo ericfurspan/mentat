@@ -796,6 +796,24 @@ wrun free
 check "i: an existing branch's worktree is made on it, exit 0" 'made free free'
 check "i: the existing branch is as it was, its upstream setting kept" '[ "$(git -C "$repo" rev-parse free)" = "$o" ] && [ "$(git -C "$repo" config branch.free.merge)" = refs/heads/free ]'
 
+# r. A committed symlink is checked out as a plain file holding its target, never a link
+# that a reader outside the sandbox would follow; the worktree keeps core.symlinks false, so
+# git there sees no change and a commit keeps the symlink.
+fresh
+mkdir -p "$tmp/r/outside" && printf 'outside secret\n' >"$tmp/r/outside/secret" || exit 1
+ln -s "$tmp/r/outside/secret" "$repo/link" && git -C "$repo" add link && git -C "$repo" commit -q -m link &&
+  git -C "$repo" update-ref refs/remotes/origin/main main || exit 1
+wrun feat/link
+lwt=$repo/.claude/worktrees/feat-link
+check "r: a committed symlink is checked out as a plain file holding its target" 'made feat/link feat-link && [ ! -L "$lwt/link" ] && [ -f "$lwt/link" ] && [ "$(cat "$lwt/link")" = "$tmp/r/outside/secret" ]'
+check "r: the worktree keeps core.symlinks false, and git there sees no change" '[ "$(git -C "$lwt" config core.symlinks)" = false ] && [ -z "$(git -C "$lwt" status --porcelain)" ]'
+check "r: the main checkout still checks out symlinks" '[ -L "$repo/link" ] && [ "$(git -C "$repo" config --bool core.symlinks || echo true)" != false ]'
+printf 'y\n' >"$lwt/y.txt"
+# Staged with mentat-stage itself, which reads the worktree's own config, as an agent stages.
+staged=$("$root/bin/mentat-stage" "$lwt" 2>/dev/null) && tree=$(printf '%s' "$staged" | awk '{print $2}') && base=$(printf '%s' "$staged" | awk '{print $4}')
+commit_run "in the symlink worktree" "$lwt"
+check "r: a commit there keeps the symlink a symlink" '[ "$rc" = 0 ] && [ "$(git -C "$repo" ls-tree feat/link link | cut -c1-6)" = 120000 ]'
+
 # p. worktree --agent <name>: the worktree's own record in the git directory names the agent
 # and the branch it was made for, which mentat-git publish requires; with no --agent there is
 # no such record.

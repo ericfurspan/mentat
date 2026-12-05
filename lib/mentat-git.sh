@@ -25,7 +25,9 @@
 #     each / made -, on the branch when it is a local branch checked out nowhere, else on a
 #     new branch with no upstream from origin's default branch as last fetched, through
 #     Mentat's own git hooks; <repository> is the one listed main checkout that is the
-#     current folder or holds it, found by path alone. With --agent, the worktree's own
+#     current folder or holds it, found by path alone. A committed symlink is checked out as
+#     a plain file holding its target, the worktree's own config keeping core.symlinks false
+#     (with extensions.worktreeConfig set in the repository's config). With --agent, the worktree's own
 #     record in the git directory names the agent and the branch it was made for, which
 #     publish requires. Prints
 #     the worktree's path: 0 made; 1 refused or failed (nothing made: no folder, record or
@@ -725,8 +727,10 @@ mg_worktree() {
       mg_die "git could not make the branch $branch (another command may have made it); nothing made"
     mg_new_ref=refs/heads/$branch mg_new_oid=$oid
   fi
-  # git's own output and the hooks' go to standard error; standard output holds the path.
-  mg_git worktree add -q -- "$mg_new_tmpwt" "$branch" >&2 ||
+  # git's own output and the hooks' go to standard error; standard output holds the path. A
+  # committed symlink is checked out as a plain file holding its target (core.symlinks
+  # false), so nothing outside the sandbox that reads the worktree follows one out of it.
+  mg_git -c core.symlinks=false worktree add -q -- "$mg_new_tmpwt" "$branch" >&2 ||
     mg_die "git could not make the worktree $repo/.claude/worktrees/$name; nothing made"
   mg_record_of "$mg_new_tmpwt"
   [ -n "$mg_new_id" ] || mg_die "git made no record of the worktree $repo/.claude/worktrees/$name; nothing made"
@@ -741,6 +745,10 @@ mg_worktree() {
     *) printf '../../../.claude/worktrees/%s/.git\n' "$name" >"$rec/gitdir" &&
          printf 'gitdir: ../../../.git/worktrees/%s\n' "$mg_new_id" >"$mg_new_tmpwt/.git" ;;
   esac || mg_die "could not record where the worktree $repo/.claude/worktrees/$name goes; nothing made"
+  # The worktree keeps core.symlinks false in its own config, in its record folder, so git
+  # there sees those plain files as the symlinks committed and a commit keeps them so.
+  git config --file "$rec/config.worktree" core.symlinks false ||
+    mg_die "could not set core.symlinks for the worktree $repo/.claude/worktrees/$name; nothing made"
   # The agent it is made for, and its branch, in its own record folder, which mentat-git
   # publish requires and which goes with the record (mg_unmake, git worktree remove).
   if [ -n "$agent" ]; then
@@ -762,6 +770,11 @@ mg_worktree() {
     mg_die "$repo$held changed while the worktree was made; nothing made"
   fi
   mg_new_src="" mg_new_ref="" mg_new_oid=""
+  # git reads a worktree's own config only with extensions.worktreeConfig in the repository's.
+  if ! mg_config "$mg_common/config" extensions.worktreeconfig --type=bool || [ "$mg_val" != true ]; then
+    git config --file "$mg_common/config" extensions.worktreeConfig true ||
+      mg_die "made the worktree $repo/.claude/worktrees/$name, but could not set extensions.worktreeConfig in $mg_common/config, so git there shows its symlinks as changed"
+  fi
   mg_cleanup
   printf '%s\n' "$repo/.claude/worktrees/$name"
 }

@@ -23,7 +23,8 @@
 #     one does), on the branch when it is a local branch checked out nowhere, else on a new branch with no
 #     upstream from origin's default branch as last fetched (no fetch). It refuses main,
 #     master and origin's default branch, an invalid name, a branch checked out elsewhere,
-#     an existing folder, a symlink on the way to it and a missing origin/<default>. With
+#     an existing folder, a symlink on the way to it and a missing origin/<default>. It checks
+#     out a committed symlink as a plain file, the worktree keeping core.symlinks false. With
 #     --agent, it records in the worktree's own record in the git directory the agent and
 #     branch it made the worktree for, which mentat-git publish requires. 0 made (its path
 #     printed alone), 1 refused or failed (nothing made, an existing branch as it was), 64
