@@ -2,8 +2,8 @@
 # shellcheck disable=SC2034,SC2154 # adapter_* are read, and the run's variables set, by lib/adapter.sh
 # The Antigravity adapter (lib/adapter.sh says what an adapter is). Mentat never starts agy
 # itself: it runs only the runner MENTAT_ANTIGRAVITY_RUNNER names, which keeps Antigravity
-# read-only and which Mentat does not ship (docs/setup.md "Outside reviews" gives its
-# contract). The runner reads a checkout of the head, where agy cannot run git, so a
+# read-only and which Mentat does not ship (docs/settings.md "Antigravity runner" gives
+# its contract). The runner reads a checkout of the head, where agy cannot run git, so a
 # review's question holds the change itself.
 adapter_display=Antigravity
 
