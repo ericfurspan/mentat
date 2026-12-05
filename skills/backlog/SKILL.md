@@ -4,7 +4,7 @@ description: "Reads or changes the backlog: GitHub issues, or an external backlo
 user-invocable: false
 ---
 
-The backlog is the external one AGENTS.md names, else the repository's GitHub issues. Every section applies to both unless it says otherwise; the adapter (`mentat-linear:linear`, or `github.md` in this skill's folder) maps each part to its tracker. With an external backlog the item is the change's only record and may hold private evidence; GitHub holds only pull requests. Only the main session touches the backlog. Read `records.md` before writing a public-safe record, an item's agent records or a reply, and again after a compaction or a resume.
+The backlog is the external one AGENTS.md names, else the repository's GitHub issues. Every section applies to both unless it says otherwise; the adapter (`mentat-linear:linear`, or `github.md` in this skill's folder) maps each part to its tracker. With an external backlog the item is the change's only record and may hold private evidence; GitHub holds only pull requests. Only the main session touches the backlog. Read `records.md` before writing a public-safe record, an item's agent records or a reply, and again after a compaction or resume.
 
 ## Item shape
 
@@ -43,9 +43,9 @@ The steps go in full in the last message of the turn that first leaves the wait 
 
 ## Ending a session
 
-In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build` or `mentat:review`, the turn that resolves the handoff ends with exactly one of these as its last line, once per turn:
+Every turn ending while the session holds a Ready, held or blocked pull request of its own first starts the wait `../build/helpers.md` "After merge" gives, where that applies, line or no line. In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build` or `mentat:review`, the turn that resolves the handoff ends with exactly one of these as its last line, once per turn:
 
-- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>) and say so here."
+- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>).", adding "and say so here" only where no such wait runs.
 - "You can close or archive this session." otherwise.
 
 No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running, or with no Mentat skill running. Only the maintainer's chat gets it; the `mentat:builder` and `mentat:plan-checker` subagents keep their own reply formats.
@@ -97,8 +97,8 @@ After the plan check and after each `mentat second-opinion` round, show the repl
 
 ## Tracker: Linear
 
-Where AGENTS.md names a Linear project, call the Skill tool with `mentat-linear:linear` before any Linear action, and again after a compaction or a resume. When it is not available, say the `mentat-linear` module is off and go on as "Reaching the backlog" says.
+Where AGENTS.md names a Linear project, call the Skill tool with `mentat-linear:linear` before any Linear action, and again after a compaction or resume. When it is not available, say the `mentat-linear` module is off and go on as "Reaching the backlog" says.
 
 ## Tracker: GitHub issues
 
-Where AGENTS.md names no external backlog, read `github.md` before any backlog action, and again after a compaction or a resume.
+Where AGENTS.md names no external backlog, read `github.md` before any backlog action, and again after a compaction or resume.
