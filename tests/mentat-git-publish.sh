@@ -100,6 +100,12 @@ case "\$got" in *"password=\$(cat "\$ps/accepted")"*) echo token >>"\$ps/github-
   printf "remote: Invalid username or token.\nfatal: Authentication failed for '%s'\n" "$url" >&2; exit 128 ;;
 esac
 if [ "\$sub" = push ] && [ -f "\$ps/kill-push" ]; then kill -KILL "\$(cat "\$ps/pid")"; sleep 1; exit 1; fi
+# While \$ps/reject-workflow exists, a push is refused as github.com refuses a workflow
+# change from a token without the workflow scope.
+if [ "\$sub" = push ] && [ -f "\$ps/reject-workflow" ]; then
+  printf 'To %s\n ! [remote rejected] feat/x -> feat/x (refusing to allow a Personal Access Token to create or update workflow \`.github/workflows/ci.yml\` without \`workflow\` scope)\nerror: failed to push some refs to '"'"'%s'"'"'\n' "$url" "$url" >&2
+  exit 1
+fi
 exec "\$real" "\${args[@]}"
 EOF
 # curl: api.github.com for invented-owner/invented-repo. Logs its arguments, environment and
@@ -114,11 +120,12 @@ printf '%s\n' "\$*" >>"\$ps/curl.args"
 env >>"\$ps/env"
 [ "\$1" = -q ] || echo "-q is not first" >>"\$ps/curl-auth"
 hdr=\$(cat)
-m=GET out="" data="" u=""
+m=GET out="" data="" u="" dump=""
 while [ \$# -gt 0 ]; do
   case "\$1" in
     -X) m=\$2; shift ;;
     -o) out=\$2; shift ;;
+    -D) dump=\$2; shift ;;
     --data-binary) data=\${2#@}; shift ;;
     -w | -H | --proto | --connect-timeout) shift ;;
     https://*) u=\$1 ;;
@@ -141,9 +148,13 @@ else
       if [ -f "\$ps/kill" ]; then kill -KILL "\$(cat "\$ps/pid")"; sleep 1; exit 1; fi
       cp "\$data" "\$ps/posted.json"
       code=201 body='{"number": 7, "html_url": "https://github.com/invented-owner/invented-repo/pull/7"}' ;;
+    "GET https://api.github.com/user") body='{"login": "invented-publisher"}' ;;
     *) code=404 body='{"message":"Not Found"}' ;;
   esac
 fi
+# A classic token's scopes, in X-OAuth-Scopes, while \$ps/scopes exists; a fine-grained
+# token's replies have no such header.
+[ -z "\$dump" ] || { printf 'HTTP/2 %s\r\n' "\$code"; [ ! -f "\$ps/scopes" ] || printf 'x-oauth-scopes: %s\r\n' "\$(cat "\$ps/scopes")"; printf '\r\n'; } >"\$dump"
 printf '%s' "\$body" >"\$out"
 printf '%s' "\$code"
 EOF
@@ -161,7 +172,8 @@ prog=$base/mark
 pfresh() {
   rm -rf "$tmp/r" "$marker" "$ps/remote.git"
   rm -f "$ps/argv" "$ps/env" "$ps/security.log" "$ps/offered-elsewhere" "$ps/github-offer" "$ps/curl.args" \
-    "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid"
+    "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" \
+    "$ps/scopes" "$ps/reject-workflow"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
   common=$repo/.git
   mkdir -p "$home/.config/mentat" || exit 1
@@ -333,6 +345,30 @@ check "11j push: a credential helper in the repository's config is refused, noth
 start 'git -C "$repo" config core.sshCommand "$prog"'
 prun "" push "$wt" --agent codex
 check "11j push: program-running config is refused, nothing sent" 'prefused "can run a program (core.sshcommand)" && untouched && no_marker'
+
+# 13. A workflow file change: pushed only with a token that has the workflow scope. A
+# classic token's scopes come in X-OAuth-Scopes, read through the transport; a token whose
+# replies send no such header is tried, and github.com's workflow refusal is reported so.
+wf='mkdir -p "$wt/.github/workflows" && printf "on: push\n" >"$wt/.github/workflows/ci.yml" && git -C "$wt" add .github && git -C "$wt" commit -q -m "add ci"'
+start "$wf"' && printf "repo\n" >"$ps/scopes"'
+prun "" push "$wt" --agent codex
+check "13 push (i): a workflow change with a token whose scopes lack workflow is refused, nothing sent" 'prefused "changes a workflow file .* lacks the workflow scope" && [ -z "$(remote_head feat/x)" ]'
+start "$wf"' && printf "repo\n" >"$ps/scopes"'
+prun "" push "$wt" --agent codex --dry-run
+check "13 push (i): a dry run refuses it the same way" 'prefused "lacks the workflow scope"'
+start "$wf"' && printf "repo, workflow\n" >"$ps/scopes"'
+lsha=$(git -C "$wt" rev-parse HEAD)
+prun "" push "$wt" --agent codex
+check "13 push (i): a workflow change with the workflow scope is pushed" '[ "$rc" = 0 ] && [ "$(remote_head feat/x)" = "$lsha" ]'
+start 'printf "repo\n" >"$ps/scopes"'
+prun "" push "$wt" --agent codex
+check "13 push: a push changing no workflow file needs no workflow scope" '[ "$rc" = 0 ] && [ -n "$(remote_head feat/x)" ]'
+start "$wf"' && : >"$ps/reject-workflow"'
+prun "" push "$wt" --agent codex
+check "13 push (i): with no scopes header, github.com's workflow refusal is reported as the missing workflow scope" '[ "$rc" = 1 ] && grep -q "^mentat-git: .*changes a workflow file .* lacks the workflow scope" "$tmp/out" && [ -z "$(remote_head feat/x)" ] && no_token'
+start "$wf"' && printf "repo\n" >"$ps/scopes" && printf "someone-else/other-repo\n" >"$home/.config/mentat/publish-repos"'
+prun "" push "$wt" --agent codex
+check "13 push (j): a repository outside publish-repos is refused before the scopes are read" 'prefused "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched'
 
 # 8. Today's checks stay: no URL rewrites, no HTTP header, the public-text check and the
 # pre-push hook's secret scan.

@@ -48,7 +48,10 @@
 #     branch name and outgoing commit messages pass the strict public-text check, and the push
 #     Mentat's pre-push hook. The token is the publisher token of mentat publish, in the
 #     Keychain item of service mentat-publish-github, which a helper reads at each request and
-#     gives git through its pipe. --dry-run makes the same reads and checks, running the
+#     gives git through its pipe. A push whose outgoing commits change a file under
+#     .github/workflows is refused when the token lacks the workflow scope: read through the
+#     transport (X-OAuth-Scopes) when github.com names its scopes, else told from github.com's
+#     refusal of the push. --dry-run makes the same reads and checks, running the
 #     pre-push hook as the push would, and sends nothing. 0 pushed; 1 refused or failed; 64 usage.
 #   publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run]  Opens a
 #     draft pull request in that repository, checked as push checks it, with the worktree's
@@ -1078,8 +1081,27 @@ mg_not_default() {
   esac
 }
 
+# mg_workflow_refused <a workflow file the push changes>: refuses the push for the token's
+# missing workflow scope.
+mg_workflow_refused() {
+  mg_die "$mg_branch changes a workflow file (${1:-under .github/workflows}), and the token in $mg_item lacks the workflow scope github.com needs to take it; give that token the workflow scope, or leave the change to the maintainer; nothing pushed"
+}
+
+# mg_workflow_scope <a workflow file the push changes>: reads the token's scopes, which
+# github.com names in X-OAuth-Scopes for a classic token, through the transport, and refuses
+# when they lack workflow. A reply with no such header (a fine-grained token's) refuses
+# nothing here: github.com's own refusal of the push says so (mg_publish_push).
+mg_workflow_scope() {
+  local scopes
+  mg_gh "read the token's scopes" api -i user
+  # The headers end at the first blank line; "has:" marks a header present, even empty.
+  scopes=$(tr -d '\r' <"$mg_tmp/reply" | awk '/^$/ { exit } tolower($0) ~ /^x-oauth-scopes:/ { sub(/^[^:]*:[ \t]*/, ""); print "has:" $0; exit }')
+  [ -n "$scopes" ] || return 0
+  printf '%s\n' "${scopes#has:}" | tr ',' '\n' | tr -d ' \t' | grep -qx workflow || mg_workflow_refused "$1"
+}
+
 mg_publish_push() {
-  local url=https://github.com/$mg_slug.git lsha advert def rsha have msgs params zero=0000000000000000000000000000000000000000
+  local url=https://github.com/$mg_slug.git lsha advert def rsha have msgs params wf zero=0000000000000000000000000000000000000000
   lsha=$(mg_git rev-parse -q --verify "refs/heads/$mg_branch^{commit}") || mg_die "$mg_branch has no commit; nothing sent"
   mg_public "the branch name" "$mg_branch"
 
@@ -1105,6 +1127,13 @@ mg_publish_push() {
   msgs=$(printf '%s\n' "$lsha" $have | mg_git log --format=%B --stdin --) ||
     mg_die "git could not list the outgoing commit messages of $mg_branch; nothing sent"
   mg_public "the outgoing commit messages" "$msgs"
+  # A workflow file an outgoing commit changes (a merge against each parent, as github.com
+  # counts it) needs the token's workflow scope.
+  # shellcheck disable=SC2086 # $have is a list of ^<object> exclusions.
+  wf=$(printf '%s\n' "$lsha" $have | mg_git log -m --format= --name-only --no-renames --stdin -- .github/workflows) ||
+    mg_die "git could not list the workflow files the outgoing commits of $mg_branch change; nothing sent"
+  wf=$(printf '%s\n' "$wf" | sed -n '/./{p;q;}')
+  [ -z "$wf" ] || mg_workflow_scope "$wf"
 
   # Mentat's pre-push hook refuses a push it cannot check against github.com's refs.
   export MENTAT_PUBLISH_PUSH=1
@@ -1121,8 +1150,14 @@ mg_publish_push() {
   fi
   # The pinned commit, to the explicit URL (no remote's pushurl), with no tags or submodules;
   # no + on the refspec, so github.com takes a fast-forward alone. git's output to standard error.
-  mg_git push --no-follow-tags --recurse-submodules=no "$url" "$lsha:refs/heads/$mg_branch" >&2 ||
+  # git's errors are kept to tell github.com's workflow refusal, which a token whose replies
+  # name no scopes (a fine-grained token's) meets only here.
+  if ! mg_git push --no-follow-tags --recurse-submodules=no "$url" "$lsha:refs/heads/$mg_branch" >&2 2>"$mg_tmp/push-errors"; then
+    cat "$mg_tmp/push-errors" >&2
+    ! grep -q 'to create or update workflow' "$mg_tmp/push-errors" || mg_workflow_refused "$wf"
     mg_die "the push was refused or failed (git's error, or Mentat's pre-push hook's, above); nothing pushed"
+  fi
+  cat "$mg_tmp/push-errors" >&2
   mg_cleanup
   printf 'mentat-git: pushed %s (%s) to %s\n' "$mg_branch" "${lsha:0:7}" "$mg_slug"
 }
