@@ -527,7 +527,7 @@ hostile() {
     rm -f "$marker"; rm -rf "$tmp/hostile tmp"; mkdir -p "$tmp/hostile tmp"
     (cd "$repo" && exec "$tmp/launch" "$kind" "$entry" "$marker" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@") >"$tmp/out" 2>&1
     rc=$?
-    check "11b $sub: with a hostile $kind, the entry file ends in a list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/(publish-repos|private-words) is missing|~/.config/mentat/publish-repos lists no|invented-owner/invented-repo is not in ~/.config/mentat/publish-repos|~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|repository .* is not listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+    check "11b $sub: with a hostile $kind, the entry file ends in a list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/(publish-repos|private-words) is missing|~/.config/mentat/publish-repos lists no|invented-owner/invented-repo is not in ~/.config/mentat/publish-repos|~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|~/.config/mentat/git-repos is a symlink;|~/.config/mentat/git-repos is not in the account home|repository .* is not listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
     check "11b $sub: with a hostile $kind, no effect: no marker, no temporary file, nothing sent or changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$(pstate)" = "$before" ] && nothing_sent && untouched'
   done
 }
