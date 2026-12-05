@@ -134,15 +134,21 @@ mg_cleanup() {
 mg_die() { printf 'mentat-git: %s\n' "$1" >&2; mg_cleanup; exit "${2:-1}"; }
 
 # mg_list_has <account home> <repository>: whether the repository's main checkout is a
-# line of the list. Fails closed (exits) when the list is missing, unreadable, holds a NUL,
-# no entry, or an entry that is not a plain absolute path. Blank lines and lines starting
-# with # are skipped; a trailing slash is dropped. Sets mg_list to the entries, one per line.
+# line of the list. Fails closed (exits) when the list is missing, a symlink, in a folder
+# that resolves anywhere but the account home's own .config/mentat (both sides resolved, so
+# a link at ~/.config or ~/.config/mentat is refused, a home reached through one is not),
+# unreadable, holds a NUL, no entry, or an entry that is not a plain absolute path. Blank
+# lines and lines starting with # are skipped; a trailing slash is dropped. Sets mg_list to
+# the entries, one per line.
 mg_list=""
 mg_list_has() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
-  local list=$1/.config/mentat/git-repos label='~/.config/mentat/git-repos' size entry count=0 found=no cr=$'\r'
+  local list=$1/.config/mentat/git-repos label='~/.config/mentat/git-repos' size entry count=0 found=no cr=$'\r' home dir
   mg_list=""
   { [ -e "$list" ] || [ -L "$list" ]; } || mg_die "$label is missing, so mentat-git refuses every repository; nothing changed"
+  [ ! -L "$list" ] || mg_die "$label is a symlink; nothing changed"
+  home=$(mg_resolve / "$1") && dir=$(mg_resolve / "$1/.config/mentat") && [ "$dir" = "${home%/}/.config/mentat" ] ||
+    mg_die "$label is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered; nothing changed"
   [ -f "$list" ] && [ -r "$list" ] || mg_die "$label is unreadable; nothing changed"
   size=$(wc -c <"$list") && [ "$(LC_ALL=C tr -d '\000' <"$list" | wc -c)" = "$size" ] ||
     mg_die "$label is unreadable or holds a NUL byte; nothing changed"

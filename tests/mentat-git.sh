@@ -326,6 +326,37 @@ before=$(state)
 run "m" "$tmp/r/repo link/.claude/worktrees/wt one"
 check "d: a listed path through a symlink refuses" 'refused "has a symlink"'
 
+# The list and its folder: the list must be no symlink, and ~/.config/mentat must resolve to
+# the account home's own .config/mentat. Each link leads to a list naming the repository,
+# so reading through it would commit.
+lcase() { # <setup> <what is refused> <message>
+  local why=$3
+  fresh; printf 'x\n' >"$wt/f.txt"
+  mkdir -p "$tmp/r/elsewhere" && cp "$home/.config/mentat/git-repos" "$tmp/r/elsewhere/listed" || exit 1
+  eval "$1"
+  before=$(state)
+  run "m"
+  check "d: $2 refuses, reading nothing" 'refused "$why" && no_marker'
+}
+lcase 'ln -sf "$tmp/r/elsewhere/listed" "$home/.config/mentat/git-repos"' "a list that is a symlink" "/.config/mentat/git-repos is a symlink; nothing changed"
+lcase 'mv "$home/.config" "$tmp/r/elsewhere/.config" && ln -s "$tmp/r/elsewhere/.config" "$home/.config"' "a symlinked ~/.config" "/.config/mentat/git-repos is not in the account home's own .config/mentat folder"
+lcase 'mv "$home/.config/mentat" "$tmp/r/elsewhere/mentat" && ln -s ../../elsewhere/mentat "$home/.config/mentat"' "a symlinked ~/.config/mentat" "/.config/mentat/git-repos is not in the account home's own .config/mentat folder"
+for gone in .config/mentat .config; do
+  fresh; printf 'x\n' >"$wt/f.txt"; before=$(state)
+  rm -rf "${home:?}/$gone"; run "m"
+  check "d: no ~/$gone refuses as a missing list" 'refused "~/.config/mentat/git-repos is missing"'
+done
+# A home itself reached through a link, or under one: both sides resolve, so its list is read.
+fresh; printf 'x\n' >"$wt/f.txt"
+mv "$home" "$tmp/r/real home" && ln -s "real home" "$home" || exit 1
+run "m"
+check "d: an account home that is a symlink to a physical folder reads its list" '[ "$rc" = 0 ] && in_head f.txt'
+fresh; printf 'x\n' >"$wt/f.txt"
+mkdir "$tmp/r/real" && mv "$home" "$tmp/r/real/account home" && ln -s real "$tmp/r/link" || exit 1
+home="$tmp/r/link/account home"
+run "m"
+check "d: an account home under a symlinked folder reads its list" '[ "$rc" = 0 ] && in_head f.txt'
+
 fresh; printf 'x\n' >"$wt/f.txt"
 git -C "$repo" worktree add -q -b feat/other "$repo/.claude/worktrees/other"
 other=$(cat "$repo/.claude/worktrees/other/.git")
@@ -709,6 +740,9 @@ wrefuse 'git -C "$repo" symbolic-ref --delete refs/remotes/origin/HEAD' new "no 
 wrefuse 'git -C "$repo" update-ref -d refs/remotes/origin/main' new "an origin/HEAD naming a missing origin/main" "default branch is not recorded"
 wrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' new "a repository not listed" "is in no repository listed"
 wrefuse 'rm "$home/.config/mentat/git-repos"' new "a missing list" "git-repos is missing"
+wrefuse 'mkdir "$tmp/r/elsewhere" && mv "$home/.config/mentat/git-repos" "$tmp/r/elsewhere/listed" && ln -s "$tmp/r/elsewhere/listed" "$home/.config/mentat/git-repos"' new "a list that is a symlink" "git-repos is a symlink; nothing changed"
+wrefuse 'mkdir "$tmp/r/elsewhere" && mv "$home/.config" "$tmp/r/elsewhere/.config" && ln -s "$tmp/r/elsewhere/.config" "$home/.config"' new "a symlinked ~/.config" "git-repos is not in the account home's own .config/mentat folder"
+wrefuse 'mkdir "$tmp/r/elsewhere" && mv "$home/.config/mentat" "$tmp/r/elsewhere/mentat" && ln -s "$tmp/r/elsewhere/mentat" "$home/.config/mentat"' new "a symlinked ~/.config/mentat" "git-repos is not in the account home's own .config/mentat folder"
 
 # The command's form: the repository comes from the current folder's path alone.
 wform() { # <setup> <what is refused> <message> <current folder>
@@ -1107,7 +1141,8 @@ done
 
 # f. A hostile caller's environment, through the entry file. The real account's list
 # never names this invented repository, so each run must end in the list's refusal (the
-# list missing or the repository not listed), with no marker and nothing changed, though
+# list missing, a symlink or in a linked folder, or the repository not listed), with no
+# marker and nothing changed, though
 # the caller's HOME names a list that does list it.
 fresh; printf 'x\n' >"$wt/f.txt"
 mkdir -p "$tmp/hostile bin" "$tmp/hostile tmp"
@@ -1155,7 +1190,7 @@ entry_run() {
   before=$($st)
   (cd "$repo" && exec "$tmp/launch" "$kind" "$entry" "$marker" "$tmp/message" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@") >"$tmp/out" 2>&1
   rc=$?
-  check "f: $sub with a hostile $payload, the entry file ends in the list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|repository .* is not listed|the current folder .* is in no repository listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+  check "f: $sub with a hostile $payload, the entry file ends in the list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|~/.config/mentat/git-repos is a symlink;|~/.config/mentat/git-repos is not in the account home|repository .* is not listed|the current folder .* is in no repository listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
   check "f: $sub with a hostile $payload takes no effect: no marker, no temporary file, nothing changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$($st)" = "$before" ]'
 }
 git -C "$repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1
