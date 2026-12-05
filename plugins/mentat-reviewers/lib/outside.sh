@@ -237,7 +237,7 @@ outside_review() {
   } >"$tmp/comment" || not_reviewed "could not write the comment"
   if held=$(held_comment "$(cat "$tmp/comment")" "$repo"); then die "not posted: $held" 9; fi
   # A blocking finding, printed above, outranks a failed post (exit 2 before exit 1).
-  if ! url=$(gh_call pr comment "$pr" --body-file "$tmp/comment"); then
+  if ! url=$(gh_own_post pr comment "$pr" --body-file "$tmp/comment"); then
     [ "$any" = yes ] || not_reviewed "could not post the outside review on #$pr"
     printf 'mentat: could not post the outside review on #%s; its blocking findings are printed above\n' "$pr" >&2
     exit 2

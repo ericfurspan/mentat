@@ -53,16 +53,21 @@
 #     branch as head and origin's default branch as github.com reports it as base, unless an
 #     open pull request already has that head repository and branch. The body is standard
 #     input alone, at most 65536 bytes; a blank one is sent, empty, only with --empty-body.
-#     The title (one line, at most 256 bytes) and body pass the strict public-text check. curl
-#     sends the request with its default config off (-q), the token on its standard input
-#     from the same helper. 0 opened; 1 refused or failed; 64 usage.
+#     The title (one line, at most 256 bytes) and body pass the strict public-text check. Its
+#     requests go through Mentat's GitHub transport (lib/github.sh) with the same helper as
+#     both its tokens and the account's own home for the transport's write checks, so curl
+#     runs with its default config off (-q) and the token on its standard input. 0 opened; 1
+#     refused or failed; 64 usage.
 
 mg_message_max=65536
 mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
 mg_hooks=$mg_root/git-hooks/hooks
-# The strict public-text matcher publish runs, given the account's own home.
+# The strict public-text matcher publish runs, given the account's own home, and Mentat's
+# GitHub transport, which publish's API requests go through with its token.
 # shellcheck source=lib/public-text-match.sh
 . "$mg_root/lib/public-text-match.sh" || return 1
+# shellcheck source=lib/github.sh
+. "$mg_root/lib/github.sh" || return 1
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
@@ -927,7 +932,7 @@ mg_fetch() {
 # and the pre-push hook's secret scan stay nets for mistakes.
 
 mg_publish_service=mentat-publish-github
-mg_allow="" mg_home="" mg_branch="" mg_helper="" mg_dry="" mg_code=""
+mg_allow="" mg_home="" mg_branch="" mg_helper="" mg_dry=""
 mg_repo_read="" mg_private="" mg_default_branch=""
 mg_body_max=65536 mg_title_max=256 mg_body=""
 
@@ -1012,37 +1017,23 @@ mg_publish_helper() {
   chmod 700 "$mg_helper" || mg_die "could not make the token helper in $mg_tmp runnable; nothing sent"
 }
 
-# mg_api <method> <path on api.github.com> [request file]: one GitHub API request through
-# curl with its default config off (-q, first) and no config file, HTTPS alone and no
-# redirect followed, the Authorization header on its standard input from the token helper.
-# Sets mg_code; the reply is in $mg_tmp/reply. 1 when curl or the helper failed. A dry run
-# that reaches anything but a read stops here.
-mg_api() {
-  local extra=()
-  [ -z "$mg_dry" ] || [ "$1" = GET ] || mg_die "the dry run reached a $1 request; nothing sent"
-  [ -z "${3:-}" ] || extra=(-H 'Content-Type: application/json' --data-binary "@$3")
-  rm -f "$mg_tmp/reply"
-  mg_code=$("$mg_helper" header | curl -q -sS --proto =https --connect-timeout 30 -X "$1" -H @- \
-    -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' -H 'User-Agent: mentat-git' \
-    ${extra[@]+"${extra[@]}"} -o "$mg_tmp/reply" -w '%{http_code}' "https://api.github.com$2")
+# mg_gh <what it was doing> <gh arguments>...: one request through Mentat's GitHub transport
+# with the token, its output in $mg_tmp/reply. Refuses when it fails, naming the item, after
+# the transport's own line saying why (GitHub's message and HTTP status).
+mg_gh() {
+  local what=$1
+  shift
+  gh_call "$@" >"$mg_tmp/reply" ||
+    mg_die "github.com could not $what with the token in $mg_item (the line above says why: a 401 is a token rejected or expired); nothing sent"
 }
 
-# mg_api_failed <what it was doing>: refuses after a request failed, naming the item when
-# github.com rejected the token, else with GitHub's own message.
-mg_api_failed() {
-  local msg
-  [ "$mg_code" != 401 ] || mg_die "github.com rejected the token in $mg_item while it was to $1 (it is rejected or expired); nothing sent"
-  msg=$(jq -r 'if type == "object" and (.message | type) == "string" then .message else empty end' "$mg_tmp/reply" 2>/dev/null) || msg=""
-  mg_die "github.com could not $1 (HTTP ${mg_code:-none}${msg:+: $msg}); nothing sent"
-}
-
-# mg_read_repo: reads the repository from the API once, into mg_private ("true" only when
-# GitHub says so) and mg_default_branch.
+# mg_read_repo: reads the repository once, into mg_private ("true" only when GitHub says
+# so) and mg_default_branch.
 mg_read_repo() {
   [ -z "$mg_repo_read" ] || return 0
-  mg_api GET "/repos/$mg_slug" && [ "$mg_code" = 200 ] || mg_api_failed "read $mg_slug"
-  mg_private=$(jq -r 'if type == "object" and .private == true then "true" else "false" end' "$mg_tmp/reply" 2>/dev/null) || mg_private=""
-  mg_default_branch=$(jq -r 'if type == "object" and (.default_branch | type) == "string" then .default_branch else empty end' "$mg_tmp/reply" 2>/dev/null) ||
+  mg_gh "read $mg_slug" repo view "$mg_slug" --json isPrivate,defaultBranchRef
+  mg_private=$(jq -r 'if type == "object" and .isPrivate == true then "true" else "false" end' "$mg_tmp/reply" 2>/dev/null) || mg_private=""
+  mg_default_branch=$(jq -r 'if type == "object" and (.defaultBranchRef.name | type) == "string" then .defaultBranchRef.name else empty end' "$mg_tmp/reply" 2>/dev/null) ||
     mg_default_branch=""
   mg_repo_read=yes
 }
@@ -1144,7 +1135,7 @@ mg_publish_body() {
 }
 
 mg_publish_pr() {
-  local title=$1 base head_q n slug_lc request=$mg_tmp/request.json reply=$mg_tmp/reply num link
+  local title=$1 base head_q n slug_lc reply=$mg_tmp/reply num link
   mg_public "the pull request title" "$title"
   [ -z "$mg_body" ] || mg_public "the pull request body" "$mg_body"
   # Origin's default branch, as github.com reports it, is the base.
@@ -1157,28 +1148,26 @@ mg_publish_pr() {
 
   # Any open pull request whose head is this repository's branch of that name refuses.
   head_q=$(jq -rn --arg v "${mg_slug%%/*}:$mg_branch" '$v | @uri') || mg_die "could not encode the head branch; nothing sent"
-  mg_api GET "/repos/$mg_slug/pulls?state=open&head=$head_q&per_page=100" && [ "$mg_code" = 200 ] ||
-    mg_api_failed "list the open pull requests of $mg_slug"
+  mg_gh "list the open pull requests of $mg_slug" api "repos/$mg_slug/pulls?state=open&head=$head_q&per_page=100"
   slug_lc=$(printf '%s' "$mg_slug" | mg_lower)
   n=$(jq -r --arg h "$mg_branch" --arg r "$slug_lc" \
     'if type == "array" then ([.[] | select(.head.ref == $h and ((.head.repo.full_name // "") | ascii_downcase) == $r) | .number] | first // "") else error("not a list") end' \
     "$reply" 2>/dev/null) || mg_die "could not read the open pull requests of $mg_slug; nothing sent"
   [ -z "$n" ] || mg_die "pull request #$n is already open from $mg_branch in $mg_slug; nothing sent"
 
-  # The request is built before a dry run stops, so a dry run builds what its real run sends.
-  jq -n --arg t "$title" --rawfile b "$mg_tmp/body" --arg h "$mg_branch" --arg base "$base" \
-    '{title: $t, body: $b, head: $h, base: $base, draft: true}' >"$request" ||
-    mg_die "could not build the pull request; nothing sent"
   if [ -n "$mg_dry" ]; then
     mg_cleanup
     printf 'mentat-git: dry run: would open a draft pull request from %s into %s in %s; nothing sent\n' "$mg_branch" "$base" "$mg_slug"
     return 0
   fi
-  mg_api POST "/repos/$mg_slug/pulls" "$request" && [ "$mg_code" = 201 ] ||
-    mg_api_failed "open a draft pull request from $mg_branch in $mg_slug"
-  num=$(jq -r 'if type == "object" and (.number | type) == "number" then .number else empty end' "$reply" 2>/dev/null) || num=""
-  link=$(jq -r 'if type == "object" and (.html_url | type) == "string" then .html_url else empty end' "$reply" 2>/dev/null) || link=""
-  [ -n "$num" ] || mg_die "github.com answered with no pull request number; it may have opened one from $mg_branch"
+  # The transport's write path checks the allowlist and the title and body again.
+  mg_gh "open a draft pull request from $mg_branch in $mg_slug" pr create -R "$mg_slug" --draft \
+    --title "$title" --body-file "$mg_tmp/body" --base "$base" --head "$mg_branch"
+  IFS= read -r link <"$reply" || [ -n "$link" ] || link=""
+  num=${link##*/pull/}
+  # GitHub's link names the repository in its own letter case, which origin's URL may not.
+  case "$(printf '%s' "$link" | mg_lower)" in "https://github.com/$slug_lc/pull/"?*) ;; *) num="" ;; esac
+  case "$num" in '' | *[!0-9]*) mg_die "github.com answered with no pull request link; it may have opened one from $mg_branch" ;; esac
   mg_cleanup
   printf 'mentat-git: opened draft pull request #%s: %s\n' "$num" "$link"
 }
@@ -1230,6 +1219,9 @@ mg_publish() {
   mg_publish_helper
   "$mg_helper" check ||
     mg_die "no token could be read from $mg_item (it is missing, holds anything but a token, or the Keychain would not give it to mentat-git); nothing sent"
+  # The transport reads and writes with the publisher token alone, its write checks reading
+  # the lists in the account's own home.
+  github_use_tokens "$mg_helper" "$mg_helper" "$home" || mg_die "could not select the token for Mentat's GitHub transport; nothing sent"
   # No credential helper but the token helper: none from the repository's config
   # (mg_check_repo refuses one), and git reads neither the user's nor the system's config.
   mg_args=(-c credential.helper= -c "credential.helper=!$(mg_sq "$mg_helper")" -c push.recurseSubmodules=no -c submodule.recurse=false)

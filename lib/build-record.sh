@@ -215,6 +215,6 @@ build_record_command() {
     die "could not read pull request #$pr; nothing posted"
   fi
   [ "$tmp" = "$head" ] || die "the head of #$pr moved from $head to $tmp; nothing posted" 3
-  url=$(gh_call pr comment "$pr" --body-file "$body") || die "could not post the build record on #$pr"
+  url=$(gh_own_post pr comment "$pr" --body-file "$body") || die "could not post the build record on #$pr"
   printf 'posted the build record of %s on #%s (%s commits, built by %s): %s\n' "$head" "$pr" "$count" "$list" "$url"
 }

@@ -131,7 +131,8 @@ if [ "\$hdr" != "Authorization: Bearer \$(cat "\$ps/accepted")" ]; then
   echo no >>"\$ps/curl-auth"; code=401 body='{"message":"Bad credentials"}'
 else
   echo yes >>"\$ps/curl-auth"
-  case "\$m \$u" in
+  # GitHub takes an owner and repository name in any case.
+  case "\$m \$(printf '%s' "\$u" | tr '[:upper:]' '[:lower:]')" in
     "GET https://api.github.com/repos/invented-owner/invented-repo")
       p=false; [ ! -f "\$ps/private" ] || p=true
       body=\$(printf '{"private": %s, "default_branch": "%s"}' "\$p" "\$(cat "\$ps/default")") ;;
@@ -373,7 +374,7 @@ pstart() {
 }
 # posted <title> <body> <base>: the request sent was exactly that draft pull request.
 posted() {
-  [ "$(jq -c . "$ps/posted.json" 2>/dev/null)" = "$(jq -nc --arg t "$1" --arg b "$2" --arg base "$3" '{title: $t, body: $b, head: "feat/x", base: $base, draft: true}')" ]
+  [ "$(jq -Sc . "$ps/posted.json" 2>/dev/null)" = "$(jq -nSc --arg t "$1" --arg b "$2" --arg base "$3" '{title: $t, body: $b, head: "feat/x", base: $base, draft: true}')" ]
 }
 opened() { [ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: opened draft pull request #7: https://github.com/invented-owner/invented-repo/pull/7" ]; }
 # curl_clean: every curl run had -q first, no config file, the token as a header alone, and
@@ -390,7 +391,11 @@ check "11a pr: opens a draft pull request, exit 0, its number and link printed" 
 check "11a pr (4): the request is a draft from the worktree's branch into origin's default branch, with the title and body given" 'posted "Add a change" $'"'"'What it does.\n\nWhy.\n'"'"' trunk'
 check "11a pr (4): it first looked for an open pull request with that head" 'grep -qxF "GET https://api.github.com/repos/invented-owner/invented-repo/pulls?state=open&head=invented-owner%3Afeat%2Fx&per_page=100" "$ps/requests"'
 check "11a pr (7): curl ran with -q first and no config file, the token only on its standard input, HOME in the git directory" 'curl_clean'
+check "11a pr: every request went through Mentat's GitHub transport (lib/github.sh)" '[ "$(grep -c -- "-H User-Agent: mentat " "$ps/curl.args")" = "$(wc -l <"$ps/curl.args" | tr -d " ")" ]'
 check "11a pr (7): the token is in no argument, environment, output, log or file in the git directory, and nothing is left there" 'no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
+pstart 'git -C "$repo" config remote.origin.url https://github.com/Invented-Owner/Invented-Repo.git'
+prun "Body." pr "$wt" --agent codex --title "Add a change"
+check "11a pr: an origin URL in another letter case than GitHub's link opens the draft and prints that link" 'opened'
 pstart 'printf "develop\n" >"$ps/default"'
 prun "Body." pr "$wt" --agent codex --title "Add a change"
 check "11a pr (4): the base is origin's default branch as github.com reports it" 'opened && posted "Add a change" "Body." develop'
@@ -455,7 +460,7 @@ prun "Body." pr "$wt" --agent codex --title "Add a change"
 check "11h pr: no Keychain item fails naming it, nothing sent, api.github.com never reached" 'prefused "the Keychain item of service mentat-publish-github" && [ ! -e "$ps/requests" ]'
 pstart 'printf "%s\n" "$tok_bad" >"$ps/item"'
 prun "Body." pr "$wt" --agent codex --title "Add a change"
-check "11h pr: a token github.com rejects fails naming the item, nothing sent" 'prefused "rejected the token in the Keychain item of service mentat-publish-github"'
+check "11h pr: a token github.com rejects fails naming the item and the 401, nothing sent" 'prefused "with the token in the Keychain item of service mentat-publish-github" && grep -q "^mentat: Bad credentials (HTTP 401)" "$tmp/out"'
 pstart ': >"$ps/kill"'
 # The shell's own note of the kill goes nowhere.
 prun "Body." pr "$wt" --agent codex --title "Add a change" 2>/dev/null

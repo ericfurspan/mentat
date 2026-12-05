@@ -318,7 +318,7 @@ review_local() {
     printf '\n</details>\n'
   } >"$tmp/comment" || not_reviewed "could not write the comment"
   if held=$(held_comment "$(cat "$tmp/comment")" "$repo"); then not_reviewed "$held"; fi
-  url=$(gh_call pr comment "$pr" --body-file "$tmp/comment") || not_reviewed "could not post the review on #$pr"
+  url=$(gh_own_post pr comment "$pr" --body-file "$tmp/comment") || not_reviewed "could not post the review on #$pr"
   # An incomplete review is posted, so its reason is on the pull request, and is not a review.
   case "$result" in "REVIEW RESULT: INCOMPLETE - "*) not_reviewed "$name says the review is incomplete: ${result#"REVIEW RESULT: INCOMPLETE - "}" ;; esac
   case "$result" in
