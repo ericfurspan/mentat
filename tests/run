@@ -121,7 +121,7 @@ agents/plan-checker.md||Flag each of these as its own point, naming the line or 
 agents/plan-checker.md||where the idea holds a survey that found a practice, a departure from the strongest one that applies with no reason of either kind: a concrete gap it leaves for this problem, or a less complex option that also meets the bar;
 agents/plan-checker.md||the current way, tools or past choices given as a reason rather than as a cost of changing them (weighing doing nothing is not this);
 agents/plan-checker.md||a cost in the proposal or a recorded question stated as a figure or duration with no source or basis named;
-agents/plan-checker.md||each part of the plan whose removal leaves the goal met and breaks nothing an AGENTS.md requires, written as \`Not needed: <part> - <what removing it loses, or nothing>\`: check every requirement and every file, setting or line it adds or changes, small ones such as a README or documentation line included.
+agents/plan-checker.md||each part of the plan whose removal leaves the goal met and breaks nothing an AGENTS.md requires, written as \`Not needed: <part> - <what removing it loses, or nothing>\`: check every requirement and every file, setting or line it adds or changes, small ones such as a README or documentation line included; matching how similar things are already listed or set is not a need.
 AGENTS.md||Weigh a change to Mentat as \`skills/plan/decisions.md\` "Recommendations" says a recommendation rests
 skills/plan/SKILL.md||holding the proposal, answers and survey
 skills/plan/SKILL.md||The spec carries the decided situations as one numbered requirement, one lettered line per situation, beyond the usual one or two lines.
