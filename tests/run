@@ -191,7 +191,7 @@ skills/build/SKILL.md||what to merge (each item's "🔔 Ready to merge: #N" line
 skills/review/SKILL.md|Final check|tell the maintainer in chat: a first line "🔔 Ready to merge: #N (<item id>)"
 skills/review/SKILL.md|Final check|Push notice: the Ready line starts with "🔔 ", and every repeat or forward of it keeps it word for word, the icon included.
 skills/review/SKILL.md|Final check|A "Hold #N" line, a Blocked or Not reviewed report and a question get no icon and no push, and the pull request's Status line stays as \`mentat:pr\` gives it.
-skills/review/SKILL.md|Final check|A session that shows the maintainer a Ready line in its own chat for the first time then sends one push notification, when it has a push-notification tool
+skills/review/SKILL.md|Final check|A session that shows the maintainer a Ready line in its own chat for the first time then sends one push notification, when the host has a push-notification tool
 skills/review/SKILL.md|Final check|The push names the repository, the pull request, the item and a few words of its title, in at most about 150 characters.
 skills/review/SKILL.md|Final check|The line is in chat before the push, and nothing waits on the push.
 skills/review/SKILL.md|Final check|Ready lines first shown in one turn share one push naming each.
@@ -528,30 +528,33 @@ fi
 
 # Any host may lead, so rules.md, the agents and every skill file (module skills included) name no
 # host's own tool and no host as the actor: a skill is loaded, a question takes the prompt form only
-# where the host has a question tool, and the session or the lead acts. A host's tool may be named only
-# conditionally, in a parenthetical "(in Claude Code, ...)".
-# host_tools <file>...: prints file:line for each line naming a host tool or host outside that form.
+# where the host has a question tool, and the session or the lead acts. A host's tool is never named,
+# not even in a parenthetical; Claude Code is named only in "(in Claude Code, ...)", which may give an
+# agent type such as `mentat:plan-checker`.
+# host_tools <file>: prints file:line for each line naming a host tool anywhere, or a host outside that form.
 host_tools() {
-  sed -E 's/\(in Claude Code, [^)]*\)//g' "$1" | grep -n -E 'Skill tool|AskUserQuestion|Claude Code|PushNotification|ToolSearch|Edit and Write tools' | cut -d: -f1 | sed "s|^|$1:|"
+  { grep -n -E 'Skill tool|AskUserQuestion|PushNotification|ToolSearch|Edit and Write tools' "$1"
+    sed -E 's/\(in Claude Code, [^)]*\)//g' "$1" | grep -n -F 'Claude Code'; } | cut -d: -f1 | sort -n -u | sed "s|^|$1:|"
 }
 host_fixture=$(mktemp -d) || exit 1
 # shellcheck disable=SC2016
 printf '%s\n' 'Call the Skill tool with `mentat:pr`.' 'Ask one `AskUserQuestion` prompt.' 'In Claude Code'"'"'s words.' \
-  'Send `PushNotification` (in Claude Code, a tool) now.' 'Load it with ToolSearch.' 'Change files with the Edit and Write tools.' >"$host_fixture/named.md"
+  'Send it when the host can (in Claude Code, `PushNotification`).' 'Load its tools (in Claude Code, ToolSearch with query `linear`).' \
+  'Change files with the Edit and Write tools.' >"$host_fixture/named.md"
 # shellcheck disable=SC2016
-printf '%s\n' 'Load `mentat:pr`.' 'Send a push notification when the host has a push-notification tool (in Claude Code, `PushNotification`).' \
-  'In the session'"'"'s words.' >"$host_fixture/neutral.md"
+printf '%s\n' 'Load `mentat:pr`.' 'Send a push notification when the host has a push-notification tool.' \
+  'Call the plan checker (in Claude Code, `mentat:plan-checker`).' 'In the session'"'"'s words.' >"$host_fixture/neutral.md"
 if [ "$(host_tools "$host_fixture/named.md" | sed "s|^$host_fixture/||" | tr '\n' ' ')$(host_tools "$host_fixture/neutral.md")" = "named.md:1 named.md:2 named.md:3 named.md:4 named.md:5 named.md:6 " ]; then
-  pass "the host-tool check finds a host tool or host named outside \"(in Claude Code, ...)\" and passes one named inside it"
+  pass "the host-tool check finds a host tool named anywhere, parentheticals included, and a host named outside \"(in Claude Code, ...)\", and passes an agent type inside it"
 else
-  fail "the host-tool check must find each host tool or host named outside \"(in Claude Code, ...)\" and pass one named inside it"
+  fail "the host-tool check must find each host tool named anywhere and each host named outside \"(in Claude Code, ...)\", and pass an agent type inside it"
 fi
 rm -rf "$host_fixture"
 named_hosts=$( { printf '%s\n' rules.md; git ls-files -- agents skills 'plugins/*/skills/*'; } | while IFS= read -r f; do host_tools "$f"; done | tr '\n' ' ')
 if [ -z "$named_hosts" ]; then
   pass "rules.md, agents and skills name no host tool and no host as the actor"
 else
-  fail "rules.md, agents and skills must name no host tool or host as the actor, except as \"(in Claude Code, ...)\" (at: $named_hosts)"
+  fail "rules.md, agents and skills must name no host tool, and no host except as \"(in Claude Code, ...)\" (at: $named_hosts)"
 fi
 
 # Planning starts a change when the agent calls it, and the maintainer types it to plan backlog work: it is in

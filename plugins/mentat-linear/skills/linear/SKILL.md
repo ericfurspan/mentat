@@ -10,7 +10,7 @@ For a repository whose AGENTS.md names a Linear project, by name and team.
 
 ## Reaching the project
 
-Find the project with the Linear connector by that name and team, first loading its tools (in Claude Code, ToolSearch with query `linear`) if they are not in the session. Still missing, Linear is not connected: `mentat:backlog` "Reaching the backlog" applies.
+Find the project with the Linear connector by that name and team, first loading its tools if they are not in the session. Still missing, Linear is not connected: `mentat:backlog` "Reaching the backlog" applies.
 
 ## Stages
 
