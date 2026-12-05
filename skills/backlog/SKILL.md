@@ -66,7 +66,7 @@ Where the adapter says; every skill that reads, writes or fingerprints a spec ta
 
 ## Agreement
 
-When the maintainer agrees, with either Agree answer to `mentat:plan`'s agreement question, first create, in the session's words, each new item (a chat request's or a split's), then do this for each before its branch is cut.
+When the maintainer agrees, with either Agree answer to `mentat:plan`'s agreement question, first create, in the session's words, each new item (a chat request's or a split's), then do this for each agreed item before its branch is cut.
 
 - Write the spec: one sentence of intent; numbered requirements, each checkable in one or two lines and may name the entry point it is tested through; and "Out of scope:", scaled to the change (a manual step only the maintainer can do after the merge is named there as done in its own item). The pull request's requirement table cites each by number. Reviewers read it in public, so it is public-safe (`records.md`) and names neither the workspace nor the item; a requirement that cannot be public goes to the maintainer.
 - On an item created here, write the plan check and second opinion records kept for it.
