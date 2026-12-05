@@ -66,13 +66,13 @@ Where the adapter says; every skill that reads, writes or fingerprints a spec ta
 
 ## Agreement
 
-When the maintainer agrees, with either Agree answer to `mentat:plan`'s agreement question, do all of this before its branch is cut. A chat request has no item yet: first create one in the session's words.
+When the maintainer agrees, with either Agree answer to `mentat:plan`'s agreement question, first create, in the session's words, each new item (a chat request's or a split's), then do this for each agreed item before its branch is cut.
 
-- Write the spec: one sentence of intent; numbered requirements, each checkable in one or two lines and each may name the entry point it is tested through; and "Out of scope:", scaled to the change (a manual step only the maintainer can do after the merge is named there as done in its own item). The pull request's requirement table cites each by number. Reviewers read it in public, so it is public-safe (`records.md`) and names neither the workspace nor the item; a requirement that cannot be public goes to the maintainer.
+- Write the spec: one sentence of intent; numbered requirements, each checkable in one or two lines and may name the entry point it is tested through; and "Out of scope:", scaled to the change (a manual step only the maintainer can do after the merge is named there as done in its own item). The pull request's requirement table cites each by number. Reviewers read it in public, so it is public-safe (`records.md`) and names neither the workspace nor the item; a requirement that cannot be public goes to the maintainer.
 - On an item created here, write the plan check and second opinion records kept for it.
 - Record the fingerprint: read the spec back from the tracker, which may re-serialize Markdown, save that body to a temporary file and run `mentat fingerprint <file>`, never on the text written. Record it, citing the agreement, in the agent records. Record it again whenever an agreed change of scope rewrites the spec.
 - Scope triage merged into a Todo item joins the spec only once agreed through `mentat:plan`; if the item ends without that, it goes to the Inbox as one entry naming the item.
-- Move the item to Todo on agreement, to In Progress when the branch exists, and to Done when the pull request merges. Link the pull request from the item.
+- Move the item to Todo on agreement, In Progress when the branch exists and Done when the pull request merges. Link the pull request from the item.
 
 ## Titles
 
