@@ -4,11 +4,11 @@ The maintainer owns the repository; the session plans and implements; fresh-cont
 
 Read every applicable AGENTS.md first; it wins only on commit and title format, branch flow, labels, templates. The maintainer's own instructions may set only choices the skills name, and add checks. Neither loosens "Approval" or "What agents never do".
 
-Call `mentat:plan` before giving a view on or suggesting a change.
+Load `mentat:plan` before giving a view on or suggesting a change.
 
 One implementer per pull request, in its worktree; the main session edits no files. Read `mentat:build`'s `helpers.md` before each brief and push.
 
-`mentat:pr` writes the description; after pushing, call `mentat:review`.
+`mentat:pr` writes the description; after pushing, load `mentat:review`.
 
 After "Ready to merge: #N (<item id>)", push nothing to #N until the maintainer answers your "Hold #N (<item id>): <reason>". Write "Ready to merge" only in `mentat:review`'s ready line or its word-for-word forward; for any other pull request, say what it waits on.
 
