@@ -18,7 +18,7 @@ The main session never changes directory into a worktree: it runs `git -C <path>
 
 ## One implementer per branch
 
-A pull request has one implementer at a time, as `rules.md` asks: each round is a fresh `mentat:builder`, started in the background. The main checkout is the parent of `git rev-parse --path-format=absolute --git-common-dir`. While the implementer runs, the host's lock on its worktree is the lock; the session adds none. When its completion notice arrives, done, stopped or failed, run the main-checkout check.
+A pull request has one implementer at a time (`rules.md`): each round is a fresh `mentat:builder`, started in the background. The main checkout is the parent of `git rev-parse --path-format=absolute --git-common-dir`. While the implementer runs, the host's lock on its worktree is the lock; the session adds none. When its completion notice arrives, done, stopped or failed, run the main-checkout check.
 
 A round is finished only when its report says the brief's work is done and committed. A report that the work needs an earlier item's unmerged change goes as "Needs an earlier item" says. Any other report finishes nothing: nothing of that round is tested, pushed or reviewed, and the round goes on as "Unfinished" says, or, with no worktree on the branch, with a fresh implementer as "Recovery" says, told what stopped the round. Only a stop the session cannot resolve without the maintainer goes to them first, its worktree kept as it is until they answer. An implementer that ends with no report leaves its round unfinished, handled as "Recovery" says.
 

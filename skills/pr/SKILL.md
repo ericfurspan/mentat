@@ -17,7 +17,7 @@ user-invocable: false
 
 ## Summary
 
-<What changes for the maintainer, in one plain sentence of about 25 words, with no file path, command or flag. Then one plain sentence on why the change is needed.>
+<Step 3's two sentences: what changes for the maintainer, then why.>
 
 ## Decisions and Risks
 
@@ -66,7 +66,7 @@ A risk line, aiming at about 12 words without dropping what this skill or a revi
 - a changed hook, CI workflow or agent instruction file whose behavior changes, with the reason it deserves a look;
 - anything in the diff beyond the request;
 - a blocking finding left unfixed or answered instead of fixed;
-- a review that did not cover the head or the current spec, or a reviewer that was incomplete: a fast track, a head not reviewed, or outside reviewers unknown (`mentat reviewers`); where they are on, an outside review of the head that failed or was held, or a listed reviewer that did not finish; Claude reviewing its own changes; never a review by Claude alone of changes it did not implement where outside reviewers are off.
+- a review that did not cover the current spec, or another reason the review is weaker (`mentat:review` "Final check").
 
 A decision's safety effect, or another consequence listed above, still gets its own risk line. Leave out a revert that fully undoes the change, and say nothing about hooks, workflows or instruction files when none changed in behavior.
 

@@ -47,7 +47,7 @@ Evidence is in public-safe words. When a state changes, a report from an impleme
 
 Nothing the maintainer must see is only there: the standing assumptions reach them in `mentat:plan`'s agreement question. A disproof that changes scope, cost or risk, or would change a numbered requirement, reaches them in chat as the scope question and, until answered, is recorded as a decision for the maintainer that blocks the item's work; an agreed change rewrites the spec and records its fingerprint (`SKILL.md` "Agreement"). Any other disproof changes only how the work meets and tests the requirements.
 
-When a repository's GitHub issues move to a Linear project, an issue's current agent records are carried to the new item in one `Agent records` comment as `mentat-linear:linear` "Moving to Linear" says, the one exception to issue comments staying on the issue.
+A move to Linear carries an issue's agent records as `mentat-linear:linear` "Moving to Linear" says.
 
 ## Wait steps
 
