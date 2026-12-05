@@ -80,7 +80,7 @@ adapter_run() {
         "no answer: guard check could not run: "*) adapter_fail "Antigravity gave no answer" "the Antigravity runner's guard check could not run" ;;
       esac
       adapter_fail "Antigravity gave no answer" ;;
-    4) adapter_fail "Antigravity's reply was discarded for a step it must not take" ;;
+    4) adapter_fail "Antigravity's reply was discarded for a step it must not take" "" now ;;
     *) adapter_fail "the Antigravity runner exited with status $adapter_rc" ;;
   esac
   agy_reply "$out" "$token"

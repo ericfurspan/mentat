@@ -232,7 +232,19 @@ no_answer "e: no reason" "" ""
 reset; printf 'no answer: usage quota reached\n' >"$STUB/agy_out"; echo 3 >"$STUB/agy_exit"; run >/dev/null; rc=$(again)
 check "d: the second quota failure in a row is told now, with the local line" '[ "$rc" = 0 ] && [ "$(told)" = "mentat: tell the maintainer now: Antigravity has failed 2 times in a row (owner/repo#7): $NO_ANSWER; ${QUOTA#mentat: antigravity: }" ] && [ "$(said)" = "$QUOTA" ] && quiet'
 
-reset; printf 'violation: ran %s\n' "$MARK" >"$STUB/agy_out"; echo 4 >"$STUB/agy_exit"; ended "g: exit 4" "Antigravity's reply was discarded for a step it must not take"
+# Situation f: exit 4 did not finish, counted, and the first violation is told now; any
+# other failure is told now only from the second in a row.
+DISCARDED="Antigravity's reply was discarded for a step it must not take"
+reset; printf 'violation: ran %s\n' "$MARK" >"$STUB/agy_out"; echo 4 >"$STUB/agy_exit"; rc=$(run)
+check "f: the first violation: did not finish ($DISCARDED), counted, told now once, and no runner text shows" '[ "$rc" = 0 ] && row antigravity "did not finish ($DISCARDED)" && row codex clean && grep -qxF "antigravity: did not finish ($DISCARDED)" "$STUB/out" && counted && [ "$(told)" = "mentat: tell the maintainer now: Antigravity: $DISCARDED" ] && [ -z "$(said)" ] && quiet'
+rc=$(again)
+check "f: a second violation in a row is told now with the count" '[ "$rc" = 0 ] && [ "$(told)" = "mentat: tell the maintainer now: Antigravity has failed 2 times in a row (owner/repo#7): $DISCARDED" ] && quiet'
+reset; printf 'violation: ran %s\n' "$MARK" >"$STUB/agy_out"; echo 4 >"$STUB/agy_exit"; rc=$(XDG_CACHE_HOME=not-absolute run)
+check "f: the first violation is told now when the record of failures cannot be written" '[ "$rc" = 0 ] && [ "$(told)" = "mentat: tell the maintainer now: Antigravity: $DISCARDED" ] && quiet'
+reset; echo 1 >"$STUB/agy_exit"; rc=$(run)
+check "f: another failure is not told now as the first in a row" '[ "$rc" = 0 ] && counted && [ -z "$(told)" ]'
+rc=$(again)
+check "f: another failure is told now from the second in a row" '[ "$rc" = 0 ] && [ "$(told)" = "mentat: tell the maintainer now: Antigravity has failed 2 times in a row (owner/repo#7): the Antigravity runner exited with status 1" ]'
 
 # Situation h: the runner's own time limit, and Mentat's.
 reset; printf 'no answer: timeout\n' >"$STUB/agy_out"; echo 3 >"$STUB/agy_exit"; ended "h: the runner's own time limit" "the Antigravity runner's own time limit passed"
@@ -278,7 +290,7 @@ check "j: the question is the opinion prompt then the end token, run on a checko
 no_opinion() { # $1 case, $2 reason
   local rc why=$2
   rc=$(opinion)
-  check "j: $1: no second opinion ($why), Codex's stands, never counted" '[ "$rc" = 0 ] && verdict "no second opinion ($why)" && grep -qE "^- Codex \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT$" "$STUB/out" && not_counted && quiet'
+  check "j: $1: no second opinion ($why), Codex's stands, never counted or told now" '[ "$rc" = 0 ] && verdict "no second opinion ($why)" && grep -qE "^- Codex \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT$" "$STUB/out" && not_counted && [ -z "$(told)" ] && quiet'
 }
 opinion_reset; touch "$STUB/no_runner"; no_opinion "unset" "$NOT_SET"
 opinion_reset; MENTAT_ANTIGRAVITY_RUNNER="$root/a dir" no_opinion "a directory" "$NOT_EXE"

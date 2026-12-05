@@ -45,13 +45,17 @@ adapter_list() {
 # Ends a runner: the reviewer did not finish, for reason $1, which is posted and so names
 # no local path and holds no tool output. $2, optional, is what only the maintainer reads,
 # such as a failure's cause. $3: empty, a failure of the reviewer's own that counts in
-# its failures in a row (lib/shared.sh reviewer_failed); none, not counted. Only a review
-# counts; a second opinion never does.
-adapter_fail() { # $1 public reason, $2 local detail, $3 empty or none
+# its failures in a row (lib/shared.sh reviewer_failed), told now from the second in a
+# row; now, counted the same and told now from the first, for a step the reviewer must
+# not take; none, not counted. Only a review counts or is told now; a second opinion
+# never is.
+adapter_fail() { # $1 public reason, $2 local detail, $3 empty, now or none
   review_raise=""
   if [ "${adapter_mode:-}" = review ] && [ "${3:-}" != none ]; then
     # shellcheck disable=SC2031 # set in this runner by adapter_go
     reviewer_failed "$name" "${adapter_display:-$name}"
+    # shellcheck disable=SC2031 # the same
+    [ "${3:-}" != now ] || review_raise=${review_raise:-${adapter_display:-$name}}
   fi
   printf '%s\n' "$(printf '%s' "$1" | tr '\n' ' ')" >"$res/$name.why"
   [ -z "${2:-}" ] || printf '%s\n' "$(printf '%s' "$2" | tr '\n' ' ')" >"$res/$name.local"

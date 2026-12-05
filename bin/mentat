@@ -31,7 +31,8 @@
 #     Mentat's cache folder (XDG_CACHE_HOME, else ~/.cache), the name being claude or the
 #     outside reviewer's; a checked reply ends the row. A failure from the second in a row
 #     also prints one line starting "mentat: tell the maintainer now:" with the reviewer,
-#     the count, the pull requests and the reason.
+#     the count, the pull requests and the reason; an outside reviewer's reply discarded
+#     for a step it must not take prints that line from the first, naming the reviewer.
 #     Claude runs in a fresh context, with read tools only, at --effort high, on
 #     MENTAT_REVIEW_MODEL (default opus). MENTAT_REVIEW_TIMEOUT_SECONDS is
 #     the one time limit of every reviewer, Claude and each outside one (a whole number of
