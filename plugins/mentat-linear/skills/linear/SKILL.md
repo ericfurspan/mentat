@@ -10,7 +10,7 @@ For a repository whose AGENTS.md names a Linear project, by name and team.
 
 ## Reaching the project
 
-Find the project with the Linear connector by that name and team, first loading its tools with ToolSearch (query `linear`) if they are not in the session. Still missing, Linear is not connected: `mentat:backlog` "Reaching the backlog" applies.
+Find the project with the Linear connector by that name and team, first loading its tools (in Claude Code, ToolSearch with query `linear`) if they are not in the session. Still missing, Linear is not connected: `mentat:backlog` "Reaching the backlog" applies.
 
 ## Stages
 
@@ -38,7 +38,7 @@ In text written to Linear, name a pull request or GitHub issue by a Markdown lin
 
 ## The order of agreed work
 
-The next agreed work is the open, not parked Todo items without the `Waiting on you` label, ranked by Priority: Urgent, High, Medium, Low, then No priority, oldest created first within each, never by Linear's drag order. Read every page before ranking; report the waiting and In Progress items too, In Review ones as waiting on a merge. Claude Code sets Priority only to a level the maintainer gave: agreement never sets or raises it, and parking keeps it. An open, not parked Backlog item with a Priority other than No priority ranks for triage's planning question, in the same order.
+The next agreed work is the open, not parked Todo items without the `Waiting on you` label, ranked by Priority: Urgent, High, Medium, Low, then No priority, oldest created first within each, never by Linear's drag order. Read every page before ranking; report the waiting and In Progress items too, In Review ones as waiting on a merge. The session sets Priority only to a level the maintainer gave: agreement never sets or raises it, and parking keeps it. An open, not parked Backlog item with a Priority other than No priority ranks for triage's planning question, in the same order.
 
 ## Reading an item
 

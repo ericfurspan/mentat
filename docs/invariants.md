@@ -27,7 +27,7 @@ Each line gives the rule, the file that holds it today and how it is checked: "r
 | Rule | Source | Check |
 |---|---|---|
 | A pull request description holds no local paths. | `rules.md`, `skills/backlog/records.md` | review only |
-| GitHub records (issues, pull requests, comments) are public-safe: Claude Code's words; no chat quotes, private repository or project names, local paths, account, billing or session details. | `rules.md`, `skills/backlog/records.md` | review only |
+| GitHub records (issues, pull requests, comments) are public-safe: the session's words; no chat quotes, private repository or project names, local paths, account, billing or session details. | `rules.md`, `skills/backlog/records.md` | review only |
 | A spec, and with an external backlog a pull request body, never names the backlog's workspace or item. | `skills/backlog/SKILL.md` "Agreement", `skills/pr/SKILL.md` step 1 | review only |
 | Rare safety net: the public-text check: the `mentat-public-text` hook denies a listed `gh` write or GitHub MCP write whose text holds a private word or a local home path, or whose text it cannot read. | `plugins/mentat-public-text/hooks/public-text`, `plugins/mentat-public-text/hooks/hooks.json` | `tests/public-text.sh`; review only |
 

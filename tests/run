@@ -152,7 +152,7 @@ skills/plan/session.md||and again after a compaction or a resume, then go on wit
 skills/plan/session.md||An item not yet agreed, an agreed one whose recorded fingerprint is missing or differs from its current spec's, or one taking in scope that still needs agreement, such as an item another is folded into, goes through \`SKILL.md\` steps 2 to 8; any other agreed item gets only steps 2 and 4, the skeptic's pass and its open maintainer decisions asked and recorded, with no plan check, agreement question or spec.
 skills/plan/session.md||on an item left with an open decision, and its removal once none is open.
 skills/plan/session.md||none already answered except one with new evidence that changes its outcome, premise or likelihood, such as a skeptic's-pass finding (\`SKILL.md\` step 2) or a changed answer it rests on, asked once as revisiting,
-skills/plan/session.md||Then, when at least one ready item was answered \`Agree and start\` in this session and not withdrawn, unless step 5 or 6 ended the session or a compaction or resume came after an Agree answer, call the Skill tool with \`mentat:build\` and those items, in the order step 3 followed,
+skills/plan/session.md||Then, when at least one ready item was answered \`Agree and start\` in this session and not withdrawn, unless step 5 or 6 ended the session or a compaction or resume came after an Agree answer, load \`mentat:build\` with those items, in the order step 3 followed,
 rules.md|What goes to the maintainer|After agreement, stop for the maintainer only when:
 rules.md|What goes to the maintainer|Name an item's next step, never a command or paste line moving it on (wait steps excepted); do it here when asked in plain words.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|answered "Plan them in this order" (recommended) or "Not now"
@@ -179,14 +179,14 @@ skills/review/ready-gate.md||and tell the maintainer which and why instead, its 
 skills/review/SKILL.md|When the loop ends|Then tell the maintainer, ending with the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's).
 skills/review/stop.md|The question|The turn that carries out a close says its branch is kept until the maintainer says to drop it and ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/SKILL.md|Steps|A chat request's turn that records \`Agree, build later\`, or \`Agree and start\` with no call, or leaves the item after \`Not now\`, ends with the last line \`mentat:backlog\` "Ending a session" gives.
-skills/plan/SKILL.md|Starting implementation|A chat request's \`Agree and start\` calls the Skill tool with \`mentat:build\` and its id once agreement is recorded, in a turn with no "Ending a session" line;
+skills/plan/SKILL.md|Starting implementation|A chat request's \`Agree and start\` loads \`mentat:build\` with its id once agreement is recorded, in a turn with no "Ending a session" line;
 skills/plan/session.md||either is skipped, and with no other item, the session ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/session.md||committed, with its Agree answer and, unless it starts below or by step 5, as waiting in Todo, implemented when the maintainer asks;
 skills/plan/session.md||Otherwise, call nothing and, unless step 5 started implementing, end with the last line \`mentat:backlog\` "Ending a session" gives.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|A report with no closing question, and the reply to "Not now" with part 6, end with the last line \`mentat:backlog\` "Ending a session" gives.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|With no closing question, the reply is the report, ending with the last line the end of this section gives.
 skills/plan/SKILL.md||or says yes to the order question of \`mentat-linear:triage\` "Report", read \`session.md\`
-skills/plan/SKILL.md||When Claude Code calls this skill itself to give a view on or suggest a change, other than on that triage yes or ask, it plans one change and starts no planning session; when a rule or skill sends it here only for "Decisions", its "Recommendations" included, it applies that section and runs none of the steps.
+skills/plan/SKILL.md||When the session loads this skill itself to give a view on or suggest a change, other than on that triage yes or ask, it plans one change and starts no planning session; when a rule or skill sends it here only for "Decisions", its "Recommendations" included, it applies that section and runs none of the steps.
 skills/build/SKILL.md||what to merge (each item's "🔔 Ready to merge: #N" line, icon included, with the sentences \`mentat:review\` "Final check" adds after it)
 skills/review/SKILL.md|Final check|tell the maintainer in chat: a first line "🔔 Ready to merge: #N (<item id>)"
 skills/review/SKILL.md|Final check|Push notice: the Ready line starts with "🔔 ", and every repeat or forward of it keeps it word for word, the icon included.
@@ -246,7 +246,7 @@ skills/pr/SKILL.md||so they say where things stand now, keeping the pointers whi
 skills/review/after-ready.md||When the maintainer objects to the item's design, plan or pull request at a hold or a close without merging, the session that hears it writes one decisions line on the item recording each objection
 skills/plan/SKILL.md||When the maintainer objects to the item's design, plan or pull request in their reply to the agreement question or in any talk after it, the session writes one decisions line on the item recording each objection (\`../backlog/records.md\` "Decision lines").
 skills/backlog/records.md|Decision lines|each objection its own clause saying what they object to, one phrased as a question included, and never a reviewer's or the session's own reasons in their place.
-skills/backlog/records.md|Decision lines|With GitHub issues it is in Claude Code's words, as \`records.md\` says.
+skills/backlog/records.md|Decision lines|With GitHub issues it is in the session's words, as \`records.md\` says.
 skills/backlog/records.md|Decision lines|An option the maintainer did not choose in answering a decision is not by itself an objection; an objection recorded as the paragraph above says stays one, with or without a reason.
 skills/plan/SKILL.md||and no objection of the maintainer's recorded for the work (\`../backlog/records.md\` "Decision lines"), such as fixing a typo)
 skills/plan/SKILL.md|Small requests|gets steps 1 and 2 and a one-line view
@@ -260,7 +260,7 @@ skills/plan/SKILL.md|Steps|when it bears on the choice, where the work came from
 skills/plan/SKILL.md|Steps|\`Not now\`: commits nothing and opens a talk
 skills/plan/SKILL.md|Steps|once the maintainer says to leave the item, it is not asked again until next planned.
 skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree and start\`)
-skills/plan/SKILL.md|Steps|as a restatement for them to confirm: at most two plain lines, in Claude Code's words, of what will be implemented and the answered decisions that most change what they get, pay or risk, the rest behind \`Show the full proposal\`, then the recommended answer's gain
+skills/plan/SKILL.md|Steps|as a restatement for them to confirm: at most two plain lines, in the session's words, of what will be implemented and the answered decisions that most change what they get, pay or risk, the rest behind \`Show the full proposal\`, then the recommended answer's gain
 skills/plan/SKILL.md|Steps|A reply with no Agree answer is not agreement.
 skills/plan/SKILL.md|Steps|A reply saying only that the restatement is wrong, the plan already doing what they meant, gets it fixed and the question asked again.
 skills/plan/SKILL.md|Steps|A reply that changes the work, as a misread decision, a change of mind or a condition adding to or changing what will be implemented (a condition changing nothing implemented, such as timing or order, is not one), agrees nothing, whatever answer it names:
@@ -526,6 +526,34 @@ else
   fail "$f is missing"
 fi
 
+# Any host may lead, so rules.md, the agents and every skill file (module skills included) name no
+# host's own tool and no host as the actor: a skill is loaded, a question takes the prompt form only
+# where the host has a question tool, and the session or the lead acts. A host's tool may be named only
+# conditionally, in a parenthetical "(in Claude Code, ...)".
+# host_tools <file>...: prints file:line for each line naming a host tool or host outside that form.
+host_tools() {
+  sed -E 's/\(in Claude Code, [^)]*\)//g' "$1" | grep -n -E 'Skill tool|AskUserQuestion|Claude Code|PushNotification|ToolSearch|Edit and Write tools' | cut -d: -f1 | sed "s|^|$1:|"
+}
+host_fixture=$(mktemp -d) || exit 1
+# shellcheck disable=SC2016
+printf '%s\n' 'Call the Skill tool with `mentat:pr`.' 'Ask one `AskUserQuestion` prompt.' 'In Claude Code'"'"'s words.' \
+  'Send `PushNotification` (in Claude Code, a tool) now.' 'Load it with ToolSearch.' 'Change files with the Edit and Write tools.' >"$host_fixture/named.md"
+# shellcheck disable=SC2016
+printf '%s\n' 'Load `mentat:pr`.' 'Send a push notification when the host has a push-notification tool (in Claude Code, `PushNotification`).' \
+  'In the session'"'"'s words.' >"$host_fixture/neutral.md"
+if [ "$(host_tools "$host_fixture/named.md" | sed "s|^$host_fixture/||" | tr '\n' ' ')$(host_tools "$host_fixture/neutral.md")" = "named.md:1 named.md:2 named.md:3 named.md:4 named.md:5 named.md:6 " ]; then
+  pass "the host-tool check finds a host tool or host named outside \"(in Claude Code, ...)\" and passes one named inside it"
+else
+  fail "the host-tool check must find each host tool or host named outside \"(in Claude Code, ...)\" and pass one named inside it"
+fi
+rm -rf "$host_fixture"
+named_hosts=$( { printf '%s\n' rules.md; git ls-files -- agents skills 'plugins/*/skills/*'; } | while IFS= read -r f; do host_tools "$f"; done | tr '\n' ' ')
+if [ -z "$named_hosts" ]; then
+  pass "rules.md, agents and skills name no host tool and no host as the actor"
+else
+  fail "rules.md, agents and skills must name no host tool or host as the actor, except as \"(in Claude Code, ...)\" (at: $named_hosts)"
+fi
+
 # Planning starts a change when the agent calls it, and the maintainer types it to plan backlog work: it is in
 # the / menu, callable by the agent, and lists its argument.
 f=skills/plan/SKILL.md
@@ -655,7 +683,7 @@ else
   fail "README.md, rules.md, skills/ or a module skill name a /mentat: command with no skill:$missing"
 fi
 
-# Every module skill named there, as a command (/mentat-<module>:<name>) or a Skill tool name
+# Every module skill named there, as a command (/mentat-<module>:<name>) or a skill name to load
 # (mentat-<module>:<name>), is a skill at plugins/mentat-<module>/skills/<name>/SKILL.md.
 mod_names=$( { grep -ho -E 'mentat-[a-z-]+:[a-z-]+' README.md rules.md; git ls-files -z -- skills 'plugins/*/skills/*' | xargs -0 grep -ho -E 'mentat-[a-z-]+:[a-z-]+'; } | sort -u)
 missing=""
@@ -913,7 +941,7 @@ for f in skills/*/SKILL.md plugins/*/skills/*/SKILL.md; do
   fi
 done
 
-# rules.md names each workflow skill as a Skill tool call: every name it uses
+# rules.md names each workflow skill as a skill to load: every name it uses
 # has a skill, and every skill the agent can call is named there or in a skill
 # rules.md names (a step's procedure, such as mentat:plan, names the skills
 # it calls), a module skill by its plugin's name (mentat-linear:linear). Each
