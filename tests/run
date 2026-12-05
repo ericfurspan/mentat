@@ -71,8 +71,11 @@ fi
 # A build run starts only from the maintainer's own message, typed or in plain words, or from
 # their Agree and start, which starts it in the same conversation with no session line, and
 # it resumes its held items when the maintainer says in that session that what they waited
-# on merged and the after-merge steps read it merged, whether or not those steps updated the
-# Mentat plugin. It holds an item only behind an earlier one whose change it needs, so items that
+# on merged, or when the session's own mentat wait-merge reads it merged by an account other
+# than the agents' own with no compaction or resume since that wait started, and the after-merge
+# steps read it merged, whether or not those steps updated the Mentat plugin; a merge only the
+# recovery read found, or one the agents' own account made, starts none without their word.
+# It holds an item only behind an earlier one whose change it needs, so items that
 # only change the same files start side by side, and it tests together the pull requests it is
 # about to call Ready on the current default branch. Triage's order question offers every accepted
 # item, one with a decision sent to planning included.
@@ -223,7 +226,16 @@ skills/build/helpers.md|Recovery|An item this session took over (\`mentat-lead:l
 skills/build/helpers.md|Recovery|A pull request of one that the take-over read found merged gets \`../review/after-ready.md\`'s steps from its merged read on, starting no held item (\`SKILL.md\` "Held items"); one found closed without merging gets \`../review/after-ready.md\`'s steps for a close without merging, its branch kept as "After merge" says.
 skills/build/helpers.md|After merge|run \`mentat worktree cleanup <N> <branch>\` for this session's branch, one it took over ("Recovery") included, never another session's.
 docs/adr/0019-another-session-continues-a-handed-over-item-on-the-maintainers-word.md||Now a session the maintainer tells to take over a lead's items checks each against its hand-over record, the tracker and git
-skills/build/SKILL.md|Held items|When the maintainer says in this session that a pull request one waits on merged, and \`../review/after-ready.md\` has read it merged and done its after-merge steps, the run resumes step 6 for its held items, in queue order, with step 6's re-checks.
+skills/build/SKILL.md|Held items|When the maintainer says in this session that a pull request one waits on merged, or this session's wait does (\`helpers.md\` "After merge"), and \`../review/after-ready.md\` has read it merged and done its after-merge steps, the run resumes step 6 for its held items, in queue order, with step 6's re-checks.
+skills/build/SKILL.md|Held items|No item starts, and no blocked pull request resumes, on a merge only the recovery read found (\`helpers.md\` "Recovery"), or the agents' own account (\`gh api user\`) made, with no word from the maintainer in this session:
+skills/build/helpers.md|Recovery|or after merge, as \`SKILL.md\` "Held items" limits).
+skills/build/helpers.md|After merge|Where a background command's end wakes the session, each turn ending with a Ready, held or blocked pull request of its own, not handed over, runs one background \`mentat wait-merge\` over them, replacing any running, unless the turn handled its exit 2.
+skills/build/helpers.md|After merge|Exit 0 is the maintainer's merge word (\`../review/after-ready.md\`) for each pull request it names not handled in this conversation, as \`SKILL.md\` "Held items" limits; exit 2, one line saying merges go unnoticed until the maintainer says so; other ends, nothing.
+skills/build/helpers.md|After merge|A wake is ignored for one handed over, goes as "Recovery" says after a compaction or resume since its wait started, waits for a running implementer, review or test step, and leaves an open question open.
+skills/build/helpers.md|After merge|When the maintainer's word, this session's wait or the recovery read finds #N merged, run \`mentat worktree cleanup <N> <branch>\`
+skills/build/helpers.md|Blocked pull requests|has been read merged after the maintainer's merge word or wait ("After merge"), or read closed, and none is still open.
+skills/review/after-ready.md||When the maintainer says #N merged, or a wait stands for it (\`../build/helpers.md\` "After merge"), first read #N's state
+skills/backlog/SKILL.md|Ending a session|such as "Keep this session open until you merge PR #N (<item id>).", adding "and say so here" with no merge wait.
 skills/pr/SKILL.md||Pass the body to \`gh pr create\` and \`gh pr edit\` with \`--body-file\`, naming a file written in an earlier call.
 skills/pr/SKILL.md||Decisions and Risks always goes under its own \`## Decisions and Risks\` heading, whatever risk or decision section the template has, since \`mentat status\` reads that heading;
 skills/pr/SKILL.md||the \`Head:\` line for the new head, removing every pointer ("Writing Decisions and Risks");
