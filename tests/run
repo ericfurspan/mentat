@@ -299,7 +299,7 @@ skills/plan/session.md||Write to the backlog only what \`SKILL.md\` records for 
 skills/plan/session.md||each call the session settles, logged on its item (\`SKILL.md\` "Decisions"), a fold's lines
 skills/plan/SKILL.md|Decisions|Read \`decisions.md\`, again after a compaction or resume, and follow it (its "Recommendations" section included).
 skills/plan/SKILL.md|Steps|Situations, only for a change to how work passes between sessions or agents, to a hand-written parser, or to a state machine: one line per situation whose outcome differs; flag a plan changing any of these that lacks a situation list.
-skills/plan/SKILL.md|Steps|Complexity: a plan with more than about 6 distinct situations, unrelated subsystems, or a multi-job async bash state machine becomes separate items, each with its own spec and blocked-by links where needed, agreed in one question.
+skills/plan/SKILL.md|Steps|Complexity: a plan with more than about 6 distinct situations, unrelated subsystems, or a multi-job async bash state machine becomes separate items, each with its own spec and blocked-by links where needed, agreed and created together.
 skills/plan/decisions.md||budgets and limits, splitting an item, and which independent work comes first.
 skills/build/SKILL.md||Each item is one pull request, implemented and tested as \`helpers.md\` says and described with \`mentat:pr\`. One too big goes back to planning, saying why.
 agents/plan-checker.md||Flag a plan with more than about 6 distinct situations, unrelated subsystems, or a multi-job async bash state machine for splitting into separate items.
