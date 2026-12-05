@@ -77,7 +77,7 @@ outside_result() {
 outside_check_head() {
   local now
   # A blocking finding, printed already, outranks a failed read (exit 2 before exit 1).
-  if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then
+  if ! now=$(gh_call pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then
     [ "$any" = yes ] || not_reviewed "could not read pull request #$pr"
     printf 'mentat: could not read pull request #%s; its blocking findings are printed above\n' "$pr" >&2
     exit 2
@@ -108,19 +108,19 @@ outside_review() {
   sweep_leftovers
   review_traps
   read_request "$pr"
-  for n in git gh jq; do command -v "$n" >/dev/null 2>&1 || not_reviewed "$n is not installed"; done
+  for n in git "$(gh_needs)" jq; do command -v "$n" >/dev/null 2>&1 || not_reviewed "$n is not installed"; done
   top=$(git rev-parse --show-toplevel) || not_reviewed "not inside a git repository"
-  info=$(gh pr view "$pr" --json headRefOid,baseRefName,title,body,closingIssuesReferences) || not_reviewed "could not read pull request #$pr"
+  info=$(gh_call pr view "$pr" --json headRefOid,baseRefName,title,body,closingIssuesReferences) || not_reviewed "could not read pull request #$pr"
   head=$(jq -r '.headRefOid // empty' <<<"$info")
   base=$(jq -r '.baseRefName // empty' <<<"$info")
   { [ -n "$head" ] && [ -n "$base" ]; } || not_reviewed "could not read pull request #$pr"
-  if ! repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
+  if ! repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
     not_reviewed "could not read the repository with gh"
   fi
   # Enforce the 3-head review budget and same-head duplicate cap before running outside reviewers.
   # Comments are read once and reused for per-reviewer scope and prior blocking review data.
-  if ! me=$(gh api user --jq .login) || [ -z "$me" ] ||
-    ! comments_json=$(gh api --paginate "repos/$repo/issues/$pr/comments") ||
+  if ! me=$(gh_login) || [ -z "$me" ] ||
+    ! comments_json=$(gh_call api --paginate "repos/$repo/issues/$pr/comments") ||
     ! lines=$(status_comments_json "$me" <<<"$comments_json"); then
     not_reviewed "could not read this account's comments on #$pr"
   fi
@@ -237,7 +237,7 @@ outside_review() {
   } >"$tmp/comment" || not_reviewed "could not write the comment"
   if held=$(held_comment "$(cat "$tmp/comment")" "$repo"); then die "not posted: $held" 9; fi
   # A blocking finding, printed above, outranks a failed post (exit 2 before exit 1).
-  if ! url=$(gh pr comment "$pr" --body-file "$tmp/comment"); then
+  if ! url=$(gh_own_post pr comment "$pr" --body-file "$tmp/comment"); then
     [ "$any" = yes ] || not_reviewed "could not post the outside review on #$pr"
     printf 'mentat: could not post the outside review on #%s; its blocking findings are printed above\n' "$pr" >&2
     exit 2

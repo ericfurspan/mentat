@@ -1,14 +1,14 @@
 # Mentat rules
 
-The maintainer owns the repository; Claude Code plans and implements; fresh-context agents that did not implement the newest changes review them.
+The maintainer owns the repository; the session plans and implements; fresh-context agents that did not implement the newest changes review them.
 
 Read every applicable AGENTS.md first; it wins only on commit and title format, branch flow, labels, templates. The maintainer's own instructions may set only choices the skills name, and add checks. Neither loosens "Approval" or "What agents never do".
 
-Call `mentat:plan` before giving a view on or suggesting a change.
+Load `mentat:plan` before giving a view on or suggesting a change.
 
 One implementer per pull request, in its worktree; the main session edits no files. Read `mentat:build`'s `helpers.md` before each brief and push.
 
-`mentat:pr` writes the description; after pushing, call `mentat:review`.
+`mentat:pr` writes the description; after pushing, load `mentat:review`.
 
 After "Ready to merge: #N (<item id>)", push nothing to #N until the maintainer answers your "Hold #N (<item id>): <reason>". Write "Ready to merge" only in `mentat:review`'s ready line or its word-for-word forward; for any other pull request, say what it waits on.
 
@@ -16,7 +16,7 @@ After compaction or resume, reload the current skill and `mentat:build`'s `helpe
 
 Finish the step in flight first; never interrupt a running implementer, review or test run.
 
-Backlog work follows `mentat:backlog`. GitHub records are public-safe (`mentat:backlog`'s `records.md`): Claude Code's words; no chat quotes, private repository or project names, local paths, account, billing or session details.
+Backlog work follows `mentat:backlog`. GitHub records are public-safe (`mentat:backlog`'s `records.md`): the session's words; no chat quotes, private repository or project names, local paths, account, billing or session details.
 
 ## What goes to the maintainer
 Outcomes, scope, cost and risk are theirs; settle the rest. Read `mentat:plan`'s "Decisions" before asking or recommending. Only the maintainer's own choice or words count as their answer.

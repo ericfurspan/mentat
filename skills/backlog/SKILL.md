@@ -10,7 +10,7 @@ The backlog is the external one AGENTS.md names, else the repository's GitHub is
 
 An item's description holds only these, in this order:
 
-- An opening sentence, not a heading, of at most about 25 words: what the item is (bug, proposal, follow-up or question) and, once Claude Code creates it or the maintainer agrees it, where the work came from (asked in chat, written by the maintainer, found by an agent, or proposed by an agent and agreed). It names no status the tracker shows, only "parked", that a parked item was agreed, and what the adapter says its tracker cannot show. Triage rewrites it when the item leaves the Inbox.
+- An opening sentence, not a heading, of at most about 25 words: what the item is (bug, proposal, follow-up or question) and, once the session creates it or the maintainer agrees it, where the work came from (asked in chat, written by the maintainer, found by an agent, or proposed by an agent and agreed). It names no status the tracker shows, only "parked", that a parked item was agreed, and what the adapter says its tracker cannot show. Triage rewrites it when the item leaves the Inbox.
 - The wait block, as its first heading, only while steps wait on the maintainer; then a "Decision for the maintainer" section while one is open (`mentat:plan` "Decisions").
 - One `Now:` line: where the item stands and its next step, replaced in place. A hand-over record is that next step, written as `mentat-lead:lead` says.
 - One links line.
@@ -23,7 +23,7 @@ Reach an external backlog with the tracker's tools by the name AGENTS.md gives. 
 
 ## Stages
 
-- Inbox: undecided, not triaged, Claude Code's suggestions included; not an item yet (no type, no item shape, not in the order of agreed work). Triage (`/mentat-linear:triage`) settles it, or, with that module off, the maintainer in chat; the outcome (accept, close, merge, later) is written as the adapter says. Accepting keeps the entry as the item.
+- Inbox: undecided, not triaged, the session's suggestions included; not an item yet (no type, no item shape, not in the order of agreed work). Triage (`/mentat-linear:triage`) settles it, or, with that module off, the maintainer in chat; the outcome (accept, close, merge, later) is written as the adapter says. Accepting keeps the entry as the item.
 - Backlog: accepted, not committed; also a parked item (an agreed one keeps its spec and any wait and leaves the order of agreed work) and an item holding only a decision for the maintainer.
 - Todo: committed, agreed with a spec. Only the maintainer's yes in `mentat:plan` commits an item and moves it from Backlog to Todo.
 - In Progress: a branch or pull request exists.
@@ -48,7 +48,7 @@ Every turn ending while the session holds a Ready, held or blocked pull request 
 - "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>).", adding "and say so here" only where no such wait runs.
 - "You can close or archive this session." otherwise.
 
-No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running, or with no Mentat skill running. Only the maintainer's chat gets it; the `mentat:builder` and `mentat:plan-checker` subagents keep their own reply formats.
+No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running, or with no Mentat skill running. Only the maintainer's chat gets it; agents keep their reply formats.
 
 ## Blocked-by links
 
@@ -66,7 +66,7 @@ Where the adapter says; every skill that reads, writes or fingerprints a spec ta
 
 ## Agreement
 
-When the maintainer agrees, with either Agree answer to `mentat:plan`'s agreement question, do all of this before its branch is cut. A chat request has no item yet: first create one in Claude Code's words.
+When the maintainer agrees, with either Agree answer to `mentat:plan`'s agreement question, do all of this before its branch is cut. A chat request has no item yet: first create one in the session's words.
 
 - Write the spec: one sentence of intent; numbered requirements, each checkable in one or two lines and each may name the entry point it is tested through; and "Out of scope:", scaled to the change (a manual step only the maintainer can do after the merge is named there as done in its own item). The pull request's requirement table cites each by number. Reviewers read it in public, so it is public-safe (`records.md`) and names neither the workspace nor the item; a requirement that cannot be public goes to the maintainer.
 - On an item created here, write the plan check and second opinion records kept for it.
@@ -97,7 +97,7 @@ After the plan check and after each `mentat second-opinion` round, show the repl
 
 ## Tracker: Linear
 
-Where AGENTS.md names a Linear project, call the Skill tool with `mentat-linear:linear` before any Linear action, and again after a compaction or resume. When it is not available, say the `mentat-linear` module is off and go on as "Reaching the backlog" says.
+Where AGENTS.md names a Linear project, load `mentat-linear:linear` before any Linear action, and again after a compaction or resume. When it is not available, say the `mentat-linear` module is off and go on as "Reaching the backlog" says.
 
 ## Tracker: GitHub issues
 

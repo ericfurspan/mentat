@@ -4,7 +4,7 @@ Read this before writing a record on GitHub (an issue, a pull request, a comment
 
 ## Public records
 
-- Records on GitHub give what the maintainer asked and a decision's question and chosen answer in Claude Code's words, labeled as its summary, never quoting the chat.
+- Records on GitHub give what the maintainer asked and a decision's question and chosen answer in the session's words, labeled as its summary, never quoting the chat.
 - They hold only what the work needs: no other private repositories or projects by name (`owner/repo#N` is for public ones), and none of the maintainer's account, billing or subscription details, local paths, session links or personal context. Where the work depends on one, they say it in general terms.
 
 ## Agent records
@@ -20,7 +20,7 @@ An item keeps its agent records in one comment whose first line is `Agent record
 
 A later fingerprint, assumptions list or plan replaces the earlier one in place; settlements and decisions lines add one entry each. With GitHub issues the comment holds no settlements, decisions or plan: the issue keeps its plan and decisions in its body (`github.md`).
 
-The first record posts the comment; every later one edits it in place, never posting another: with an external backlog, as its adapter says (`mentat-linear:linear` "Agent records"); with GitHub issues, `gh api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>`, the file holding the whole new comment. A chat request has no item yet: keep its plan check and second opinion records, and their files, for `SKILL.md` "Agreement", which writes them on the item it creates; if nothing is agreed, nothing is written. Every reader takes a record from this comment, else from the older comments as "Older items" says.
+The first record posts the comment; every later one edits it in place, never posting another: with an external backlog, as its adapter says (`mentat-linear:linear` "Agent records"); with GitHub issues, `mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>`, the file holding the whole new comment. A chat request has no item yet: keep its plan check and second opinion records, and their files, for `SKILL.md` "Agreement", which writes them on the item it creates; if nothing is agreed, nothing is written. Every reader takes a record from this comment, else from the older comments as "Older items" says.
 
 ## Older items
 
@@ -30,9 +30,11 @@ An item's first `Agent records` comment carries forward the latest fingerprint a
 
 Each skill that records on an item the maintainer's answer, or a call it settled without them marked "made without the maintainer", writes its decisions line in the `Decisions:` record (with GitHub issues, the body's `## Decisions`), never a separate comment, except a triage outcome, recorded as triage and the adapter say. A line is never rewritten except to correct it; evidence it needs goes to an attachment or the pull request (with GitHub issues, one comment, as `github.md` says), and the line points to it. A line recording the maintainer's own answer takes its decision out of any open decision section, and when it blocked the item's work, the same writer removes the wait mark (`SKILL.md` "Marking a wait").
 
-An objection of the maintainer's to an item's design, plan or pull request (`../review/after-ready.md`, `mentat:plan` step 7) is recorded the same way, as one decisions line: each objection its own clause saying what they object to, one phrased as a question included, and never a reviewer's or the session's own reasons in their place. With GitHub issues it is in Claude Code's words, as `records.md` says.
+An objection of the maintainer's to an item's design, plan or pull request (`../review/after-ready.md`, `mentat:plan` step 7) is recorded the same way, as one decisions line: each objection its own clause saying what they object to, one phrased as a question included, and never a reviewer's or the session's own reasons in their place. With GitHub issues it is in the session's words, as `records.md` says.
 
 An option the maintainer did not choose in answering a decision is not by itself an objection; an objection recorded as the paragraph above says stays one, with or without a reason.
+
+A decisions line or agreement record for a forwarded answer (`mentat:plan` "Forwarded questions") says this session's starter forwarded it word for word; an external tracker's may name that session; GitHub records say only "forwarded by its starter".
 
 ## Assumptions
 
@@ -55,7 +57,7 @@ Each step of a wait on the maintainer (`SKILL.md` "Waits on the maintainer") is 
 
 ## Answer replies
 
-A reply answering open maintainer comments (`SKILL.md` "Reading an item") opens with the line `Answer to open comments:`, then names each comment and its answer and any recorded decision, in Claude Code's words, saying what remains open. It goes where the adapter says. A stopped or unanswered question posts nothing, and a skill that forbids writes, `mentat-lead:grill` included, leaves the reply to the skill that records the answer. Answer replies and the agent records comment are not the maintainer's comments.
+A reply answering open maintainer comments (`SKILL.md` "Reading an item") opens with the line `Answer to open comments:`, then names each comment and its answer and any recorded decision, in the session's words, saying what remains open. It goes where the adapter says. A stopped or unanswered question posts nothing, and a skill that forbids writes, `mentat-lead:grill` included, leaves the reply to the skill that records the answer. Answer replies and the agent records comment are not the maintainer's comments.
 
 ## Reply block
 
@@ -64,7 +66,7 @@ After the plan check and after each `mentat second-opinion` round, the replies g
 ```
 Plan check: <label> - <reason>
 <Reviewer>: <label> - <reason>
-Adopting: <what Claude Code takes up>
+Adopting: <what the session takes up>
 Not adopting: <what> (<why>)
 ```
 

@@ -5,6 +5,9 @@
 
 # shellcheck source=lib/public-text-match.sh
 . "${BASH_SOURCE[0]%/*}/public-text-match.sh" || return 1
+# publish_hit reads the repository's visibility through the GitHub transport.
+# shellcheck source=lib/github.sh
+. "${BASH_SOURCE[0]%/*}/github.sh" || return 1
 
 PRIVATE_WORDS="$HOME/.config/mentat/private-words"
 PUBLISH_REPOS="$HOME/.config/mentat/publish-repos"
@@ -42,7 +45,7 @@ private_text() {
 publish_hit() {
   local hit
   hit=$(private_text "$1") || return 1
-  [ "$(gh repo view ${2:+"$2"} --json isPrivate --jq .isPrivate 2>/dev/null)" != true ] || return 1
+  [ "$(gh_call repo view ${2:+"$2"} --json isPrivate --jq .isPrivate 2>/dev/null)" != true ] || return 1
   printf '%s' "$hit"
 }
 

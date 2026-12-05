@@ -1,0 +1,371 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034
+# (File-wide: each check is a string evaluated after its case runs.)
+# Behavior tests for Mentat's GitHub transport (lib/github.sh) and the mentat pr, issue and
+# api commands, under /bin/bash (macOS's bash 3.2). The gh backend runs a stub gh that
+# records its arguments; the token backend runs a stub curl that records its arguments, the
+# header it reads on standard input and each request body, and answers from a fixed table,
+# with fake token helpers. Prints PASS/FAIL per case; exits 1 on any FAIL.
+set -uo pipefail
+
+top="$(cd "$(dirname "$0")/.." && pwd)"
+mentat="$top/bin/mentat"
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+export STUB="$root/stub dir"
+mkdir -p "$STUB" "$root/bin" "$root/home" "$root/repo" "$root/helpers"
+export HOME="$root/home" GIT_CONFIG_GLOBAL="$root/gitconfig" GIT_CONFIG_NOSYSTEM=1
+: >"$GIT_CONFIG_GLOBAL"
+failures=0
+check() { if eval "$2"; then printf 'PASS: github %s\n' "$1"; else printf 'FAIL: github %s\n' "$1"; failures=$((failures + 1)); fi; }
+
+READ_TOKEN=stub-read-token-1111
+PUB_TOKEN=stub-publish-token-2222
+# The token helpers give curl its header on their pipe, as the ones mentat-git writes do.
+printf '#!/bin/sh\n[ "$1" = header ] || exit 1\nprintf '"'"'Authorization: Bearer %%s\\n'"'"' %s\n' "$READ_TOKEN" >"$root/helpers/read"
+printf '#!/bin/sh\n[ "$1" = header ] || exit 1\nprintf '"'"'Authorization: Bearer %%s\\n'"'"' %s\n' "$PUB_TOKEN" >"$root/helpers/publish"
+chmod +x "$root/helpers/read" "$root/helpers/publish"
+
+# gh: records each call's arguments, one call per line, and answers api user and a pr view.
+cat >"$root/bin/gh" <<'STUBEOF'
+#!/bin/bash
+printf '%s\n' "$*" >>"$STUB/gh"
+case "$*" in
+  "api user --jq .login") echo gh-account-example ;;
+  *) echo gh-stub-output ;;
+esac
+STUBEOF
+
+# curl: records its arguments and the request as "<method> <url> <token>" (read, publish
+# or none, from the header on standard input), each body after "--- <url>", and answers
+# from the table below; any other request is a 404.
+cat >"$root/bin/curl" <<'STUBEOF'
+#!/bin/bash
+printf '%s\n' "$*" >>"$STUB/curl-argv"
+method=GET out="" hdr="" data="" url="" accept="" auth=none
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X) method=$2; shift 2 ;;
+    -o) out=$2; shift 2 ;;
+    -D) hdr=$2; shift 2 ;;
+    -w | --proto | --max-redirs | --connect-timeout) shift 2 ;;
+    --data-binary) data=${2#@}; shift 2 ;;
+    -H)
+      case "$2" in
+        @-) in=$(cat); case "$in" in *stub-read-token-1111*) auth=read ;; *stub-publish-token-2222*) auth=publish ;; esac ;;
+        Accept:*) accept=${2#Accept: } ;;
+      esac
+      shift 2 ;;
+    -*) shift ;;
+    *) url=$1; shift ;;
+  esac
+done
+printf '%s %s %s\n' "$method" "$url" "$auth" >>"$STUB/requests"
+body=""
+[ -z "$data" ] || { body=$(cat "$data"); printf -- '--- %s\n%s\n' "$url" "$body" >>"$STUB/bodies"; }
+api=https://api.github.com repo=$api/repos/example-org/example-repo
+code=200 link="" reply='{}'
+case "$method $url" in
+  "GET $api/user") reply='{"login":"publisher-example"}' ;;
+  "GET $repo") reply='{"full_name":"example-org/example-repo","name":"example-repo","private":false,"default_branch":"main","html_url":"https://github.com/example-org/example-repo","owner":{"login":"example-org","node_id":"O_1"}}' ;;
+  "GET $repo/issues/5/comments") link="<$repo/issues/5/comments?page=2>; rel=\"next\", <$repo/issues/5/comments?page=2>; rel=\"last\""; reply='[{"id":1}]' ;;
+  "GET $repo/issues/5/comments?page=2") reply='[{"id":2}]' ;;
+  "GET $repo/issues/6/comments") link='<https://elsewhere.example/repos/x/y/issues/6/comments?page=2>; rel="next"'; reply='[{"id":3}]' ;;
+  "GET $repo/issues/7") reply='{"id":7007,"number":7}' ;;
+  "GET $api/repos/third-org/third-repo/issues/9") reply='{"id":9009,"number":9}' ;;
+  "GET $repo/pulls/5")
+    if [ "$accept" = application/vnd.github.diff ]; then reply='diff --git a/x b/x'; else reply='{"node_id":"PR_example5","html_url":"https://github.com/example-org/example-repo/pull/5"}'; fi ;;
+  "POST $repo/issues/5/comments") code=201 reply='{"html_url":"https://github.com/example-org/example-repo/pull/5#issuecomment-11"}' ;;
+  "GET $api/repos/private-org/private-repo") reply='{"full_name":"private-org/private-repo","private":true,"default_branch":"main"}' ;;
+  "POST $api/repos/private-org/private-repo/issues/5/comments") code=201 reply='{"html_url":"https://github.com/private-org/private-repo/issues/5#issuecomment-12"}' ;;
+  "POST $repo/pulls") code=201 reply='{"html_url":"https://github.com/example-org/example-repo/pull/8"}' ;;
+  "PATCH $repo/pulls/5" | "PATCH $repo/issues/5") reply='{"html_url":"https://github.com/example-org/example-repo/issues/5"}' ;;
+  "PATCH $repo/issues/comments/9") reply='{"id":9}' ;;
+  "POST $repo/pulls/5/requested_reviewers" | "POST $repo/issues/5/labels" | "POST $repo/issues/5/dependencies/blocked_by") code=201 ;;
+  "POST $api/graphql")
+    case "$body" in
+      *markPullRequestReadyForReview*) reply='{"data":{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false}}}}' ;;
+      *pullRequests\(*) reply='{"data":{"repository":{"pullRequests":{"nodes":[{"number":5,"state":"OPEN","headRefOid":"abc123"}]}}}}' ;;
+      *pullRequest\(*) reply='{"data":{"repository":{"pullRequest":{"state":"MERGED","headRefOid":"abc123","author":{"__typename":"User","login":"author-example","id":"U_1","name":"A"},"mergedBy":{"__typename":"Bot","login":"merger-example","id":"B_1"},"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"owner-example"}}]},"closingIssuesReferences":{"nodes":[{"number":3,"repository":{"name":"example-repo","owner":{"login":"example-org"}}}]}}}}}' ;;
+      *issue\(*) reply='{"data":{"repository":{"issue":{"title":"Example","state":"CLOSED","stateReason":"DUPLICATE","blockedBy":{"nodes":[{"number":7,"url":"https://github.com/example-org/example-repo/issues/7"}],"totalCount":1}}}}}' ;;
+      *) code=400 reply='{"message":"unexpected query"}' ;;
+    esac ;;
+  *) code=404 reply='{"message":"Not Found"}' ;;
+esac
+[ -z "$hdr" ] || { printf 'HTTP/2 %s\r\n' "$code"; [ -z "$link" ] || printf 'link: %s\r\n' "$link"; printf '\r\n'; } >"$hdr"
+if [ -n "$out" ]; then printf '%s' "$reply" >"$out"; else printf '%s' "$reply"; fi
+printf '%s' "$code"
+STUBEOF
+chmod +x "$root/bin/gh" "$root/bin/curl"
+export PATH="$root/bin:$PATH"
+
+git -C "$root/repo" init -q && git -C "$root/repo" remote add origin https://github.com/example-org/example-repo.git
+printf 'Body text.\n' >"$root/body file"
+# The account home the tokens' writes read their lists from: the publish allowlist and the
+# private word list, as mentat-git's are.
+acct="$root/account home"
+mkdir -p "$acct/.config/mentat"
+printf '# invented\nExample-Org/Example-Repo\nprivate-org/private-repo\n' >"$acct/.config/mentat/publish-repos"
+printf 'StubPrivateWord\n' >"$acct/.config/mentat/private-words"
+
+reset() { rm -f "$STUB/gh" "$STUB/curl-argv" "$STUB/requests" "$STUB/bodies"; }
+# tok <gh arguments>...: the transport with the token backend selected, in the stub
+# repository; stdout in $root/out, stderr in $root/err; prints the exit status.
+tok() {
+  reset
+  (cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" || exit 70; github_use_tokens "$2" "$3" "$4" || exit 71; shift 4; gh_call "$@"' _ \
+    "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" "$@") >"$root/out" 2>"$root/err"
+  echo $?
+}
+# own <gh arguments>...: as tok, through gh_own_post, as Mentat's own review and build-record
+# posts go.
+own() {
+  reset
+  (cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" || exit 70; github_use_tokens "$2" "$3" "$4" || exit 71; shift 4; gh_own_post "$@"' _ \
+    "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" "$@") >"$root/out" 2>"$root/err"
+  echo $?
+}
+no_write() { ! grep -qv '^GET ' "$STUB/requests" 2>/dev/null; }
+# cmd <mentat arguments>...: bin/mentat under bash 3.2 in the stub repository.
+cmd() {
+  reset
+  (cd "$root/repo" && /bin/bash "$mentat" "$@") >"$root/out" 2>"$root/err"
+  echo $?
+}
+requests_are() { [ "$(cat "$STUB/requests" 2>/dev/null)" = "$1" ]; }
+no_token_in_args() { ! grep -qF -e "$READ_TOKEN" -e "$PUB_TOKEN" "$STUB/curl-argv" "$root/out" "$root/err" 2>/dev/null; }
+
+# Identity: the gh backend asks gh; the token backend asks GitHub with the publish token,
+# the account that posts the comments it matches.
+rc=$(reset; cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && gh_login' _ "$top" 2>"$root/err" >"$root/out"; echo $?)
+check "gh_login asks gh by default" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = gh-account-example ] && [ "$(cat "$STUB/gh")" = "api user --jq .login" ] && [ ! -f "$STUB/requests" ]'
+rc=$(reset; cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && github_use_tokens "$2" "$3" "$4" && gh_login' _ "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" 2>"$root/err" >"$root/out"; echo $?)
+check "gh_login with tokens reads the publishing account's login with the publish token" \
+  '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = publisher-example ] && requests_are "GET https://api.github.com/user publish" && [ ! -f "$STUB/gh" ] && no_token_in_args'
+
+# The environment cannot select the token backend: the switch is set when the file is sourced.
+reset
+(cd "$root/repo" && env gh_backend=tokens gh_read_helper="$root/helpers/read" gh_publish_helper="$root/helpers/publish" \
+  github_backend=tokens /bin/bash "$mentat" pr view 5 --json state) >"$root/out" 2>"$root/err"
+check "the environment cannot select the token backend" '[ "$(cat "$STUB/gh")" = "pr view 5 --json state" ] && [ ! -f "$STUB/requests" ]'
+rc=$(cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && github_use_tokens "$2/missing" "$3" "$4"' _ "$top" "$root/helpers" "$root/helpers/publish" "$acct" 2>/dev/null; echo $?)
+check "github_use_tokens refuses a helper that is not a runnable file" '[ "$rc" != 0 ]'
+rc=$(cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && github_use_tokens "$2" "$3"' _ "$top" "$root/helpers/read" "$root/helpers/publish" 2>/dev/null; echo $?)
+check "github_use_tokens refuses with no account home for the write path's lists" '[ "$rc" != 0 ]'
+
+# Reads take the read token, writes the publish token, and no token is in any argument.
+rc=$(tok api --paginate repos/example-org/example-repo/issues/5/comments)
+check "api --paginate follows rel=next on api.github.com with the read token" \
+  '[ "$rc" = 0 ] && [ "$(jq -cs "add" "$root/out")" = "[{\"id\":1},{\"id\":2}]" ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/issues/5/comments read
+GET https://api.github.com/repos/example-org/example-repo/issues/5/comments?page=2 read" && no_token_in_args'
+rc=$(tok api --paginate repos/example-org/example-repo/issues/6/comments)
+check "api --paginate refuses a next page off api.github.com" \
+  '[ "$rc" != 0 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/issues/6/comments read" && grep -q "api.github.com" "$root/err"'
+rc=$(tok api repos/example-org/example-repo --jq .default_branch)
+check "api --jq filters the reply" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = main ]'
+rc=$(tok api repos/example-org/example-repo/missing)
+check "api fails on an HTTP error, saying so" '[ "$rc" = 1 ] && grep -q "Not Found (HTTP 404)" "$root/err"'
+rc=$(tok api --method PATCH repos/example-org/example-repo/issues/comments/9 -F "body=@$root/body file")
+check "api PATCH of a comment sends the file's text with the publish token" \
+  '[ "$rc" = 0 ] && requests_are "PATCH https://api.github.com/repos/example-org/example-repo/issues/comments/9 publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -r .body)" = "Body text." ] && no_token_in_args'
+rc=$(tok pr view 5 --json state,headRefOid,author,mergedBy,reviewRequests,closingIssuesReferences)
+check "pr view reads through GraphQL with the read token, shaped like gh's --json" \
+  '[ "$rc" = 0 ] && requests_are "POST https://api.github.com/graphql read" &&
+   [ "$(jq -c "[.state, .headRefOid, .author.login, .author.is_bot, .mergedBy.login, .mergedBy.is_bot, .reviewRequests[0].login, (.closingIssuesReferences[0] | \"\(.repository.owner.login)/\(.repository.name)#\(.number)\")]" "$root/out")" = "[\"MERGED\",\"abc123\",\"author-example\",false,\"merger-example\",true,\"owner-example\",\"example-org/example-repo#3\"]" ] &&
+   grep -q "\"owner\":\"example-org\"" "$STUB/bodies" && ! grep -q "title" "$STUB/bodies" && no_token_in_args'
+rc=$(tok pr view 5 --json headRefOid --jq .headRefOid)
+check "pr view --jq prints the field" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = abc123 ]'
+rc=$(tok pr list --head feat/example --state all --json number,state,headRefOid)
+check "pr list reads through GraphQL with the read token" \
+  '[ "$rc" = 0 ] && [ "$(jq -c ".[0].number" "$root/out")" = 5 ] && requests_are "POST https://api.github.com/graphql read" && grep -q "feat/example" "$STUB/bodies" && grep -q "MERGED" "$STUB/bodies"'
+rc=$(tok issue view https://github.com/example-org/example-repo/issues/4 --json blockedBy,stateReason,title)
+check "issue view by URL reads blockedBy and the duplicate state reason" \
+  '[ "$rc" = 0 ] && [ "$(jq -c "[.title, .stateReason, .blockedBy.nodes[0].number, .blockedBy.totalCount]" "$root/out")" = "[\"Example\",\"DUPLICATE\",7,1]" ] && requests_are "POST https://api.github.com/graphql read" && grep -q "enableDuplicate" "$STUB/bodies"'
+rc=$(tok repo view --json nameWithOwner --jq .nameWithOwner)
+check "repo view reads the repository of origin" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = example-org/example-repo ] && requests_are "GET https://api.github.com/repos/example-org/example-repo read"'
+rc=$(tok pr diff 5)
+check "pr diff reads the diff with the read token" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "diff --git a/x b/x" ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/5 read"'
+rc=$(tok pr comment 5 --body-file "$root/body file")
+check "pr comment posts the file with the publish token and prints the comment's URL" \
+  '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "https://github.com/example-org/example-repo/pull/5#issuecomment-11" ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/5 read
+POST https://api.github.com/repos/example-org/example-repo/issues/5/comments publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -r .body)" = "Body text." ] && no_token_in_args'
+# Comments and closes go to the endpoint issues share, so a pr command first reads that the
+# number is a pull request, as gh does, and writes nothing on an issue.
+rc=$(tok pr comment 7 --body-file "$root/body file")
+check "pr comment on an issue's number sends no write" '[ "$rc" = 1 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/7 read"'
+rc=$(tok pr close 7 --comment "Closing.")
+check "pr close --comment on an issue's number sends no write" '[ "$rc" = 1 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/7 read"'
+rc=$(tok pr comment https://github.com/example-org/example-repo/issues/7 --body-file "$root/body file")
+check "pr comment on an issue's URL sends nothing" '[ "$rc" = 1 ] && [ ! -f "$STUB/requests" ]'
+rc=$(tok pr create --title "Example title" --body-file "$root/body file" --head feat/example)
+check "pr create takes the default branch as base and posts with the publish token" \
+  '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "https://github.com/example-org/example-repo/pull/8" ] && requests_are "GET https://api.github.com/repos/example-org/example-repo read
+POST https://api.github.com/repos/example-org/example-repo/pulls publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -c "[.title, .head, .base, .body, .draft]")" = "[\"Example title\",\"feat/example\",\"main\",\"Body text.\\n\",false]" ]'
+rc=$(tok pr edit 5 --body-file "$root/body file" --add-reviewer owner-example)
+check "pr edit updates the body and requests a review with the publish token" \
+  '[ "$rc" = 0 ] && requests_are "PATCH https://api.github.com/repos/example-org/example-repo/pulls/5 publish
+POST https://api.github.com/repos/example-org/example-repo/pulls/5/requested_reviewers publish" && grep -q "\"reviewers\":\[\"owner-example\"\]" "$STUB/bodies"'
+rc=$(tok pr ready 5)
+check "pr ready marks the pull request ready through GraphQL with the publish token" \
+  '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/5 read
+POST https://api.github.com/graphql publish" && grep -q "markPullRequestReadyForReview" "$STUB/bodies" && grep -q "PR_example5" "$STUB/bodies"'
+rc=$(tok issue close 5 --reason duplicate)
+check "issue close --reason duplicate sends state_reason duplicate with the publish token" \
+  '[ "$rc" = 0 ] && requests_are "PATCH https://api.github.com/repos/example-org/example-repo/issues/5 publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -c .)" = "{\"state\":\"closed\",\"state_reason\":\"duplicate\"}" ]'
+rc=$(tok issue close 5 --reason "not planned")
+check "issue close --reason \"not planned\" sends not_planned" '[ "$rc" = 0 ] && grep -q "\"state_reason\":\"not_planned\"" "$STUB/bodies"'
+rc=$(tok issue edit 5 --add-blocked-by 7 --add-label ready)
+check "issue edit adds a label and a blocked-by link by the blocker's id" \
+  '[ "$rc" = 0 ] && requests_are "POST https://api.github.com/repos/example-org/example-repo/issues/5/labels publish
+GET https://api.github.com/repos/example-org/example-repo/issues/7 read
+POST https://api.github.com/repos/example-org/example-repo/issues/5/dependencies/blocked_by publish" && grep -q "\"issue_id\":7007" "$STUB/bodies"'
+# A blocker given by number is in the edited issue's repository, and one given by URL in its own.
+git -C "$root/repo" remote set-url origin https://github.com/other-org/other-repo.git
+rc=$(tok issue edit https://github.com/example-org/example-repo/issues/5 --add-blocked-by 7)
+check "a blocker's number is read in the edited issue's repository, not the checkout's" \
+  '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/issues/7 read
+POST https://api.github.com/repos/example-org/example-repo/issues/5/dependencies/blocked_by publish" && grep -q "\"issue_id\":7007" "$STUB/bodies"'
+git -C "$root/repo" remote set-url origin https://github.com/example-org/example-repo.git
+rc=$(tok issue edit 5 --add-blocked-by https://github.com/third-org/third-repo/issues/9)
+check "a blocker's URL is read in its own repository" \
+  '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/repos/third-org/third-repo/issues/9 read
+POST https://api.github.com/repos/example-org/example-repo/issues/5/dependencies/blocked_by publish" && grep -q "\"issue_id\":9009" "$STUB/bodies"'
+# A body file read only in part, or not at all, fails the write and sends nothing.
+mkdir -p "$root/badcat"
+printf '#!/bin/sh\nprintf partial\nexit 1\n' >"$root/badcat/cat"
+chmod +x "$root/badcat/cat"
+rc=$(PATH="$root/badcat:$PATH"; tok pr comment 5 --body-file "$root/body file")
+check "a body file that fails part-way through its read fails the write and sends nothing" '[ "$rc" = 1 ] && [ ! -f "$STUB/requests" ]'
+printf 'Hidden.\n' >"$root/unreadable body"
+chmod 000 "$root/unreadable body"
+rc=$(tok pr edit 5 --body-file "$root/unreadable body")
+check "an unreadable body file fails the write and sends nothing" '[ "$rc" = 1 ] && [ ! -f "$STUB/requests" ]'
+# Owner and repository names are ones GitHub allows: never . or .., which a request path
+# would resolve to another endpoint.
+for r in ../x a/.. ./b -x/b x/b/c; do
+  rc=$(tok pr diff 5 -R "$r")
+  check "-R $r is refused and sends nothing" '[ "$rc" = 1 ] && [ ! -f "$STUB/requests" ] && grep -q "not a repository" "$root/err"'
+done
+rc=$(tok pr diff 5 -R example-org/example-repo)
+check "-R with a valid name reads that repository" '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/5 read"'
+git -C "$root/repo" remote set-url origin https://github.com/example-org/example-repo.git/
+rc=$(tok repo view --json nameWithOwner --jq .nameWithOwner)
+check "an origin URL ending .git/ names the repository without .git" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = example-org/example-repo ] && requests_are "GET https://api.github.com/repos/example-org/example-repo read"'
+git -C "$root/repo" remote set-url origin https://github.com/example-org/example-repo.git
+# The tool the outside review requires is the one the transport runs: gh, or curl with the tokens.
+rc=$(cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && gh_needs && github_use_tokens "$2" "$3" "$4" && gh_needs' _ "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" 2>"$root/err" >"$root/out"; echo $?)
+check "gh_needs names gh by default and curl with the tokens" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "gh
+curl" ]'
+check "the outside review requires the tool gh_needs names, not gh itself" 'grep -qF "for n in git \"\$(gh_needs)\" jq; do" "$top/plugins/mentat-reviewers/lib/outside.sh" && ! grep -qE "for n in [^;]* gh[ ;]" "$top/plugins/mentat-reviewers/lib/outside.sh"'
+
+# The token write path: every write goes to a repository the account's publish allowlist
+# names, its title and body pass the strict public-text check (a hit passes only when GitHub
+# reports the repository private), and a comment Mentat's commands did not post themselves
+# cannot start with a heading Mentat's reviews and build records reserve.
+rc=$(tok issue comment 5 -R other-org/other-repo --body-file "$root/body file")
+check "the token write path refuses a repository outside publish-repos and sends nothing" \
+  '[ "$rc" = 1 ] && no_write && grep -q "other-org/other-repo is not in ~/.config/mentat/publish-repos" "$root/err"'
+rc=$(tok api --method PATCH repos/other-org/other-repo/issues/comments/9 -F "body=@$root/body file")
+check "the token write path refuses an api comment edit outside publish-repos" '[ "$rc" = 1 ] && no_write && grep -q "is not in ~/.config/mentat/publish-repos" "$root/err"'
+mv "$acct/.config/mentat/publish-repos" "$acct/.config/mentat/publish-repos.off"
+rc=$(tok issue comment 5 --body-file "$root/body file")
+check "the token write path refuses every repository with no publish-repos" '[ "$rc" = 1 ] && no_write && grep -q "publish-repos is missing" "$root/err"'
+mv "$acct/.config/mentat/publish-repos.off" "$acct/.config/mentat/publish-repos"
+rc=$(tok api repos/other-org/other-repo/issues/5/comments)
+check "reads need no allowlist entry" '[ "$rc" = 1 ] && requests_are "GET https://api.github.com/repos/other-org/other-repo/issues/5/comments read"'
+printf 'Mentions StubPrivateWord here.\n' >"$root/private body"
+rc=$(tok issue comment 5 --body-file "$root/private body")
+check "the token write path refuses a private word in a body for a public repository, sends nothing" \
+  '[ "$rc" = 1 ] && no_write && requests_are "GET https://api.github.com/repos/example-org/example-repo read" && grep -q "the body for a public repository holds a configured private name" "$root/err"'
+rc=$(tok pr create --title "Fix in $acct/x" --body-file "$root/body file" --head feat/example)
+check "the token write path refuses the account home's path in a title, sends nothing" '[ "$rc" = 1 ] && no_write && grep -q "the title for a public repository holds a local path" "$root/err"'
+rc=$(tok issue comment 5 -R private-org/private-repo --body-file "$root/private body")
+check "a private word passes for a private repository" '[ "$rc" = 0 ] && grep -q "^POST https://api.github.com/repos/private-org/private-repo/issues/5/comments publish" "$STUB/requests"'
+chmod 000 "$acct/.config/mentat/private-words"
+rc=$(tok issue comment 5 --body-file "$root/body file")
+chmod 644 "$acct/.config/mentat/private-words"
+check "the token write path refuses every write while the private word list is unreadable" '[ "$rc" = 1 ] && no_write && grep -q "private-words is unreadable" "$root/err"'
+printf '\n  ## Build record of 0123456\n\nInvented.\n' >"$root/record body"
+rc=$(tok pr comment 5 --body-file "$root/record body")
+check "the token write path refuses a comment starting with the build record heading" '[ "$rc" = 1 ] && no_write && grep -q "reserved" "$root/err"'
+printf '## Local review\n\nInvented.\n' >"$root/review body"
+rc=$(tok api --method PATCH repos/example-org/example-repo/issues/comments/9 -F "body=@$root/review body")
+check "the token write path refuses a comment edit to a reserved review heading" '[ "$rc" = 1 ] && no_write && grep -q "reserved" "$root/err"'
+rc=$(tok pr close 5 --comment "## Outside review of something")
+check "the token write path refuses a closing comment with a reserved heading" '[ "$rc" = 1 ] && no_write'
+rc=$(own pr comment 5 --body-file "$root/review body")
+check "Mentat's own post (gh_own_post) may start with a reserved heading" '[ "$rc" = 0 ] && grep -q "^POST .*/issues/5/comments publish" "$STUB/requests"'
+rc=$(cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && github_use_tokens "$2" "$3" "$4" && gh_own_post pr comment 5 --body-file "$5" >/dev/null && gh_call pr comment 5 --body-file "$5"' _ \
+  "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" "$root/review body" 2>"$root/err" >/dev/null; echo $?)
+check "an own post leaves later posts checked for reserved headings" '[ "$rc" = 1 ] && grep -q "reserved" "$root/err"'
+reset
+(cd "$root/repo" && env gt_own_post=yes /bin/bash -c '. "$1/lib/github.sh" && github_use_tokens "$2" "$3" "$4" && gh_call pr comment 5 --body-file "$5"' _ \
+  "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" "$root/review body") >/dev/null 2>"$root/err"
+check "the environment cannot mark a post as Mentat's own" 'no_write && grep -q "reserved" "$root/err"'
+
+rc=$(tok pr merge 5)
+check "the token backend refuses a merge and sends nothing" '[ "$rc" != 0 ] && [ ! -f "$STUB/requests" ]'
+rc=$(tok api -X PUT repos/example-org/example-repo/pulls/5/merge)
+check "the token backend sends no api write but a comment edit and a CI rerun" '[ "$rc" != 0 ] && [ ! -f "$STUB/requests" ]'
+
+# The mentat commands: each form a skill names passes through to gh as given.
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  eval "set -- $line"
+  rc=$(cmd "$@") want="$*"
+  check "mentat $line passes through to gh" '[ "$rc" = 0 ] && [ "$(cat "$STUB/gh")" = "$want" ]'
+done <<'EOF'
+pr view 5 --json reviews,headRefOid
+pr view https://github.com/example-org/example-repo/pull/5 --json headRefOid,state
+pr list --head feat/example --state all --json number,state,headRefOid,body
+pr diff 5
+pr create --title Example --body-file body.md
+pr edit 5 --body-file body.md
+pr edit 5 --add-reviewer owner-example
+pr ready 5
+pr comment 5 --body-file body.md
+issue view 5
+issue view 5 --json blockedBy
+issue view https://github.com/example-org/example-repo/issues/7 --json state,stateReason
+issue edit 5 --add-blocked-by 7
+issue close 5 --reason "not planned"
+issue close 5 --reason duplicate
+issue comment 5 --body-file body.md
+api user
+api --method PATCH repos/example-org/example-repo/issues/comments/9 -F body=@body.md
+api --paginate repos/example-org/example-repo/issues/5/comments
+EOF
+
+# Forms outside the allowlist are usage errors, and gh never runs.
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  eval "set -- $line"
+  rc=$(cmd "$@")
+  check "mentat $line exits 64 and runs no gh" '[ "$rc" = 64 ] && [ ! -f "$STUB/gh" ]'
+done <<'EOF'
+pr merge 5
+pr merge 5 --auto
+pr checkout 5
+pr view 5 --web
+issue delete 5
+api -X POST repos/example-org/example-repo/pulls/5/merge
+api --method PUT repos/example-org/example-repo/pulls/5/merge
+api -f body=x repos/example-org/example-repo/issues/5/comments
+api graphql -f query=x
+api -X GET /graphql
+api --method PATCH repos/example-org/example-repo/pulls/5 -F body=@body.md
+api --method PATCH repos/example-org/example-repo/issues/comments/9 -F title=x
+api --hostname example.com user
+api https://example.com/user
+EOF
+
+# Skills name Mentat's commands, not gh's, for GitHub reads and writes.
+left=$(cd "$top" && { printf '%s\0' rules.md; git ls-files -z -- 'skills/*.md' 'agents/*.md' 'plugins/*/skills/*.md' 'plugins/*/agents/*.md'; } | xargs -0 grep -nE '(^|[^a-z-])gh (pr|issue|api) ')
+check "no skill, agent or rules text names gh pr, gh issue or gh api" '[ -z "$left" ] || { printf "%s\n" "$left"; false; }'
+# The token backend reads pr view, pr list and issue view only with --json, so each one the
+# text prescribes names its fields.
+bare=$(cd "$top" && { printf '%s\0' rules.md; git ls-files -z -- 'skills/*.md' 'agents/*.md' 'plugins/*/skills/*.md' 'plugins/*/agents/*.md'; } |
+  xargs -0 grep -noE '`mentat (pr (view|list)|issue view)[^`]*`' | grep -v -e '--json ')
+check "every mentat pr view, pr list and issue view in skill, agent or rules text names its --json fields" '[ -z "$bare" ] || { printf "%s\n" "$bare"; false; }'
+
+[ "$failures" -eq 0 ] || exit 1

@@ -26,7 +26,8 @@ CLAUDE_REVIEW_EFFORT=high
 
 # Runs Claude in directory $1 on prompt file $2 and writes its reply to $3. On any
 # failure it calls $4 with the reason, which exits. $5 is the folder holding the
-# diff and the log, outside $1, which Claude may also read. $6 is the model and $7
+# diff and the log, outside $1, which Claude may also read; empty, Claude reads only
+# $1 (a second opinion, which has no such folder). $6 is the model and $7
 # what a failure says about it, such as the setting that chose it. Sets the caller's
 # claude_models to the models that ran, from Claude's own report.
 # --safe-mode loads no CLAUDE.md, hooks, skills or installed plugins, but still lists
@@ -38,7 +39,9 @@ CLAUDE_REVIEW_EFFORT=high
 # not Claude's JSON result is not a review.
 run_claude() {
   local dir="$1" prompt="$2" out="$3" fail="$4" data="$5" model="$6" hint="$7" json log rc secs=0 pid n why
-  local args=(-p --safe-mode --restricted --add-dir "$data" --model "$model" --effort "$CLAUDE_REVIEW_EFFORT" --permission-mode dontAsk
+  local args=(-p --safe-mode --restricted)
+  [ -z "$data" ] || args+=(--add-dir "$data")
+  args+=(--model "$model" --effort "$CLAUDE_REVIEW_EFFORT" --permission-mode dontAsk
     --tools "$CLAUDE_REVIEW_TOOLS" --allowedTools "$CLAUDE_REVIEW_TOOLS" --output-format json)
   json="${out%/*}/claude.json" log="${out%/*}/claude.log"
   (cd "$dir" && unset CLAUDE_CODE_PLUGIN_DIRS && exec claude "${args[@]}" <"$prompt") >"$json" 2>"$log" &
@@ -157,8 +160,8 @@ review_check_claude() {
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   # shellcheck disable=SC2034 # set by review_rounds, review_own_need and reviewers_here
   local commits round_lines round_head round_own round_need reviewers reviewers_list reviewers_why reviewers_def
-  if ! me=$(gh api user --jq .login) || [ -z "$me" ] ||
-    ! comments_json=$(gh api --paginate "repos/$repo/issues/$pr/comments") ||
+  if ! me=$(gh_login) || [ -z "$me" ] ||
+    ! comments_json=$(gh_call api --paginate "repos/$repo/issues/$pr/comments") ||
     ! comment_lines=$(status_comments_json "$me" <<<"$comments_json"); then
     not_reviewed "could not read this account's comments on #$pr, which the review budget needs"
   fi
@@ -240,11 +243,11 @@ review_local() {
     command -v "$tool" >/dev/null 2>&1 || not_reviewed "$tool is not installed"
   done
   top=$(git rev-parse --show-toplevel) || not_reviewed "not inside a git repository"
-  info=$(gh pr view "$pr" --json headRefOid,baseRefName,title,body,closingIssuesReferences) || not_reviewed "could not read pull request #$pr"
+  info=$(gh_call pr view "$pr" --json headRefOid,baseRefName,title,body,closingIssuesReferences) || not_reviewed "could not read pull request #$pr"
   head=$(jq -r '.headRefOid // empty' <<<"$info")
   base=$(jq -r '.baseRefName // empty' <<<"$info")
   { [ -n "$head" ] && [ -n "$base" ]; } || not_reviewed "could not read pull request #$pr"
-  if ! repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
+  if ! repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
     not_reviewed "could not read the repository with gh"
   fi
   if declare -F "review_check_$reviewer" >/dev/null; then "review_check_$reviewer"; fi
@@ -252,7 +255,7 @@ review_local() {
   # (exit 4) and a moved head (exit 3) outrank its refusal (exit 8), which outranks the budget.
   [ -n "$review_ineligible" ] || [ -z "$review_refused" ] || die "$review_refused" 7
   wait_for_ci "$repo" "$head" "$pr" "mentat review"
-  if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then
+  if ! now=$(gh_call pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then
     not_reviewed "could not read pull request #$pr"
   fi
   [ "$now" = "$head" ] || die "the head moved from $head; run mentat review again" 3
@@ -297,7 +300,7 @@ review_local() {
         promoted=yes
       fi ;;
   esac
-  if ! now=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then
+  if ! now=$(gh_call pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then
     not_reviewed "could not read pull request #$pr"
   fi
   [ "$now" = "$head" ] || die "the head moved from $head; run mentat review again" 3
@@ -315,7 +318,7 @@ review_local() {
     printf '\n</details>\n'
   } >"$tmp/comment" || not_reviewed "could not write the comment"
   if held=$(held_comment "$(cat "$tmp/comment")" "$repo"); then not_reviewed "$held"; fi
-  url=$(gh pr comment "$pr" --body-file "$tmp/comment") || not_reviewed "could not post the review on #$pr"
+  url=$(gh_own_post pr comment "$pr" --body-file "$tmp/comment") || not_reviewed "could not post the review on #$pr"
   # An incomplete review is posted, so its reason is on the pull request, and is not a review.
   case "$result" in "REVIEW RESULT: INCOMPLETE - "*) not_reviewed "$name says the review is incomplete: ${result#"REVIEW RESULT: INCOMPLETE - "}" ;; esac
   case "$result" in

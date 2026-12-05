@@ -1,12 +1,23 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # reviewers_list, reviewers_def and the run's variables are set by the functions called
 # mentat second-opinion: every listed outside reviewer gives a second opinion on an idea,
-# in parallel and apart from Claude Code's own view, and the result is printed for the
-# maintainer. Sourced by this module's bin/mentat-second-opinion.
+# in parallel and apart from the lead's own view, and the result is printed for the
+# maintainer. The lead is the model leading the session, named with --lead (claude, codex
+# or antigravity; claude when not given): its own model is left out, and unless it is
+# claude, Claude gives one too, through core's runner. Sourced by this module's
+# bin/mentat-second-opinion.
 
 second_opinion() {
-  [ $# -eq 1 ] || die "usage: mentat second-opinion <file>" 64
-  opinion_repo "$1"
+  local lead=claude usage="usage: mentat second-opinion [--lead <name>] <file>"
+  if [ "${1:-}" = --lead ]; then
+    [ $# -ge 2 ] || die "$usage" 64
+    case "$2" in claude | codex | antigravity) lead=$2 ;; *) die "$usage" 64 ;; esac
+    shift 2
+  fi
+  [ $# -eq 1 ] || die "$usage" 64
+  # A lead option in another form, such as --lead=codex, is not an idea file.
+  case "$1" in --lead*) die "$usage" 64 ;; esac
+  opinion_repo "$1" "$lead"
 }
 
 # The verdict line: exactly one of these, and a reason that is not only spaces.
@@ -35,14 +46,40 @@ opinion_body() { # $1 idea file
 }
 
 # One reviewer's second opinion, in its own subshell (adapters_run): kept when its reply
-# ends with a verdict line.
+# ends with a verdict line. claude is not an adapter (the module ships none by that name).
 opinion_runner() {
   local final
-  adapter_go opinion
+  if [ "$name" = claude ]; then opinion_claude; else adapter_go opinion; fi
   final=$(last_line "$reply")
   opinion_verdict_ok "$final" || adapter_fail "$(adapter_noted "the reply has no final SECOND OPINION VERDICT line")"
   cp "$reply" "$res/$name.reply" || adapter_fail "could not keep the reply"
   printf '%s\n' "$final" >"$res/$name.final" || adapter_fail "could not keep the final line"
+}
+
+# In a runner: Claude's second opinion, through core's runner (lib/review.sh run_claude)
+# as the local review runs it, offline and read-only: file-read tools only, inside the
+# checkout of the commit, with no other folder, on the review model. Leaves its reply in
+# $reply. Like every second opinion, a failure is not counted.
+opinion_claude() {
+  # shellcheck disable=SC2034 # read by adapter_fail
+  adapter_mode=opinion adapter_display=Claude
+  printf 'Claude\n' >"$res/$name.display"
+  command -v claude >/dev/null 2>&1 || adapter_fail "claude is not installed" "" none
+  work="$res/$name.work" reply="$res/$name.work/reply"
+  mkdir "$work" || adapter_fail "could not create a temporary folder" "" none
+  {
+    printf 'The working directory is a detached git worktree at commit %s. ' "$head"
+    printf 'You have file-read tools only (Read, Grep, Glob), no shell and no web; they read only this worktree, and a read anywhere else is refused and fails the whole second opinion, so attempt none.\n\n'
+    cat "$res/body"
+  } >"$work/prompt" || adapter_fail "could not write the prompt" "" none
+  run_claude "$tree" "$work/prompt" "$reply" opinion_claude_failed "" "$REVIEW_MODEL" "the review model is set with MENTAT_REVIEW_MODEL (now $REVIEW_MODEL)"
+}
+# run_claude's failure: the printed reason leaves out Claude's own text ($2, when given),
+# which goes on the maintainer's local line instead.
+opinion_claude_failed() { # $1 reason, $2 the same without Claude's own text
+  local detail=""
+  [ -z "${2:-}" ] || [ "$2" = "$1" ] || detail=$1
+  adapter_fail "${2:-$1}" "$detail" none
 }
 
 # The printers say "no second opinion" and why for a reviewer that did not deliver.
@@ -70,16 +107,22 @@ opinion_line() { # $1 name
 # posted: nothing here talks to GitHub but the fetches of origin's default branch that
 # read the switch and its list and check freshness. Unless outside reviewers are on here
 # with at least one name listed, the idea goes nowhere (exit 6); a checkout behind
-# origin's default branch gets no second opinion (exit 5).
+# origin's default branch gets no second opinion (exit 5). The reviewers are Claude first,
+# unless lead $2 is claude, then the listed names but the lead's and claude, in order; with
+# none left, the idea goes nowhere (exit 6).
 opinion_repo() {
-  local idea="$1" names
+  local idea="$1" lead="$2" names="" n
   [ -f "$idea" ] || die "idea file not found: $idea" 64
   review_timeout
   reviewers_gate "no second opinion, nothing was sent"
-  names=$reviewers_list
+  [ "$lead" = claude ] || names=claude
+  for n in $reviewers_list; do
+    [ "$n" = claude ] || [ "$n" = "$lead" ] || names="$names $n"
+  done
+  [ -n "$names" ] || die "no second opinion, nothing was sent: no reviewer is left once the lead's own model is left out" 6
   sweep_leftovers
   # shellcheck disable=SC2034 # run_pids is set by adapters_run and read by adapters_cancel
-  local top head tree changes dirty=no res="" run_pids="" n fresh_def fresh_behind
+  local top head tree changes dirty=no res="" run_pids="" fresh_def fresh_behind
   command -v git >/dev/null 2>&1 || die "no second opinion: git is not installed" 1
   top=$(git rev-parse --show-toplevel) || die "no second opinion: not inside a git repository" 1
   head=$(git -C "$top" rev-parse HEAD) || die "no second opinion: could not read HEAD" 1
@@ -110,6 +153,6 @@ opinion_repo() {
   for n in $names; do opinion_line "$n"; done
   # At least one verdict is a result; none is a failure.
   for n in $names; do [ ! -s "$res/$n.final" ] || exit 0; done
-  printf 'mentat: no second opinion from any reviewer; give Claude Code'"'"'s view alone, say the second opinion did not happen, and ask the maintainer to agree\n' >&2
+  printf 'mentat: no second opinion from any reviewer; give the lead'"'"'s own view alone, say the second opinion did not happen, and ask the maintainer to agree\n' >&2
   exit 1
 }
