@@ -2,7 +2,7 @@
 
 Read this when `SKILL.md`, a rule or another skill points to `mentat:plan` "Decisions" or "Recommendations", and again after a compaction or resume.
 
-- The maintainer decides goals, scope, constraints, irreversible trade-offs, budgets and limits, and which independent work comes first. The session settles the rest, such as approach, code, tests, wording, splitting work and the order of dependent work, and logs each call in the pull request, or on the item without one.
+- The maintainer decides goals, scope, constraints, irreversible trade-offs, budgets and limits, splitting an item, and which independent work comes first. The session settles the rest, such as approach, code, tests, wording and the order of dependent work, and logs each call in the pull request, or on the item without one.
 - Check the facts a question rests on first, and any recommendation against the maintainer's earlier answers, goals and recorded objections, adopted plan-check points and the plan's answers to objections; correct a conflict or ask it as revisiting, never override it silently.
 - A settled answer or accepted risk is not raised or asked again without new evidence changing its outcome, premise or likelihood.
 - Ask one decision per question, about what they get, pay or risk, explaining names they may not know, with answers covering outcomes they may want, the recommended one first, with why. Every answer offered, in any skill, says what happens, who does it and when, a fixed answer's name staying its label; either form may run longer for that.
