@@ -2,6 +2,9 @@
 # Shared by every mentat command: errors, the wait for CI, reading the pull request
 # and its issues, and the review criteria. Sourced by bin/mentat.
 
+# shellcheck source=lib/github.sh
+. "${BASH_SOURCE[0]%/*}/github.sh" || return 1
+
 REVIEW_INTERVAL_SECONDS="${MENTAT_REVIEW_INTERVAL_SECONDS:-15}"
 CI_TIMEOUT_SECONDS="${MENTAT_CI_TIMEOUT_SECONDS:-1800}"
 CI_GRACE_SECONDS="${MENTAT_CI_GRACE_SECONDS:-60}"
