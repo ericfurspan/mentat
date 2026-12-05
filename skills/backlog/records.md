@@ -20,7 +20,7 @@ An item keeps its agent records in one comment whose first line is `Agent record
 
 A later fingerprint, assumptions list or plan replaces the earlier one in place; settlements and decisions lines add one entry each. With GitHub issues the comment holds no settlements, decisions or plan: the issue keeps its plan and decisions in its body (`github.md`).
 
-The first record posts the comment; every later one edits it in place, never posting another: with an external backlog, as its adapter says (`mentat-linear:linear` "Agent records"); with GitHub issues, `gh api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>`, the file holding the whole new comment. A chat request has no item yet: keep its plan check and second opinion records, and their files, for `SKILL.md` "Agreement", which writes them on the item it creates; if nothing is agreed, nothing is written. Every reader takes a record from this comment, else from the older comments as "Older items" says.
+The first record posts the comment; every later one edits it in place, never posting another: with an external backlog, as its adapter says (`mentat-linear:linear` "Agent records"); with GitHub issues, `mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>`, the file holding the whole new comment. A chat request has no item yet: keep its plan check and second opinion records, and their files, for `SKILL.md` "Agreement", which writes them on the item it creates; if nothing is agreed, nothing is written. Every reader takes a record from this comment, else from the older comments as "Older items" says.
 
 ## Older items
 
@@ -33,6 +33,8 @@ Each skill that records on an item the maintainer's answer, or a call it settled
 An objection of the maintainer's to an item's design, plan or pull request (`../review/after-ready.md`, `mentat:plan` step 7) is recorded the same way, as one decisions line: each objection its own clause saying what they object to, one phrased as a question included, and never a reviewer's or the session's own reasons in their place. With GitHub issues it is in Claude Code's words, as `records.md` says.
 
 An option the maintainer did not choose in answering a decision is not by itself an objection; an objection recorded as the paragraph above says stays one, with or without a reason.
+
+A decisions line or agreement record for a forwarded answer (`mentat:plan` "Forwarded questions") says this session's starter forwarded it word for word; an external tracker's may name that session; GitHub records say only "forwarded by its starter".
 
 ## Assumptions
 

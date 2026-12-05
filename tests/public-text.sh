@@ -59,6 +59,14 @@ gh -R owner/repo pr comment 7
 gh api -X POST repos/o/r/issues/7/comments
 gh api --method=PATCH repos/o/r/issues/7
 gh api repos/o/r/issues/7/comments -f body=x
+mentat pr create --title t
+mentat pr edit 7
+mentat pr comment 7
+mentat issue create --title t
+mentat issue edit 7
+mentat issue comment 7
+mentat issue close 7 --comment x
+mentat api --method PATCH repos/o/r/issues/comments/9
 FORMS
 check "denies a word starting with a dash, one with a space, and a last line with no newline" '[ "$(decision "gh pr comment 7 --body \"a -DASHWORD b\"")" = deny ] && [ "$(decision "gh pr comment 7 --body \"Two Words\"")" = deny ] && [ "$(decision "gh pr comment 7 --body LASTWORD")" = deny ]'
 
@@ -137,7 +145,12 @@ gh pr edit 7 --notes-file word.md
 gh api repos/o/r/issues/7/comments -F body=@word.md
 gh api repos/o/r/issues/7/comments --field=body=@word.md
 cd sub && gh pr comment 7 --body-file word.md
+mentat pr create --title t --body-file word.md
+mentat pr comment 7 --body-file path.md
+mentat api --method PATCH repos/o/r/issues/comments/9 -F body=@word.md
 FILES
+# Mentat's own commands that write no GitHub text are not checked, as gh's reads are not.
+check "allows mentat reads and its other commands with a word in their arguments" '[ -z "$(output "mentat pr view 7 --json stubcodename")" ] && [ -z "$(output "mentat api repos/o/stubcodename")" ] && [ -z "$(output "mentat review --request word.md 7")" ]'
 check "allows a clean file named under the home folder, as the path, ~/ or \$HOME/" '[ -z "$(output "gh pr comment 7 --body-file \"$HOME/clean.md\"")" ] && [ -z "$(output "gh pr comment 7 --body-file ~/clean.md")" ] && [ -z "$(output "gh pr comment 7 --body-file \$HOME/clean.md")" ]'
 mkdir -p "$HOME/repo"; cp "$root/work/clean.md" "$HOME/repo/clean.md"
 check "allows a leading cd under the home folder, and reads a relative file from there" '[ -z "$(output "cd \"$HOME/repo\" && gh pr comment 7 --body-file clean.md")" ] && [ -z "$(output "cd ~/repo && gh pr create --body ok")" ]'

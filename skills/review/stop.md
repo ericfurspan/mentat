@@ -2,8 +2,6 @@
 
 Read this at the end of every reviewed head, on resume and after a compaction, from `mentat:review`.
 
-Once "Ready to merge: #N" was given, `after-ready.md` applies instead.
-
 ## Goal evidence
 
 At any head (1 to 3), when findings or a disproved assumption still open in the item's recorded assumptions (`../backlog/records.md` "Assumptions") show the change cannot meet its goal or a required safeguard without a scope change, stop at once: rewrite the Status line with the state `Blocked: <why>` (Skill tool, `mentat:pr`), mark the item waiting (`mentat:backlog` "Marking a wait"), push nothing and commission no fixes, and ask "The question" below. Cutting a numbered requirement from an agreed spec stays the maintainer's call. Advice already considered is not reopened.
@@ -18,8 +16,6 @@ One decision, asked as `rules.md` "What goes to the maintainer" says: shrink or 
 ## Review budget
 
 The budget is fixed at 3 distinct reviewed heads per pull request (`mentat:review` "Hard stop"). Where outside reviewers run on the third head, this check waits for both in-flight runners and applies to both reviews' findings.
-
-When `mentat review` or `mentat review --outside` exits 7 because this head already has matching coverage (a completed review for the current spec and, for outside, the listed reviewers), resume from that posted comment rather than stopping for the budget.
 
 When the third head finishes `clean` or `non-blocking only` (or every blocking finding is answered per `findings.md` and nothing needs a push), has no failing check (CI or combined test), covers the current spec (where `mentat:review` "Spec" applies, `mentat status <N> --request <file>` shows `spec: matches`), leaves no maintainer request unimplemented, and, where outside reviewers run, has its outside review attempted for the listed reviewers and current spec, or exited 8 (every listed reviewer implemented the round) (`spec matches` when `--request` applies; a reviewer that did not finish still goes to Ready as a weaker review per `mentat:review` "Final check"), the head goes to the final check ("Ready").
 
