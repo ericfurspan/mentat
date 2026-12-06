@@ -44,7 +44,7 @@ Record each answer before asking the next, as `mentat:backlog`, the tracker's ad
 
 - Accept: the session writes the item shape through `mentat:backlog`, moves it to Backlog, not committed, and reads it back, never through the tracker's own triage actions. An accepted item with a decision sent to planning gets a next step (`mentat:backlog` "Item shape") saying it needs planning; outside the session's project, in a session where its project, named, is worked, first giving it a project if it has none.
 - Close, with a reason: one update adds the first description line `Closed <date>: <the maintainer's reason in their terms>.` and ends the item as canceled. A retry adds no line the description already opens with.
-- Merge into a named existing item: read that item in full, mark this one its duplicate, and leave on that item one comment line naming the item merged and citing the answer, without the merged text. Scope merged into a Todo item joins its spec only once agreed through `mentat:plan`.
+- Merge into a named existing item: read that item in full, mark this one its duplicate, and leave on that item one comment line naming the item merged and citing the answer, without the merged text.
 - Later: the item stays in the Inbox with a dated comment note citing the answer, and may take an approved rewording, which changes it to that exact text. When another item ending brings it back, the note says "Back when <id> is done.", naming only an item still open.
 
 ## Report
