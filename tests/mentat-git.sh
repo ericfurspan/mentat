@@ -1309,7 +1309,7 @@ check "q: fetch prunes origin's ref of a branch github.com no longer has, leavin
 
 # o. Refused before the Keychain or github.com is reached, nothing changed.
 frefuse() { # <setup> <what is refused> <message> [arguments after fetch]: exit 64 for a usage message, else 1.
-  local why=$3 setup=$1 what=$2 code=1
+  local why=$3 setup=$1 what=$2 code=${fcode:-1}
   shift 3
   case "$why" in usage:*) code=64 ;; esac
   ffresh https://github.com/invented-owner/invented-repo.git private "$tok_ok"
@@ -1324,7 +1324,12 @@ for u in https://gitlab.example.test/invented-owner/invented-repo.git https://gi
   frefuse 'git -C "$repo" config remote.origin.url "$u"' "an origin of $u" "is not a github.com repository"
 done
 frefuse 'git -C "$repo" config --unset remote.origin.url' "no origin URL" "has no origin URL"
-frefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed (j)" "is in no repository listed"
+# A repository off the list, or no usable list, exits 4, so a lead tells it from a fetch that failed.
+fcode=4
+frefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed (j), with exit 4," "is in no repository listed"
+frefuse 'rm "$home/.config/mentat/git-repos"' "a missing git-repos list, with exit 4," "git-repos is missing"
+frefuse 'printf "# none\n" >"$home/.config/mentat/git-repos"' "a git-repos list naming no repository, with exit 4," "git-repos lists no repository"
+fcode=""
 frefuse 'git -C "$repo" config "url.$fs/remote.git.insteadOf" https://github.com/invented-owner/' "a url rewrite of github.com (insteadOf)" "config rewrites https://github.com/invented-owner/invented-repo.git"
 frefuse 'git -C "$repo" config "url.$fs/remote.git.pushInsteadOf" https://github.com/' "a url rewrite of github.com (pushInsteadOf)" "config rewrites https://github.com/invented-owner/invented-repo.git"
 frefuse 'git -C "$repo" config credential.helper "!$prog"' "a credential helper in the repository's config" "can run a program (credential.helper)"
@@ -2028,7 +2033,9 @@ entry_run() {
   before=$($st)
   (cd "$repo" && exec "$tmp/launch" "$kind" "$entry" "$marker" "$tmp/message" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@") >"$tmp/out" 2>&1
   rc=$?
-  check "f: $sub with a hostile $payload, the entry file ends in the list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|~/.config/mentat/git-repos is a symlink;|~/.config/mentat/git-repos is not in the account home|repository .* is not listed|the current folder .* is in no repository listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+  # fetch exits 4 on the list's refusal; every other step 1.
+  lrc=1; [ "$sub" = fetch ] && lrc=4
+  check "f: $sub with a hostile $payload, the entry file ends in the list's refusal, not a missing tool" '[ "$rc" = "$lrc" ] && grep -Eq "^mentat-git: (~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|~/.config/mentat/git-repos is a symlink;|~/.config/mentat/git-repos is not in the account home|repository .* is not listed|the current folder .* is in no repository listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
   check "f: $sub with a hostile $payload takes no effect: no marker, no temporary file, nothing changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$($st)" = "$before" ]'
 }
 git -C "$repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1

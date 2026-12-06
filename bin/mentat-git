@@ -44,7 +44,7 @@
 #     <name>, offered to https github.com alone and never printed; with no such item it
 #     fetches without one. It refuses another origin, a url rewrite of it, an HTTP header or
 #     cookie file in the repository's config and an invalid name. 0 fetched, 1 refused or failed (a missing, rejected or expired token on a private
-#     repository named by its Keychain item), 64 usage.
+#     repository named by its Keychain item), 4 refused by ~/.config/mentat/git-repos (not on it, or no usable entry), 64 usage.
 #   mentat-git merge <worktree> --agent <name> --head <commit>  Merges origin's default branch
 #     as last fetched into the worktree's branch, for a worktree checked as push checks it,
 #     from git objects alone, never reading or writing the worktree's files: the branch moves

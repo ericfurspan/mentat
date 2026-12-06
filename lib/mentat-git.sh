@@ -46,7 +46,9 @@
 #     current folder or holds it. Its only credential is the read-only token in the Keychain
 #     item of service mentat-read-github and account <name>, which its own credential helper
 #     gives to https github.com alone; with no such item it fetches without one. 0 fetched;
-#     1 refused or failed (a line names the item when github.com wants a credential); 64 usage.
+#     1 refused or failed (a line names the item when github.com wants a credential); 4 refused
+#     by ~/.config/mentat/git-repos (the repository is not on it, or it has no usable entry),
+#     so a lead tells that refusal from a failed fetch; 64 usage.
 #   merge <worktree> --agent <name> --head <commit>  Merges origin's default branch as last
 #     fetched into the branch of <worktree>, an agent worktree checked as commit checks it
 #     whose own record names <name> and that branch, from git objects alone (merge-tree and
@@ -245,6 +247,9 @@ mg_cleanup() {
 }
 # The exit of a refusal: 1, or 10 for ci --rerun, as mentat ci refuses a rerun.
 mg_fail=1
+# The exit of a refusal by ~/.config/mentat/git-repos (the repository is not on it, or it has
+# no usable entry): empty for mg_fail's, or 4 for fetch, so a lead tells it from a failed fetch.
+mg_unlisted=""
 mg_die() { printf 'mentat-git: %s\n' "$1" >&2; mg_cleanup; exit "${2:-$mg_fail}"; }
 
 # mg_list_has <account home> <repository>: whether the repository's main checkout is a
@@ -259,13 +264,13 @@ mg_list_has() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
   local list=$1/.config/mentat/git-repos label='~/.config/mentat/git-repos' size entry count=0 found=no cr=$'\r' home dir
   mg_list=""
-  { [ -e "$list" ] || [ -L "$list" ]; } || mg_die "$label is missing, so mentat-git refuses every repository; nothing changed"
-  [ ! -L "$list" ] || mg_die "$label is a symlink; nothing changed"
+  { [ -e "$list" ] || [ -L "$list" ]; } || mg_die "$label is missing, so mentat-git refuses every repository; nothing changed" "$mg_unlisted"
+  [ ! -L "$list" ] || mg_die "$label is a symlink; nothing changed" "$mg_unlisted"
   home=$(mg_resolve / "$1") && dir=$(mg_resolve / "$1/.config/mentat") && [ "$dir" = "${home%/}/.config/mentat" ] ||
-    mg_die "$label is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered; nothing changed"
-  [ -f "$list" ] && [ -r "$list" ] || mg_die "$label is unreadable; nothing changed"
+    mg_die "$label is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered; nothing changed" "$mg_unlisted"
+  [ -f "$list" ] && [ -r "$list" ] || mg_die "$label is unreadable; nothing changed" "$mg_unlisted"
   size=$(wc -c <"$list") && [ "$(LC_ALL=C tr -d '\000' <"$list" | wc -c)" = "$size" ] ||
-    mg_die "$label is unreadable or holds a NUL byte; nothing changed"
+    mg_die "$label is unreadable or holds a NUL byte; nothing changed" "$mg_unlisted"
   # Read from the file itself: a here-string would pass through a temporary file outside
   # the git directory.
   while IFS= read -r entry || [ -n "$entry" ]; do
@@ -273,13 +278,13 @@ mg_list_has() {
     case "$entry" in '' | '#'*) continue ;; esac
     while :; do case "$entry" in ?*/) entry=${entry%/} ;; *) break ;; esac; done
     case "$entry" in
-      / | [!/]* | *//* | */./* | */../* | */. | */..) mg_die "$label holds an entry that is not a plain absolute path ($entry); nothing changed" ;;
+      / | [!/]* | *//* | */./* | */../* | */. | */..) mg_die "$label holds an entry that is not a plain absolute path ($entry); nothing changed" "$mg_unlisted" ;;
     esac
     count=$((count + 1))
     mg_list="$mg_list$entry"$'\n'
     [ "$entry" != "$2" ] || found=yes
   done <"$list"
-  [ "$count" -gt 0 ] || mg_die "$label lists no repository, so mentat-git refuses every repository; nothing changed"
+  [ "$count" -gt 0 ] || mg_die "$label lists no repository, so mentat-git refuses every repository; nothing changed" "$mg_unlisted"
   [ "$found" = yes ]
 }
 
@@ -298,11 +303,11 @@ mg_list_holding() {
     case "$2/" in "$entry"/*) ;; *) continue ;; esac
     [ "$entry" != "$mg_found" ] || continue
     [ -z "$mg_found" ] ||
-      mg_die "the current folder $2 is in more than one repository listed in ~/.config/mentat/git-repos ($mg_found and $entry); nothing changed"
+      mg_die "the current folder $2 is in more than one repository listed in ~/.config/mentat/git-repos ($mg_found and $entry); nothing changed" "$mg_unlisted"
     mg_found=$entry
   done
   [ -n "$mg_found" ] ||
-    mg_die "the current folder $2 is in no repository listed in ~/.config/mentat/git-repos; nothing changed"
+    mg_die "the current folder $2 is in no repository listed in ~/.config/mentat/git-repos; nothing changed" "$mg_unlisted"
 }
 
 # mg_resolve <base folder> <path>: prints the physical folder <path> names, relative to
@@ -2208,6 +2213,7 @@ mentat_git() {
       mg_after_merge "$home" "$2" "$3" "$5" ;;
     fetch)
       [ $# -eq 3 ] && [ "$2" = --agent ] && [ -n "$3" ] || mg_die "$mg_usage" 64
+      mg_unlisted=4
       mg_valid_agent "$3" ||
         mg_die "$3 is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
       mg_fetch "$home" "$3" ;;
