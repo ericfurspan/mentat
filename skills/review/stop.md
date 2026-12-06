@@ -2,13 +2,13 @@
 
 ## Goal evidence
 
-At any head, when findings or a disproved assumption still open in the item's recorded assumptions (`../backlog/records.md` "Assumptions") show the change cannot meet its goal or a required safeguard without a scope change, stop at once: rewrite the Status line with the state `Blocked: <why>` (load `mentat:pr`), mark the item waiting (`mentat:backlog` "Marking a wait"), push nothing and commission no fixes, and ask "The question" below. Cutting a numbered requirement from an agreed spec stays the maintainer's call.
+At any head, when findings or a disproved assumption still open in the item's recorded assumptions (`../backlog/records.md` "Assumptions") show the change cannot meet its goal or a required safeguard without a scope change, stop at once: rewrite the Status line with the state `Blocked: <why>` (load `mentat:pr`), mark the item waiting (`mentat:backlog` "Marking a wait"), push nothing and commission no fixes, and ask "The question" below.
 
 ## The question
 
 One decision, asked as `rules.md` "What goes to the maintainer" says: shrink or close. Recommend a shrink when a scope change can meet the goal, else a close. Each option says what it does in a few words; the session follows its full effects:
 
-- Shrink: asks the scope change as one question, then rewrites the spec and records its fingerprint (`mentat:backlog` "Agreement"). This is how a disproved assumption changes scope. Its new implementation needs a review within the 3-head budget.
+- Shrink: asks the scope change as one question, then rewrites the spec and records its fingerprint (`mentat:backlog` "Agreement"). Its new implementation needs a review within the 3-head budget.
 - Close: the answer says the pull request closes without merging, nothing in it merges unless it is reopened, its branch is kept and its item is canceled. A close, here or at the review budget, is carried out only from the maintainer's words given after that head ended: their answer to the question, or their own word to close given unprompted after it. The turn that carries out a close says its branch is kept until the maintainer says to drop it and ends with the last line `mentat:backlog` "Ending a session" gives.
 
 ## Review budget
