@@ -2068,6 +2068,13 @@ mg_publish() {
 # the transport's write path makes the strict public-text check on the record, refusing a hit.
 held_comment() { return 1; }
 
+# ci_before_rerun, which mentat ci runs right before it sends a job's rerun: the pull request read
+# and tied again as before the wait (open, its head a branch of the repository that no other
+# agent owns), so one closed while the rerun waited for CI is refused then, nothing rerun. In a
+# subshell whose refusal keeps the temporary folder, which the token helpers live in.
+mg_tie_agent=""
+ci_before_rerun() { (mg_cleanup() { :; }; mg_pr_tie "$1" "$mg_tie_agent"); }
+
 # The longest merge wait, in seconds: six hours, after which it exits 3 to be run again.
 mg_wait_max=21600
 
@@ -2314,6 +2321,7 @@ mentat_git() {
         mg_fail=10
         mg_gh_steps "$home" "$agent" write
         mg_pr_tie "$n" "$agent"
+        mg_tie_agent=$agent
         mg_run ci --rerun "$job" ${req:+"$req"} "$n"
       fi
       mg_gh_steps "$home" "$agent"

@@ -178,9 +178,13 @@ else
       code=201 body='{"number": 7, "html_url": "https://github.com/invented-owner/invented-repo/pull/7"}' ;;
     "GET https://api.github.com/user") body='{"login": "invented-publisher"}' ;;
     # Pull request 5: $ps/pull5, its reviews $ps/reviews; its writes answered as GitHub does.
-    # Pull request 5's diff, \$ps/diff5, when asked for as a diff.
+    # Pull request 5's diff, \$ps/diff5, when asked for as a diff. While \$ps/pull5-later exists,
+    # every read of pull request 5 after the first is it.
     "GET https://api.github.com/repos/invented-owner/invented-repo/pulls/5")
-      case "\$acc" in *diff*) body=\$(cat "\$ps/diff5") ;; *) body=\$(cat "\$ps/pull5") ;; esac ;;
+      case "\$acc" in
+        *diff*) body=\$(cat "\$ps/diff5") ;;
+        *) if [ -f "\$ps/pull5-later" ] && [ -f "\$ps/pull5-read" ]; then body=\$(cat "\$ps/pull5-later"); else body=\$(cat "\$ps/pull5"); : >"\$ps/pull5-read"; fi ;;
+      esac ;;
     "GET https://api.github.com/repos/invented-owner/invented-repo/pulls/5/reviews?per_page=100") body=\$(cat "\$ps/reviews") ;;
     "PATCH https://api.github.com/repos/invented-owner/invented-repo/pulls/5") body='{"html_url": "https://github.com/invented-owner/invented-repo/pull/5"}' ;;
     "POST https://api.github.com/repos/invented-owner/invented-repo/pulls/5/requested_reviewers") code=201 ;;
@@ -243,7 +247,7 @@ pfresh() {
   rm -f "$ps/argv" "$ps/env" "$ps/security.log" "$ps/offered-elsewhere" "$ps/github-offer" "$ps/curl.args" \
     "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" \
     "$ps/scopes" "$ps/reject-workflow" "$ps/writes" "$ps/org" "$ps/read-item" "$ps/read-accepted" "$ps/auth-by" \
-    "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5" "$ps/stall" "$ps/diff5" "$ps/settings"
+    "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5" "$ps/stall" "$ps/diff5" "$ps/pull5-later" "$ps/pull5-read" "$ps/settings"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
   common=$repo/.git
   mkdir -p "$home/.config/mentat" || exit 1
@@ -980,6 +984,11 @@ gstart "$rerun_setup"
 nrun "" ci --rerun 200 5 --agent codex
 check "ci --rerun: takes mentat ci's own order, the number after the options" '[ "$rc" = 0 ] && wrote_only "publish POST $api/actions/jobs/200/rerun" && [ "$(tail -n 1 "$tmp/stdout")" = "CI passed on $head" ]'
 # The rerun is a write on the agent's open pull request: its refusals exit 10, as mentat ci's do.
+# Read again right before the rerun is sent: a pull request closed while the rerun waited for CI,
+# its head unchanged, is refused then, nothing rerun.
+gstart "$rerun_setup"'; pull5 closed false feat/x invented-owner/invented-repo invented-agent; mv "$ps/pull5" "$ps/pull5-later"; pull5 open false feat/x invented-owner/invented-repo invented-agent'
+nrun "" ci 5 --agent codex --rerun 200
+check "ci --rerun: a pull request closed after the first read, its head unchanged, is refused with exit 10 right before the rerun, nothing rerun" 'grefused 10 "pull request #5 is not open (its state is closed)" && [ "$(grep -c "GET $api/pulls/5\$" "$ps/requests")" -ge 2 ]'
 gstart "$rerun_setup; pull5 closed false feat/x invented-owner/invented-repo invented-agent"
 nrun "" ci 5 --agent codex --rerun 200
 check "ci --rerun: a pull request that is not open is refused with exit 10, nothing rerun" 'grefused 10 "pull request #5 is not open (its state is closed)"'
