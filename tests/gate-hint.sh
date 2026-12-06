@@ -88,6 +88,25 @@ none "mentat pr list" pr list
 none "mentat issue comment" issue comment 9 --body-file "$body"
 none "this form of mentat pr edit" pr edit 5 --add-reviewer invented-owner
 
+# Review and the reviewers module's commands, which bin/mentat hands to its entries with exec,
+# print the line too. Their origin is a local path that does not exist, so reading the reviewer
+# setting reaches no network and fails, and nothing is sent to any reviewer.
+lrepo="$root/local repo"
+mkdir -p "$lrepo"
+git -C "$lrepo" init -q -b main && git -C "$lrepo" -c user.name=Invented -c user.email=invented@example.invalid commit -q --allow-empty -m init || exit 1
+git -C "$lrepo" remote add origin "$root/no such origin.git" || exit 1
+for what in "mentat review" "mentat review --outside"; do
+  eval "set -- ${what#mentat } 5"
+  R="$lrepo" run "$@"
+  check "$what with no gh sign-in says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here, and mentat-git has no step for $what yet" ]'
+  R="$lrepo" GHCFG="$root/signed-in/gh" run "$@"
+  check "$what signed in, failing, prints no mentat-git line" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && ! grep -q mentat-git "$root/err"'
+done
+# mentat second-opinion reads no GitHub through gh, so only a git directory it cannot write
+# (below) names it; failing with no gh sign-in, it prints no line.
+R="$lrepo" run second-opinion "$body"
+check "mentat second-opinion with no gh sign-in, failing, prints no mentat-git line" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && ! grep -q mentat-git "$root/err"'
+
 # wait-merge with its own interval and failure limit (60 seconds, 30 minutes): with no gh sign-in
 # it ends at once, exit 5, not the 2 of reads failing for half an hour, naming its step; signed
 # in, it waits through failed reads as before.
@@ -166,5 +185,15 @@ check "wait-merge where the git directory is read-only, signed in, ends at once 
 GHCFG="$root/signed-in/gh" WINTERVAL=60 WLIMIT=1800 run wait-merge 0
 check "wait-merge usage where the git directory is read-only exits 64, naming no step" '[ "$rc" = 64 ] && ! grep -q mentat-git "$root/err"'
 chmod -R u+w "$repo/.git"
+# The reviewers module's commands where the git directory is read-only, signed in to gh.
+lgitdir=$(cd "$lrepo/.git" && pwd -P)
+chmod -R a-w "$lrepo/.git"
+R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion "$body"
+check "mentat second-opinion where the git directory is read-only says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir, and mentat-git has no step for mentat second-opinion yet" ]'
+R="$lrepo" GHCFG="$root/signed-in/gh" run review --outside 5
+check "mentat review --outside where the git directory is read-only says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir, and mentat-git has no step for mentat review --outside yet" ]'
+R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion
+check "a mentat second-opinion usage error where the git directory is read-only names no step" '[ "$rc" = 64 ] && ! grep -q mentat-git "$root/err"'
+chmod -R u+w "$lrepo/.git"
 
 [ "$failures" -eq 0 ] || exit 1

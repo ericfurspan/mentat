@@ -1,8 +1,23 @@
 # shellcheck shell=bash
 # The mentat-git step for a mentat command that failed where it cannot reach GitHub or write
-# the git directory, as in a sandbox (docs/adr/0027). Sourced by bin/mentat, which calls
-# gate_hint with the command's own arguments after it exits with neither 0 nor 64. mentat-git
-# sources Mentat's libraries but never bin/mentat, so nothing here runs inside the gate.
+# the git directory, as in a sandbox (docs/adr/0027). Sourced by bin/mentat and by the
+# reviewers module's entries it hands commands to with exec, each setting gate_args to the
+# mentat command's own arguments; the exit below then calls gate_hint with them after an exit
+# with neither 0 nor 64. mentat-git sources Mentat's libraries but never this one, so nothing
+# here runs inside the gate.
+
+# Each exit of the shell itself, not of a subshell (BASH_SUBSHELL, which bash 3.2 has), with a
+# status but 0 and 64 first runs gate_hint with gate_args; with none set, it prints nothing.
+gate_args=()
+# shellcheck disable=SC2329 # Every exit after this file is sourced runs it.
+exit() {
+  local rc=$?
+  [ $# -eq 0 ] || rc=$1
+  if [ "$BASH_SUBSHELL" = 0 ] && [ "$rc" != 0 ] && [ "$rc" != 64 ]; then
+    gate_hint ${gate_args[@]+"${gate_args[@]}"}
+  fi
+  builtin exit "$rc"
+}
 
 # gate_quote <word>: the word as a shell reads it back, quoted only when it needs it.
 gate_quote() {
@@ -35,7 +50,12 @@ gate_step() {
       shift
       if [ $# -eq 1 ]; then gate_cmd="mentat-git status $(gate_words "$1") $agent"
       elif [ $# -eq 3 ] && [ "$2" = --request ]; then gate_cmd="mentat-git status $(gate_words "$1") $agent --request < $(gate_quote "$3")"; fi ;;
-    review | takeover | publish) gate_what="mentat $group" ;;
+    review)
+      gate_what="mentat review"
+      for n in "$@"; do [ "$n" != --outside ] || gate_what="mentat review --outside"; done ;;
+    takeover | publish) gate_what="mentat $group" ;;
+    # It reads no GitHub through gh, but checks a commit out in a worktree of its own.
+    second-opinion) gate_kind=git gate_what="mentat second-opinion" ;;
     worktree)
       gate_what="this form of mentat worktree $(gate_quote "$verb")"
       shift 2
