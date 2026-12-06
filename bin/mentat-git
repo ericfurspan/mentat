@@ -44,7 +44,8 @@
 #     <name>, offered to https github.com alone and never printed; with no such item it
 #     fetches without one. It refuses another origin, a url rewrite of it, an HTTP header or
 #     cookie file in the repository's config and an invalid name. 0 fetched, 1 refused or failed (a missing, rejected or expired token on a private
-#     repository named by its Keychain item), 64 usage.
+#     repository named by its Keychain item), 4 refused by ~/.config/mentat/git-repos (not on it, or no usable entry; its last line tells the
+#     lead to stop the item and tell the maintainer), 64 usage.
 #   mentat-git merge <worktree> --agent <name> --head <commit>  Merges origin's default branch
 #     as last fetched into the worktree's branch, for a worktree checked as push checks it,
 #     from git objects alone, never reading or writing the worktree's files: the branch moves
@@ -99,6 +100,20 @@
 #     or comments or replies in a review thread on it, a body, comment or reply on standard
 #     input (65536 bytes at most); N's head must be a branch of the repository, not its default,
 #     that no other agent owns. No form merges. 0 done, 1 refused or failed, 64 usage.
+#   mentat-git ci <N> --agent <name> [--rerun <job id>] [--require-ci] | build-record <N> --agent
+#     <name> --head <commit> <name>... | wait-merge <N>... --agent <name>  In the same repository
+#     as worktree, run mentat ci, mentat build-record and mentat wait-merge, with their output and
+#     exits, reading with the read-only token cleanup uses; the rerun and the record write with
+#     pr comment's list, token and checks on N, the record through the public-text check. A
+#     refused rerun exits 10; the wait exits 3 after six hours with each pull request open.
+#   mentat-git pr view|issue view <N or URL> --agent <name> --json <fields>  In the same
+#     repository, prints those fields of its own pull request or issue N, read with that token.
+#     0 printed, 1 refused or failed (another repository's URL included), 64 usage.
+#   mentat-git pr diff <N or URL> --agent <name> | status <N> --agent <name> [--request]  As pr
+#     view, print the pull request's diff, or run mentat status with its output and exits, reading
+#     the account that posts with the token pr create uses (status writes nothing), the outside
+#     reviewers from the default branch as github.com has it now, and with --request the spec on
+#     standard input (65536 bytes at most).
 # The line above starts it with no environment but a fixed PATH, before any shell or
 # startup file runs, so nothing the caller sets takes effect: not PATH, HOME, TMPDIR,
 # BASH_ENV, exported shell functions or GIT_ variables. It reads its lists from the

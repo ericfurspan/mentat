@@ -191,7 +191,15 @@ reviewers_read() { # $1 top level, $2 ref
   # jq -s reads every JSON value in the file into one array, so an empty file or more
   # than one value is not one object. has() tells an absent key from a null value. The
   # list is read only while the switch is on, and printed after "on " once checked.
-  if ! got=$(git -C "$1" cat-file blob "$2:.claude/settings.json" 2>/dev/null | jq -rs '
+  if ! got=$(git -C "$1" cat-file blob "$2:.claude/settings.json" 2>/dev/null | reviewers_settings_jq); then
+    reviewers_why="$f could not be read as JSON"; return 0
+  fi
+  reviewers_settings "$got" "$f"
+}
+# The settings file on standard input as one word for reviewers_settings: on (with " " and the
+# names listed), off, or why it is unknown.
+reviewers_settings_jq() {
+  jq -rs '
     if length != 1 or (.[0] | type) != "object" then "not-object"
     else .[0] as $s | ($s | if has("enabledPlugins") | not then "off"
       elif (.enabledPlugins | type) != "object" then "plugins-not-object"
@@ -208,20 +216,22 @@ reviewers_read() { # $1 top level, $2 ref
           | if any($t[]; test("^[a-z0-9-]+$") | not) then "list-bad-name"
             else "on " + (reduce $t[] as $n ([]; if any(.[]; . == $n) then . else . + [$n] end) | join(" ")) end
         end
-    end' 2>/dev/null); then
-    reviewers_why="$f could not be read as JSON"; return 0
-  fi
-  case "$got" in
+    end' 2>/dev/null
+}
+# reviewers_settings <reviewers_settings_jq word> <the file, as named in why>: sets reviewers,
+# reviewers_list and reviewers_why from it.
+reviewers_settings() {
+  case "$1" in
     on | "on ") reviewers=on ;;
-    "on "*) reviewers=on reviewers_list=${got#on } ;;
+    "on "*) reviewers=on reviewers_list=${1#on } ;;
     off) reviewers=off ;;
-    not-object) reviewers_why="$f is not one JSON object" ;;
-    plugins-not-object) reviewers_why="enabledPlugins in $f is not an object" ;;
-    not-boolean) reviewers_why="mentat-reviewers@mentat in $f is neither true nor false" ;;
-    env-not-object) reviewers_why="env in $f is not an object" ;;
-    list-not-string) reviewers_why="MENTAT_REVIEWERS in $f is not a string" ;;
-    list-bad-name) reviewers_why="MENTAT_REVIEWERS in $f holds a name with characters other than lowercase letters, digits and hyphens" ;;
-    *) reviewers_why="$f could not be read as JSON" ;;
+    not-object) reviewers_why="$2 is not one JSON object" ;;
+    plugins-not-object) reviewers_why="enabledPlugins in $2 is not an object" ;;
+    not-boolean) reviewers_why="mentat-reviewers@mentat in $2 is neither true nor false" ;;
+    env-not-object) reviewers_why="env in $2 is not an object" ;;
+    list-not-string) reviewers_why="MENTAT_REVIEWERS in $2 is not a string" ;;
+    list-bad-name) reviewers_why="MENTAT_REVIEWERS in $2 holds a name with characters other than lowercase letters, digits and hyphens" ;;
+    *) reviewers_why="$2 could not be read as JSON" ;;
   esac
 }
 # reviewers_state for the top level of the current directory: unknown outside a git repository.
@@ -580,6 +590,9 @@ ci_pause() {
   review_child=""
 }
 CI_USAGE="usage: mentat ci [--rerun <job id>] [--require-ci] <pull request number>"
+# ci_before_rerun <pull request number>: run right before a job's rerun is sent; a failure refuses
+# it (exit 10). Nothing here; mentat-git reads and ties the pull request again (lib/mentat-git.sh).
+ci_before_rerun() { return 0; }
 # mentat ci [--rerun <job id>] [--require-ci] <PR>. With --require-ci, a head with no CI
 # checks, a conflicting pull request or an unreadable merge state exits 4 as in mentat review.
 # With --rerun, the job is rerun only when this command's
@@ -707,6 +720,7 @@ ci() {
     done
     if ! now=$(gh_call pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$now" ]; then die "could not read pull request #$pr; nothing rerun" 10; fi
     [ "$now" = "$head" ] || die "the head moved from $head; nothing rerun; run mentat ci again" 3
+    ci_before_rerun "$pr" || die "pull request #$pr was refused right before the rerun; nothing rerun" 10
     gh_call api -X POST "repos/$repo/actions/jobs/$job/rerun" >/dev/null || die "GitHub did not rerun job $job" 11
     if [ -n "$tip" ]; then
       printf 'Rerunning job %s, which failed at attempt %s and passed on %s (%s)\n' "$job" "$attempt" "$base" "$tip"

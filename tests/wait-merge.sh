@@ -14,6 +14,10 @@ trap 'rm -rf "$root"' EXIT
 export STUB="$root/stub dir"
 mkdir -p "$STUB" "$root/bin" "$root/home"
 export HOME="$root/home"
+# The stub gh stands for one signed in, as gh records a sign-in, so the wait does not end at once
+# as it does with no sign-in (lib/gate-hint.sh).
+export GH_CONFIG_DIR="$root/gh"
+mkdir -p "$GH_CONFIG_DIR" && printf 'github.com:\n    user: invented-agent\n' >"$GH_CONFIG_DIR/hosts.yml"
 failures=0
 check() { if eval "$2"; then printf 'PASS: wait-merge %s\n' "$1"; else printf 'FAIL: wait-merge %s\n' "$1"; failures=$((failures + 1)); fi; }
 
