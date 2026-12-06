@@ -24,6 +24,11 @@
 # words), local (what only the maintainer reads, such as a failure's cause), raise (the
 # line that tells the maintainer now), skipped, reply, final, meta and secs.
 
+# The command each adapter starts its tool under: core's review_env (lib/review.sh), or what
+# mentat-git set before loading this file; env, keeping this environment, with an earlier core
+# that has none, which a core shipping without this module's folder may be.
+[ "${review_env+set}" = set ] || review_env=(env)
+
 # Whether this module ships reviewer $1. The name was checked as lowercase letters, digits
 # and hyphens when the list was read, so it is never a path.
 adapter_shipped() { [ -f "$module/adapters/$1.sh" ]; }
