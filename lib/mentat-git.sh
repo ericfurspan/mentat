@@ -2460,7 +2460,8 @@ mg_opinion() {
   mg_run mg_opinion_run "$1" "$3"
 }
 # mg_opinion_run <account home> <lead>: the module's second opinion on the idea, with HOME,
-# unexported, the account's home, as mg_review_outside has it, and the gate's own opinion_head.
+# unexported, the account's home, as mg_review_outside has it, and the gate's own reviewers_here
+# and opinion_head.
 mg_opinion_run() {
   HOME=$1
   export -n HOME
@@ -2469,29 +2470,47 @@ mg_opinion_run() {
   # shellcheck source=/dev/null
   { . "$mg_module/lib/adapter.sh" && . "$mg_module/lib/second-opinion.sh"; } ||
     mg_die "could not load the mentat-reviewers module in $mg_module; no second opinion"
-  # shellcheck disable=SC2329 # opinion_repo calls it
-  opinion_head() { mg_opinion_head; }
+  # shellcheck disable=SC2329 # opinion_repo calls them
+  reviewers_here() { mg_opinion_reviewers; }
+  # shellcheck disable=SC2329,SC2034 # opinion_repo calls it and reads what it sets
+  opinion_head() { top=$mg_found head=$mg_opinion_commit dirty=""; }
   opinion_repo "$mg_tmp/idea" "$2" "the idea on standard input"
 }
-# mg_opinion_head, the gate's opinion_head: the commit is origin's default branch as github.com
-# has it now (reviewers_def, which reviewers_here read), fetched over https with the agent's
-# read-only token into a ref of the run's own, removed once read. The caller's checkout is never
-# read, so there is no freshness check and no uncommitted change to name.
-mg_opinion_head() {
-  local ref=refs/mentat/opinion-$$
-  # shellcheck disable=SC2034 # opinion_repo's, which it reads
-  top=$mg_found dirty=""
+# mg_opinion_reviewers, the gate's reviewers_here for a second opinion: origin's default branch
+# as github.com reports it now, fetched over https with the agent's read-only token into a ref of
+# the run's own, removed once read, is mg_opinion_commit, the one commit both the reviewer list
+# (its .claude/settings.json, as lib/shared.sh's reviewers_read reads it) and the reviewers read,
+# so a merge between them changes neither. The caller's checkout is never read, so there is no
+# freshness check and no uncommitted change to name.
+mg_opinion_reviewers() {
+  local ref=refs/mentat/opinion-$$ entry got f
+  reviewers=unknown reviewers_list="" reviewers_why="" reviewers_def="" mg_opinion_commit=""
+  reviewers_def=$(gh_call api "repos/$mg_slug" --jq .default_branch 2>/dev/null) && [ -n "$reviewers_def" ] ||
+    { reviewers_why="the default branch of $mg_slug could not be read from github.com"; return 0; }
+  f=".claude/settings.json on $reviewers_def"
   mg_git check-ref-format "refs/heads/$reviewers_def" >/dev/null 2>&1 ||
     die "no second opinion: github.com reports a default branch git takes no ref for" 1
   # shellcheck disable=SC2064 # expand now, so the ref is fixed when the trap is set
   trap "mg_git update-ref -d $ref >/dev/null 2>&1" EXIT
   if ! mg_git fetch -q --no-tags --no-recurse-submodules --no-write-fetch-head --no-auto-maintenance --refmap= \
     "https://github.com/$mg_slug.git" "+refs/heads/$reviewers_def:$ref" ||
-    ! head=$(mg_git rev-parse --verify -q "$ref^{commit}"); then
+    ! mg_opinion_commit=$(mg_git rev-parse --verify -q "$ref^{commit}"); then
     die "no second opinion: could not fetch origin's default branch $reviewers_def from $mg_slug with the read-only token in $mg_item" 1
   fi
   mg_git update-ref -d "$ref" || die "no second opinion: could not remove the ref fetched for $reviewers_def" 1
   trap - EXIT
+  if ! entry=$(mg_git ls-tree --full-tree "$mg_opinion_commit" -- .claude/settings.json 2>/dev/null); then
+    reviewers_why="the files on $reviewers_def could not be listed"; return 0
+  fi
+  if [ -z "$entry" ]; then reviewers=off; return 0; fi
+  case "$entry" in
+    "100644 blob "* | "100755 blob "*) ;;
+    *) reviewers_why="$f is not a regular file"; return 0 ;;
+  esac
+  if ! got=$(mg_git cat-file blob "$mg_opinion_commit:.claude/settings.json" 2>/dev/null | reviewers_settings_jq); then
+    reviewers_why="$f could not be read as JSON"; return 0
+  fi
+  reviewers_settings "$got" "$f"
 }
 
 mentat_git() {

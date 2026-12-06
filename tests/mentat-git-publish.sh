@@ -1578,19 +1578,26 @@ rc=$?
 check "12 review --outside: through the entry, the caller's environment and the worktree's settings are ignored, the account's file read" '[ "$rc" = 0 ] && ! grep -q "^--model" "$ps/codex.args" && [ -s "$ps/agy.env" ] && outside_posted "reviewers codex, antigravity" && tool_env_clean "$ps/codex.env" && ! grep -q "^CODEX_HOME=" "$ps/codex.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && no_token && no_temp'
 
 # --- second-opinion: second opinions on an idea, through the gate ---
-# ostart <setup>: gstart, then one more commit, a symlink out of the checkout, as origin's default
-# branch trunk on github.com alone ($tip; the main checkout stays on main, which lacks it), an
-# uncommitted file in the main checkout, the outside reviewers on on github.com listing codex and
-# antigravity, the account's settings file naming the runner, no record of an earlier tool run;
-# then the setup, the state a refusal must leave and the files of both checkouts.
+# ostart <setup> [settings]: gstart, then one more commit, a symlink out of the checkout and
+# .claude/settings.json holding settings (by default the outside reviewers on, listing codex and
+# antigravity; none with -), as origin's default branch trunk on github.com alone ($tip; the main
+# checkout stays on main, which lacks it), an uncommitted file in the main checkout, the contents
+# API answering the default list, the account's settings file naming the runner, no record of an
+# earlier tool run; then the setup, the state a refusal must leave and the files of both checkouts.
+o_on='{"enabledPlugins": {"mentat-reviewers@mentat": true}, "env": {"MENTAT_REVIEWERS": "codex antigravity"}}'
 ostart() {
   gstart :
   rm -f "$ps/claude."* "$ps/codex."* "$ps/agy."* "$ps/claude-sleep"
-  ln -s ../outside "$wt/link" && git -C "$wt" add link && git -C "$wt" commit -q -m "add a link" || exit 1
+  ln -s ../outside "$wt/link" && git -C "$wt" add link || exit 1
+  if [ "${2:-$o_on}" != - ]; then
+    mkdir -p "$wt/.claude" && printf '%s\n' "${2:-$o_on}" >"$wt/.claude/settings.json" &&
+      git -C "$wt" add .claude/settings.json || exit 1
+  fi
+  git -C "$wt" commit -q -m "add a link" || exit 1
   tip=$(git -C "$wt" rev-parse HEAD)
   git -C "$wt" push -q "$ps/remote.git" "$tip:refs/heads/trunk" || exit 1
   printf 'not committed\n' >"$repo/caller only.txt"
-  printf '%s\n' '{"enabledPlugins": {"mentat-reviewers@mentat": true}, "env": {"MENTAT_REVIEWERS": "codex antigravity"}}' >"$ps/settings"
+  printf '%s\n' "$o_on" >"$ps/settings"
   printf 'MENTAT_ANTIGRAVITY_RUNNER=%s\n' "$runner" >"$settings"
   eval "$1"
   before=$(pstate)
@@ -1636,11 +1643,19 @@ check "second-opinion --lead claude: Codex and Antigravity judge the idea, Claud
 ostart 'printf "#!/bin/sh\nexit 3\n" >"$base/other tools/failing" && chmod +x "$base/other tools/failing" && printf "MENTAT_CLAUDE_PATH=%s\n" "$base/other tools/failing" >"$settings"'
 orun "$idea" --lead codex --agent codex
 check "second-opinion: a failed Claude names the setting in the account's file, and with no reviewer delivering it exits 1" '[ "$rc" = 1 ] && grep -qF -- "- Claude (" "$tmp/stdout" && grep -qF "no second opinion (claude exited with status 3; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/reviewer-settings (now opus))" "$tmp/stdout" && grep -q "no second opinion (MENTAT_ANTIGRAVITY_RUNNER is not set)" "$tmp/stdout" && tail -n 1 "$tmp/out" | grep -q "^mentat: no second opinion from any reviewer" && o_clean'
-# The reviewer list comes from github.com alone: one the main checkout's own settings list, with
-# none on github.com, sends the idea nowhere (exit 6).
-ostart 'rm -f "$ps/settings"; mkdir -p "$repo/.claude" && printf "%s\n" "{\"enabledPlugins\": {\"mentat-reviewers@mentat\": true}, \"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$repo/.claude/settings.json"'
+# The reviewer list comes from the commit the reviewers judge alone: one the main checkout's own
+# settings list, with none in that commit, sends the idea nowhere (exit 6).
+ostart 'rm -f "$ps/settings"; mkdir -p "$repo/.claude" && printf "%s\n" "{\"enabledPlugins\": {\"mentat-reviewers@mentat\": true}, \"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$repo/.claude/settings.json"' -
 orun "$idea" --lead claude --agent codex
-check "second-opinion: reviewers the checkout lists but github.com does not are off, exit 6, nothing run" 'grefused 6 "no second opinion, nothing was sent: outside reviewers are off in this repository" && ! ran codex && ! ran agy && ! ran claude'
+check "second-opinion: reviewers the checkout lists but the commit fetched does not are off, exit 6, nothing run" '[ "$rc" = 6 ] && grep -q "^mentat: .*no second opinion, nothing was sent: outside reviewers are off in this repository" "$tmp/out" && [ ! -s "$tmp/stdout" ] && ! ran codex && ! ran agy && ! ran claude && o_clean'
+# A merge that changes the list between github.com's read and the fetch: the commit judged wins,
+# so a reviewer it no longer lists gets nothing, and one the contents API no longer lists runs.
+ostart : '{"enabledPlugins": {"mentat-reviewers@mentat": true}, "env": {"MENTAT_REVIEWERS": "codex"}}'
+orun "$idea" --lead claude --agent codex
+check "second-opinion: a reviewer the contents API lists but the commit judged does not is never sent the idea" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! ran agy && ! grep -q "^## Antigravity" "$tmp/stdout" && grep -qxF -- "- Commit read: $tip" "$tmp/stdout" && o_clean'
+ostart 'rm -f "$ps/settings"'
+orun "$idea" --lead claude --agent codex
+check "second-opinion: reviewers the commit judged lists run when the contents API finds no settings file" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict Antigravity "SECOND OPINION VERDICT: DO IT DIFFERENTLY - smaller" && o_clean'
 # Refusals of the idea, before anything is read: over the cap, blank, or holding a NUL byte.
 ostart :
 orun "$(head -c 65537 /dev/zero | tr '\0' a)" --lead codex --agent codex
