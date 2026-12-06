@@ -312,6 +312,8 @@ skills/build/helpers.md|One implementer per branch|Only a stop the session canno
 docs/invariants.md||budgets and limits, splitting an item, and which independent work comes first; the session settles the rest unasked, such as approach, code, tests, wording and the order of dependent work,
 agents/plan-checker.md||Flag a plan with more than about 6 distinct situations, unrelated subsystems, or a multi-job async bash state machine for splitting into separate items.
 agents/plan-checker.md||Flag a plan lacking a situation list when it changes cross-session or cross-agent handoffs, a hand-written parser, or a state machine.
+agents/plan-checker.md|Proposal check|PROPOSAL CHECK: HOLDS
+agents/plan-checker.md|Proposal check|PROPOSAL CHECK: REVISE - <how>
 skills/plan/decisions.md||and any recommendation against the maintainer's earlier answers, goals and recorded objections, adopted plan-check points and the plan's answers to objections; correct a conflict or ask it as revisiting, never override it silently.
 skills/plan/decisions.md||A named or numbered answer chooses it, with any condition it adds, except one deciding a later close, cancel or raise, whose question is asked when it comes due; a number no answer has, or one with words naming a different answer, is not-ready; a plain yes chooses the first; a reply the asking file defines as an answer is that answer; any other reply is not-ready.
 skills/plan/decisions.md||one still open when the item's pull request passes the ready gate (\`mentat:review\`), or raised after that, goes to a Backlog item instead
