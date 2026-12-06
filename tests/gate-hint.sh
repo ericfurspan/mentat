@@ -40,7 +40,16 @@ if [ "$1 $2 $3" = "pr view 5" ]; then printf '{"state":"MERGED","mergedBy":{"log
 echo "error connecting to api.github.com" >&2
 exit 1
 STUBEOF
-chmod +x "$root/bin/gh" "$root/self/gh"
+# A gh that reads pull request 5 as merged and refuses any other call with exit 4, gh's
+# "authentication required".
+mkdir -p "$root/half"
+cat >"$root/half/gh" <<'STUBEOF'
+#!/bin/bash
+if [ "$1 $2 $3" = "pr view 5" ]; then printf '{"state":"MERGED","mergedBy":{"login":"invented-maintainer"}}\n'; exit 0; fi
+echo "To get started with GitHub CLI, please run:  gh auth login" >&2
+exit 4
+STUBEOF
+chmod +x "$root/bin/gh" "$root/self/gh" "$root/half/gh"
 # A PATH without gh, for the case where it is not installed.
 mkdir -p "$root/nogh"
 for t in git jq sed awk grep mktemp rm dirname basename cat tr head tail sort wc date sleep printf perl shasum cut env mkdir; do
@@ -140,6 +149,11 @@ GHEXIT=4 GHCFG="$root/signed-in/gh" WINTERVAL=60 WLIMIT=1800 run wait-merge 5
 check "wait-merge with a gh exiting 4 ends at once with exit 5, naming its step" '[ "$rc" = 5 ] && [ "$(last)" = "mentat: gh is not signed in here; run \`mentat-git wait-merge 5 $a\` instead" ]'
 P="$root/self:$PATH" WINTERVAL=60 WLIMIT=1800 run wait-merge 5
 check "wait-merge with a gh signed in through itself alone is not refused, and reads the merge" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "#5 merged by invented-maintainer" ] && ! grep -q mentat-git "$root/err"'
+# A merge read in the same round as a later exit 4 is kept: the round's result wins.
+P="$root/half:$PATH" WINTERVAL=60 WLIMIT=1800 run wait-merge 5 6
+check "wait-merge keeps a merge read in the round in which a later read exits 4" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "#5 merged by invented-maintainer" ] && ! grep -q mentat-git "$root/err"'
+P="$root/half:$PATH" WINTERVAL=60 WLIMIT=1800 run wait-merge 6 5
+check "wait-merge keeps a merge read in the round after an earlier read exits 4" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "#5 merged by invented-maintainer" ]'
 P="$root/self:$PATH" run pr view 6 --json state
 check "a failure with a gh signed in through itself alone names no sign-in and no step" '[ "$rc" = 1 ] && grep -q "error connecting" "$root/err" && ! grep -q "sign-in\|signed in" "$root/err" && ! grep -q mentat-git "$root/err"'
 P="$root/nogh" WINTERVAL=60 WLIMIT=1800 run wait-merge 5 6
