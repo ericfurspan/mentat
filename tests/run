@@ -254,7 +254,7 @@ skills/build/helpers.md|After merge|run \`mentat worktree cleanup <N> <branch>\`
 skills/build/helpers.md|After merge|A host making no worktree: \`mentat-git cleanup <N> <branch> --agent <your name>\`.
 skills/build/helpers.md|Worktree|Then it removes the worktree with \`git worktree remove <path>\` (a host making no worktree: \`mentat-git remove <path> --agent <your name>\`), never \`--force\`
 skills/build/helpers.md|Combined test|which also makes step 3's worktree, each removed with \`mentat-git remove <path> --agent <your name>\`.
-skills/build/helpers.md|Worktree|(a host making no worktree: \`mentat-git push <path> --agent <your name> --head <head>\`); the pushed head is \`git -C <path> rev-parse HEAD\`.
+skills/build/helpers.md|Worktree|it takes \`<head>\` from \`git -C <path> rev-parse HEAD\` before testing and pushes it with \`git -C <path> push origin <head>:<branch>\` (a host making no worktree: \`mentat-git push <path> --agent <your name> --head <head>\`).
 skills/pr/SKILL.md||A host making no worktree: piped to \`mentat-git pr create <branch> --agent <your name> --title <title>\` or \`mentat-git pr edit <N> --agent <your name> --body\`.
 skills/review/ready-gate.md||(a host making no worktree: \`mentat-git pr ready <N> --agent <your name>\` does both).
 docs/adr/0019-another-session-continues-a-handed-over-item-on-the-maintainers-word.md||Now a session the maintainer tells to take over a lead's items checks each against its hand-over record, the tracker and git
