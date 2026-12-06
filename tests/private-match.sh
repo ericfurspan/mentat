@@ -128,7 +128,7 @@ row "text with no hit" none none "about nothing here"
 
 # The shared matcher takes the home as its parameter and never reads HOME: with HOME naming
 # another folder whose word list holds another word, it still finds the parameter home's
-# path and words, and neither HOME's path nor its words. mentat-git publish passes the
+# path and words, and neither HOME's path nor its words. mentat-git push and pr pass the
 # account's own home this way.
 param_home=$HOME
 other_home="$root/other home"
