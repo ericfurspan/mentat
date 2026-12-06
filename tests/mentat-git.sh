@@ -1823,6 +1823,35 @@ check "y: a populated folder at a submodule's path refuses, the worktree put bac
 gitlink_fresh
 rmrun
 check "y: an empty folder at a submodule's path is removed with the worktree" 'removed "$wt" "$gitdir"'
+# Submodule paths holding a tab or a newline, and one whose folder on disk is spelled in
+# another case, as a case-insensitive volume holds it: each populated folder keeps the worktree.
+gitlink_named() { # <path in the index> <folder made on disk>
+  rfresh
+  git -C "$wt" update-index --add --cacheinfo "160000,$(git -C "$repo" rev-parse main),$1" && git -C "$wt" commit -q -m mod || exit 1
+  mkdir -p "$wt/$2" && printf 'work in the submodule\n' >"$wt/$2/file.txt" || exit 1
+  before=$(wstate)
+  rmrun
+}
+gitlink_named "$(printf 'mod\tx')" "$(printf 'mod\tx')"
+check "y: a populated submodule folder whose path holds a tab refuses, nothing removed" 'rkept "has files in the submodule folder"'
+gitlink_named "$(printf 'sub/mod\nx')" "$(printf 'sub/mod\nx')"
+check "y: a populated submodule folder whose path holds a newline refuses, nothing removed" 'rkept "has files in the submodule folder"'
+if [ -e "$tmp/case probe/A" ]; then
+  gitlink_named Mod mod
+  check "y: a populated submodule folder spelled in another case on disk refuses, nothing removed" 'rkept "has files in the submodule folder"'
+fi
+# Something other than a folder at a submodule's path, which git status does not show either:
+# a symlink to an outside folder with files, and a file.
+gitlink_fresh
+rmdir "$wt/mod" && mkdir -p "$tmp/outside mod" && printf 'outside\n' >"$tmp/outside mod/file.txt" && ln -s "$tmp/outside mod" "$wt/mod" || exit 1
+before=$(wstate)
+rmrun
+check "y: a symlink at a submodule's path refuses, nothing removed" 'rkept "has files in the submodule folder mod, or something else at its path" && [ -f "$tmp/outside mod/file.txt" ]'
+gitlink_fresh
+rmdir "$wt/mod" && printf 'a file where the submodule was\n' >"$wt/mod" || exit 1
+before=$(wstate)
+rmrun
+check "y: a file at a submodule's path refuses, nothing removed" 'rkept "has files in the submodule folder mod, or something else at its path"'
 # A repository config that shows no untracked files never makes a worktree with new ones look clean.
 rrefuse 'git -C "$repo" config status.showUntrackedFiles no && printf "new\n" >"$wt/new file.txt"' "an untracked file, with status.showUntrackedFiles no in the repository's config," "worktrees/feat-r is not clean"
 

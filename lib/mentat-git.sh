@@ -1118,13 +1118,33 @@ mg_put_back() {
   mg_die "$1; $mg_nothing"
 }
 
+# mg_populated <path in the index>: whether the held worktree has anything at the path but an
+# empty folder, walking its folders from the root by lookups that follow no symlink, so names
+# match as the volume matches them; a folder missing on the way is nothing there.
+mg_populated() {
+  local rest=$1 p=$mg_held_rm/$mg_wt_name c e
+  while :; do
+    c=${rest%%/*}
+    case "$c" in '' | . | ..) return 0 ;; esac
+    p=$p/$c
+    [ -e "$p" ] || [ -h "$p" ] || return 1
+    { [ -d "$p" ] && [ ! -h "$p" ]; } || return 0
+    [ "$c" != "$rest" ] || break
+    rest=${rest#*/}
+  done
+  for e in "$p"/* "$p"/.[!.]* "$p"/..?*; do
+    if [ -e "$e" ] || [ -h "$e" ]; then return 0; fi
+  done
+  return 1
+}
+
 # mg_remove <account home> <worktree> <agent> [--ignored]: removes a worktree the gate made for
 # the agent (its own record names the agent, and its branch or, for combine's, the commit it is
 # detached at), never forcing: one a host has locked (git worktree lock) or whose status lists
 # anything but its .mentat-stage folder (with --ignored, ignored files too) is kept. Its record
 # goes with it; its branch, and the branch's owner, stay. Refusals end with mg_nothing.
 mg_remove() {
-  local home=$1 agent=$3 ignored=${4:-} id repo st line bad gitlinks
+  local home=$1 agent=$3 ignored=${4:-} id repo st line bad
   mg_target "$home" "$2"
   id=$(stat -f '%d %i' . 2>/dev/null) || mg_die "could not read $mg_wt; $mg_nothing"
   [ -n "$mg_tmp" ] || mg_env
@@ -1170,19 +1190,15 @@ mg_remove() {
     esac
     mg_put_back "$mg_wt holds $bad, which mentat-git does not let git read (an ignore, attributes or .gitmodules file that is not a regular file of its own, or a .git below its root, in any spelling the volume matches); kept it"
   done <"$mg_tmp/found"
-  # Submodules are not entered, as git would run in a folder whose .git the sandbox wrote, so a
-  # tracked submodule folder must be empty: the walk, which follows no symlink, lists nothing
-  # under it.
-  gitlinks=$(mg_git ls-files -s -z 2>/dev/null | tr '\0' '\n' | awk -F '\t' '$1 ~ /^160000 / { print "./" $2 "/" }') ||
-    mg_put_back "git could not list the submodules of $mg_wt"
-  if [ -n "$gitlinks" ]; then
-    printf '%s\n' "$gitlinks" >"$mg_tmp/gitlinks" || mg_put_back "could not write in $mg_tmp"
-    bad=$(cd -P -- "$mg_held_rm/$mg_wt_name" 2>/dev/null && find -P . -mindepth 1 2>/dev/null |
-      awk 'NR == FNR { pre[$0]; next } { for (p in pre) if (index($0, p) == 1) { print p; exit } }' "$mg_tmp/gitlinks" -) ||
-      mg_put_back "could not list the files of $mg_wt"
-    bad=${bad#./}
-    [ -z "$bad" ] || mg_put_back "$mg_wt has files in the submodule folder ${bad%/}, which git status does not show; kept it"
-  fi
+  # Submodules are not entered, as git would run in a folder whose .git the sandbox wrote, so the
+  # folder at each tracked submodule path, its paths read from the index NUL-delimited, must be
+  # empty or missing.
+  mg_git ls-files -s -z >"$mg_tmp/index-entries" 2>/dev/null || mg_put_back "git could not list the submodules of $mg_wt"
+  while IFS= read -r -d '' line; do
+    case "$line" in "160000 "*) ;; *) continue ;; esac
+    ! mg_populated "${line#*$'\t'}" ||
+      mg_put_back "$mg_wt has files in the submodule folder ${line#*$'\t'}, or something else at its path, which git status does not show; kept it"
+  done <"$mg_tmp/index-entries"
   # Every untracked file shown, whatever the repository's config says, and no ignore or
   # attributes file read from a path the config names.
   st=$(cd -P -- "$mg_held_rm/$mg_wt_name" 2>/dev/null &&
