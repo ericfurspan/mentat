@@ -2271,20 +2271,18 @@ review_fetch_refs() {
 review_tmp() { mktemp -d "$mg_tmp/review.XXXXXX"; }
 # review_checkout <folder> [<commit>]: the commit's files (the caller's head when not given) in a
 # new folder, from git objects alone through an index of its own, each committed symlink a
-# plain file holding its target; no worktree record or hook.
+# plain file holding its target; no worktree record or hook. Returns 1 when it cannot.
 review_checkout() {
   local c=${2:-$head} gd=$1.git
   # Its own git directory beside it, as a linked worktree's is but under no worktrees folder,
   # so git there reads the commit as HEAD in a work tree and no worktree record is made: HEAD
   # the commit, commondir the repository's, the index the checkout's; the folder's .git file
   # names it. All of it is in the run's temporary folder, removed with it.
-  if ! { c=$(mg_git rev-parse --verify -q "$c^{commit}") && mkdir -- "$1" "$gd" &&
+  c=$(mg_git rev-parse --verify -q "$c^{commit}") && mkdir -- "$1" "$gd" &&
     printf '%s\n' "$c" >"$gd/HEAD" && printf '%s\n' "$mg_common" >"$gd/commondir" &&
     GIT_INDEX_FILE=$gd/index mg_git read-tree "$c" &&
     GIT_INDEX_FILE=$gd/index GIT_WORK_TREE=$1 mg_git -c core.symlinks=false checkout-index -a -q &&
-    printf 'gitdir: %s\n' "$gd" >"$1/.git"; }; then
-    not_reviewed "could not check out ${2:-$head}"
-  fi
+    printf 'gitdir: %s\n' "$gd" >"$1/.git"
 }
 
 # mg_reviewer_settings <account home>: reads the reviewer settings from
@@ -2364,11 +2362,27 @@ mg_module_settings() {
   printf '%s' "$out"
 }
 
+# mg_reviewer_env <account home> <agent> <what a refusal leaves>: what a review or second opinion
+# sets after its checks, before its reviewers run: its fetches' credential helper with the
+# read-only token (mg_fetch_helper), review_env and the folders of the gate's own.
+mg_reviewer_env() {
+  local user
+  mg_fetch_helper "$2"
+  user=$(id -un) && [ -n "$user" ] || mg_die "the account's user name could not be read; $3"
+  mkdir "$mg_tmp/tool-tmp" || mg_die "could not make a temporary folder in $mg_tmp; $3"
+  # Each reviewer tool, Claude or an outside reviewer's, with no environment but these: its
+  # sign-in is the account's own, never the caller's.
+  review_env=(/usr/bin/env -i "PATH=$PATH" "HOME=$1" "USER=$user" "LOGNAME=$user" "TMPDIR=$mg_tmp/tool-tmp")
+  # The reviewer's runs in a folder of the gate's own in the git directory, which no sandbox
+  # writes; and no signature read, so git log runs no program.
+  export XDG_CACHE_HOME=$mg_common/mentat-git-cache GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=log.showSignature GIT_CONFIG_VALUE_0=false
+}
+
 # mg_review <account home> <agent> <number> <spec given> <require ci> <outside>: after mg_gh_steps
 # write and any spec read, ties pull request <number> as pr comment does, then runs the local
 # review, or with <outside> the outside review, with its output and exits.
 mg_review() {
-  local home=$1 agent=$2 n=$3 outside=$6 claude="" user args=()
+  local home=$1 agent=$2 n=$3 outside=$6 claude="" args=()
   if [ -n "$outside" ]; then
     [ -f "$mg_module/lib/adapter.sh" ] && [ -f "$mg_module/lib/outside.sh" ] ||
       mg_die "review --outside needs the mentat-reviewers module beside mentat-git, in $mg_module, which was not found; nothing reviewed"
@@ -2384,16 +2398,8 @@ mg_review() {
   fi
   mg_no_http_credential
   mg_pr_tie "$n" "$agent"
-  mg_fetch_helper "$agent"
-  user=$(id -un) && [ -n "$user" ] || mg_die "the account's user name could not be read; nothing reviewed"
-  mkdir "$mg_tmp/tool-tmp" || mg_die "could not make a temporary folder in $mg_tmp; nothing reviewed"
-  # Each reviewer tool, Claude or an outside reviewer's, with no environment but these: its
-  # sign-in is the account's own, never the caller's.
-  review_env=(/usr/bin/env -i "PATH=$PATH" "HOME=$home" "USER=$user" "LOGNAME=$user" "TMPDIR=$mg_tmp/tool-tmp")
+  mg_reviewer_env "$home" "$agent" "nothing reviewed"
   [ -n "$outside" ] || review_claude=("${review_env[@]}" "$claude")
-  # The reviewer's runs in a folder of the gate's own in the git directory, which no sandbox
-  # writes; and no signature read, so git log runs no program.
-  export XDG_CACHE_HOME=$mg_common/mentat-git-cache GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=log.showSignature GIT_CONFIG_VALUE_0=false
   if [ -n "$outside" ]; then
     # mentat review --outside's own arguments: --request <file>, --require-ci, the number.
     [ -z "$4" ] || args+=(--request "$mg_tmp/spec")

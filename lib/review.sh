@@ -242,9 +242,9 @@ review_fetch_refs() {
 }
 # Checks out commit $2 (the caller's head when not given) of the repository at the
 # caller's top as a detached worktree at $1, with core.hooksPath=/dev/null, so a pull
-# request's own hooks never run on the reviewer's machine.
+# request's own hooks never run on the reviewer's machine. Returns 1 when it cannot.
 review_checkout() { # $1 folder, $2 commit
-  git -C "$top" -c core.hooksPath=/dev/null worktree add -q --detach "$1" "${2:-$head}" || not_reviewed "could not check out ${2:-$head}"
+  git -C "$top" -c core.hooksPath=/dev/null worktree add -q --detach "$1" "${2:-$head}"
 }
 
 # A local review reads the pull request's head as GitHub has it, never this
@@ -294,7 +294,7 @@ review_local() {
   tmp=$(review_tmp) || not_reviewed "could not create a temporary directory"
   # shellcheck disable=SC2064 # expand now, so the paths are fixed when the trap is set
   trap "git -C $(printf %q "$top") worktree remove --force $(printf %q "$tmp/tree") >/dev/null 2>&1; rm -rf $(printf %q "$tmp")" EXIT
-  review_checkout "$tmp/tree"
+  review_checkout "$tmp/tree" || not_reviewed "could not check out $head"
   mkdir "$tmp/data" || not_reviewed "could not create a temporary directory"
 
   {
