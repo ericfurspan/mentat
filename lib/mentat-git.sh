@@ -154,8 +154,8 @@
 #     request N with its output and exits, reading the account that posts (api user) with the
 #     publisher token in the Keychain item of service mentat-publish-github, which writes nothing
 #     here, and all else with the read-only token; the outside reviewers from .claude/settings.json
-#     on origin's default branch as last fetched (mentat-git fetch), with no fetch of its own,
-#     unknown when origin/HEAD records none. With --request, the spec comes on standard input
+#     on the default branch as github.com has it now, read with that token (off when it has no
+#     such file, unknown when a read fails), with no fetch. With --request, the spec comes on standard input
 #     alone (65536 bytes at most, not blank, no NUL byte), read as mentat status --request reads
 #     its file; mentat-git reads no file the caller names.
 
@@ -2072,16 +2072,27 @@ held_comment() { return 1; }
 mg_wait_max=21600
 
 # reviewers_here, which mentat status reads the outside reviewers with (lib/shared.sh's fetches
-# origin's default branch with the caller's git): here .claude/settings.json on origin's default
-# branch as last fetched, read by reviewers_read from the git directory mg_env set, with no fetch;
-# unknown when origin/HEAD records no default branch.
+# origin's default branch with the caller's git): here .claude/settings.json on the default
+# branch github.com reports, read now through the transport with the read-only token, so a
+# setting changed since the last fetch counts; off when github.com has no such file, unknown when
+# a read fails or the file is not a regular file.
 reviewers_here() {
-  local def
+  local def ref got f
   reviewers=unknown reviewers_list="" reviewers_why="" reviewers_def=""
-  def=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null) && def=${def#refs/remotes/origin/} && [ -n "$def" ] ||
-    { reviewers_why="origin/HEAD records no default branch (mentat-git fetch records it)"; return 0; }
-  reviewers_def=$def
-  reviewers_read "$mg_found" "refs/remotes/origin/$def"
+  def=$(gh_call api "repos/$mg_slug" --jq .default_branch 2>/dev/null) && [ -n "$def" ] ||
+    { reviewers_why="the default branch of $mg_slug could not be read from github.com"; return 0; }
+  reviewers_def=$def f=".claude/settings.json on $def"
+  ref=$(jq -rn --arg b "$def" '$b | @uri') || { reviewers_why="$f could not be read from github.com"; return 0; }
+  if ! got=$(gh_call api "repos/$mg_slug/contents/.claude/settings.json?ref=$ref" 2>"$mg_tmp/reviewers.err"); then
+    if grep -q '(HTTP 404)' "$mg_tmp/reviewers.err"; then reviewers=off; else reviewers_why="$f could not be read from github.com"; fi
+    return 0
+  fi
+  [ "$(jq -r 'if type == "object" then .type // "" else "" end' <<<"$got" 2>/dev/null)" = file ] ||
+    { reviewers_why="$f is not a regular file"; return 0; }
+  if ! got=$(jq -j 'if .encoding == "base64" then .content | gsub("[\\n\\r ]"; "") | @base64d else error("encoding") end' <<<"$got" 2>/dev/null | reviewers_settings_jq); then
+    reviewers_why="$f could not be read as JSON"; return 0
+  fi
+  reviewers_settings "$got" "$f"
 }
 
 # mg_gh_steps <account home> <agent> [write | login]: in the repository worktree finds, checked

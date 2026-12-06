@@ -210,6 +210,11 @@ else
     "POST https://api.github.com/repos/invented-owner/invented-repo/actions/jobs/"*"/rerun")
       code=201
       [ ! -f "\$ps/checks-after" ] || cp "\$ps/checks-after" "\$ps/checks-\$(cat "\$ps/head-sha")" ;;
+    # The default branch's .claude/settings.json on github.com, \$ps/settings, as the contents API
+    # gives a file; with none, 404.
+    "GET https://api.github.com/repos/invented-owner/invented-repo/contents/.claude/settings.json?ref=trunk")
+      if [ -f "\$ps/settings" ]; then body=\$(jq -n --rawfile c "\$ps/settings" '{type: "file", encoding: "base64", content: (\$c | @base64)}')
+      else code=404 body='{"message":"Not Found"}'; fi ;;
     # Build records: pull request 5's commits, \$ps/commits5, and its comments, \$ps/comments5.
     "GET https://api.github.com/repos/invented-owner/invented-repo/pulls/5/commits") body=\$(cat "\$ps/commits5") ;;
     "GET https://api.github.com/repos/invented-owner/invented-repo/issues/5/comments") body=\$(cat "\$ps/comments5") ;;
@@ -238,7 +243,7 @@ pfresh() {
   rm -f "$ps/argv" "$ps/env" "$ps/security.log" "$ps/offered-elsewhere" "$ps/github-offer" "$ps/curl.args" \
     "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" \
     "$ps/scopes" "$ps/reject-workflow" "$ps/writes" "$ps/org" "$ps/read-item" "$ps/read-accepted" "$ps/auth-by" \
-    "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5" "$ps/stall" "$ps/diff5"
+    "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5" "$ps/stall" "$ps/diff5" "$ps/settings"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
   common=$repo/.git
   mkdir -p "$home/.config/mentat" || exit 1
@@ -1123,6 +1128,32 @@ for a in "" "5" "05 --agent codex" "5 6 --agent codex" "5 --agent codex --reques
   nrun "" status $a
   check "usage: status ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git status <number> --agent <name> \[--request\] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
 done
+# status: the outside reviewers from the default branch's .claude/settings.json as github.com has
+# it now, read with the read-only token, not from the last fetch (whose copy has no such file, so
+# reads off): turned on since with Codex listed, Claude's own review of a head no build record
+# covers does not count.
+reviewers_on='printf "%s\n" "{\"enabledPlugins\": {\"mentat-reviewers@mentat\": true}, \"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$ps/settings"'
+claude_review='jq -n --arg b "## Local Claude review of $head: clean, spec fingerprint none" "[{user: {login: \"invented-publisher\"}, body: \$b}]" >"$ps/comments5"'
+gstart "$claude_review"
+nrun "" status 5 --agent codex
+check "status: with no settings file on github.com (reviewers off), Claude's own review of the head counts" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes," "$tmp/stdout" && grep -qx "read GET $api/contents/.claude/settings.json?ref=trunk" "$ps/auth-by"'
+gstart "$claude_review; $reviewers_on"
+nrun "" status 5 --agent codex
+check "status: reviewers turned on on github.com since the last fetch: Claude's own review of the head does not count, read with the read-only token" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 0 of 3, head reviewed: no" "$tmp/stdout" && grep -qx "read GET $api/contents/.claude/settings.json?ref=trunk" "$ps/auth-by" && wrote_only "publish GET https://api.github.com/user" && no_writes'
+# A build record says Claude built the head: with reviewers off Claude reviews its own build and
+# counts; with the setting unknown (a file on github.com that is not JSON), it does not.
+claude_built='jq -n --arg b "## Local Claude review of $head: clean, spec fingerprint none" --arg r "## Build record of $head
+
+- Built by: claude
+- Range: trunk..$head (from the base of the pull request)
+- Commits (1):
+  - $head" "[{user: {login: \"invented-publisher\"}, body: \$r}, {user: {login: \"invented-publisher\"}, body: \$b}]" >"$ps/comments5"'
+gstart "$claude_built"
+nrun "" status 5 --agent codex
+check "status: reviewers off on github.com, Claude's review of a head it built counts" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes," "$tmp/stdout"'
+gstart "$claude_built"'; printf "not json\n" >"$ps/settings"'
+nrun "" status 5 --agent codex
+check "status: a settings file on github.com that is not JSON reads unknown, so Claude's review of a head it built does not count" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 0 of 3, head reviewed: no" "$tmp/stdout"'
 # status --request: the spec on standard input, as mentat status --request reads its file, against
 # the head's Local Claude review of fingerprint $spec_fp (the spec "Invented spec.").
 spec_fp=$(printf 'Invented spec.' | shasum -a 256 | cut -c1-12)
