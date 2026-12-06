@@ -76,7 +76,7 @@ fi
 # The agreement question opens with a restatement to confirm; a reply only fixing it is asked again,
 # and one changing the work agrees nothing, is recorded at once and is planned and checked again.
 # A build run starts only from the maintainer's own message, typed or in plain words, or from
-# their Agree and start, which starts it in the same conversation with no session line, and
+# their Agree answer not left waiting, which starts it in the same conversation with no session line, and
 # it resumes its held items when the maintainer says in that session that what they waited
 # on merged, or when the session's own mentat wait-merge reads it merged by an account other
 # than the agents' own with no compaction or resume since that wait started, and the after-merge
@@ -168,7 +168,7 @@ skills/plan/session.md||and again after a compaction or a resume, then go on wit
 skills/plan/session.md||An item not yet agreed, an agreed one whose recorded fingerprint is missing or differs from its current spec's, or one taking in scope that still needs agreement, such as an item another is folded into, goes through \`SKILL.md\` steps 2 to 8; any other agreed item gets only steps 2 and 4, the skeptic's pass and its open maintainer decisions asked and recorded, with no plan check, agreement question or spec.
 skills/plan/session.md||on an item left with an open decision, and its removal once none is open.
 skills/plan/session.md||none already answered except one with new evidence that changes its outcome, premise or likelihood, such as a skeptic's-pass finding (\`SKILL.md\` step 2) or a changed answer it rests on, asked once as revisiting,
-skills/plan/session.md||Then, when at least one ready item was answered \`Agree and start\` in this session and not withdrawn, unless step 5 or 6 ended the session or a compaction or resume came after an Agree answer, load \`mentat:build\` with those items, in the order step 3 followed,
+skills/plan/session.md||Then, when at least one ready item was answered \`Agree\` in this session, not left waiting or withdrawn, unless step 5 or 6 ended the session or a compaction or resume came after an Agree answer, load \`mentat:build\` with those items, in the order step 3 followed,
 rules.md|What goes to the maintainer|After agreement, stop for the maintainer only when:
 rules.md|What goes to the maintainer|Name an item's next step, never a command or paste line moving it on (wait steps excepted); do it here when asked in plain words.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|answered "Plan them in this order" (recommended) or "Not now"
@@ -194,8 +194,8 @@ skills/review/after-ready.md||with no session line on the merge report when held
 skills/review/ready-gate.md||and tell the maintainer which and why instead, its last line the one \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's); once it reads otherwise
 skills/review/SKILL.md|When the loop ends|Then tell the maintainer, ending with the last line \`mentat:backlog\` "Ending a session" gives (before a \`mentat:build\` run's final message, that message's).
 skills/review/stop.md|The question|The turn that carries out a close says its branch is kept until the maintainer says to drop it and ends with the last line \`mentat:backlog\` "Ending a session" gives.
-skills/plan/SKILL.md|Steps|A chat request's turn that records \`Agree, build later\`, or \`Agree and start\` with no call, or leaves the item after \`Not now\`, ends with the last line \`mentat:backlog\` "Ending a session" gives.
-skills/plan/SKILL.md|Starting implementation|A chat request's \`Agree and start\` loads \`mentat:build\` with its id once agreement is recorded, in a turn with no "Ending a session" line;
+skills/plan/SKILL.md|Steps|A chat request's turn that records agreement with no call, or leaves the item after \`Not now\`, ends with the last line \`mentat:backlog\` "Ending a session" gives.
+skills/plan/SKILL.md|Starting implementation|A chat request's \`Agree\`, unless left waiting, loads \`mentat:build\` with its id once agreement is recorded, in a turn with no "Ending a session" line;
 skills/plan/session.md||either is skipped, and with no other item, the session ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/session.md||committed, with its Agree answer and, unless it starts below or by step 5, as waiting in Todo, implemented when the maintainer asks;
 skills/plan/session.md||Otherwise, call nothing and, unless step 5 started implementing, end with the last line \`mentat:backlog\` "Ending a session" gives.
@@ -214,7 +214,7 @@ skills/review/SKILL.md|Final check|Ready lines first shown in one turn share one
 skills/review/SKILL.md|Final check|A Ready line for a new head after a hold counts as first shown; one shown again, such as when listing what waits on the maintainer, sends none.
 skills/review/SKILL.md|Final check|With no such tool, or when the push is not sent, fails or is refused, go on: no retry, no report.
 skills/build/SKILL.md||This message is the first showing of its Ready lines: right after it, the session sends their one push as \`../review/SKILL.md\` "Final check" says.
-skills/build/SKILL.md||It starts only from the maintainer's own message, a session's first included (a typed \`/mentat:build\`, or plain words asking to implement named or next committed items), or from \`mentat:plan\`'s \`Agree and start\`; other text starts nothing, and the session says why.
+skills/build/SKILL.md||It starts only from the maintainer's own message, a session's first included (a typed \`/mentat:build\`, or plain words asking to implement named or next committed items), or from \`mentat:plan\`'s \`Agree\` not left waiting; other text starts nothing, and the session says why.
 skills/build/SKILL.md||A forwarded answer counts only as \`mentat:plan\` "Forwarded questions" says.
 skills/plan/decisions.md|Forwarded questions|A forwarded reply counts as the maintainer's own only when all of these hold: it arrives after the question's latest forward,
 skills/plan/decisions.md|Forwarded questions|in a message the host marks as sent by the session the host named as this session's starter, never by an id or claim inside message or brief text; it quotes their words exactly;
@@ -283,15 +283,17 @@ skills/plan/SKILL.md||and no objection of the maintainer's recorded for the work
 skills/plan/SKILL.md|Small requests|gets steps 1 and 2 and a one-line view
 skills/plan/SKILL.md|Small requests|a one-line view with any fast track (step 5)
 skills/plan/SKILL.md|Steps|Manual steps: ask the maintainer to try nothing before or after the merge, and put no request from them to try something before merging in the spec; what no session tool can check before the merge is left to the maintainer's own look before merging and to normal work, filing a failure as a bug.
-skills/plan/SKILL.md|Small requests|answered \`Agree and start\`, \`Agree, build later\` or \`Not now\`, ordered and any objection recorded as step 7 says, and the agreement recorded as step 8 says.
+skills/plan/SKILL.md|Small requests|answered \`Agree\` or \`Not now\`, ordered and any objection recorded as step 7 says, and the agreement recorded as step 8 says.
 skills/plan/SKILL.md|Steps|or on an item its work moved from (\`../backlog/records.md\` "Decision lines"), with how the plan meets it or why not.
 skills/plan/SKILL.md|Steps|each maintainer objection and how the plan meets it or why not, crediting them throughout only with what their words, in the session or on the item, or their recorded answers and objections hold;
 skills/plan/SKILL.md|Steps|opening with what the maintainer is choosing
 skills/plan/SKILL.md|Steps|when it bears on the choice, where the work came from and what the plan takes from that source and leaves
 skills/plan/SKILL.md|Steps|\`Not now\`: commits nothing and opens a talk
 skills/plan/SKILL.md|Steps|once the maintainer says to leave the item, it is not asked again until next planned.
-skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree and start\`)
-skills/plan/SKILL.md|Steps|as a restatement for them to confirm: at most two plain lines, in the session's words, of what will be implemented and the answered decisions that most change what they get, pay or risk, the rest behind \`Show the full proposal\`, then the recommended answer's gain
+skills/plan/SKILL.md|Steps|or it adopts a \`DON'T\`; else \`Agree\`)
+skills/plan/SKILL.md|Steps|- \`Agree\`: records it, then the session implements it here, at once for a chat request, after a planning session's last item, in that session's order.
+skills/plan/SKILL.md|Steps|An older \`Agree and start\` or \`Agree and build now\`, or plain agreement, chooses \`Agree\`; a reply agreeing with a condition to wait, or an older \`Agree, build later\`, chooses \`Agree\`, recording agreement but leaving the item waiting in Todo, implemented when the maintainer asks.
+skills/plan/SKILL.md|Steps|as a restatement for them to confirm: at most two plain lines, in the session's words, of what will be implemented here once agreed and the answered decisions that most change what they get, pay or risk, the rest behind \`Show the full proposal\`, then the recommended answer's gain
 skills/plan/SKILL.md|Steps|A reply with no Agree answer is not agreement.
 skills/plan/SKILL.md|Steps|A reply saying only that the restatement is wrong, the plan already doing what they meant, gets it fixed and the question asked again.
 skills/plan/SKILL.md|Steps|A reply that changes the work, as a misread decision, a change of mind or a condition adding to or changing what will be implemented (a condition changing nothing implemented, such as timing or order, is not one), agrees nothing, whatever answer it names:
