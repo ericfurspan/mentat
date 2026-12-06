@@ -31,7 +31,7 @@ Reach an external backlog with the tracker's tools by the name AGENTS.md gives. 
 
 ## Marking a wait
 
-Only agreed work waits on the maintainer: mark it waiting, wait block first. A decision for the maintainer that blocks an item's work also gets the mark, on any item. Remove the mark only when no wait or blocking decision remains. With an external backlog, "Ready to merge: #N" (`mentat:review`) starts a merge wait, marked as the adapter says, until #N merges or closes, or work resumes on #N after a hold. When #N merges, do any agent-run steps in the wait block before marking the item done. A review stop waiting on the maintainer marks the item waiting, its `Now:` line naming the stop, until they answer.
+Only agreed work waits on the maintainer: mark it waiting, wait block first. A decision for the maintainer that blocks an item's work also gets the mark, on any item. Remove the mark only when no wait or blocking decision remains. With an external backlog, "Ready to merge: #N" (`mentat:review`) starts a merge wait, marked as the adapter says, until #N merges or closes, or work resumes on #N after a hold. A review stop waiting on the maintainer marks the item waiting, its `Now:` line naming the stop, until they answer.
 
 ## Waits on the maintainer
 
@@ -39,7 +39,7 @@ A wait on a manual step goes at the top of its item, else right below its pull r
 
 Each step is written as `records.md` "Wait steps" says.
 
-The steps go in full in the last message of the turn that first leaves the wait (`mentat:plan` "Decisions"), saying the work waits on the maintainer, and likewise in an implementation run's final message; later turns repeat them only when asked. GitHub records: `github.md`.
+The steps go in full in the last message of the turn that first leaves the wait (`mentat:plan` "Decisions"), saying the work waits on the maintainer, and likewise in an implementation run's final message; later turns repeat them only when asked.
 
 ## Ending a session
 

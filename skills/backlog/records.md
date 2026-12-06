@@ -1,7 +1,5 @@
 # Records
 
-Read this before writing a record on GitHub (an issue, a pull request, a comment), one these skills call public-safe, or an item's agent records, and again after a compaction or resume.
-
 ## Public records
 
 - Records on GitHub give what the maintainer asked and a decision's question and chosen answer in the session's words, labeled as its summary, never quoting the chat.
@@ -9,7 +7,7 @@ Read this before writing a record on GitHub (an issue, a pull request, a comment
 
 ## Agent records
 
-An item keeps its agent records in one comment whose first line is `Agent records`. Only the main session writes it, never an implementer. The fingerprint and assumptions records are public-safe; the settlements may hold private evidence but no local path, secret or log path (GitHub issues hold none, so there the whole comment is public-safe). Each record sits under its own label:
+An item keeps its agent records in one comment whose first line is `Agent records`. The fingerprint and assumptions records are public-safe; the settlements may hold private evidence but no local path, secret or log path (GitHub issues hold none, so there the whole comment is public-safe). Each record sits under its own label:
 
 - `Spec fingerprint: <12 hex>`, citing the agreement (`SKILL.md` "Agreement"); an older record's `; build: now` or `; build: later` after it is read as the fingerprint alone. An older item may carry, on its own line below that record, `Agreed by default: nothing was open for the maintainer`, written by the orchestrator Mentat used to have; it is never read as the maintainer's answer. That line stays until the maintainer's Agree answer that re-records the fingerprint removes it.
 - `Spec document: <id>`, with a tracker whose adapter keeps the spec in a document, kept on every later edit.
@@ -18,7 +16,7 @@ An item keeps its agent records in one comment whose first line is `Agent record
 - `Decisions:` one line per answered decision for the maintainer or call made without them: the question, the answer, its date and the options not chosen in a few words ("Decision lines").
 - `Plan:` a current plan longer than the item's next step (`SKILL.md` "Item shape").
 
-A later fingerprint, assumptions list or plan replaces the earlier one in place; settlements and decisions lines add one entry each. With GitHub issues the comment holds no settlements, decisions or plan: the issue keeps its plan and decisions in its body (`github.md`).
+A later fingerprint, assumptions list or plan replaces the earlier one in place; settlements and decisions lines add one entry each. With GitHub issues this comment holds no plan or decisions: see `github.md`.
 
 The first record posts the comment; every later one edits it in place, never posting another: with an external backlog, as its adapter says (`mentat-linear:linear` "Agent records"); with GitHub issues, `mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>`, the file holding the whole new comment. A chat request has no item yet: keep its plan check and second opinion records, and their files, for `SKILL.md` "Agreement", which writes them on the item it creates; if nothing is agreed, nothing is written. Every reader takes a record from this comment, else from the older comments as "Older items" says.
 
@@ -38,18 +36,16 @@ A decisions line or agreement record for a forwarded answer (`mentat:plan` "Forw
 
 ## Assumptions
 
-An assumption is an unchecked fact a plan relies on that would change the design or the checks if false (`mentat:plan` step 5). It never goes in the spec, and leaves the spec's shape, its limits and the review criteria unchanged. At agreement (`mentat:plan` step 8), those still standing are written in the agent records in this shape, with none written when none stand:
+An assumption (`mentat:plan` step 5) never goes in the spec, and leaves the spec's shape, its limits and the review criteria unchanged. At agreement (`mentat:plan` step 8), those still standing are written in the agent records in this shape, with none written when none stand:
 
 ```
 Material assumptions:
 - <assumption>; state: <unchecked|holds|false>; evidence: <one line>
 ```
 
-Evidence is in public-safe words. When a state changes, a report from an implementer included, the main session replaces the whole list before the next brief, which carries it as `../build/helpers.md` "Briefs" says. The list alone never holds an item back.
+Evidence is in public-safe words. When a state changes, a report from an implementer included, the main session replaces the whole list before the next brief, which carries it as `../build/helpers.md` "Briefs" says.
 
 Nothing the maintainer must see is only there: the standing assumptions reach them in `mentat:plan`'s agreement question. A disproof that changes scope, cost or risk, or would change a numbered requirement, reaches them in chat as the scope question and, until answered, is recorded as a decision for the maintainer that blocks the item's work; an agreed change rewrites the spec and records its fingerprint (`SKILL.md` "Agreement"). Any other disproof changes only how the work meets and tests the requirements.
-
-When a repository's GitHub issues move to a Linear project, an issue's current agent records are carried to the new item in one `Agent records` comment as `mentat-linear:linear` "Moving to Linear" says, the one exception to issue comments staying on the issue.
 
 ## Wait steps
 
@@ -57,11 +53,11 @@ Each step of a wait on the maintainer (`SKILL.md` "Waits on the maintainer") is 
 
 ## Answer replies
 
-A reply answering open maintainer comments (`SKILL.md` "Reading an item") opens with the line `Answer to open comments:`, then names each comment and its answer and any recorded decision, in the session's words, saying what remains open. It goes where the adapter says. A stopped or unanswered question posts nothing, and a skill that forbids writes, `mentat-lead:grill` included, leaves the reply to the skill that records the answer. Answer replies and the agent records comment are not the maintainer's comments.
+A reply answering open maintainer comments (`SKILL.md` "Reading an item") opens with the line `Answer to open comments:`, then names each comment and its answer and any recorded decision, in the session's words, saying what remains open. It goes where the adapter says. A stopped or unanswered question posts nothing, and a skill that forbids writes, `mentat-lead:grill` included, leaves the reply to the skill that records the answer.
 
 ## Reply block
 
-After the plan check and after each `mentat second-opinion` round, the replies go in chat in this block:
+The replies go in chat in this block:
 
 ```
 Plan check: <label> - <reason>
