@@ -16,7 +16,7 @@ An item keeps its agent records in one comment whose first line is `Agent record
 - `Decisions:` one line per answered decision for the maintainer or call made without them: the question, the answer, its date and the options not chosen in a few words ("Decision lines").
 - `Plan:` a current plan longer than the item's next step (`SKILL.md` "Item shape").
 
-A later fingerprint, assumptions list or plan replaces the earlier one in place; settlements and decisions lines add one entry each.
+A later fingerprint, assumptions list or plan replaces the earlier one in place; settlements and decisions lines add one entry each. With GitHub issues the plan and decisions stay in the issue body (`github.md`).
 
 The first record posts the comment; every later one edits it in place, never posting another: with an external backlog, as its adapter says (`mentat-linear:linear` "Agent records"); with GitHub issues, `mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>`, the file holding the whole new comment. A chat request has no item yet: keep its plan check and second opinion records, and their files, for `SKILL.md` "Agreement", which writes them on the item it creates; if nothing is agreed, nothing is written. Every reader takes a record from this comment, else from the older comments as "Older items" says.
 
