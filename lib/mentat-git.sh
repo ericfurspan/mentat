@@ -73,7 +73,9 @@
 #     detached at, never forcing: one a host has locked (git worktree lock) or whose git status
 #     lists anything but its .mentat-stage folder is kept. One rename moves its folder from the
 #     worktrees folder, entered as worktree enters it, into a folder of the run's own in the git
-#     directory, where its status is read and its files removed with its record; a folder
+#     directory. There, before git reads it, a walk that follows no symlink refuses a
+#     .gitignore, .gitattributes or .gitmodules that is not a regular file of its own and a
+#     .git below its root; then its status is read and its files removed with its record; a folder
 #     swapped or linked meanwhile, or a dirty one, is moved back (or, when something took its
 #     name, left there and named). Its branch and the branch's owner stay. 0 removed; 1 refused
 #     or failed (nothing removed, or as it says); 64 usage.
@@ -1121,7 +1123,7 @@ mg_put_back() {
 # anything but its .mentat-stage folder (with --ignored, ignored files too) is kept. Its record
 # goes with it; its branch, and the branch's owner, stay. Refusals end with mg_nothing.
 mg_remove() {
-  local home=$1 agent=$3 ignored=${4:-} id repo st line
+  local home=$1 agent=$3 ignored=${4:-} id repo st line bad
   mg_target "$home" "$2"
   id=$(stat -f '%d %i' . 2>/dev/null) || mg_die "could not read $mg_wt; $mg_nothing"
   [ -n "$mg_tmp" ] || mg_env
@@ -1148,8 +1150,20 @@ mg_remove() {
     mg_put_back "$mg_wt changed while it was checked"
 
   # Submodules are not entered: git would run in a folder whose .git the sandbox wrote.
+  # Before git reads anything there: git opens each .gitignore, .gitattributes and .gitmodules
+  # following symlinks, and reads a .git it meets below the root, so a walk that follows no
+  # symlink (find -P, which opens no file) refuses any of them that is not a regular file of its
+  # own, and any .git below the root.
+  bad=$(cd -P -- "$mg_held_rm/$mg_wt_name" 2>/dev/null && find -P . -mindepth 1 \
+    \( \( -name .gitignore -o -name .gitattributes -o -name .gitmodules \) \( ! -type f -o -links +1 \) -print \) -o \
+    \( -name .git ! -path ./.git -print -prune \) 2>/dev/null) ||
+    mg_put_back "could not list the files of $mg_wt"
+  [ -z "$bad" ] ||
+    mg_put_back "$mg_wt holds ${bad%%$'\n'*}, which mentat-git does not let git read (an ignore, attributes or .gitmodules file that is not a regular file of its own, or a .git below its root); kept it"
+  # No ignore or attributes file read from a path the repository's config names.
   st=$(cd -P -- "$mg_held_rm/$mg_wt_name" 2>/dev/null &&
-    mg_git --no-optional-locks status --porcelain --ignore-submodules=all ${ignored:+--ignored} -- . ':(top,exclude).mentat-stage' \
+    mg_git -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null --no-optional-locks status --porcelain \
+      --ignore-submodules=all ${ignored:+--ignored} -- . ':(top,exclude).mentat-stage' \
       2>"$mg_tmp/status-errors") || {
     cat -- "$mg_tmp/status-errors" >&2
     mg_put_back "git could not read the status of $mg_wt (git's error above)"

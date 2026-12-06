@@ -1760,6 +1760,44 @@ held=$(sed -n 's/^.*could not be put back: it is in \(.*\)$/\1/p' "$tmp/out")
 check "y: a dirty worktree whose name was taken while it was held is left where it was held, named, nothing of it removed" '[ "$rc" = 1 ] && [ -n "$held" ] && [ -f "$held/new file.txt" ] && [ -f "$held/mine.txt" ] && [ -f "$wt/planted" ] && [ -e "$gitdir" ]'
 rm -rf "$tmp/term"
 
+# What git would open or follow in the held folder, planted by a sandbox: an ignore or
+# attributes file that is a symlink to an outside file (here holding a line of an invented
+# private word list), a hard link to it or a FIFO, or a .git below the worktree's root. Each is
+# refused before git runs there, the worktree put back and nothing of the outside file shown.
+# A git put first on PATH logs each status run, which must not happen.
+mkdir -p "$tmp/term"
+printf '#!/bin/bash\nfor a; do [ "$a" != status ] || echo status >>%s; done\nexec %s "$@"\n' \
+  "$(printf '%q' "$tmp/term/ran")" "$(printf '%q' "$real_git")" >"$tmp/term/git"
+chmod +x "$tmp/term/git"
+plant() { # <setup, after rfresh, with $out an outside file> <what it is>
+  local setup=$1
+  rfresh
+  out="$tmp/r/outside words"
+  printf 'invented-private-line\n' >"$out" && mkdir -p "$wt/notes" || exit 1
+  eval "$setup"
+  before=$(wstate)
+  rm -f "$tmp/term/ran"
+  run_path=$tmp/term:$tmp/stub:$fixed
+  rmrun
+  run_path=$tmp/stub:$fixed
+  check "y: $2 refuses before git reads the held folder, the worktree put back, nothing removed" 'rkept "holds ./.*, which mentat-git does not let git read" && [ ! -e "$tmp/term/ran" ] && ! grep -q invented-private-line "$tmp/out"'
+}
+plant 'ln -s "$out" "$wt/notes/.gitignore"' "a .gitignore that is a symlink to an outside file"
+plant 'rm "$wt/.gitignore" && ln -s "$out" "$wt/.gitignore"' "the root .gitignore made a symlink to an outside file"
+plant 'ln "$out" "$wt/notes/.gitattributes"' "a .gitattributes hard-linked to an outside file"
+plant 'mkfifo "$wt/.gitattributes"' "a .gitattributes that is a FIFO (never opened, so the run does not wait)"
+plant 'ln -s "$out" "$wt/.gitmodules"' "a .gitmodules that is a symlink to an outside file"
+plant 'printf "gitdir: %s\n" "$out" >"$wt/notes/.git"' "an untracked .git file below the root"
+plant 'git init -q "$wt/notes/inner"' "an untracked repository (a .git folder) below the root"
+plant 'mkdir -p "$wt/.mentat-stage" && ln -s "$out" "$wt/.mentat-stage/.gitignore"' "a symlinked .gitignore inside .mentat-stage"
+rm -rf "$tmp/term"
+# The .gitignore mentat-stage itself writes in .mentat-stage is a plain file, and passes.
+rfresh
+mkdir -p "$wt/.mentat-stage" && printf '*\n' >"$wt/.mentat-stage/.gitignore" && printf 'pack\n' >"$wt/.mentat-stage/stage.pack" || exit 1
+rmrun
+check "y: the plain .gitignore mentat-stage writes in .mentat-stage passes, and the worktree is removed" 'removed "$wt" "$gitdir"'
+
+
 # mentat-git cleanup <N> <branch> --agent <name>: after pull request N merged with the branch's
 # head, read through Mentat's GitHub transport with the agent's read-only token, the worktree on
 # the branch and the local branch go, with the branch's owner file; the remote branch stays.
@@ -1869,6 +1907,7 @@ zrefuse 'rm -f "$fs/item"' "no token item (lookup failure)" 2 "could not read pu
 zrefuse : "another agent than the branch's owner" 1 "feat/r belongs to the agent codex" 7 feat/r --agent antigravity
 zrefuse 'wt="$repo/.claude/worktrees/wt one" && tip=$(git -C "$repo" rev-parse feat/x) && pr_is MERGED feat/x "$tip"' "a worktree on the branch the gate did not make" 1 "has no record of the agent it was made for" 7 feat/x --agent codex
 zrefuse 'git -C "$repo" worktree remove --force "$wt" && git -C "$repo" switch -q feat/r' "the branch checked out in the main checkout" 1 "the main checkout .* is on feat/r"
+zrefuse 'mkdir "$wt/notes" && ln -s "$tmp/r/outside words" "$wt/notes/.gitignore"' "a worktree holding a symlinked .gitignore, kept and named," 1 "holds ./notes/.gitignore, which mentat-git does not let git read"
 zrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed" 1 "is in no repository listed"
 check "z: a repository not listed is refused before GitHub is asked" '[ ! -e "$fs/requests" ] && [ ! -e "$fs/security.log" ]'
 zrefuse : "the default branch" 1 "main is origin.s default branch or main or master" 7 main --agent codex
