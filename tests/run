@@ -487,11 +487,14 @@ if [ "$budget_counted" = 1 ]; then
 fi
 
 # Instruction text: rules.md, AGENTS.md and every .md file under skills/, agents/ and plugins/ except CREDITS.md files, tracked or untracked and not ignored.
-instruction_ceiling=28392
+# The ceiling is the exact count, so each instruction word a change adds needs one it cuts, and a change that cuts lowers it.
+instruction_ceiling=28374
 if instruction_words=$(git ls-files -z --cached --others --exclude-standard -- rules.md AGENTS.md 'skills/*.md' 'agents/*.md' 'plugins/*.md' ':(exclude,glob)**/CREDITS.md' |
   xargs -0 -n 1 wc -w | awk '{ n += $1 } END { print n + 0 }'); then
-  if [ "$instruction_words" -le "$instruction_ceiling" ]; then
-    pass "the instruction text is $instruction_words words, within the ceiling of $instruction_ceiling"
+  if [ "$instruction_words" -lt "$instruction_ceiling" ]; then
+    fail "the instruction text is $instruction_words words, under the ceiling of $instruction_ceiling: lower instruction_ceiling to $instruction_words in this change"
+  elif [ "$instruction_words" -eq "$instruction_ceiling" ]; then
+    pass "the instruction text is $instruction_words words, at the ceiling of $instruction_ceiling"
   else
     fail "the instruction text is $instruction_words words, over the ceiling of $instruction_ceiling: cut other instruction text first, or file raising the ceiling as its own backlog item for the maintainer; never raise it in the change that reaches it"
   fi
