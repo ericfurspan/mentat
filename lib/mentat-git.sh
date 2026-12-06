@@ -75,8 +75,8 @@
 #     worktrees folder, entered as worktree enters it, into a folder of the run's own in the git
 #     directory. There, before git reads it, a walk that follows no symlink refuses a
 #     .gitignore, .gitattributes or .gitmodules that is not a regular file of its own, a .git
-#     below its root and files in a submodule's folder; then its status is read and its files
-#     removed with its record; a folder
+#     below its root and files in a submodule's folder; then its status is read, every
+#     untracked file shown, and its files removed with its record; a folder
 #     swapped or linked meanwhile, or a dirty one, is moved back (or, when something took its
 #     name, left there and named). Its branch and the branch's owner stay. 0 removed; 1 refused
 #     or failed (nothing removed, or as it says); 64 usage.
@@ -1173,10 +1173,11 @@ mg_remove() {
     bad=${bad#./}
     [ -z "$bad" ] || mg_put_back "$mg_wt has files in the submodule folder ${bad%/}, which git status does not show; kept it"
   fi
-  # No ignore or attributes file read from a path the repository's config names.
+  # Every untracked file shown, whatever the repository's config says, and no ignore or
+  # attributes file read from a path the config names.
   st=$(cd -P -- "$mg_held_rm/$mg_wt_name" 2>/dev/null &&
     mg_git -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null --no-optional-locks status --porcelain \
-      --ignore-submodules=all ${ignored:+--ignored} -- . ':(top,exclude).mentat-stage' \
+      --untracked-files=all --ignore-submodules=all ${ignored:+--ignored} -- . ':(top,exclude).mentat-stage' \
       2>"$mg_tmp/status-errors") || {
     cat -- "$mg_tmp/status-errors" >&2
     mg_put_back "git could not read the status of $mg_wt (git's error above)"

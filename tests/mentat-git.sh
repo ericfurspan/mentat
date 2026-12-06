@@ -1812,6 +1812,8 @@ check "y: a populated folder at a submodule's path refuses, the worktree put bac
 gitlink_fresh
 rmrun
 check "y: an empty folder at a submodule's path is removed with the worktree" 'removed "$wt" "$gitdir"'
+# A repository config that shows no untracked files never makes a worktree with new ones look clean.
+rrefuse 'git -C "$repo" config status.showUntrackedFiles no && printf "new\n" >"$wt/new file.txt"' "an untracked file, with status.showUntrackedFiles no in the repository's config," "worktrees/feat-r is not clean"
 
 # mentat-git cleanup <N> <branch> --agent <name>: after pull request N merged with the branch's
 # head, read through Mentat's GitHub transport with the agent's read-only token, the worktree on
