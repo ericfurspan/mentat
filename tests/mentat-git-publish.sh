@@ -1319,6 +1319,23 @@ rstart 'rm -f "$ps/checks-$head"'
 crun review 5 --agent codex --require-ci
 check "review --require-ci: with no CI check on the head, it exits 4, Claude never run and nothing posted" '[ "$rc" = 4 ] && [ ! -e "$ps/claude.args" ] && no_writes && no_token'
 
+# The issues the pull request closes: one in the checked repository, named in any case, is
+# read and given to Claude; one in another repository, which the description names, is not
+# read, and the review is refused.
+# closes <owner> <name>: pull request 5 closes issue 9 of that repository; issue 9 as GitHub has it.
+closes() {
+  jq --arg o "$1" --arg r "$2" '.data.repository.pullRequest.closingIssuesReferences.nodes = [{id: "I_9", number: 9,
+    url: "https://github.com/\($o)/\($r)/issues/9", repository: {id: "R_9", name: $r, owner: {id: "O_9", login: $o}}}]' "$ps/gql-pr" >"$ps/gql-pr.new" &&
+    mv "$ps/gql-pr.new" "$ps/gql-pr" &&
+    printf '%s\n' '{"data": {"repository": {"issue": {"title": "Invented issue", "body": "Invented spec.", "state": "OPEN"}}}}' >"$ps/gql-issue"
+}
+rstart 'closes Invented-Owner invented-repo'
+nrun "" review 5 --agent codex
+check "review: an issue of the checked repository the pull request closes is read and given to Claude" '[ "$rc" = 0 ] && grep -qF "Issue Invented-Owner/invented-repo#9: Invented issue" "$ps/claude.prompt" && grep -qF "Invented spec." "$ps/claude.prompt"'
+rstart 'closes someone-else other-repo'
+nrun "" review 5 --agent codex
+check "review: an issue of another repository the pull request closes is not read, the review refused, Claude never run and nothing posted" '[ "$rc" = 1 ] && grep -qxF "mentat: someone-else/other-repo is not invented-owner/invented-repo, the one repository mentat-git reaches here; nothing sent" "$tmp/out" && grep -qxF "mentat: not reviewed: could not read issue someone-else/other-repo#9, which #5 closes" "$tmp/out" && ! grep -qi someone-else "$ps/writes" "$ps/requests" && [ ! -e "$ps/claude.args" ] && no_writes && no_token && no_temp'
+
 # Refusals: the repository not on the publish allowlist, the folder in no listed repository, a
 # pull request on a branch another agent owns, and usage errors.
 rstart 'printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'

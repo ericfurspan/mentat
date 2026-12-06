@@ -27,8 +27,9 @@
 # list and issue view (GraphQL, only the --json fields asked for, shaped as gh gives them),
 # pr diff, pr create, pr edit, pr ready, pr close, pr comment, issue create, issue edit,
 # issue close and issue comment. A pull request or issue is a number, or its github.com
-# URL; the repository is -R/--repo, else gh_repo when a caller set it (mentat-git sets the one
-# it checked), else the one origin's github.com URL names.
+# URL; the repository is -R/--repo, else the one origin's github.com URL names. A caller that
+# sets gh_repo (mentat-git, to the one it checked) makes it the only repository the tokens
+# reach: another, named anywhere, is refused, nothing sent; api takes only user and its repos/.
 
 # shellcheck source=lib/public-text-match.sh
 . "${BASH_SOURCE[0]%/*}/public-text-match.sh" || return 1
@@ -240,6 +241,12 @@ gt_main() {
 
 gt_fail() { printf 'mentat: %s\n' "$1" >&2; exit 1; }
 
+# gt_only <owner/name or endpoint>: fails unless gh_repo is unset or names it, in any case.
+gt_only() {
+  [ -z "$gh_repo" ] || [ "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$gh_repo" | tr '[:upper:]' '[:lower:]')" ] ||
+    gt_fail "$1 is not $gh_repo, the one repository mentat-git reaches here; nothing sent"
+}
+
 # gt_repo [owner/name]: sets gt_owner, gt_name and gt_url (its REST URL) from the value
 # given, else gh_repo, else origin's github.com URL.
 gt_repo() {
@@ -256,6 +263,7 @@ gt_repo() {
     r=${r%.git}
   fi
   r=${r#github.com/}
+  gt_only "$r"
   # Names GitHub allows, as mentat-git checks origin's: never . or .., which a request path
   # would resolve to another endpoint.
   case "$r" in */*/* | */ | /*) gt_fail "not a repository: $r" ;; */*) ;; *) gt_fail "not a repository: $r" ;; esac
@@ -431,6 +439,12 @@ gt_api() {
   local ep=${p_endpoint#/} url token=read body="" q next
   [ "$ep" != graphql ] || gt_fail "api graphql is not supported with Mentat's tokens; nothing sent"
   case "$ep" in *'{owner}'* | *'{repo}'*) gt_repo ""; ep=${ep//\{owner\}/$gt_owner}; ep=${ep//\{repo\}/$gt_name} ;; esac
+  # With gh_repo set: user, or a path in repos/<gh_repo>, never escaped (.. is refused above).
+  if [ -n "$gh_repo" ] && [ "$ep" != user ]; then
+    case "${ep%%\?*}" in *%*) gt_only "$ep" ;; esac
+    [[ $ep =~ ^repos/([^/?]+/[^/?]+)([/?].*)?$ ]] || gt_only "$ep"
+    gt_only "${BASH_REMATCH[1]}"
+  fi
   url=https://api.github.com/$ep
   case "$p_method" in
     GET)

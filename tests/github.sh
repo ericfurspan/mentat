@@ -255,6 +255,29 @@ for r in ../x a/.. ./b -x/b x/b/c; do
 done
 rc=$(tok pr diff 5 -R example-org/example-repo)
 check "-R with a valid name reads that repository" '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/5 read"'
+# With gh_repo set, as mentat-git sets the repository it checked, that repository, in any
+# case, is the only one the tokens reach: another one, however named, is refused and nothing
+# is sent; with it unset, another is read as above.
+pinned() {
+  reset
+  (cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" || exit 70; github_use_tokens "$2" "$3" "$4" || exit 71; gh_repo=$5; shift 5; gh_call "$@"' _ \
+    "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" "${pin:-example-org/example-repo}" "$@") >"$root/out" 2>"$root/err"
+  echo $?
+}
+for a in "issue view 9 --repo third-org/third-repo --json title" "pr diff https://github.com/third-org/third-repo/pull/9" \
+  "api repos/third-org/third-repo/issues/9" "api repos/example-org/example-repo/%2e%2e/%2e%2e/third-org/third-repo/issues/9" \
+  "api repos/example-org/example-repo-x/issues/9" "api search/issues?q=x" \
+  "issue edit 5 --add-blocked-by https://github.com/third-org/third-repo/issues/9"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  rc=$(pinned $a)
+  check "with gh_repo set, $a is refused and sends nothing" '[ "$rc" = 1 ] && [ ! -f "$STUB/requests" ] && grep -q "is not example-org/example-repo, the one repository mentat-git reaches here; nothing sent" "$root/err"'
+done
+rc=$(pin=Example-Org/Example-Repo pinned api repos/example-org/example-repo/issues/7)
+check "with gh_repo set, its own repository named in another case is read" '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/issues/7 read"'
+rc=$(pinned issue edit 5 --add-blocked-by 7)
+check "with gh_repo set, a blocker in its own repository is read" '[ "$rc" = 0 ] && grep -qx "GET https://api.github.com/repos/example-org/example-repo/issues/7 read" "$STUB/requests"'
+rc=$(pinned api -i user)
+check "with gh_repo set, api user is read" '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/user publish"'
 git -C "$root/repo" remote set-url origin https://github.com/example-org/example-repo.git/
 rc=$(tok repo view --json nameWithOwner --jq .nameWithOwner)
 check "an origin URL ending .git/ names the repository without .git" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = example-org/example-repo ] && requests_are "GET https://api.github.com/repos/example-org/example-repo read"'
