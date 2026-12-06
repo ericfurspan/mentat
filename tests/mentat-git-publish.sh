@@ -129,7 +129,7 @@ printf '%s\n' "\$*" >>"\$ps/curl.args"
 env >>"\$ps/env"
 [ "\$1" = -q ] || echo "-q is not first" >>"\$ps/curl-auth"
 hdr=\$(cat)
-m=GET out="" data="" u="" dump=""
+m=GET out="" data="" u="" dump="" mt=""
 while [ \$# -gt 0 ]; do
   case "\$1" in
     -X) m=\$2; shift ;;
@@ -137,10 +137,17 @@ while [ \$# -gt 0 ]; do
     -D) dump=\$2; shift ;;
     --data-binary) data=\${2#@}; shift ;;
     -w | -H | --proto | --connect-timeout) shift ;;
+    --max-time) mt=\$2; shift ;;
     https://*) u=\$1 ;;
   esac
   shift
 done
+# While \$ps/stall exists, a request stalls: curl gives up at its --max-time, as curl does, or
+# with none the reply comes 30 seconds late.
+if [ -f "\$ps/stall" ]; then
+  if [ -n "\$mt" ]; then sleep "\$mt"; echo "curl: (28) Operation timed out after \$mt seconds" >&2; exit 28; fi
+  sleep 30
+fi
 printf '%s %s\n' "\$m" "\$u" >>"\$ps/requests"
 [ -z "\$data" ] || { printf -- '--- %s %s\n' "\$m" "\$u"; cat "\$data"; printf '\n'; } >>"\$ps/writes"
 code=200 body='{}'
@@ -228,7 +235,7 @@ pfresh() {
   rm -f "$ps/argv" "$ps/env" "$ps/security.log" "$ps/offered-elsewhere" "$ps/github-offer" "$ps/curl.args" \
     "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" \
     "$ps/scopes" "$ps/reject-workflow" "$ps/writes" "$ps/org" "$ps/read-item" "$ps/read-accepted" "$ps/auth-by" \
-    "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5"
+    "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5" "$ps/stall"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
   common=$repo/.git
   mkdir -p "$home/.config/mentat" || exit 1
@@ -1034,6 +1041,14 @@ check "wait-merge: a closed pull request ends the wait, exit 0" '[ "$rc" = 0 ] &
 gstart :
 wrun wait-merge 5 --agent codex
 check "wait-merge: still open at its bound, it exits 3, saying so" '[ "$rc" = 3 ] && grep -q "^mentat: no pull request merged or closed within 0 seconds; still open: #5" "$tmp/out" && reads_only && no_writes && no_token && no_temp'
+# A stalled read: each request through the gate's tokens gives up at the transport's time limit
+# (here 2 seconds), so the wait still reaches its bound.
+gstart ': >"$ps/stall"'
+t0=$(date +%s)
+(cd "$wt" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+  '. "$1/lib/mentat-git.sh" && mg_wait_max=0 && gh_max_time=2 && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$root" "$home" wait-merge 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
+rc=$? t1=$(date +%s)
+check "wait-merge: a stalled read gives up at the transport's time limit, and the wait reaches its bound" '[ "$rc" = 3 ] && [ $((t1 - t0)) -lt 15 ] && grep -q -- "--max-time 2 " "$ps/curl.args" && grep -q "^mentat: no pull request merged or closed within 0 seconds" "$tmp/out" && no_token && no_temp'
 gstart :
 prun "" wait-merge 5 --agent codex
 check "wait-merge: run from outside any listed repository, it is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'

@@ -38,6 +38,8 @@ gh_read_helper=""
 gh_publish_helper=""
 gh_home=""
 gh_repo=""
+# The longest one request with the tokens may take, in seconds, so a stalled reply ends.
+gh_max_time=120
 gt_own_post=""
 
 # github_use_tokens <read helper> <publish helper> <account home>: selects the token
@@ -289,7 +291,7 @@ gt_target() {
 
 # gt_req <read|publish> <method> <URL> [body file] [Accept]: one request, the reply in
 # $gt_tmp/reply and its headers in $gt_tmp/headers, gt_code its status. curl runs with its
-# default config off (-q, first), HTTPS alone and no redirect, the header from the token's
+# default config off (-q, first), HTTPS alone, no redirect and gh_max_time, the header from the token's
 # helper on its standard input. Fails, saying why, on anything but a 2xx reply.
 gt_req() {
   local helper=$gh_read_helper extra=() msg
@@ -298,7 +300,7 @@ gt_req() {
   [ "$1:$2" = publish:GET ] || [ "$1" = read ] || gt_write_check "$3" "${4:-}"
   [ -z "${4:-}" ] || extra=(-H 'Content-Type: application/json' --data-binary "@$4")
   rm -f "$gt_tmp/reply" "$gt_tmp/headers"
-  if ! gt_code=$("$helper" header | curl -q -sS --proto =https --max-redirs 0 --connect-timeout 30 -X "$2" -H @- \
+  if ! gt_code=$("$helper" header | curl -q -sS --proto =https --max-redirs 0 --connect-timeout 30 --max-time "$gh_max_time" -X "$2" -H @- \
     -H "Accept: ${5:-application/vnd.github+json}" -H 'X-GitHub-Api-Version: 2022-11-28' -H 'User-Agent: mentat' \
     ${extra[@]+"${extra[@]}"} -D "$gt_tmp/headers" -o "$gt_tmp/reply" -w '%{http_code}' "$3"); then
     gt_fail "the request to GitHub failed (curl, or the $1 token's helper); $2 ${3#https://api.github.com}"
