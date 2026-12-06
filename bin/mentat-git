@@ -114,6 +114,12 @@
 #     the account that posts with the token pr create uses (status writes nothing), the outside
 #     reviewers from the default branch as github.com has it now, and with --request the spec on
 #     standard input (65536 bytes at most).
+#   mentat-git review <N> --agent <name> [--request] [--require-ci]  In the same repository, for a
+#     pull request checked and tied as pr comment checks it, runs mentat review's local Claude
+#     review with its output and exits, reading and posting with build-record's tokens, the spec
+#     as status takes it: the head fetched over https with the read-only token, checked out with
+#     no symlink in the git directory, and Claude, read-only and offline as mentat review runs it,
+#     started with the account's own home for its sign-in and no other environment.
 # The line above starts it with no environment but a fixed PATH, before any shell or
 # startup file runs, so nothing the caller sets takes effect: not PATH, HOME, TMPDIR,
 # BASH_ENV, exported shell functions or GIT_ variables. It reads its lists from the

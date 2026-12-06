@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for mentat-git's GitHub steps, push, pr, ci, build-record, wait-merge and the
-# pr and issue views (bin/mentat-git and lib/mentat-git.sh), on real git
+# Behavior tests for mentat-git's GitHub steps, push, pr, ci, build-record, wait-merge, the
+# pr and issue views and review (bin/mentat-git and lib/mentat-git.sh), on real git
 # repositories at paths with spaces, under bash 3.2 (/bin/bash, the entry's own shell).
 # Neither the real Keychain nor the network is used: a security stub gives an invented token
 # for the item of service mentat-publish-github while $ps/item holds one, and an invented
@@ -10,7 +10,8 @@
 # holds one; a git put first on
 # PATH stands in for github.com, running the real git on a local bare repository in place of
 # https://github.com/invented-owner/invented-repo.git and accepting only the token in
-# $ps/accepted; a curl stub stands in for api.github.com. The caller's environment is tested
+# $ps/accepted (for a fetch, the read-only one in $ps/read-accepted); a curl stub stands in for
+# api.github.com, and a claude stub for Claude Code. The caller's environment is tested
 # through the entry file, which reads the real account's lists and so refuses every invented
 # repository; one success runs through a copy of the entry file that differs from it only in
 # its PATH (the stand-ins first) and in the account home it passes (an invented one). The
@@ -79,9 +80,10 @@ fi
 echo 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.' >&2
 exit 44
 EOF
-# git: the real git, but for ls-remote and push of the github.com URL, which it logs (its
+# git: the real git, but for ls-remote, push and fetch of the github.com URL, which it logs (its
 # arguments and environment), asks the real git credential fill, with the same config, what
-# git would offer other hosts and github.com, accepts only the token in $ps/accepted, and
+# git would offer other hosts and github.com, accepts only the token in $ps/accepted (for a
+# fetch, $ps/read-accepted), and
 # runs on $ps/remote.git in the URL's place. While $ps/kill-push exists, a push kills
 # mentat-git (KILL, so nothing of its own cleans up) instead.
 cat >"$ps/bin/git" <<EOF
@@ -89,7 +91,7 @@ cat >"$ps/bin/git" <<EOF
 ps=$qps real=$(printf '%q' "$real_git")
 printf '%s\n' "\$*" >>"\$ps/argv"
 sub=""
-for a; do case "\$a" in ls-remote | push) sub=\$a; break ;; esac; done
+for a; do case "\$a" in ls-remote | push | fetch) sub=\$a; break ;; esac; done
 case " \$* " in *" $url "*) ;; *) sub="" ;; esac
 [ -n "\$sub" ] || exec "\$real" "\$@"
 env >>"\$ps/env"
@@ -104,7 +106,11 @@ for h in https:gist.github.com http:github.com https:github.com.example.test; do
   ! offered "\${h%%:*}" "\${h#*:}" | grep -q '^password=' || printf '%s\n' "\$h" >>"\$ps/offered-elsewhere"
 done
 got=\$(printf 'protocol=https\nhost=github.com\n\n' | "\$real" "\${cfg[@]}" credential fill 2>/dev/null) || got=""
-case "\$got" in *"password=\$(cat "\$ps/accepted")"*) echo token >>"\$ps/github-offer" ;; *)
+# A fetch takes the read-only token of \$ps/read-accepted; ls-remote and push the publisher token.
+want=\$(cat "\$ps/accepted")
+[ "\$sub" != fetch ] || want=\$(cat "\$ps/read-accepted" 2>/dev/null)
+case "\$got" in *"password=\$want"*) ;; *) want="" ;; esac
+case "\$want" in ?*) echo token >>"\$ps/github-offer" ;; *)
   echo none >>"\$ps/github-offer"
   printf "remote: Invalid username or token.\nfatal: Authentication failed for '%s'\n" "$url" >&2; exit 128 ;;
 esac
@@ -1198,6 +1204,132 @@ for a in "pr diff 5" "pr diff 5 --agent codex --json state" "pr diff --agent cod
   check "usage: $a prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git pr diff <number or URL> --agent <name> (from inside the repository)" "$tmp/out" && untouched'
 done
 
+# --- review: Claude's local review of pull request 5, through the gate ---
+# claude: a stub, put first on PATH as $ps/bin/claude, and another elsewhere for
+# MENTAT_CLAUDE_PATH. --version prints a version; else it records which stub ran, its arguments
+# (one per line), its environment, the folder it ran in, the symlinks there and the text of the
+# committed link, reads the prompt, sleeps $ps/claude-sleep seconds while that file exists, and
+# replies with a clean review as --output-format json gives it, naming invented-<the model asked for>.
+mkclaude() { # <file> <name>
+  cat >"$1" <<EOF
+#!/bin/bash
+ps=$qps
+if [ "\${1:-}" = --version ]; then echo "9.9.9 (Claude Code)"; exit 0; fi
+echo $2 >>"\$ps/claude.which"
+printf '%s\n' "\$@" >"\$ps/claude.args"
+env >"\$ps/claude.env"
+pwd -P >"\$ps/claude.pwd"
+find . -type l >"\$ps/claude.links"
+cat link >"\$ps/claude.link" 2>/dev/null
+cat >"\$ps/claude.prompt"
+[ ! -f "\$ps/claude-sleep" ] || sleep "\$(cat "\$ps/claude-sleep")"
+m=\$(awk 'p { print; exit } \$0 == "--model" { p = 1 }' "\$ps/claude.args")
+jq -n --arg m "invented-\$m" '{type: "result", subtype: "success", is_error: false, result: "Nothing to flag.\n\nREVIEW RESULT: CLEAN", permission_denials: [], modelUsage: {(\$m): {}}}'
+EOF
+  chmod +x "$1"
+}
+mkclaude "$ps/bin/claude" path
+mkdir -p "$base/other tools" && mkclaude "$base/other tools/claude" other
+# rstart <setup>: gstart, then one more commit on the worktree's branch, a symlink out of the
+# checkout, as pull request 5's head, which github.com has as refs/pull/5/head; pull request 5 as
+# the review reads it (open, title, description, no linked issue); a passing check on the new head;
+# no settings file in the account home; then the setup, and the state a refusal must leave.
+rstart() {
+  gstart :
+  rm -f "$ps/claude."* "$ps/claude-sleep"
+  ln -s ../outside "$wt/link" && git -C "$wt" add link && git -C "$wt" commit -q -m "add a link" || exit 1
+  parent=$head head=$(git -C "$wt" rev-parse HEAD)
+  git -C "$wt" push -q "$ps/remote.git" "$head:refs/pull/5/head" || exit 1
+  printf '%s\n' "$head" >"$ps/head-sha"
+  pull5 open false feat/x invented-owner/invented-repo invented-agent
+  jq -n --arg h "$head" '{data: {repository: {pullRequest: {state: "OPEN", headRefOid: $h, baseRefName: "trunk", title: "Invented title",
+    body: "Invented description.", closingIssuesReferences: {nodes: []}, mergeable: "MERGEABLE"}}}}' >"$ps/gql-pr"
+  checks "$head" "$passing"
+  jq -n --arg h "$head" --arg p "$parent" --arg b "$(git -C "$repo" rev-parse main)" '[{sha: $p, parents: [{sha: $b}]}, {sha: $h, parents: [{sha: $p}]}]' >"$ps/commits5"
+  eval "$1"
+  before=$(pstate)
+  remote_before=$(git -C "$ps/remote.git" for-each-ref)
+}
+# arg <option>: the word after it in the stub's arguments; has_arg <word>: it is one of them.
+arg() { awk -v o="$1" 'p { print; exit } $0 == o { p = 1 }' "$ps/claude.args"; }
+has_arg() { grep -qxF -- "$1" "$ps/claude.args"; }
+# review_posted <text>: the one write (a GraphQL read is a POST too) was a comment on pull request
+# 5, its body starting with the text.
+review_posted() {
+  [ "$(grep -v '^GET ' "$ps/requests" | grep -vx 'POST https://api.github.com/graphql')" = "POST $api/issues/5/comments" ] &&
+    wrote POST issues/5/comments ".body | startswith($(jq -n --arg t "$1" '$t'))"
+}
+cache=$common/mentat-git-cache/mentat
+# crun <arguments>...: nrun with no grace or wait for CI, so a head with no check counts at once.
+crun() {
+  (cd "$wt" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && CI_GRACE_SECONDS=0 && CI_TIMEOUT_SECONDS=0 && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$root" "$home" "$@") </dev/null >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+
+rstart :
+nrun "" review 5 --agent codex
+check "review: posts Claude's clean review of pull request 5's head, exit 0, as mentat review does" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "The local Claude review is clean on $head: https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && review_posted "## Local Claude review of $head: clean, spec fingerprint none"'
+check "review: Claude runs read-only and offline as mentat review runs it, on the default model, claude found on the fixed PATH" '[ "$(cat "$ps/claude.which")" = path ] && has_arg -p && has_arg --safe-mode && has_arg --restricted && [ "$(arg --tools)" = Read,Grep,Glob ] && [ "$(arg --allowedTools)" = Read,Grep,Glob ] && [ "$(arg --permission-mode)" = dontAsk ] && [ "$(arg --model)" = opus ]'
+check "review: Claude reads a checkout of the head with no symlink, in a temporary folder in the git directory, the link a plain file" '[ ! -s "$ps/claude.links" ] && [ "$(cat "$ps/claude.link")" = ../outside ] && grep -q "^$common/mentat-git\.[^/]*/" "$ps/claude.pwd" && grep -qF "commit $head" "$ps/claude.prompt"'
+check "review: Claude runs with the account home for its sign-in and nothing else of the gate or the caller: its temporary folder in the git directory, no git or cache variable" 'grep -qxF "HOME=$home" "$ps/claude.env" && grep -q "^TMPDIR=$common/mentat-git\.[^/]*/" "$ps/claude.env" && ! grep -qE "^(GIT_|XDG_|GITLEAKS_|MENTAT_)" "$ps/claude.env"'
+check "review: the head and base are fetched over https with the read-only token, into refs removed after" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && [ -z "$(git -C "$repo" for-each-ref refs/mentat)" ]'
+check "review: the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET https://api.github.com/user
+publish POST $api/issues/5/comments"'
+check "review: its run is recorded in the gate's own cache folder in the git directory, not a home's" 'grep -q " ok invented-owner/invented-repo#5 " "$cache/reviewer-failures-claude" && [ ! -e "$home/.cache" ]'
+check "review: the tokens are in no argument, environment, output or file in the git directory, nothing temporary left" 'no_token && no_temp && ! grep -rqF -e "$tok_ok" -e "$tok_read" "$ps/claude.env" "$ps/claude.args"'
+
+# The exit-8 rule stays: with outside reviewers listed on github.com, a build record naming
+# claude for the head's round keeps Claude from reviewing it; nothing runs or is posted.
+rstart 'printf "%s\n" "{\"enabledPlugins\": {\"mentat-reviewers@mentat\": true}, \"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$ps/settings"
+  jq -n --arg r "## Build record of $head
+
+- Built by: claude
+- Range: trunk..$head (from the base of the pull request)
+- Commits (2):
+  - $parent
+  - $head" "[{user: {login: \"invented-publisher\"}, body: \$r}]" >"$ps/comments5"'
+nrun "" review 5 --agent codex
+check "review: a head whose round Claude built exits 8, Claude never run and nothing posted" '[ "$rc" = 8 ] && grep -q "^mentat: not run: claude built" "$tmp/out" && [ ! -e "$ps/claude.args" ] && no_writes && no_token && no_temp'
+
+# --request: the spec on standard input, fingerprinted as mentat review --request fingerprints its file.
+rstart :
+nrun $'Invented spec.\n' review 5 --agent codex --request
+check "review --request: the spec on standard input is fingerprinted into the posted review and given to Claude" '[ "$rc" = 0 ] && review_posted "## Local Claude review of $head: clean, spec fingerprint $spec_fp" && grep -qF "Invented spec." "$ps/claude.prompt"'
+rstart :
+nrun "$(head -c 65537 /dev/zero | tr '\0' a)" review 5 --agent codex --request
+check "review --request: a spec over 65536 bytes is refused before anything is read" 'grefused 1 "the spec on standard input is longer than 65536 bytes; nothing changed" && [ ! -e "$ps/requests" ] && [ ! -e "$ps/claude.args" ]'
+rstart :
+nrun $' \n\n' review --request 5 --agent codex
+check "review --request: a blank spec is refused before anything is read" 'grefused 1 "the spec on standard input is missing or blank; nothing changed" && [ ! -e "$ps/requests" ]'
+
+# --require-ci: a head where no check ran is not a pass, as with mentat review --require-ci.
+rstart 'rm -f "$ps/checks-$head"'
+crun review 5 --agent codex
+check "review: with no CI check on the head, Claude reviews it" '[ "$rc" = 0 ] && grep -qxF "No CI checks ran on $head" "$tmp/stdout" && [ -e "$ps/claude.args" ]'
+rstart 'rm -f "$ps/checks-$head"'
+crun review 5 --agent codex --require-ci
+check "review --require-ci: with no CI check on the head, it exits 4, Claude never run and nothing posted" '[ "$rc" = 4 ] && [ ! -e "$ps/claude.args" ] && no_writes && no_token'
+
+# Refusals: the repository not on the publish allowlist, the folder in no listed repository, a
+# pull request on a branch another agent owns, and usage errors.
+rstart 'printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+nrun "" review 5 --agent codex
+check "review: a repository not on the publish allowlist is refused, nothing read or run" 'grefused 1 "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched && [ ! -e "$ps/claude.args" ]'
+rstart :
+prun "" review 5 --agent codex
+check "review: run from outside any listed repository, it is refused, nothing read or run" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched && [ ! -e "$ps/claude.args" ]'
+rstart 'mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"$common/mentat-owners/feat/x"'
+nrun "" review 5 --agent codex
+check "review: a pull request whose branch another agent owns is refused, nothing fetched, run or posted" 'grefused 1 "feat/x belongs to the agent antigravity" && [ ! -e "$ps/claude.args" ] && ! grep -q " fetch " "$ps/argv"'
+rstart :
+for a in "" "5" "--agent codex" "05 --agent codex" "5 6 --agent codex" "5 --agent codex --agent codex" "5 --agent codex --outside" \
+  "5 --agent codex --request $tmp/stdin" "5 --agent codex --request --request" "5 --agent codex --require-ci --require-ci" "5 --agent"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "" review $a
+  check "usage: review ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git review <number> --agent <name> \[--request\] \[--require-ci\] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
+done
+
 # Through the entry file, and with a hostile caller's environment.
 gstart :
 (cd "$wt" && exec "$base/entry/bin/mentat-git" ci 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
@@ -1210,5 +1342,6 @@ hostile wait-merge 5 --agent codex
 hostile pr view 5 --agent codex --json state
 hostile status 5 --agent codex
 hostile pr diff 5 --agent codex
+hostile review 5 --agent codex
 
 [ "$failures" -eq 0 ] || exit 1
