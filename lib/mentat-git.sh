@@ -74,12 +74,12 @@
 #     lists anything but its .mentat-stage folder is kept. One rename moves its folder from the
 #     worktrees folder, entered as worktree enters it, into a folder of the run's own in the git
 #     directory. There, before git reads it, a walk that follows no symlink refuses a
-#     .gitignore, .gitattributes or .gitmodules that is not a regular file of its own, a .git
-#     below its root and files in a submodule's folder; then its status is read, every
-#     untracked file shown, and its files removed with its record; a folder
-#     swapped or linked meanwhile, or a dirty one, is moved back (or, when something took its
-#     name, left there and named). Its branch and the branch's owner stay. 0 removed; 1 refused
-#     or failed (nothing removed, or as it says); 64 usage.
+#     .gitignore, .gitattributes or .gitmodules that is not a regular file of its own or a .git
+#     below its root, in any spelling the volume matches, and files in a submodule's folder;
+#     then its status is read, every untracked file shown, and its files removed with its
+#     record; a folder swapped or linked meanwhile, or a dirty one, is moved back (or, when
+#     something took its name, left there and named). Its branch and the branch's owner stay.
+#     0 removed; 1 refused or failed (nothing removed, or as it says); 64 usage.
 #   cleanup <N> <branch> --agent <name>  What mentat worktree cleanup does, in the repository
 #     worktree finds: reads pull request N of origin's github.com repository once, through
 #     Mentat's GitHub transport with the read-only token fetch uses (and none to write), and
@@ -1150,16 +1150,26 @@ mg_remove() {
   [ "$(stat -f '%d %i %HT' -- "$mg_held_rm/$mg_wt_name" 2>/dev/null)" = "$id Directory" ] ||
     mg_put_back "$mg_wt changed while it was checked"
 
-  # Before git reads anything there: git opens each .gitignore, .gitattributes and .gitmodules
-  # following symlinks, and reads a .git it meets below the root, so a walk that follows no
-  # symlink (find -P, which opens no file) refuses any of them that is not a regular file of its
-  # own, and any .git below the root.
-  bad=$(cd -P -- "$mg_held_rm/$mg_wt_name" 2>/dev/null && find -P . -mindepth 1 \
-    \( \( -name .gitignore -o -name .gitattributes -o -name .gitmodules \) \( ! -type f -o -links +1 \) -print \) -o \
-    \( -name .git ! -path ./.git -print -prune \) 2>/dev/null) ||
-    mg_put_back "could not list the files of $mg_wt"
-  [ -z "$bad" ] ||
-    mg_put_back "$mg_wt holds ${bad%%$'\n'*}, which mentat-git does not let git read (an ignore, attributes or .gitmodules file that is not a regular file of its own, or a .git below its root); kept it"
+  # Before git reads anything there: git opens each folder's .gitignore, .gitattributes and
+  # .gitmodules following symlinks, and reads a .git it meets below the root, by names the volume
+  # matches as it matches them (in any case, or with a long s for s, on macOS's default volume).
+  # So each folder, found by a walk that follows no symlink (find -P, which opens no file), is
+  # asked for those names through the volume's own lookups, and any there is refused unless it is
+  # a regular file of its own; any .git below the root is refused.
+  # shellcheck disable=SC2016 # The lookup loop's own code, which its shell expands.
+  (cd -P -- "$mg_held_rm/$mg_wt_name" 2>/dev/null && find -P . -type d -exec /bin/sh -c '
+    for d; do
+      for n in .gitignore .gitattributes .gitmodules .git; do
+        [ "$d/$n" != ./.git ] || continue
+        if [ -e "$d/$n" ] || [ -h "$d/$n" ]; then printf "%s\0" "$d/$n"; fi
+      done
+    done' sh {} + 2>/dev/null) >"$mg_tmp/found" || mg_put_back "could not list the folders of $mg_wt"
+  while IFS= read -r -d '' bad; do
+    case "$bad" in */.git) ;; *)
+      [ "$(stat -f '%HT %l' -- "$mg_held_rm/$mg_wt_name/$bad" 2>/dev/null)" != "Regular File 1" ] || continue ;;
+    esac
+    mg_put_back "$mg_wt holds $bad, which mentat-git does not let git read (an ignore, attributes or .gitmodules file that is not a regular file of its own, or a .git below its root, in any spelling the volume matches); kept it"
+  done <"$mg_tmp/found"
   # Submodules are not entered, as git would run in a folder whose .git the sandbox wrote, so a
   # tracked submodule folder must be empty: the walk, which follows no symlink, lists nothing
   # under it.

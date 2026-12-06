@@ -1790,6 +1790,17 @@ plant 'ln -s "$out" "$wt/.gitmodules"' "a .gitmodules that is a symlink to an ou
 plant 'printf "gitdir: %s\n" "$out" >"$wt/notes/.git"' "an untracked .git file below the root"
 plant 'git init -q "$wt/notes/inner"' "an untracked repository (a .git folder) below the root"
 plant 'mkdir -p "$wt/.mentat-stage" && ln -s "$out" "$wt/.mentat-stage/.gitignore"' "a symlinked .gitignore inside .mentat-stage"
+# On a volume that matches names as macOS's default does, git's open of .gitignore reaches a
+# file spelled in another case, or with a long s (U+017F) for s, so these are refused too.
+mkdir -p "$tmp/case probe" && : >"$tmp/case probe/a" || exit 1
+if [ -e "$tmp/case probe/A" ]; then
+  plant 'ln -s "$out" "$wt/notes/.GitIgnore"' "a .GitIgnore (another case) that is a symlink to an outside file"
+  plant 'mkfifo "$wt/.GitAttributes"' "a .GitAttributes (another case) that is a FIFO"
+  plant 'git init -q "$wt/notes/inner" && mv "$wt/notes/inner/.git" "$wt/notes/inner/.Git"' "a repository below the root whose .git folder is spelled .Git"
+  plant 'ln -s "$out" "$wt/.gitattribute$(printf "\305\277")"' "a .gitattributes spelled with a long s, a symlink to an outside file"
+else
+  printf 'SKIP: mentat-git y: names in another case (the test volume tells case apart)\n'
+fi
 rm -rf "$tmp/term"
 # The .gitignore mentat-stage itself writes in .mentat-stage is a plain file, and passes.
 rfresh
