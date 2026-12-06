@@ -66,7 +66,7 @@ adapter_run() {
     fi
     agy_token_block "$token"
   } >"$q" || adapter_fail "could not write the question" "" none
-  (cd "$tree" && exec "$agy_runner" --question "$q" "$tree") <"/dev/null" >"$out" 2>"$work/err" &
+  (cd "$tree" && exec "${review_env[@]}" "$agy_runner" --question "$q" "$tree") <"/dev/null" >"$out" 2>"$work/err" &
   adapter_wait "$!"
   case "$adapter_rc" in
     0) ;;

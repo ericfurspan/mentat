@@ -29,7 +29,7 @@ adapter_available() {
 # reads the whole help, so the pipe never breaks early.
 codex_ignores_rules() {
   local n
-  n=$(codex exec --help </dev/null 2>/dev/null | grep -cE '^[[:space:]]*--ignore-rules([[:space:]=]|$)')
+  n=$("${review_env[@]}" codex exec --help</dev/null 2>/dev/null | grep -cE '^[[:space:]]*--ignore-rules([[:space:]=]|$)')
   [ "${n:-0}" -gt 0 ]
 }
 
@@ -69,7 +69,7 @@ adapter_meta() {
     asked=$(model_chars "$codex_asked")
     if [ "$ran" = "$asked" ]; then asked=""; else asked=" (asked for $asked)"; fi
   fi
-  printf -- '- Codex CLI: %s\n- Model: %s%s, reasoning effort %s\n' "$(codex --version 2>/dev/null)" "$ran" "$asked" "$CODEX_EFFORT"
+  printf -- '- Codex CLI: %s\n- Model: %s%s, reasoning effort %s\n' "$("${review_env[@]}" codex --version 2>/dev/null)" "$ran" "$asked" "$CODEX_EFFORT"
 }
 # Prints the model Codex ran, from its log $1: the first "model: " line of the header Codex
 # writes at the start of its run, between its first two separator lines and within the
@@ -233,7 +233,7 @@ run_codex() {
   # on by default and --ignore-user-config does not turn it off, so Codex could read
   # GitHub beyond the change.
   # MENTAT_CODEX_MODEL, when set, is passed as one --model argument, never as config text.
-  (cd "$dir" && exec codex exec --ephemeral --ignore-user-config --ignore-rules --strict-config ${codex_asked:+"--model=$codex_asked"} \
+  (cd "$dir" && exec "${review_env[@]}" codex exec --ephemeral --ignore-user-config --ignore-rules --strict-config ${codex_asked:+"--model=$codex_asked"} \
     -c 'default_permissions="mentat-review"' -c "permissions.mentat-review.filesystem=$filesystem" \
     -c "permissions.mentat-review.filesystem.glob_scan_max_depth=$GLOB_DEPTH" \
     -c 'features.apps=false' -c 'shell_environment_policy.inherit="core"' -c 'shell_environment_policy.set={GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1"}' \
