@@ -78,8 +78,18 @@ reset() { rm -f "$STUB"/*; printf '%s\n' "$D" >"$STUB/head"; echo '[]' >"$STUB/c
 run() { (cd "$root/work dir" && "$mentat" build-record "$@" >"$STUB/out" 2>"$STUB/err"); echo $?; }
 posted() { [ "$(cat "$STUB/posted")" = "$1" ]; }
 posted_none() { [ ! -f "$STUB/posted" ] && ! grep -q '^pr comment' "$STUB/calls"; }
-# The record of head $1 by names $2 over range line $3 and commits $4...
+# The record of head $1 by names $2 over range line $3 and commits $4..., its body folded
+# under the heading as mentat build-record writes it.
 record() {
+  local head=$1 names=$2 range=$3 c
+  shift 3
+  printf '## Build record of %s\n\n<details><summary>Built by %s (%s commits)</summary>\n\n' "$head" "$names" "$#"
+  printf -- '- Built by: %s\n- Range: %s\n- Commits (%s):\n' "$names" "$range" "$#"
+  for c in "$@"; do printf '  - %s\n' "$c"; done
+  printf '\n</details>\n'
+}
+# The same record in the older flat form, with no toggle.
+flat_record() {
   local head=$1 names=$2 range=$3 c
   shift 3
   printf '## Build record of %s\n\n- Built by: %s\n- Range: %s\n- Commits (%s):\n' "$head" "$names" "$range" "$#"
@@ -94,6 +104,8 @@ check "several names, in the order given, each once" '[ "$rc" = 0 ] && posted "$
 # The range starts after the previous record still in the pull request's history.
 reset; comment mentat-bot "$(record "$B" claude "main..$B (from the base of the pull request)" "$A" "$B")"; rc=$(run 7 --head "$D" maintainer)
 check "after an earlier record: covers only the commits since its head" '[ "$rc" = 0 ] && posted "$(record "$D" maintainer "$B..$D (from the previous build record)" "$C" "$D")"'
+reset; comment mentat-bot "$(flat_record "$B" claude "main..$B (from the base of the pull request)" "$A" "$B")"; rc=$(run 7 --head "$D" maintainer)
+check "after an earlier record in the older flat form: covers only the commits since its head" '[ "$rc" = 0 ] && posted "$(record "$D" maintainer "$B..$D (from the previous build record)" "$C" "$D")"'
 reset; comment mentat-bot "$(record "$A" claude "main..$A (from the base of the pull request)" "$A")"; comment mentat-bot "$(record "$B" claude "$A..$B (from the previous build record)" "$B")"; rc=$(run 7 --head "$D" alpha)
 check "after two earlier records: from the latest one" '[ "$rc" = 0 ] && posted "$(record "$D" alpha "$B..$D (from the previous build record)" "$C" "$D")"'
 reset; comment mentat-bot "$(record 9999999999999999999999999999999999999999 claude "main..9999999999999999999999999999999999999999 (from the base of the pull request)" 9999999999999999999999999999999999999999)"; rc=$(run 7 --head "$D" claude)
@@ -132,7 +144,13 @@ done
 # mentat status reads back what was posted.
 reset; printf '%s\n' "$B" >"$STUB/head"; rc=$(run 7 --head "$B" claude); printf '%s\n' "$D" >"$STUB/head"; rm -f "$STUB/head_reads"; rc2=$(run 7 --head "$D" alpha maintainer)
 (cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err")
-check "mentat status counts the posted records" '[ "$rc" = 0 ] && [ "$rc2" = 0 ] && [ "$(sed -n 2p "$STUB/out")" = "built: claude: 2, alpha: 2, maintainer: 2" ]'
+check "mentat status counts the posted records, each folded under its heading" '[ "$rc" = 0 ] && [ "$rc2" = 0 ] && [ "$(sed -n 2p "$STUB/out")" = "built: claude: 2, alpha: 2, maintainer: 2" ] && [ "$(sed -n 3p "$STUB/posted")" = "<details><summary>Built by alpha, maintainer (2 commits)</summary>" ]'
+# A flat record and the same record folded give mentat status the same heads, builders and commits.
+reset; comment mentat-bot "$(flat_record "$B" "alpha, claude" "main..$B (from the base of the pull request)" "$A" "$B")"; comment mentat-bot "$(flat_record "$D" maintainer "$B..$D (from the previous build record)" "$C" "$D")"
+(cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err"); flat=$(sed -n 2p "$STUB/out")
+reset; comment mentat-bot "$(record "$B" "alpha, claude" "main..$B (from the base of the pull request)" "$A" "$B")"; comment mentat-bot "$(record "$D" maintainer "$B..$D (from the previous build record)" "$C" "$D")"
+(cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err"); folded=$(sed -n 2p "$STUB/out")
+check "mentat status reads a flat record and a folded one alike" '[ "$flat" = "built: alpha: 2, claude: 2, maintainer: 2" ] && [ "$folded" = "$flat" ]'
 
 if [ "$failures" -gt 0 ]; then
   exit 1

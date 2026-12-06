@@ -201,6 +201,7 @@ build_record_command() {
   trap "rm -f $(printf %q "$body")" EXIT
   {
     printf '## Build record of %s\n\n' "$head"
+    printf '<details><summary>Built by %s (%s commits)</summary>\n\n' "$list" "$count"
     printf -- '- Built by: %s\n' "$list"
     if [ -n "$from" ]; then
       printf -- '- Range: %s..%s (from the previous build record)\n' "$from" "$head"
@@ -209,6 +210,7 @@ build_record_command() {
     fi
     printf -- '- Commits (%s):\n' "$count"
     while read -r n; do printf -- '  - %s\n' "$n"; done <<<"$range"
+    printf '\n</details>\n'
   } >"$body" || die "could not write the record; nothing posted"
   if held=$(held_comment "$(cat "$body")" "$repo"); then die "$held"; fi
   if ! tmp=$(gh_call pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$tmp" ]; then

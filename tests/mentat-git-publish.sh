@@ -1016,7 +1016,7 @@ for a in "" "five --agent codex" "05 --agent codex" "5" "5 --agent" "5 --agent c
 done
 
 # build-record: mentat build-record on pull request 5, naming who built its commits.
-record() { printf '## Build record of %s\n\n- Built by: %s\n- Range: trunk..%s (from the base of the pull request)\n- Commits (1):\n  - %s\n' "$head" "$1" "$head" "$head"; }
+record() { printf '## Build record of %s\n\n<details><summary>Built by %s (1 commits)</summary>\n\n- Built by: %s\n- Range: trunk..%s (from the base of the pull request)\n- Commits (1):\n  - %s\n\n</details>\n' "$head" "$1" "$1" "$head" "$head"; }
 gstart :
 nrun "" build-record 5 --agent codex --head "$head" codex
 check "build-record: posts the record naming the agent that built the commits since the base, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "posted the build record of $head on #5 (1 commits, built by codex): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && wrote POST issues/5/comments ".body == $(record codex | jq -Rs .)"'
