@@ -21,7 +21,7 @@ Whenever the loop stops short of Ready, first rewrite the description's Status l
 
 `mentat status <N> [--request <file>]` prints, among others: `reviewed heads <n> of 3`, `head reviewed: yes` or `no (...)`, `outside: none` or `outside: posted on <sha7> (<name>: <result>, ...; spec fingerprint <fp>; reviewers <names>)`, and with `--request` `spec: matches` or `spec: differs (...)`. Read the state from it, after a compaction or resume too. `head reviewed` and `spec:` come from the head's latest finished review that counts, `outside:` from the latest outside review on the current head, or else on the last head Claude reviewed; each result is `clean`, `non-blocking only`, `blocking`, `did not finish`, `skipped` or `builder` (or legacy `no findings`/`findings`); other comments are ignored. On resume or after a same-head `MENTAT_REVIEWERS` change, skip any runner whose comment on this head matches its spec fingerprint and (for outside) reviewer list, and run only the missing or changed runner without double-counting the head. Status skips an INCOMPLETE local review: handle the head's latest local comment, if INCOMPLETE, as step 2's exit 1.
 
-A host making no worktree runs `mentat ci`, `build-record`, `pr view` and `issue view` as `mentat-git` steps of those names and arguments, adding `--agent <your name>`.
+A host making no worktree runs `mentat ci`, `status`, `build-record`, `pr view` and `issue view` as `mentat-git` steps of those names and arguments, adding `--agent <your name>`.
 
 Send the maintainer a `mentat: tell the maintainer now:` line as soon as any run prints it, as a blocker is reported. It holds up neither the loop nor Ready.
 

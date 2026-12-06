@@ -129,14 +129,15 @@ printf '%s\n' "\$*" >>"\$ps/curl.args"
 env >>"\$ps/env"
 [ "\$1" = -q ] || echo "-q is not first" >>"\$ps/curl-auth"
 hdr=\$(cat)
-m=GET out="" data="" u="" dump="" mt=""
+m=GET out="" data="" u="" dump="" mt="" acc=""
 while [ \$# -gt 0 ]; do
   case "\$1" in
     -X) m=\$2; shift ;;
     -o) out=\$2; shift ;;
     -D) dump=\$2; shift ;;
     --data-binary) data=\${2#@}; shift ;;
-    -w | -H | --proto | --connect-timeout) shift ;;
+    -H) case "\$2" in Accept:*) acc=\$2 ;; esac; shift ;;
+    -w | --proto | --connect-timeout) shift ;;
     --max-time) mt=\$2; shift ;;
     https://*) u=\$1 ;;
   esac
@@ -177,7 +178,9 @@ else
       code=201 body='{"number": 7, "html_url": "https://github.com/invented-owner/invented-repo/pull/7"}' ;;
     "GET https://api.github.com/user") body='{"login": "invented-publisher"}' ;;
     # Pull request 5: $ps/pull5, its reviews $ps/reviews; its writes answered as GitHub does.
-    "GET https://api.github.com/repos/invented-owner/invented-repo/pulls/5") body=\$(cat "\$ps/pull5") ;;
+    # Pull request 5's diff, \$ps/diff5, when asked for as a diff.
+    "GET https://api.github.com/repos/invented-owner/invented-repo/pulls/5")
+      case "\$acc" in *diff*) body=\$(cat "\$ps/diff5") ;; *) body=\$(cat "\$ps/pull5") ;; esac ;;
     "GET https://api.github.com/repos/invented-owner/invented-repo/pulls/5/reviews?per_page=100") body=\$(cat "\$ps/reviews") ;;
     "PATCH https://api.github.com/repos/invented-owner/invented-repo/pulls/5") body='{"html_url": "https://github.com/invented-owner/invented-repo/pull/5"}' ;;
     "POST https://api.github.com/repos/invented-owner/invented-repo/pulls/5/requested_reviewers") code=201 ;;
@@ -235,7 +238,7 @@ pfresh() {
   rm -f "$ps/argv" "$ps/env" "$ps/security.log" "$ps/offered-elsewhere" "$ps/github-offer" "$ps/curl.args" \
     "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" \
     "$ps/scopes" "$ps/reject-workflow" "$ps/writes" "$ps/org" "$ps/read-item" "$ps/read-accepted" "$ps/auth-by" \
-    "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5" "$ps/stall"
+    "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5" "$ps/stall" "$ps/diff5"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
   common=$repo/.git
   mkdir -p "$home/.config/mentat" || exit 1
@@ -896,7 +899,10 @@ check "12: through the entry, from inside the repository, a comment is posted wi
 # gql_pr <state> [merger]: pull request 5 as GraphQL reads it, its head the worktree's commit.
 gql_pr() {
   jq -n --arg s "$1" --arg h "$head" --arg m "${2:-}" '{data: {repository: {pullRequest: {state: $s, headRefOid: $h, baseRefName: "trunk",
-    mergedBy: (if $m == "" then null else {__typename: "User", login: $m, id: "U_invented", name: ""} end)}}}}' >"$ps/gql-pr"
+    mergedBy: (if $m == "" then null else {__typename: "User", login: $m, id: "U_invented", name: ""} end),
+    author: {__typename: "User", login: "invented-agent", id: "U_agent", name: ""}, reviews: {nodes: []},
+    reviewRequests: {nodes: [{requestedReviewer: {__typename: "User", login: "invented-owner"}}]},
+    body: "Status: invented.\n\n## Decisions and Risks\n\nNone.\n"}}}}' >"$ps/gql-pr"
 }
 # checks <commit> <JSON list>: the check runs of the commit.
 checks() { jq -n --argjson c "$2" '{total_count: ($c | length), check_runs: $c}' >"$ps/checks-$1"; }
@@ -916,6 +922,7 @@ gstart() {
   jq -n --arg h "$head" --arg p "$parent" '[{sha: $h, parents: [{sha: $p}]}]' >"$ps/commits5"
   printf '[]\n' >"$ps/comments5"
   printf '%s\n' '{"data": {"repository": {"issue": {"title": "Invented issue", "body": "Invented spec.", "state": "OPEN"}}}}' >"$ps/gql-issue"
+  printf 'diff --git a/change.txt b/change.txt\n+change\n' >"$ps/diff5"
   eval "$1"
   before=$(pstate)
   remote_before=$(git -C "$ps/remote.git" for-each-ref)
@@ -1098,6 +1105,41 @@ for a in "pr view 5 --agent codex" "pr view 5 --json state" "pr view 5 --agent c
   check "usage: $a prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git pr view|issue view <number or URL> --agent <name> --json <fields> (from inside the repository)" "$tmp/out" && untouched'
 done
 
+# status: mentat status, reading the posting account's login with the publisher token and all
+# else with the read-only token; the reviewers' switch from origin's default branch as last
+# fetched, with no fetch of its own.
+gstart :
+nrun "" status 5 --agent codex
+check "status: prints pull request 5's review state and build line, as mentat status does, exit 0" '[ "$rc" = 0 ] && [ "$(sed -n 1p "$tmp/stdout")" = "head ${head:0:7}, reviewed heads 0 of 3, head reviewed: no (no review yet), outside: none, ci: passed, owner review: requested, calls section: present" ] && [ "$(sed -n 2p "$tmp/stdout")" = "built: no build records; not covered: ${head:0:7}" ]'
+check "status: only the posting account's login takes the publisher token; nothing is written or fetched" 'wrote_only "publish GET https://api.github.com/user" && no_writes && ! grep -qE "(^| )(fetch|ls-remote)( |\$)" "$ps/argv" 2>/dev/null && no_token && no_temp'
+gstart 'rm "$ps/item"'
+nrun "" status 5 --agent codex
+check "status: with no publisher token to tell the posting account, it is refused, nothing read" 'grefused 1 "no token could be read from the Keychain item of service mentat-publish-github" && [ ! -e "$ps/requests" ]'
+gstart :
+prun "" status 5 --agent codex
+check "status: run from outside any listed repository, it is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+for a in "" "5" "05 --agent codex" "5 6 --agent codex" "5 --agent codex --request $tmp/stdin" "--agent codex"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "" status $a
+  check "usage: status ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git status <number> --agent <name> (from inside the repository)" "$tmp/out" && untouched'
+done
+
+# pr diff: the diff the pr skill reads, with the read-only token.
+gstart :
+nrun "" pr diff 5 --agent codex
+check "pr diff: prints pull request 5's diff, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "$(cat "$ps/diff5")" ] && reads_only && no_writes && no_token && no_temp'
+gstart :
+nrun "" pr diff https://github.com/invented-owner/invented-repo/pull/5 --agent codex
+check "pr diff: by the repository's own pull request URL" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "$(cat "$ps/diff5")" ]'
+gstart :
+nrun "" pr diff https://github.com/invented-owner/other-repo/pull/5 --agent codex
+check "pr diff: another repository's pull request is refused, nothing read" 'grefused 1 "is not a pull request of invented-owner/invented-repo" && untouched'
+for a in "pr diff 5" "pr diff 5 --agent codex --json state" "pr diff --agent codex" "pr diff 05 --agent codex"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "" $a
+  check "usage: $a prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git pr diff <number or URL> --agent <name> (from inside the repository)" "$tmp/out" && untouched'
+done
+
 # Through the entry file, and with a hostile caller's environment.
 gstart :
 (cd "$wt" && exec "$base/entry/bin/mentat-git" ci 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
@@ -1108,5 +1150,7 @@ hostile ci 5 --agent codex
 hostile build-record 5 --agent codex --head "$head" codex
 hostile wait-merge 5 --agent codex
 hostile pr view 5 --agent codex --json state
+hostile status 5 --agent codex
+hostile pr diff 5 --agent codex
 
 [ "$failures" -eq 0 ] || exit 1

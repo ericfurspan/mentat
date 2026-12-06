@@ -261,7 +261,7 @@ skills/build/helpers.md|Worktree|it takes \`<head>\` from \`git -C <path> rev-pa
 skills/pr/SKILL.md||A host making no worktree: piped to \`mentat-git pr create <branch> --agent <your name> --title <title>\` or \`mentat-git pr edit <N> --agent <your name> --body\`.
 skills/review/ready-gate.md||(a host making no worktree: \`mentat-git pr ready <N> --agent <your name>\` does both).
 skills/build/SKILL.md||2. Fetch origin's default branch (a host making no worktree: \`mentat-git fetch --agent <your name>\`; on exit 4 stop, else use the local copy, saying so)
-skills/review/SKILL.md|Reading the state|A host making no worktree runs \`mentat ci\`, \`build-record\`, \`pr view\` and \`issue view\` as \`mentat-git\` steps of those names and arguments, adding \`--agent <your name>\`.
+skills/review/SKILL.md|Reading the state|A host making no worktree runs \`mentat ci\`, \`status\`, \`build-record\`, \`pr view\` and \`issue view\` as \`mentat-git\` steps of those names and arguments, adding \`--agent <your name>\`.
 docs/adr/0019-another-session-continues-a-handed-over-item-on-the-maintainers-word.md||Now a session the maintainer tells to take over a lead's items checks each against its hand-over record, the tracker and git
 skills/build/SKILL.md|Held items|When the maintainer says in this session that a pull request one waits on merged, or this session's wait does (\`helpers.md\` "After merge"), and \`../review/after-ready.md\` has read it merged and done its after-merge steps, the run resumes step 6 for its held items, in queue order, with step 6's re-checks.
 skills/build/SKILL.md|Held items|No item starts, and no blocked pull request resumes, on a merge only the recovery read found (\`helpers.md\` "Recovery"), a wait read after a compaction or resume since it started, or the agents' own account (\`mentat api user\`) made, with no word from the maintainer in this session:
@@ -1346,7 +1346,7 @@ fi
 
 # mentat-git and its test pass shellcheck, its code given with its entry so the entry's source is followed.
 if command -v shellcheck >/dev/null 2>&1; then
-  mg_checked=(bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh tests/mentat-git.sh tests/mentat-git-publish.sh)
+  mg_checked=(bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh tests/mentat-git.sh tests/mentat-git-publish.sh)
   if shellcheck "${mg_checked[@]}"; then pass "shellcheck ${mg_checked[*]}"; else fail "shellcheck ${mg_checked[*]}"; fi
 else
   fail "shellcheck not installed, bin/mentat-git, tests/mentat-git.sh and tests/mentat-git-publish.sh not checked"
