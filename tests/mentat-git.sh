@@ -1317,7 +1317,14 @@ frefuse() { # <setup> <what is refused> <message> [arguments after fetch]: exit 
   before=$(wstate)
   frun "$@"
   check "o: $what refuses, nothing changed" '[ "$rc" = "$code" ] && grep -q "^mentat-git: .*$why" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(wstate)" = "$before" ] && remote_untouched && no_marker'
+  # Only the list's refusal (exit 4) tells the lead to stop rather than go on with the local copy.
+  if [ "$code" = 4 ]; then
+    check "o: $what ends telling the lead to stop the item and tell the maintainer" '[ "$(tail -n 1 "$tmp/out")" = "$fstop" ]'
+  else
+    check "o: $what does not tell the lead to stop" '! grep -qF "$fstop" "$tmp/out"'
+  fi
 }
+fstop="mentat-git: fetch refused this repository, so its copy of origin is not to be used: stop the item and tell the maintainer"
 for u in https://gitlab.example.test/invented-owner/invented-repo.git https://github.com.example.test/invented-owner/invented-repo.git \
   http://github.com/invented-owner/invented-repo.git https://github.com/invented-owner/invented-repo/extra.git \
   "https://github.com/invented-owner/invented repo.git" "$fs/remote.git" "ext::$prog"; do

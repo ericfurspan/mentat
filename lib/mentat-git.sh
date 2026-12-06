@@ -260,7 +260,14 @@ mg_fail=1
 # The exit of a refusal by ~/.config/mentat/git-repos (the repository is not on it, or it has
 # no usable entry): empty for mg_fail's, or 4 for fetch, so a lead tells it from a failed fetch.
 mg_unlisted=""
-mg_die() { printf 'mentat-git: %s\n' "$1" >&2; mg_cleanup; exit "${2:-$mg_fail}"; }
+mg_die() {
+  printf 'mentat-git: %s\n' "$1" >&2
+  # fetch's refusal by the list: the lead stops rather than read a stale copy of origin.
+  [ "${2:-}" != 4 ] || [ "$mg_unlisted" != 4 ] ||
+    printf 'mentat-git: fetch refused this repository, so its copy of origin is not to be used: stop the item and tell the maintainer\n' >&2
+  mg_cleanup
+  exit "${2:-$mg_fail}"
+}
 
 # mg_list_has <account home> <repository>: whether the repository's main checkout is a
 # line of the list. Fails closed (exits) when the list is missing, a symlink, in a folder
