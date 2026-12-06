@@ -9,7 +9,7 @@
 
 An item keeps its agent records in one comment whose first line is `Agent records`. The fingerprint and assumptions records are public-safe; the settlements may hold private evidence but no local path, secret or log path (GitHub issues hold none, so there the whole comment is public-safe). Each record sits under its own label:
 
-- `Spec fingerprint: <12 hex>`, citing the agreement (`SKILL.md` "Agreement"); an older record's `; build: now` or `; build: later` after it is read as the fingerprint alone. An older item may carry, on its own line below that record, `Agreed by default: nothing was open for the maintainer`, written by the orchestrator Mentat used to have; it is never read as the maintainer's answer. That line stays until the maintainer's Agree answer that re-records the fingerprint removes it.
+- `Spec fingerprint: <12 hex>`, citing the agreement (`SKILL.md` "Agreement"); an older record's `; build: now` after it is read as the fingerprint alone, and `; build: later` as `; waits` for a brief. An older item may carry, on its own line below that record, `Agreed by default: nothing was open for the maintainer`, written by the orchestrator Mentat used to have; it is never read as the maintainer's answer. That line stays until the maintainer's Agree answer that re-records the fingerprint removes it.
 - `Spec document: <id>`, with a tracker whose adapter keeps the spec in a document, kept on every later edit.
 - `Material assumptions:` and the list ("Assumptions").
 - `Plan check:` and `Second opinion, round <n>:`, the settlements ("Plan check and second opinions").
@@ -43,9 +43,9 @@ Material assumptions:
 - <assumption>; state: <unchecked|holds|false>; evidence: <one line>
 ```
 
-Evidence is in public-safe words. When a state changes, a report from an implementer included, the main session replaces the whole list before the next brief, which carries it as `../build/helpers.md` "Briefs" says.
+When a state changes, a report from an implementer included, the main session replaces the whole list before the next brief, which carries it as `../build/helpers.md` "Briefs" says.
 
-Nothing the maintainer must see is only there: the standing assumptions reach them in `mentat:plan`'s agreement question. A disproof that changes scope, cost or risk, or would change a numbered requirement, reaches them in chat as the scope question and, until answered, is recorded as a decision for the maintainer that blocks the item's work; an agreed change rewrites the spec and records its fingerprint (`SKILL.md` "Agreement"). Any other disproof changes only how the work meets and tests the requirements.
+A disproof that changes scope, cost or risk, or would change a numbered requirement, reaches them in chat as the scope question and, until answered, is recorded as a decision for the maintainer that blocks the item's work; an agreed change rewrites the spec and records its fingerprint (`SKILL.md` "Agreement"). Any other disproof changes only how the work meets and tests the requirements.
 
 ## Wait steps
 

@@ -1,7 +1,5 @@
 # Implementers
 
-This covers every implementer run, fixes and work after a hold included.
-
 ## Briefs
 
 The implementer is the plugin's `agents/builder.md` (in Claude Code, `mentat:builder`; on a host loading no agent files, a fresh agent with its body and tools). Right before every call, run `printenv MENTAT_BUILDER_MODEL`, never reading the whole environment, and pass its value as the call's model, none when unset or empty.
@@ -68,7 +66,7 @@ An item this session took over (`mentat-lead:lead` "Taking over" let it go on) i
 
 ## Unfinished
 
-An implementer's worktree is unfinished when it has uncommitted changes or commits not pushed, or its round is not finished. It is never reset, stashed, cleaned or force-removed. When its round is finished and `git -C <path> status --porcelain` prints nothing, start no implementer and go on with the step it waited for (test, push, removal). While its round waits on the maintainer's answer to a stop, keep it as it is. Otherwise continue that implementer where the host still knows it. Where it does not, commit any uncommitted work as it stands with `git -C <path> add -A` and `git -C <path> commit`, a subject saying an earlier implementer stopped; then remove the worktree as "Worktree" says once `git -C <path> status --porcelain --ignored` prints nothing, and start a fresh implementer, told that an earlier one stopped and its work stays where it fits the brief. With ignored files left there, keep the worktree, list it with those paths, and go on once the maintainer says to drop them. When a step is refused, keep the worktree and list it (path, branch, what is unfinished) in the recovery message (`mentat:plan` "Decisions") and in the run's final message.
+An implementer's worktree is unfinished when it has uncommitted changes or commits not pushed, or its round is not finished. It is never reset, stashed, cleaned or force-removed. When its round is finished and `git -C <path> status --porcelain` prints nothing, start no implementer and go on with the step it waited for (test, push, removal). While its round waits on the maintainer's answer to a stop, keep it as it is. Otherwise continue that implementer where the host still knows it. Where it does not, commit any uncommitted work as it stands with `git -C <path> add -A` and `git -C <path> commit`, a subject saying an earlier implementer stopped; then remove the worktree as "Worktree" says once `git -C <path> status --porcelain --ignored` prints nothing, and start a fresh implementer, told that an earlier one stopped and its work stays where it fits the brief. With ignored files left there, keep the worktree, list it with those paths, and go on once the maintainer says to drop them. When a step is refused, keep the worktree and list it (path, branch, what is unfinished) in the recovery message (`mentat:plan` "Decisions").
 
 ## After merge
 

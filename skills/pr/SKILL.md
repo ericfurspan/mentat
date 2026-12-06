@@ -8,7 +8,7 @@ user-invocable: false
 2. Use the repository's pull request template if it has one: its summary section takes the Summary, its test section the Test plan and any See it line; the Status line goes first in the body, moved from wherever the template puts it, with any wait right below it; Decisions and Risks always goes under its own `## Decisions and Risks` heading, whatever risk or decision section the template has, since `mentat status` reads that heading; add Review details and `Closes #` only where it has no place for them. Otherwise use the template below. Where the repository has a `GLOSSARY.md`, use its terms. Titles follow Conventional Commits; the title and body follow `records.md` in `mentat:backlog`'s folder. Open a normal pull request by default. Pass the body to `mentat pr create` and `mentat pr edit` with `--body-file`, naming a file written in an earlier call. A host making no worktree: piped to `mentat-git pr create <branch> --agent <your name> --title <title>` or `mentat-git pr edit <N> --agent <your name> --body`.
 3. The Summary's opening sentence says what changes for the maintainer, in plain words, in about 25 words at most, with no file path, command or flag. The second says why, the problem it fixes for the maintainer, in the same plain words. If you cannot state the change in one sentence, ask the maintainer before opening the pull request.
 4. Every claim matches the diff on the head commit, and an "agreed" or "agreed by default" mark matches the spec or the maintainer's decisions line it rests on. After every push, rewrite the Status line, the Test plan and the `Head:` line for the new head, removing every pointer ("Writing Decisions and Risks"); when the push changes what the diff does, update the rest too.
-5. Rewrite the Status line, Decisions and Risks and the Test plan's results in place whenever the body is updated and whenever the review loop stops (`mentat:review`), so they say where things stand now, keeping the pointers while the head is unchanged. A wait on the maintainer goes right below the Status line, as `mentat:backlog` "Waits on the maintainer" says: with a backlog item, only its one line saying the steps are on the item; with none, the wait itself.
+5. Rewrite the Status line, Decisions and Risks and the Test plan's results in place whenever the body is updated and whenever the review loop stops (`mentat:review`), so they say where things stand now, keeping the pointers while the head is unchanged. A wait on the maintainer goes right below the Status line, as `mentat:backlog` "Waits on the maintainer" says.
 
 ```markdown
 **Status:** <Ready | In review | Blocked: <why> | Not reviewed: <why>>
@@ -17,7 +17,7 @@ user-invocable: false
 
 ## Summary
 
-<What changes for the maintainer, in one plain sentence of about 25 words, with no file path, command or flag. Then one plain sentence on why the change is needed.>
+<The two sentences step 3 gives.>
 
 ## Decisions and Risks
 
@@ -53,9 +53,9 @@ The Status line holds only the state: `Ready`, `In review`, `Blocked: <why>` or 
 
 ## Writing Decisions and Risks
 
-The section is on every pull request, saying none when empty: `mentat status` reads its heading as the calls section, and `mentat:review` holds Ready without it.
+The section is on every pull request, saying none when empty.
 
-A decision line, of about 12 words at most, names one key design choice, where a plausible alternative would change behavior, data, an interface, cost or risk, at a high level and with no reasons. It is marked "agreed" when the agreed spec, or a decisions line on the item recording the maintainer's own answer (`../backlog/records.md` "Decision lines"), fixes it, "agreed by default" when the item's agent records hold the default-agreement line (`../backlog/records.md`), else "made without the maintainer". Five decision lines is a length target only; no key choice is dropped to meet it. The detail behind a line stays in the implementer's report and the item's records, given when the maintainer asks. A "made without the maintainer" mark never replaces asking the maintainer about outcome, scope, cost or risk (`rules.md`), except an outcome a skill lets the session settle, such as one the spec leaves open that `mentat:build` settles (steps 5 and 7).
+A decision line, of about 12 words at most, names one key design choice, where a plausible alternative would change behavior, data, an interface, cost or risk, at a high level and with no reasons. It is marked "agreed" when the agreed spec, or a decisions line on the item recording the maintainer's own answer (`../backlog/records.md` "Decision lines"), fixes it, "agreed by default" when the item's agent records hold the default-agreement line (`../backlog/records.md`), else "made without the maintainer". Five decision lines is a length target only; no key choice is dropped to meet it. The detail behind a line stays in the implementer's report and the item's records, given when the maintainer asks.
 
 Each other call made without the maintainer is also one decision line with that mark, once, and not also as a risk or in Review details (beyond a finding's line giving it as its reason), except that a blocking finding answered instead of fixed also keeps its risk line.
 
@@ -66,9 +66,9 @@ A risk line, aiming at about 12 words without dropping what this skill or a revi
 - a changed hook, CI workflow or agent instruction file whose behavior changes, with the reason it deserves a look;
 - anything in the diff beyond the request;
 - a blocking finding left unfixed or answered instead of fixed;
-- a review that did not cover the head or the current spec, or a reviewer that was incomplete: a fast track, a head not reviewed, or outside reviewers unknown (`mentat reviewers`); where they are on, an outside review of the head that failed or was held, or a listed reviewer that did not finish; Claude reviewing its own changes; never a review by Claude alone of changes it did not implement where outside reviewers are off.
+- each reason the review is weaker (`mentat:review` "Final check").
 
-A decision's safety effect, or another consequence listed above, still gets its own risk line. Leave out a revert that fully undoes the change, and say nothing about hooks, workflows or instruction files when none changed in behavior.
+A decision's safety effect, or another consequence listed above, still gets its own risk line.
 
 Pointers: `mentat:review`'s final check, and only it, a `mentat:build` run's included though its Ready Status line waits for the run's message, links at most three passages of the change needing the maintainer's judgment, counted across the section: a wording call in instruction text they may want changed, or an assumption the change rests on; none when no passage needs one. A passage a decision or risk line already names gets the link on that line; any other gets a line `- Look at: <what to check, about 12 words> ([<path>:<lines>](<link>))`. Each link is a GitHub permalink at the head commit, `https://github.com/<owner>/<repo>/blob/<head>/<path>#L<a>-L<b>`, with `?plain=1` before `#` for a Markdown file, its range read from that commit's file; removed text links at the merge base, in place of the head. A pointer whose range cannot be read from its commit is left out. Pointers stay through every rewrite while the head is unchanged; the first rewrite that changes the `Head:` line removes them, deleting each Look at line and only the link from a decision or risk line, and only the next final check writes new ones.
 

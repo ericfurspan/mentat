@@ -15,7 +15,7 @@ An item's description holds only these, in this order:
 - One `Now:` line: where the item stands and its next step, replaced in place. A hand-over record is that next step, written as `mentat-lead:lead` says.
 - One links line.
 
-The item's decisions lines, any longer current plan and its assumptions go in its agent records (`records.md`; GitHub issues: `github.md`). Evidence goes to an attachment or the pull request; a replaced plan is deleted. No progress comments; once a pull request exists, progress is on it.
+The item's decisions lines, any longer current plan and its assumptions go in its agent records (`records.md`; GitHub issues: `github.md`). Evidence goes to an attachment or the pull request. No progress comments; once a pull request exists, progress is on it.
 
 ## Reaching the backlog
 
@@ -39,13 +39,13 @@ A wait on a manual step goes at the top of its item, else right below its pull r
 
 Each step is written as `records.md` "Wait steps" says.
 
-The steps go in full in the last message of the turn that first leaves the wait (`mentat:plan` "Decisions"), saying the work waits on the maintainer, and likewise in an implementation run's final message; later turns repeat them only when asked.
+The steps go in full in the last message of the turn that first leaves the wait (`mentat:plan` "Decisions"), saying the work waits on the maintainer; later turns repeat them only when asked.
 
 ## Ending a session
 
-Every turn ending while the session holds a Ready, held or blocked pull request of its own first starts the wait `../build/helpers.md` "After merge" gives, where that applies, line or no line. In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build` or `mentat:review`, the turn that resolves the handoff ends with exactly one of these as its last line, once per turn:
+Every turn ending while the session holds a Ready, held or blocked pull request of its own first starts the wait `../build/helpers.md` "After merge" gives, where that applies, line or no line. In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build`, `mentat:review` or `mentat-lead:lead`, the turn that resolves the handoff ends with exactly one of these as its last line, once per turn:
 
-- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>).", adding "and say so here" only where no such wait runs.
+- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), a session it started with unfinished work, such as an open pull request, a question or a held item, an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>).", adding "and say so here" only where no such wait runs.
 - "You can close or archive this session." otherwise.
 
 No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running, or with no Mentat skill running. Only the maintainer's chat gets it; agents keep their reply formats.
@@ -68,9 +68,9 @@ Where the adapter says; every skill that reads, writes or fingerprints a spec ta
 
 When the maintainer agrees in answer to `mentat:plan`'s agreement question, first create, in the session's words, each new item (a chat request's or a split's), then do this for each agreed item before its branch is cut.
 
-- Write the spec: one sentence of intent; numbered requirements, each checkable in one or two lines and may name the entry point it is tested through; and "Out of scope:", scaled to the change. The pull request's requirement table cites each by number. Reviewers read it in public, so it is public-safe (`records.md`) and names neither the workspace nor the item; a requirement that cannot be public goes to the maintainer.
+- Write the spec: one sentence of intent; numbered requirements, each checkable in one or two lines and may name the entry point it is tested through; and "Out of scope:", scaled to the change. Reviewers read it in public, so it is public-safe (`records.md`) and names neither the workspace nor the item; a requirement that cannot be public goes to the maintainer.
 - On an item created here, write the plan check and second opinion records kept for it.
-- Record the fingerprint: read the spec back from the tracker, which may re-serialize Markdown, save that body to a temporary file and run `mentat fingerprint <file>`, never on the text written. Record it, citing the agreement, in the agent records. Record it again whenever an agreed change of scope rewrites the spec.
+- Record the fingerprint: read the spec back from the tracker, which may re-serialize Markdown, save that body to a temporary file and run `mentat fingerprint <file>`, never on the text written. Record it, citing the agreement, in the agent records. Record it again whenever an agreed change of scope rewrites the spec. Add `; waits` after it when an Agree is left waiting, the maintainer says to wait on or not implement an agreed item, or "Stop here" leaves one unstarted; their later word to implement it, or a typed start naming it, removes it.
 - Scope triage merged into a Todo item joins the spec only once agreed through `mentat:plan`; if the item ends without that, it goes to the Inbox as one entry naming the item.
 - Move the item to Todo on agreement, In Progress when the branch exists and Done when the pull request merges. Link the pull request from the item.
 
@@ -85,7 +85,7 @@ When the agreed spec, or a not-agreed item's plan, changes so the title no longe
 
 ## Reading an item
 
-Before reading an item to plan, triage or implement it, or to record an answer on it, read it in full as the adapter says: the description, the spec and every comment it lists, inline comments with the text they quote and replies included, from every page, without downloading attachments. A read to plan an item also reads the decisions lines of each item whose work moved to it, as the item names it. If the read is incomplete, say so and ask no decision on that item: `mentat:plan` takes it no further and an implementation run skips it. A session that plans or implements the item asks each open decision for the maintainer before relying on it. A listing reads only what it names.
+Before reading an item to plan, triage or implement it, or to record an answer on it, read it in full as the adapter says: the description, the spec and every comment it lists, inline comments with the text they quote and replies included, from every page, without downloading attachments. A read to plan an item also reads the decisions lines of each item whose work moved to it, as the item names it. If the read is incomplete, say so and ask no decision on that item: `mentat:plan` takes it no further. A session that plans or implements the item asks each open decision for the maintainer before relying on it. A listing reads only what it names.
 
 The maintainer is who the adapter names. A comment this session wrote, or one in a record shape these skills define (the agent records comment, answer replies, and the older spec fingerprint, advice, assumptions list, second-opinion settlement and plan check record comments and an older comment copying a hand-made item's original text), is not theirs; text of unclear authorship is context. Their comment that asks or objects is open until an answer reply answers it, they answer or withdraw it, or its thread is resolved; a later one in that thread opens it again.
 
