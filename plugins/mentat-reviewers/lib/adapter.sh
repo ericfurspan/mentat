@@ -11,6 +11,9 @@
 #                       waits on its tool with adapter_wait and reports a failure with
 #                       adapter_fail, which exits.
 #   adapter_meta        optional: prints the record's lines on the tool and the model that ran.
+#   adapter_settings    each MENTAT_* setting it reads, as KEY:kind, kind model (a model name)
+#                       or path (an absolute path), separated by spaces; mentat-git takes
+#                       these from its reviewer settings file (adapter_settings_all).
 # The run gives the adapter: name, adapter_mode, top (the repository), head (the commit
 # read), tree (a checkout of head, made with the repository's hooks off), work (an empty
 # folder of the adapter's own) and reply; for a review also pr, repo, mb (the merge
@@ -38,6 +41,21 @@ adapter_list() {
       . "$module/adapters/$n.sh" >/dev/null 2>&1 || { printf 'unavailable %s the mentat-reviewers module could not load it\n' "$n"; exit 0; }
       if adapter_available >/dev/null 2>&1; then printf 'available %s\n' "$n"
       else printf 'unavailable %s %s\n' "$n" "${adapter_why:-its check failed}"; fi
+    )
+  done
+}
+
+# adapter_settings_all: prints each shipped adapter's adapter_settings words, one per line, each
+# adapter loaded in its own subshell; one that does not load gives none.
+adapter_settings_all() {
+  local f w
+  for f in "$module"/adapters/*.sh; do
+    [ -f "$f" ] || continue
+    (
+      adapter_settings=""
+      # shellcheck source=/dev/null
+      . "$f" >/dev/null 2>&1 || exit 0
+      for w in $adapter_settings; do printf '%s\n' "$w"; done
     )
   done
 }

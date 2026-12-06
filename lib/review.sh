@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # The local review (`mentat review`) and its reviewer, a headless Claude: run_claude.
 # Sourced by bin/mentat and by the reviewers module's entries, which share the time
-# limit, the fetch and the checkout.
+# limit, the fetch, the checkout, the temporary folder and review_env.
 
 # The reviewer runs in a fresh context that never saw the build, on a configurable model.
 # The review default, the one place in code its value is named; docs/settings.md lists it,
@@ -28,6 +28,10 @@ review_timeout() {
 # The command that runs Claude, its arguments added after it: claude on PATH, or what
 # mentat-git sets (lib/mentat-git.sh).
 review_claude=(claude)
+# The command an outside reviewer's tool starts under, the tool and its arguments added after
+# it: env, which keeps this environment, or what mentat-git sets (lib/mentat-git.sh).
+# shellcheck disable=SC2034 # read by the reviewers module's adapters
+review_env=(env)
 # Read tools only, and no shell: the runner hands the diff and the commit log over as files.
 CLAUDE_REVIEW_TOOLS="Read,Grep,Glob"
 # Effort is pinned; the record names it as the level asked for.

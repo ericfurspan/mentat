@@ -151,7 +151,7 @@ outside_review() {
   read_issues "$pr" "$info"
   review_fetch "mentat review --outside"
   prior_blocking=$(status_prior_blocking_json "$me" "$head" "$request_fp" <<<"$comments_json") || not_reviewed "could not read prior blocking reviews on #$pr"
-  tmp=$(mktemp -d) || not_reviewed "could not create a temporary directory"
+  tmp=$(review_tmp) || not_reviewed "could not create a temporary directory"
   # shellcheck disable=SC2064 # expand now, so the paths are fixed when the trap is set
   trap "git -C $(printf %q "$top") worktree remove --force $(printf %q "$tmp/tree") >/dev/null 2>&1; rm -rf $(printf %q "$tmp")" EXIT
   tree="$tmp/tree" base_data="$tmp/data" data="$tmp/data" res="$tmp/res"
