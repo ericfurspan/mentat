@@ -33,7 +33,8 @@ gate_step() {
     status)
       gate_what="mentat status with these options"
       shift
-      if [ $# -eq 1 ]; then gate_cmd="mentat-git status $(gate_words "$1") $agent"; fi ;;
+      if [ $# -eq 1 ]; then gate_cmd="mentat-git status $(gate_words "$1") $agent"
+      elif [ $# -eq 3 ] && [ "$2" = --request ]; then gate_cmd="mentat-git status $(gate_words "$1") $agent --request < $(gate_quote "$3")"; fi ;;
     review | takeover | publish) gate_what="mentat $group" ;;
     worktree)
       gate_what="this form of mentat worktree $(gate_quote "$verb")"

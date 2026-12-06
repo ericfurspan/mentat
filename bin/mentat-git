@@ -109,10 +109,11 @@
 #   mentat-git pr view|issue view <N or URL> --agent <name> --json <fields>  In the same
 #     repository, prints those fields of its own pull request or issue N, read with that token.
 #     0 printed, 1 refused or failed (another repository's URL included), 64 usage.
-#   mentat-git pr diff <N or URL> --agent <name> | status <N> --agent <name>  As pr view, print
-#     the pull request's diff, or run mentat status with its output and exits, reading the account
-#     that posts with the token pr create uses (status writes nothing), the outside reviewers from
-#     origin's default branch as last fetched, and no --request file.
+#   mentat-git pr diff <N or URL> --agent <name> | status <N> --agent <name> [--request]  As pr
+#     view, print the pull request's diff, or run mentat status with its output and exits, reading
+#     the account that posts with the token pr create uses (status writes nothing), the outside
+#     reviewers from origin's default branch as last fetched, and with --request the spec on
+#     standard input (65536 bytes at most).
 # The line above starts it with no environment but a fixed PATH, before any shell or
 # startup file runs, so nothing the caller sets takes effect: not PATH, HOME, TMPDIR,
 # BASH_ENV, exported shell functions or GIT_ variables. It reads its lists from the

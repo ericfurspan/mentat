@@ -1118,11 +1118,29 @@ check "status: with no publisher token to tell the posting account, it is refuse
 gstart :
 prun "" status 5 --agent codex
 check "status: run from outside any listed repository, it is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
-for a in "" "5" "05 --agent codex" "5 6 --agent codex" "5 --agent codex --request $tmp/stdin" "--agent codex"; do
+for a in "" "5" "05 --agent codex" "5 6 --agent codex" "5 --agent codex --request $tmp/stdin" "5 --agent codex --request --request" "--agent codex"; do
   # shellcheck disable=SC2086 # Each case is its words.
   nrun "" status $a
-  check "usage: status ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git status <number> --agent <name> (from inside the repository)" "$tmp/out" && untouched'
+  check "usage: status ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git status <number> --agent <name> \[--request\] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
 done
+# status --request: the spec on standard input, as mentat status --request reads its file, against
+# the head's Local Claude review of fingerprint $spec_fp (the spec "Invented spec.").
+spec_fp=$(printf 'Invented spec.' | shasum -a 256 | cut -c1-12)
+other_fp=$(printf 'Another spec.' | shasum -a 256 | cut -c1-12)
+spec_review='jq -n --arg b "## Local Claude review of $head: clean, spec fingerprint $spec_fp" "[{user: {login: \"invented-publisher\"}, body: \$b}]" >"$ps/comments5"'
+gstart "$spec_review"
+nrun $'Invented spec.\n' status 5 --agent codex --request
+check "status --request: the spec on standard input matching the head's review prints spec: matches, as mentat status --request does" '[ "$rc" = 0 ] && [ "$(sed -n 1p "$tmp/stdout")" = "head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes, outside: none, ci: passed, spec: matches, owner review: requested, calls section: present" ] && wrote_only "publish GET https://api.github.com/user" && no_writes && no_token && no_temp'
+gstart "$spec_review"
+nrun $'Another spec.\n' status --request 5 --agent codex
+check "status --request: a spec that is not the reviewed one prints spec: differs with both fingerprints, the options in any order" '[ "$rc" = 0 ] && grep -qF ", spec: differs (last review $spec_fp, file $other_fp)," "$tmp/stdout"'
+gstart "$spec_review"
+nrun "$(head -c 65537 /dev/zero | tr '\0' a)" status 5 --agent codex --request
+check "status --request: a spec over 65536 bytes is refused before anything is read" 'grefused 1 "the spec on standard input is longer than 65536 bytes; nothing changed" && [ ! -e "$ps/requests" ]'
+gstart "$spec_review"
+nrun $' \n\n' status 5 --agent codex --request
+check "status --request: a blank spec is refused before anything is read" 'grefused 1 "the spec on standard input is missing or blank; nothing changed" && [ ! -e "$ps/requests" ]'
+
 
 # pr diff: the diff the pr skill reads, with the read-only token.
 gstart :

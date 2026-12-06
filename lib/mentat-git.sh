@@ -150,12 +150,14 @@
 #     repository's URL is refused); 64 usage.
 #   pr diff <N or URL> --agent <name>  As pr view, prints the pull request's diff as mentat pr diff
 #     does.
-#   status <N> --agent <name>  As pr view, runs mentat status (lib/status.sh) on pull request N with
-#     its output and exits, reading the account that posts (api user) with the publisher token in
-#     the Keychain item of service mentat-publish-github, which writes nothing here, and all else
-#     with the read-only token; the outside reviewers from .claude/settings.json on origin's
-#     default branch as last fetched (mentat-git fetch), with no fetch of its own, unknown when
-#     origin/HEAD records none. --request is no form here: it would read a file the caller names.
+#   status <N> --agent <name> [--request]  As pr view, runs mentat status (lib/status.sh) on pull
+#     request N with its output and exits, reading the account that posts (api user) with the
+#     publisher token in the Keychain item of service mentat-publish-github, which writes nothing
+#     here, and all else with the read-only token; the outside reviewers from .claude/settings.json
+#     on origin's default branch as last fetched (mentat-git fetch), with no fetch of its own,
+#     unknown when origin/HEAD records none. With --request, the spec comes on standard input
+#     alone (65536 bytes at most, not blank, no NUL byte), read as mentat status --request reads
+#     its file; mentat-git reads no file the caller names.
 
 mg_message_max=65536
 mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
@@ -178,7 +180,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input), or mentat-git ci <number> --agent <name> [--rerun <job id>] [--require-ci] (from inside the repository), or mentat-git build-record <number> --agent <name> --head <commit> <name>... (from inside the repository), or mentat-git wait-merge <number>... --agent <name> (from inside the repository), or mentat-git pr view|issue view <number or URL> --agent <name> --json <fields> (from inside the repository), or mentat-git pr diff <number or URL> --agent <name> (from inside the repository), or mentat-git status <number> --agent <name> (from inside the repository); no form merges"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input), or mentat-git ci <number> --agent <name> [--rerun <job id>] [--require-ci] (from inside the repository), or mentat-git build-record <number> --agent <name> --head <commit> <name>... (from inside the repository), or mentat-git wait-merge <number>... --agent <name> (from inside the repository), or mentat-git pr view|issue view <number or URL> --agent <name> --json <fields> (from inside the repository), or mentat-git pr diff <number or URL> --agent <name> (from inside the repository), or mentat-git status <number> --agent <name> [--request] (from inside the repository, the spec on standard input with --request); no form merges"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -2135,6 +2137,18 @@ mg_run() {
   exit "$rc"
 }
 
+# mg_spec <file>: the spec on standard input alone, for status --request, into <file> in the
+# temporary folder, which mentat status then reads and fingerprints as it reads its own file:
+# at most mg_body_max bytes, with no NUL byte and not blank.
+mg_spec() {
+  local size
+  head -c $((mg_body_max + 1)) >"$1" || mg_die "could not read the spec from standard input; nothing changed"
+  size=$(wc -c <"$1") && [ "$(LC_ALL=C tr -d '\000' <"$1" | wc -c)" = "$size" ] ||
+    mg_die "could not read the spec, or it holds a NUL byte; nothing changed"
+  [ "$size" -le "$mg_body_max" ] || mg_die "the spec on standard input is longer than $mg_body_max bytes; nothing changed"
+  grep -q '[^[:space:]]' "$1" || mg_die "the spec on standard input is missing or blank; nothing changed"
+}
+
 # mg_view <account home> <agent> <pr | issue> <number or URL> <fields>: prints the fields of the
 # repository's own pull request or issue, as mentat pr view and issue view print them; with no
 # fields, the pull request's diff, as mentat pr diff prints it.
@@ -2335,17 +2349,22 @@ mentat_git() {
       shift 2
       mg_view_cmd "$home" issue "$@" ;;
     status)
-      # <number> --agent <name>, in either order; no --request.
+      # <number> --agent <name> [--request], in any order; with --request, the spec on standard input.
       shift
       while [ $# -gt 0 ]; do
         case "$1" in
           --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
+          --request) [ -z "$req" ] || mg_die "$mg_usage" 64; req=yes; shift ;;
           '' | 0* | *[!0-9]*) mg_die "$mg_usage" 64 ;;
           *) [ -z "${n:-}" ] || mg_die "$mg_usage" 64; n=$1; shift ;;
         esac
       done
       [ -n "${n:-}" ] && [ -n "$agent" ] || mg_die "$mg_usage" 64
       mg_gh_steps "$home" "$agent" login
+      if [ -n "$req" ]; then
+        mg_spec "$mg_tmp/spec"
+        mg_run status "$n" --request "$mg_tmp/spec"
+      fi
       mg_run status "$n" ;;
     pr)
       case "${2:-}" in

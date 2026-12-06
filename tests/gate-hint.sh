@@ -67,6 +67,7 @@ a='--agent <your name>'
 step "mentat-git ci 5 $a" ci 5
 step "mentat-git ci --rerun 9 --require-ci 5 $a" ci --rerun 9 --require-ci 5
 step "mentat-git status 5 $a" status 5
+step "mentat-git status 5 $a --request < '$body'" status 5 --request "$body"
 step "mentat-git build-record 5 --head $base claude $a" build-record 5 --head "$base" claude
 step "mentat-git wait-merge 5 6 $a" wait-merge 5 6
 step "mentat-git cleanup 5 feat/invented $a" worktree cleanup 5 feat/invented
@@ -82,7 +83,6 @@ step "mentat-git pr close 5 $a" pr close 5
 step "mentat-git pr comment 5 $a < '$body'" pr comment 5 --body-file "$body"
 
 none "mentat review" review 5
-none "mentat status with these options" status 5 --request "$body"
 none "mentat api" api repos/invented-owner/invented-repo
 none "mentat pr list" pr list
 none "mentat issue comment" issue comment 9 --body-file "$body"
