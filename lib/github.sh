@@ -22,8 +22,8 @@
 #
 # The token backend takes the forms Mentat uses, and refuses any other (exit 1, nothing
 # sent): api (GET, --paginate following rel="next" only on https://api.github.com/, --jq,
-# -i for the reply's headers, -f/-F fields; writes only a PATCH of an issue comment and a POST of an Actions job's
-# rerun; api user, the account that posts, with the publish token), repo view, pr view, pr
+# -i for the reply's headers, -f/-F fields; writes only a PATCH of an issue comment, a POST of an Actions job's
+# rerun and a POST of a reply in a pull request's review thread; api user, the account that posts, with the publish token), repo view, pr view, pr
 # list and issue view (GraphQL, only the --json fields asked for, shaped as gh gives them),
 # pr diff, pr create, pr edit, pr ready, pr close, pr comment, issue create, issue edit,
 # issue close and issue comment. A pull request or issue is a number, or its github.com
@@ -332,7 +332,7 @@ gt_write_check() {
     gt_public "$repo" "the $k" "${text%x}"
   done
   [ -z "$gt_own_post" ] || return 0
-  case "$1" in */issues/[0-9]*/comments | */issues/comments/[0-9]*) ;; *) return 0 ;; esac
+  case "$1" in */issues/[0-9]*/comments | */issues/comments/[0-9]* | */pulls/[0-9]*/comments/[0-9]*/replies) ;; *) return 0 ;; esac
   first=$(jq -r '.body // ""' "$2" | awk '{ sub(/\r$/, ""); sub(/^[ \t]+/, "") } /[^[:space:]]/ { print; exit }')
   case "$first" in
     "## Local "* | "## Outside "* | "## Mentat review"* | "## Build record "*)
@@ -437,7 +437,9 @@ gt_api() {
       fi
       ;;
     PATCH) [[ $ep =~ ^repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/issues/comments/[0-9]+$ ]] || gt_fail "the tokens write only a comment's body with api; nothing sent" ;;
-    POST) [[ $ep =~ ^repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/actions/jobs/[0-9]+/rerun$ ]] || gt_fail "the tokens post only a job's rerun with api; nothing sent" ;;
+    POST)
+      [[ $ep =~ ^repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/(actions/jobs/[0-9]+/rerun|pulls/[0-9]+/comments/[0-9]+/replies)$ ]] ||
+        gt_fail "the tokens post only a job's rerun or a review-thread reply with api; nothing sent" ;;
     *) gt_fail "the tokens send no api $p_method; nothing sent" ;;
   esac
   if [ "$p_method" != GET ]; then
