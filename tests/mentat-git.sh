@@ -1797,6 +1797,21 @@ mkdir -p "$wt/.mentat-stage" && printf '*\n' >"$wt/.mentat-stage/.gitignore" && 
 rmrun
 check "y: the plain .gitignore mentat-stage writes in .mentat-stage passes, and the worktree is removed" 'removed "$wt" "$gitdir"'
 
+# A submodule: a populated folder at a tracked gitlink path keeps the worktree, as git would
+# not show what is in it; an empty one (as worktree leaves it) is removed.
+gitlink_fresh() {
+  rfresh
+  git -C "$wt" update-index --add --cacheinfo "160000,$(git -C "$repo" rev-parse main),mod" && git -C "$wt" commit -q -m mod || exit 1
+  mkdir -p "$wt/mod"
+}
+gitlink_fresh
+printf 'work in the submodule\n' >"$wt/mod/file.txt"
+before=$(wstate)
+rmrun
+check "y: a populated folder at a submodule's path refuses, the worktree put back, nothing removed" 'rkept "has files in the submodule folder mod"'
+gitlink_fresh
+rmrun
+check "y: an empty folder at a submodule's path is removed with the worktree" 'removed "$wt" "$gitdir"'
 
 # mentat-git cleanup <N> <branch> --agent <name>: after pull request N merged with the branch's
 # head, read through Mentat's GitHub transport with the agent's read-only token, the worktree on

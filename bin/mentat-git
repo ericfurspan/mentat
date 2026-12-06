@@ -66,7 +66,7 @@
 #     one (anything git status lists but its .mentat-stage folder) is kept. It moves the folder
 #     into the git directory first and reads its status there, so nothing swapped or linked
 #     meanwhile is followed, refusing first an ignore, attributes or .gitmodules file that is
-#     not a regular file and a .git below its root. Its branch
+#     not a regular file, a .git below its root and files in a submodule's folder. Its branch
 #     and the branch's owner stay. 0 removed, 1 refused or failed, 64 usage.
 #   mentat-git cleanup <N> <branch> --agent <name>  In the same repository as worktree, does
 #     what mentat worktree cleanup does after pull request N merged: with the read-only token
