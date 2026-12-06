@@ -37,13 +37,13 @@ Avoid: relay
 To carry out an agreed item: make its change, test it, get it reviewed and open its pull request.
 
 Avoid: build, built
-Machine-read name: `mentat:build`, typed as `/mentat:build`, asked for in plain words or started by `Agree and start`.
+Machine-read name: `mentat:build`, typed as `/mentat:build`, asked for in plain words or started by `Agree`.
 ## implementation session
 
 A session that implements one or more agreed items.
 
 Avoid: build session
-Machine-read name: `mentat:build`, typed as `/mentat:build`, asked for in plain words or started by `Agree and start`.
+Machine-read name: `mentat:build`, typed as `/mentat:build`, asked for in plain words or started by `Agree`.
 
 ## implementer
 
