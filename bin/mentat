@@ -355,11 +355,13 @@ case "${1:-}" in
   fingerprint) shift; fingerprint_command "$@" ;;
   worktree) shift; worktree_command "$@" ;;
   takeover) shift; takeover_command "$@" ;;
-  # Its reads retry for half an hour; where gh cannot reach GitHub at all it ends at once, exit 2,
-  # and the exit names the mentat-git step (lib/gate-hint.sh).
+  # Its reads retry for half an hour; once its arguments pass, where it runs as in a sandbox (the
+  # git directory unwritable, or gh missing or with no sign-in) it ends at once, exit 2, and the
+  # exit names the mentat-git step (lib/gate-hint.sh).
   wait-merge)
     shift
-    [ -z "$(gate_gh_why)" ] || die "gh cannot read pull requests here, so no merge is watched" 2
+    wait_merge_args "$@"
+    [ -z "$(gate_why github)" ] || die "no merge is watched from here" 2
     wait_merge_command "$@" ;;
   publish) shift; publish_command "$@" ;;
   pr | issue | api) github_command "$@" ;;

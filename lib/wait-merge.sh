@@ -8,6 +8,16 @@ wait_merge_usage="usage: mentat wait-merge <pull request number>..."
 # The longest wait in seconds, or empty for none: set by mentat-git, never the environment.
 wait_merge_bound=""
 
+# wait_merge_args <N>...: exits 64 with the usage line unless there is at least one argument
+# and each is a positive whole number without leading zeros.
+wait_merge_args() {
+  local a
+  [ $# -ge 1 ] || die "$wait_merge_usage" 64
+  for a in "$@"; do
+    case "$a" in '' | 0* | *[!0-9]*) die "$wait_merge_usage" 64 ;; esac
+  done
+}
+
 # mentat wait-merge <N>...: each round reads every listed pull request once with
 # gh pr view <N> --json state,mergedBy, and calls nothing else. After a round where any is
 # no longer open, prints "#N merged by <login>" or "#N closed" for each such, in the order
@@ -23,9 +33,8 @@ wait_merge_bound=""
 wait_merge_command() {
   local a prs=() seen=" " i n now json state login reply done_lines worst="" worst_err="" start
   local fail_since=() last_err=()
-  [ $# -ge 1 ] || die "$wait_merge_usage" 64
+  wait_merge_args "$@"
   for a in "$@"; do
-    case "$a" in '' | 0* | *[!0-9]*) die "$wait_merge_usage" 64 ;; esac
     case "$seen" in *" $a "*) continue ;; esac
     seen="$seen$a " prs+=("$a")
   done

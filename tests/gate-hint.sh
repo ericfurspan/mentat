@@ -97,6 +97,12 @@ P="$root/nogh" WINTERVAL=60 WLIMIT=1800 run wait-merge 5 6
 check "wait-merge with gh not installed ends at once with exit 2, naming its step" '[ "$rc" = 2 ] && [ "$(last)" = "mentat: gh is not installed here; run \`mentat-git wait-merge 5 6 $a\` instead" ]'
 GHCFG="$root/signed-in/gh" run wait-merge 5
 check "wait-merge signed in still reads through its failure limit, then exits 2 with no mentat-git line" '[ "$rc" = 2 ] && grep -q "error connecting" "$root/err" && ! grep -q mentat-git "$root/err"'
+# It checks its arguments first: a usage error exits 64 with no step, with no sign-in too.
+for args in "" "05" "5 x"; do
+  eval "set -- $args"
+  WINTERVAL=60 WLIMIT=1800 run wait-merge "$@"
+  check "wait-merge usage ($args) with no gh sign-in exits 64 with its usage line, naming no step" '[ "$rc" = 64 ] && grep -qF "usage: mentat wait-merge <pull request number>..." "$root/err" && ! grep -q mentat-git "$root/err"'
+done
 
 # gh not installed.
 P="$root/nogh" run pr view 5 --json state
@@ -127,6 +133,12 @@ GHCFG="$root/signed-in/gh" run pr view 5 --json state
 check "a GitHub read where the git directory is read-only names its step, signed in or not" '[ "$rc" != 0 ] && [ "$(last)" = "mentat: this process cannot write the git directory $gitdir; run \`mentat-git pr view 5 --json state $a\` instead" ]'
 GHCFG="$root/signed-in/gh" run takeover feat/invented "$base"
 check "takeover where the git directory is read-only says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$(last)" = "mentat: this process cannot write the git directory $gitdir, and mentat-git has no step for mentat takeover yet" ]'
+# wait-merge, signed in, with its own interval and failure limit: it ends at once, before any
+# read, naming its step, rather than after half an hour of failed reads; a usage error stays 64.
+GHCFG="$root/signed-in/gh" WINTERVAL=60 WLIMIT=1800 run wait-merge 5
+check "wait-merge where the git directory is read-only, signed in, ends at once with exit 2, before any read, naming its step" '[ "$rc" = 2 ] && [ "$(last)" = "mentat: this process cannot write the git directory $gitdir; run \`mentat-git wait-merge 5 $a\` instead" ] && ! grep -q "error connecting" "$root/err"'
+GHCFG="$root/signed-in/gh" WINTERVAL=60 WLIMIT=1800 run wait-merge 0
+check "wait-merge usage where the git directory is read-only exits 64, naming no step" '[ "$rc" = 64 ] && ! grep -q mentat-git "$root/err"'
 chmod -R u+w "$repo/.git"
 
 [ "$failures" -eq 0 ] || exit 1

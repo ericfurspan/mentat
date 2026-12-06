@@ -95,22 +95,30 @@ gate_gh_why() {
   fi
 }
 
-# gate_hint <mentat arguments>...: after the command failed, when this process cannot write
-# the repository's git directory, or, for a command that reaches GitHub, gh is missing or has
-# no sign-in, prints the mentat-git step to run instead, or that mentat-git has none yet.
+# gate_why <git|github>: why a command of that kind cannot run here as in a sandbox: this
+# process cannot write the repository's git directory, or, for github, gate_gh_why's reason.
 # Prints nothing otherwise.
-gate_hint() {
-  local why="" common probe
-  gate_step "$@"
-  [ -n "$gate_kind" ] || return 0
+gate_why() {
+  local common probe
   if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ -n "$common" ]; then
     if probe=$(mktemp "$common/mentat-probe.XXXXXX" 2>/dev/null); then
       rm -f "$probe"
     else
-      why="this process cannot write the git directory $common"
+      printf 'this process cannot write the git directory %s' "$common"
+      return 0
     fi
   fi
-  [ -n "$why" ] || [ "$gate_kind" != github ] || why=$(gate_gh_why)
+  [ "$1" != github ] || gate_gh_why
+}
+
+# gate_hint <mentat arguments>...: after the command failed, when gate_why gives a reason for
+# its kind, prints the mentat-git step to run instead, or that mentat-git has none yet.
+# Prints nothing otherwise.
+gate_hint() {
+  local why
+  gate_step "$@"
+  [ -n "$gate_kind" ] || return 0
+  why=$(gate_why "$gate_kind")
   [ -n "$why" ] || return 0
   if [ -n "$gate_cmd" ]; then
     # shellcheck disable=SC2016 # The backticks are printed.
