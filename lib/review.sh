@@ -3,10 +3,21 @@
 # Sourced by bin/mentat and by the reviewers module's entries, which share the time
 # limit, the fetch and the checkout.
 
-# The one time limit for every reviewer, Claude and each outside reviewer alike.
-REVIEW_TIMEOUT_SECONDS="${MENTAT_REVIEW_TIMEOUT_SECONDS:-1800}"
-# Unlike other settings, set but empty is not unset here: review_timeout refuses it.
-[ "${MENTAT_REVIEW_TIMEOUT_SECONDS+set}" != set ] || [ -n "$MENTAT_REVIEW_TIMEOUT_SECONDS" ] || REVIEW_TIMEOUT_SECONDS=""
+# The reviewer runs in a fresh context that never saw the build, on a configurable model.
+# The review default, the one place in code its value is named; docs/settings.md lists it,
+# and tests/settings.sh keeps the two in step.
+MENTAT_REVIEW_MODEL_DEFAULT=opus
+# review_settings: sets REVIEW_TIMEOUT_SECONDS, the one time limit for every reviewer, Claude
+# and each outside reviewer alike, and REVIEW_MODEL from the MENTAT_* settings: from the
+# environment when this file is sourced, and again when mentat-git has set them from the
+# account's own reviewer settings file (lib/mentat-git.sh).
+review_settings() {
+  REVIEW_TIMEOUT_SECONDS="${MENTAT_REVIEW_TIMEOUT_SECONDS:-1800}"
+  # Unlike other settings, set but empty is not unset here: review_timeout refuses it.
+  [ "${MENTAT_REVIEW_TIMEOUT_SECONDS+set}" != set ] || [ -n "$MENTAT_REVIEW_TIMEOUT_SECONDS" ] || REVIEW_TIMEOUT_SECONDS=""
+  REVIEW_MODEL="${MENTAT_REVIEW_MODEL:-$MENTAT_REVIEW_MODEL_DEFAULT}"
+}
+review_settings
 # Every command that runs a reviewer calls this first: anything but a whole number of 1
 # or more (leading zeros allowed and dropped) is a usage error.
 review_timeout() {
@@ -14,11 +25,9 @@ review_timeout() {
   [ $((10#$REVIEW_TIMEOUT_SECONDS)) -ge 1 ] || die "MENTAT_REVIEW_TIMEOUT_SECONDS must be a whole number of 1 or more, not \"$REVIEW_TIMEOUT_SECONDS\"" 64
   REVIEW_TIMEOUT_SECONDS=$((10#$REVIEW_TIMEOUT_SECONDS))
 }
-# The reviewer runs in a fresh context that never saw the build, on a configurable model.
-# The review default, the one place in code its value is named; docs/settings.md lists it,
-# and tests/settings.sh keeps the two in step.
-MENTAT_REVIEW_MODEL_DEFAULT=opus
-REVIEW_MODEL="${MENTAT_REVIEW_MODEL:-$MENTAT_REVIEW_MODEL_DEFAULT}"
+# The command that runs Claude, its arguments added after it: claude on PATH, or what
+# mentat-git sets (lib/mentat-git.sh).
+review_claude=(claude)
 # Read tools only, and no shell: the runner hands the diff and the commit log over as files.
 CLAUDE_REVIEW_TOOLS="Read,Grep,Glob"
 # Effort is pinned; the record names it as the level asked for.
@@ -44,7 +53,7 @@ run_claude() {
   args+=(--model "$model" --effort "$CLAUDE_REVIEW_EFFORT" --permission-mode dontAsk
     --tools "$CLAUDE_REVIEW_TOOLS" --allowedTools "$CLAUDE_REVIEW_TOOLS" --output-format json)
   json="${out%/*}/claude.json" log="${out%/*}/claude.log"
-  (cd "$dir" && unset CLAUDE_CODE_PLUGIN_DIRS && exec claude "${args[@]}" <"$prompt") >"$json" 2>"$log" &
+  (cd "$dir" && unset CLAUDE_CODE_PLUGIN_DIRS && exec "${review_claude[@]}" "${args[@]}" <"$prompt") >"$json" 2>"$log" &
   pid=$! review_child=$!
   # $SECONDS counts whole seconds, so a limit stops Claude up to a second late, never early.
   secs=$SECONDS
@@ -175,8 +184,10 @@ review_check_claude() {
   elif [ "$local_on_head" -ge 2 ]; then review_refused="#$pr already has $local_on_head completed local reviews of $head"
   fi
 }
+# Where a failure says the review model is set; mentat-git names its own file.
+review_model_where=MENTAT_REVIEW_MODEL
 review_run_claude() {
-  local hint="the review model is set with MENTAT_REVIEW_MODEL (now $REVIEW_MODEL)"
+  local hint="the review model is set with $review_model_where (now $REVIEW_MODEL)"
   run_claude "$tmp/tree" "$tmp/prompt" "$out" review_tool_failed "$tmp/data" "$REVIEW_MODEL" "$hint"
 }
 # A failure of the reviewer tool itself in review_local (reviewer, from its caller): recorded
@@ -190,7 +201,7 @@ review_tool_failed() {
 review_meta_claude() {
   # The models that ran, from Claude's report, and the one asked for when none of them is it.
   printf -- '- Review budget: %s reviewed heads\n' "$REVIEW_HEAD_LIMIT"
-  printf -- '- Claude Code: %s\n- Model: %s' "$(claude --version 2>/dev/null | head -n 1 | sed -n 's/^\([0-9][0-9.]*\).*/\1/p')" "$claude_models"
+  printf -- '- Claude Code: %s\n- Model: %s' "$("${review_claude[@]}" --version 2>/dev/null | head -n 1 | sed -n 's/^\([0-9][0-9.]*\).*/\1/p')" "$claude_models"
   case "$claude_models" in
     *"$REVIEW_MODEL"*) ;;
     *) printf ' (asked for %s)' "$REVIEW_MODEL" ;;
@@ -210,13 +221,20 @@ review_fetch() { # $1 the command to run again
   local fetched headref="refs/mentat/review-$pr-$$/head" baseref="refs/mentat/review-$pr-$$/base"
   # shellcheck disable=SC2064 # expand now, so the paths are fixed when the trap is set
   trap "git -C $(printf %q "$top") update-ref -d $(printf %q "$headref") >/dev/null 2>&1; git -C $(printf %q "$top") update-ref -d $(printf %q "$baseref") >/dev/null 2>&1" EXIT
-  git -C "$top" fetch -q --no-write-fetch-head --refmap= origin "+pull/$pr/head:$headref" "+refs/heads/$base:$baseref" || not_reviewed "could not fetch pull request #$pr or $base"
+  review_fetch_refs "$headref" "$baseref" || not_reviewed "could not fetch pull request #$pr or $base"
   fetched=$(git -C "$top" rev-parse --verify "$headref") || not_reviewed "could not read the fetched head"
   [ "$fetched" = "$head" ] || die "the head moved from $head; run $1 again" 3
   base_sha=$(git -C "$top" rev-parse --verify "$baseref") || not_reviewed "could not read the fetched base"
   mb=$(git -C "$top" merge-base "$head" "$baseref") || not_reviewed "could not find where #$pr branches from $base"
   git -C "$top" update-ref -d "$headref" || not_reviewed "could not remove the ref fetched for #$pr"
   git -C "$top" update-ref -d "$baseref" || not_reviewed "could not remove the ref fetched for $base"
+}
+# review_tmp: makes the run's temporary folder and prints its path; mentat-git makes it in its own.
+review_tmp() { mktemp -d; }
+# review_fetch_refs <head ref> <base ref>: fetches the caller's pull request pr's head and its
+# base branch into those refs, from origin with the caller's git; mentat-git fetches its own way.
+review_fetch_refs() {
+  git -C "$top" fetch -q --no-write-fetch-head --refmap= origin "+pull/$pr/head:$1" "+refs/heads/$base:$2"
 }
 # Checks out commit $2 (the caller's head when not given) of the repository at the
 # caller's top as a detached worktree at $1, with core.hooksPath=/dev/null, so a pull
@@ -239,7 +257,7 @@ review_local() {
   review_traps
   read_request "$pr"
   local tool
-  for tool in git "$reviewer"; do
+  for tool in git "${review_claude[0]}"; do
     command -v "$tool" >/dev/null 2>&1 || not_reviewed "$tool is not installed"
   done
   top=$(git rev-parse --show-toplevel) || not_reviewed "not inside a git repository"
@@ -269,7 +287,7 @@ review_local() {
   if [ "$review_mode" != discovery ] && [ -n "$me" ] && [ -n "$comments_json" ]; then
     prior_blocking=$(status_prior_blocking_json "$me" "$head" "$request_fp" <<<"$comments_json") || not_reviewed "could not read prior blocking reviews on #$pr"
   fi
-  tmp=$(mktemp -d) || not_reviewed "could not create a temporary directory"
+  tmp=$(review_tmp) || not_reviewed "could not create a temporary directory"
   # shellcheck disable=SC2064 # expand now, so the paths are fixed when the trap is set
   trap "git -C $(printf %q "$top") worktree remove --force $(printf %q "$tmp/tree") >/dev/null 2>&1; rm -rf $(printf %q "$tmp")" EXIT
   review_checkout "$tmp/tree"
