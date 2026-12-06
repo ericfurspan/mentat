@@ -84,15 +84,37 @@ gate_step() {
   return 0
 }
 
-# gate_gh_why: why gh cannot reach GitHub here (it is not installed, or it has no github.com
-# sign-in: no github.com entry in its hosts.yml and no GH_TOKEN or GITHUB_TOKEN), else nothing.
+# gate_gh_why: why gh cannot reach the repository's GitHub host here (it is not installed, or
+# it has no sign-in for that host: no entry for it in its hosts.yml and none of the token
+# variables gh reads for it), else nothing. The host is origin's, as git reads its URL, in
+# lowercase; github.com where origin has none (no origin, a local path or file://). An ssh
+# URL's host may be an ssh config alias gh maps to another host, so there any entry counts.
 gate_gh_why() {
-  local cfg=${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml
+  local cfg=${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml url host="" ssh=no token
   if ! command -v gh >/dev/null 2>&1; then
     printf 'gh is not installed here'
-  elif [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] && ! grep -q '^github\.com:' "$cfg" 2>/dev/null; then
-    printf 'gh has no github.com sign-in here'
+    return 0
   fi
+  url=$(git remote get-url origin 2>/dev/null) || url=""
+  case "$url" in
+    file://*) ;;
+    *://*)
+      host=${url#*://} host=${host%%/*} host=${host##*@} host=${host%%:*}
+      case "$url" in ssh://* | git+ssh://* | ssh+git://*) ssh=yes ;; esac ;;
+    # git's scp-like form, [user@]host:path, has no slash before its first colon.
+    *:*) case "${url%%:*}" in */*) ;; *) host=${url%%:*} host=${host##*@} ssh=yes ;; esac ;;
+  esac
+  host=$(printf '%s' "${host:-github.com}" | tr '[:upper:]' '[:lower:]')
+  # gh's token variables: GH_TOKEN and GITHUB_TOKEN for github.com, a ghe.com subdomain or
+  # github.localhost; GH_ENTERPRISE_TOKEN and GITHUB_ENTERPRISE_TOKEN for any other host.
+  case "$host" in
+    github.com | *.ghe.com | github.localhost) token=${GH_TOKEN:-}${GITHUB_TOKEN:-} ;;
+    *) token=${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-} ;;
+  esac
+  [ -z "$token" ] || return 0
+  ! grep -qixF "$host:" "$cfg" 2>/dev/null || return 0
+  [ "$ssh" = no ] || ! grep -q '^[^[:space:]#][^:]*:' "$cfg" 2>/dev/null || return 0
+  printf 'gh has no %s sign-in here' "$host"
 }
 
 # gate_why <git|github>: why a command of that kind cannot run here as in a sandbox: this

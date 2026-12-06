@@ -39,10 +39,10 @@ base=$(git -C "$repo" rev-parse HEAD)
 body="$root/invented body.md"
 printf 'Invented body.\n' >"$body"
 
-# run <args>...: bin/mentat in the repository, stopped after 20 seconds; stderr in $root/err,
-# the exit in rc. GHCFG, when set, is gh's config folder; P the PATH.
+# run <args>...: bin/mentat in the repository (R, when set, another), stopped after 20 seconds;
+# stderr in $root/err, the exit in rc. GHCFG, when set, is gh's config folder; P the PATH.
 run() {
-  (cd "$repo" && GH_CONFIG_DIR=${GHCFG:-$root/home/.config/gh} PATH=${P:-$withgh} MENTAT_WAIT_MERGE_INTERVAL_SECONDS=${WINTERVAL:-0.1} MENTAT_WAIT_MERGE_LIMIT_SECONDS=${WLIMIT:-1} \
+  (cd "${R:-$repo}" && GH_CONFIG_DIR=${GHCFG:-$root/home/.config/gh} PATH=${P:-$withgh} MENTAT_WAIT_MERGE_INTERVAL_SECONDS=${WINTERVAL:-0.1} MENTAT_WAIT_MERGE_LIMIT_SECONDS=${WLIMIT:-1} \
     perl -e 'alarm 20; exec @ARGV' /bin/bash "$mentat" "$@" </dev/null >"$root/out" 2>"$root/err")
   rc=$?
 }
@@ -103,6 +103,32 @@ for args in "" "05" "5 x"; do
   WINTERVAL=60 WLIMIT=1800 run wait-merge "$@"
   check "wait-merge usage ($args) with no gh sign-in exits 64 with its usage line, naming no step" '[ "$rc" = 64 ] && grep -qF "usage: mentat wait-merge <pull request number>..." "$root/err" && ! grep -q mentat-git "$root/err"'
 done
+
+# A repository on a GitHub Enterprise host: the sign-in that counts is gh's for origin's host,
+# in each URL form git takes.
+ghe="$root/ghe repo"
+mkdir -p "$ghe" "$root/ghe-in/gh"
+printf 'ghe.invented.example:\n    user: invented-agent\n' >"$root/ghe-in/gh/hosts.yml"
+git -C "$ghe" init -q -b main && git -C "$ghe" -c user.name=Invented -c user.email=invented@example.invalid commit -q --allow-empty -m init || exit 1
+git -C "$ghe" remote add origin https://ghe.invented.example/invented-owner/invented-repo.git || exit 1
+for url in https://ghe.invented.example/invented-owner/invented-repo.git https://invented-user@GHE.invented.example:8443/invented-owner/invented-repo git@ghe.invented.example:invented-owner/invented-repo.git ssh://git@ghe.invented.example:2222/invented-owner/invented-repo.git; do
+  git -C "$ghe" remote set-url origin "$url" || exit 1
+  R="$ghe" GHCFG="$root/ghe-in/gh" run pr view 5 --json state
+  check "origin $url, signed in to its host: a failure prints no mentat-git line and keeps gh's exit" '[ "$rc" = 1 ] && grep -q "error connecting" "$root/err" && ! grep -q mentat-git "$root/err"'
+done
+# An ssh host may be an ssh config alias gh maps to the real host, so any sign-in counts there.
+git -C "$ghe" remote set-url origin git@github.com-invented:invented-owner/invented-repo.git || exit 1
+R="$ghe" GHCFG="$root/signed-in/gh" run pr view 5 --json state
+check "origin on an ssh alias, signed in to github.com: no mentat-git line" '[ "$rc" = 1 ] && ! grep -q mentat-git "$root/err"'
+R="$ghe" run pr view 5 --json state
+check "origin on an ssh alias with no sign-in at all: the line names the alias" '[ "$rc" = 1 ] && [ "$(last)" = "mentat: gh has no github.com-invented sign-in here; run \`mentat-git pr view 5 --json state $a\` instead" ]'
+git -C "$ghe" remote set-url origin https://ghe.invented.example/invented-owner/invented-repo.git || exit 1
+R="$ghe" GHCFG="$root/signed-in/gh" run pr view 5 --json state
+check "origin on an Enterprise host, signed in to github.com alone: the line names that host" '[ "$rc" = 1 ] && [ "$(last)" = "mentat: gh has no ghe.invented.example sign-in here; run \`mentat-git pr view 5 --json state $a\` instead" ]'
+R="$ghe" GHCFG="$root/ghe-in/gh" run wait-merge 5
+check "wait-merge on an Enterprise host signed in to it reads through its failure limit, with no mentat-git line" '[ "$rc" = 2 ] && grep -q "error connecting" "$root/err" && ! grep -q mentat-git "$root/err"'
+R="$ghe" GHCFG="$root/signed-in/gh" WINTERVAL=60 WLIMIT=1800 run wait-merge 5
+check "wait-merge on an Enterprise host signed in to github.com alone ends at once with exit 5, naming that host" '[ "$rc" = 5 ] && [ "$(last)" = "mentat: gh has no ghe.invented.example sign-in here; run \`mentat-git wait-merge 5 $a\` instead" ] && ! grep -q "error connecting" "$root/err"'
 
 # gh not installed.
 P="$root/nogh" run pr view 5 --json state
