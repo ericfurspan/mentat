@@ -99,6 +99,15 @@
 #     or comments or replies in a review thread on it, a body, comment or reply on standard
 #     input (65536 bytes at most); N's head must be a branch of the repository, not its default,
 #     that no other agent owns. No form merges. 0 done, 1 refused or failed, 64 usage.
+#   mentat-git ci <N> --agent <name> [--rerun <job id>] [--require-ci] | build-record <N> --agent
+#     <name> --head <commit> <name>... | wait-merge <N>... --agent <name>  In the same repository
+#     as worktree, run mentat ci, mentat build-record and mentat wait-merge, with their output and
+#     exits, reading with the read-only token cleanup uses; the rerun and the record write with
+#     pr comment's list, token and checks on N, the record through the public-text check. A
+#     refused rerun exits 10; the wait exits 3 after six hours with each pull request open.
+#   mentat-git pr view|issue view <N or URL> --agent <name> --json <fields>  In the same
+#     repository, prints those fields of its own pull request or issue N, read with that token.
+#     0 printed, 1 refused or failed (another repository's URL included), 64 usage.
 # The line above starts it with no environment but a fixed PATH, before any shell or
 # startup file runs, so nothing the caller sets takes effect: not PATH, HOME, TMPDIR,
 # BASH_ENV, exported shell functions or GIT_ variables. It reads its lists from the

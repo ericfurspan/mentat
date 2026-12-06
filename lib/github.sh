@@ -27,7 +27,8 @@
 # list and issue view (GraphQL, only the --json fields asked for, shaped as gh gives them),
 # pr diff, pr create, pr edit, pr ready, pr close, pr comment, issue create, issue edit,
 # issue close and issue comment. A pull request or issue is a number, or its github.com
-# URL; the repository is -R/--repo, else the one origin's github.com URL names.
+# URL; the repository is -R/--repo, else gh_repo when a caller set it (mentat-git sets the one
+# it checked), else the one origin's github.com URL names.
 
 # shellcheck source=lib/public-text-match.sh
 . "${BASH_SOURCE[0]%/*}/public-text-match.sh" || return 1
@@ -36,6 +37,7 @@ gh_backend=gh
 gh_read_helper=""
 gh_publish_helper=""
 gh_home=""
+gh_repo=""
 gt_own_post=""
 
 # github_use_tokens <read helper> <publish helper> <account home>: selects the token
@@ -237,9 +239,9 @@ gt_main() {
 gt_fail() { printf 'mentat: %s\n' "$1" >&2; exit 1; }
 
 # gt_repo [owner/name]: sets gt_owner, gt_name and gt_url (its REST URL) from the value
-# given, else from origin's github.com URL.
+# given, else gh_repo, else origin's github.com URL.
 gt_repo() {
-  local r=${1:-}
+  local r=${1:-$gh_repo}
   if [ -z "$r" ]; then
     r=$(git remote get-url origin 2>/dev/null) || gt_fail "could not read origin's URL; name the repository with -R"
     case "$r" in
