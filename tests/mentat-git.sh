@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for mentat-git commit, worktree, fetch, merge, combine and remove (bin/mentat-git and lib/mentat-git.sh), on real git
+# Behavior tests for mentat-git commit, worktree, fetch, merge, combine, remove and cleanup (bin/mentat-git and lib/mentat-git.sh), on real git
 # repositories at paths with spaces. The caller's environment is tested through the entry
 # file alone, which reads the real account's list and so refuses every invented
 # repository: a hostile environment must still end in that refusal, with no marker file
@@ -1760,6 +1760,127 @@ held=$(sed -n 's/^.*could not be put back: it is in \(.*\)$/\1/p' "$tmp/out")
 check "y: a dirty worktree whose name was taken while it was held is left where it was held, named, nothing of it removed" '[ "$rc" = 1 ] && [ -n "$held" ] && [ -f "$held/new file.txt" ] && [ -f "$held/mine.txt" ] && [ -f "$wt/planted" ] && [ -e "$gitdir" ]'
 rm -rf "$tmp/term"
 
+# mentat-git cleanup <N> <branch> --agent <name>: after pull request N merged with the branch's
+# head, read through Mentat's GitHub transport with the agent's read-only token, the worktree on
+# the branch and the local branch go, with the branch's owner file; the remote branch stays.
+# A curl put first on PATH stands in for api.github.com: it logs each request, takes the token
+# only as the Authorization header on its standard input, accepts only $fs/accepted, and
+# answers GraphQL with $fs/pr.json (no such pull request when it is missing).
+cat >"$fs/bin/curl" <<EOF
+#!/bin/bash
+fs=$qfs
+printf '%s\n' "\$*" >>"\$fs/curl.args"
+env >>"\$fs/env"
+hdr=\$(cat)
+m=GET out="" data="" u="" dump=""
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    -X) m=\$2; shift ;;
+    -o) out=\$2; shift ;;
+    -D) dump=\$2; shift ;;
+    --data-binary) data=\${2#@}; shift ;;
+    -w | -H | --proto | --connect-timeout | --max-redirs) shift ;;
+    https://*) u=\$1 ;;
+  esac
+  shift
+done
+vars=""
+[ -z "\$data" ] || vars=\$(jq -c .variables "\$data" 2>/dev/null)
+printf '%s %s %s\n' "\$m" "\$u" "\$vars" >>"\$fs/requests"
+[ -z "\$dump" ] || : >"\$dump"
+if [ "\$hdr" != "Authorization: Bearer \$(cat "\$fs/accepted")" ]; then
+  echo no >>"\$fs/curl-auth"; printf '{"message":"Bad credentials"}' >"\$out"; printf 401; exit 0
+fi
+echo yes >>"\$fs/curl-auth"
+if [ "\$m \$u" = "POST https://api.github.com/graphql" ] && [ -f "\$fs/pr.json" ]; then cp "\$fs/pr.json" "\$out"
+else printf '{"data":{"repository":{"pullRequest":null}}}' >"\$out"; fi
+printf 200
+EOF
+chmod +x "$fs/bin/curl"
+# pr_is <state> <head branch> <head commit>: the pull request the stand-in answers with.
+pr_is() { printf '{"data":{"repository":{"pullRequest":{"state":"%s","headRefName":"%s","headRefOid":"%s"}}}}' "$1" "$2" "$3" >"$fs/pr.json"; }
+# zfresh: rfresh with origin a github.com repository whose copy of feat/r is at the branch's
+# commit ($tip), the agent's token item holding $tok_ok, and pull request 7 merged from feat/r at $tip.
+zfresh() {
+  rfresh
+  rm -f "$fs/argv" "$fs/env" "$fs/security.log" "$fs/curl.args" "$fs/curl-auth" "$fs/requests" "$fs/pr.json"
+  git -C "$repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1
+  tip=$(git -C "$repo" rev-parse feat/r) && git -C "$repo" update-ref refs/remotes/origin/feat/r "$tip" || exit 1
+  printf '%s\n' "$tok_ok" >"$fs/accepted" && printf '%s\n' "$tok_ok" >"$fs/item" || exit 1
+  pr_is MERGED feat/r "$tip"
+}
+# zrun [arguments after cleanup]...: mentat_git cleanup (by default 7 feat/r --agent codex) from
+# the repository, the stand-ins first on PATH.
+zrun() {
+  [ $# -gt 0 ] || set -- 7 feat/r --agent codex
+  zraw "$@"
+}
+# zraw [arguments after cleanup]...: the same with exactly those arguments.
+zraw() {
+  (cd "$repo" && exec env -i PATH="$fs/bin:$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" cleanup "$@"' _ "$root" "$home" "$@") \
+    </dev/null >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+z_token_hidden() { ! grep -rqF -e "$tok_ok" -e "$tok_bad" "$tmp/out" "$tmp/stdout" "$fs/curl.args" "$fs/argv" "$fs/env" "$common" 2>/dev/null; }
+# zkept <code> <what>: refused with that exit and mentat-git's message, nothing printed on
+# standard output, nothing changed.
+zkept() { [ "$rc" = "$1" ] && grep -q "^mentat-git: .*$2" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(wstate)" = "$before" ]; }
+
+# z. Merged with the branch's head: the worktree, the local branch and its owner file go.
+zfresh
+mkdir -p "$wt/.mentat-stage" && printf 'pack\n' >"$wt/.mentat-stage/stage.pack" || exit 1
+zrun
+check "z: cleanup after a merge removes the worktree, then deletes the local branch, exit 0" 'removed "$wt" "$gitdir" && grep -qxF "mentat-git: deleted branch feat/r (the remote branch is left alone)" "$tmp/stdout" && ! git -C "$repo" rev-parse -q --verify refs/heads/feat/r >/dev/null'
+check "z: cleanup removes the branch's owner file and the folders it leaves empty" '[ ! -e "$common/mentat-owners" ]'
+check "z: cleanup leaves the remote branch alone" '[ "$(git -C "$repo" rev-parse refs/remotes/origin/feat/r)" = "$tip" ]'
+check "z: cleanup reads the pull request once, through the transport, with the agent's read-only token" '[ "$(cat "$fs/requests")" = "POST https://api.github.com/graphql {\"owner\":\"invented-owner\",\"name\":\"invented-repo\",\"n\":7}" ] && [ "$(cat "$fs/curl-auth")" = yes ] && grep -q -- "-H User-Agent: mentat " "$fs/curl.args" && [ "$(sort -u "$fs/security.log")" = "unset|find-generic-password -s mentat-read-github -a codex -w" ]'
+check "z: the token is in no argument, environment, output or file in the git directory" 'z_token_hidden'
+# The branch with no worktree left (removed after its round): the branch and owner file go.
+zfresh
+rmrun
+zrun
+check "z: cleanup with the worktree already removed deletes the branch and its owner file" '[ "$rc" = 0 ] && grep -qxF "mentat-git: deleted branch feat/r (the remote branch is left alone)" "$tmp/stdout" && ! git -C "$repo" rev-parse -q --verify refs/heads/feat/r >/dev/null && [ ! -e "$common/mentat-owners" ] && gone_clean'
+# Nothing left but a stale owner file (the branch deleted with plain git): it goes.
+zfresh
+git -C "$repo" worktree remove --force "$wt" && git -C "$repo" branch -q -D feat/r || exit 1
+zrun
+check "z: cleanup with the branch already gone exits 0, saying nothing was left, and removes the stale owner file" '[ "$rc" = 0 ] && grep -q "^mentat-git: nothing to remove: branch feat/r is gone and no worktree has it" "$tmp/stdout" && [ ! -e "$common/mentat-owners" ]'
+
+# Refused, nothing changed: no worktree, branch or owner file removed.
+zrefuse() { # <setup, after zfresh> <what is refused> <code> <message> [arguments after cleanup]...
+  local setup=$1 what=$2 code=$3 why=$4
+  shift 4
+  zfresh
+  eval "$setup"
+  before=$(wstate)
+  zrun "$@"
+  check "z: $what refuses, exit $code, nothing removed" 'zkept "$code" "$why"'
+}
+zrefuse 'printf "new\n" >"$wt/new file.txt"' "a dirty worktree, kept and named," 1 "worktrees/feat-r is not clean"
+zrefuse 'printf "x\n" >"$wt/build.repoignored"' "a worktree holding an ignored file (as mentat worktree cleanup)" 1 "worktrees/feat-r is not clean"
+zrefuse 'git -C "$repo" worktree lock --reason "held by its host" "$wt"' "a worktree a host holds, kept and named," 1 "worktrees/feat-r is locked"
+zrefuse 'pr_is OPEN feat/r "$tip"' "a pull request not merged" 1 "pull request #7 is not merged (its state is OPEN)"
+zrefuse 'pr_is MERGED feat/r "$zero"' "a pull request merged with another head" 1 "pull request #7.s head is $zero, but branch feat/r is at"
+zrefuse 'pr_is MERGED feat/other "$tip"' "a pull request from another branch" 1 "pull request #7.s head branch is feat/other, not feat/r"
+zrefuse 'rm -f "$fs/pr.json"' "no such pull request" 2 "could not read pull request #7"
+zrefuse 'printf "%s\n" "$tok_bad" >"$fs/item"' "a rejected token (lookup failure)" 2 "could not read pull request #7"
+zrefuse 'rm -f "$fs/item"' "no token item (lookup failure)" 2 "could not read pull request #7"
+zrefuse : "another agent than the branch's owner" 1 "feat/r belongs to the agent codex" 7 feat/r --agent antigravity
+zrefuse 'wt="$repo/.claude/worktrees/wt one" && tip=$(git -C "$repo" rev-parse feat/x) && pr_is MERGED feat/x "$tip"' "a worktree on the branch the gate did not make" 1 "has no record of the agent it was made for" 7 feat/x --agent codex
+zrefuse 'git -C "$repo" worktree remove --force "$wt" && git -C "$repo" switch -q feat/r' "the branch checked out in the main checkout" 1 "the main checkout .* is on feat/r"
+zrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed" 1 "is in no repository listed"
+check "z: a repository not listed is refused before GitHub is asked" '[ ! -e "$fs/requests" ] && [ ! -e "$fs/security.log" ]'
+zrefuse : "the default branch" 1 "main is origin.s default branch or main or master" 7 main --agent codex
+zrefuse 'git -C "$repo" config remote.origin.url https://gitlab.example.test/invented-owner/invented-repo.git' "an origin not on github.com" 1 "is not a github.com repository"
+for a in "" "7" "7 feat/r" "7 feat/r --agent" "x feat/r --agent codex" "07 feat/r --agent codex" "7 feat/r codex" "7 feat/r --agent codex extra" "7 -x --agent codex" "7 a..b --agent codex"; do
+  zfresh
+  before=$(wstate)
+  # shellcheck disable=SC2086 # Each case is its words.
+  zraw $a
+  check "z: cleanup ${a:-with no arguments} prints its usage and exits 64, nothing removed" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository)" "$tmp/out" && [ "$(wstate)" = "$before" ] && [ ! -e "$fs/requests" ]'
+done
+
 # f. A hostile caller's environment, through the entry file. The real account's list
 # never names this invented repository, so each run must end in the list's refusal (the
 # list missing, a symlink or in a linked folder, or the repository not listed), with no
@@ -1815,7 +1936,7 @@ entry_run() {
   check "f: $sub with a hostile $payload takes no effect: no marker, no temporary file, nothing changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$($st)" = "$before" ]'
 }
 git -C "$repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1
-for sub in commit worktree fetch merge combine remove; do
+for sub in commit worktree fetch merge combine remove cleanup; do
   case "$sub" in
     commit) set -- state commit "$wt" --tree "$zero" --base "$zero" ;;
     worktree) set -- wstate worktree new ;;
@@ -1823,6 +1944,7 @@ for sub in commit worktree fetch merge combine remove; do
     merge) set -- state merge "$wt" --agent codex --head "$zero" ;;
     combine) set -- wstate combine --agent codex "$zero" ;;
     remove) set -- wstate remove "$wt" --agent codex ;;
+    cleanup) set -- wstate cleanup 7 feat/x --agent codex ;;
   esac
   entry_run bash_env "BASH_ENV" "$@"
   entry_run functions "exported function" "$@"

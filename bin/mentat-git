@@ -67,6 +67,13 @@
 #     into the git directory first and reads its status there, so nothing swapped or linked
 #     meanwhile is followed. Its branch and the branch's owner stay. 0 removed, 1 refused or
 #     failed, 64 usage.
+#   mentat-git cleanup <N> <branch> --agent <name>  In the same repository as worktree, does
+#     what mentat worktree cleanup does after pull request N merged: with the read-only token
+#     fetch uses, reads N through Mentat's GitHub transport, and once it is merged from
+#     <branch> with the local branch's commit as head, removes the worktree on the branch as
+#     remove does (kept for ignored files too), deletes the local branch and its owner file, and
+#     leaves the remote branch. It refuses a branch another agent owns. 0 done or nothing to
+#     remove, 1 refused or failed, 2 the pull request could not be read, 64 usage.
 #   mentat-git publish push <worktree> --agent <name> [--dry-run]  Pushes the worktree's
 #     branch, fast-forward only, to origin's github.com repository when the worktree (checked
 #     as commit checks it) was made by worktree --agent <name> for that branch, the repository
