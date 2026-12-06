@@ -14,9 +14,9 @@ Find the project with the Linear connector by that name and team, first loading 
 
 ## Stages
 
-- The Inbox is the project's issues in the Triage status, no label needed: undecided, not items (no type label, no item shape, not in the order of agreed work).
+- The Inbox is the project's issues in the Triage status, no label needed.
 - Backlog and Todo are those statuses. In Progress is In Progress or In Review; In Review marks a merge wait ("Marking a wait"), not the pull request Status `In review`. Done is Done, Canceled or Duplicate.
-- Triage outcomes set the status explicitly: Accept, Backlog with a type label and the item shape; Close, Canceled with the reason; Merge, Duplicate of the target, which gets triage's one line, not the merged text; Later, still Triage. Agents never use Linear's own Accept, Decline, Mark as duplicate or Snooze.
+- Triage outcomes set the status explicitly: Accept, Backlog with a type label and the item shape; Close, Canceled with the reason; Merge, Duplicate of the target; Later, still Triage. Agents never use Linear's own Accept, Decline, Mark as duplicate or Snooze.
 
 ## Blocked-by links
 
@@ -42,7 +42,7 @@ The next agreed work is the open, not parked Todo items without the `Waiting on 
 
 ## Reading an item
 
-For `mentat:backlog` "Reading an item": the maintainer is the project's lead. List every page of the item's comments and of its `Spec` document's. An inline comment carries the description text it quotes. A thread is resolved when its top-level comment is, and the answer reply goes once per affected thread on that comment, inline and `Spec` document threads included. Attachment links in comments are not downloaded. The original text is the `Original text` document, where there is one.
+For `mentat:backlog` "Reading an item": the maintainer is the project's lead. List every page of the item's comments and of its `Spec` document's. An inline comment carries the description text it quotes. A thread is resolved when its top-level comment is, and the answer reply goes once per affected thread on that comment, inline and `Spec` document threads included. The original text is the `Original text` document, where there is one.
 
 ## Where the spec lives
 
@@ -58,7 +58,7 @@ For `records.md` in `mentat:backlog`'s folder, "Agent records": edit the item's 
 
 ## Branch names
 
-Name the item's branch as Linear suggests, its lowercase identifier as its own segment after a Conventional Commits type, such as `feat/abc-26-branch-key`, so Linear's GitHub integration attaches the pull request. The item still links the pull request (`mentat:backlog` "Agreement"), for a repository without the integration.
+Name the item's branch as Linear suggests, its lowercase identifier as its own segment after a Conventional Commits type, such as `feat/abc-26-branch-key`, so Linear's GitHub integration attaches the pull request.
 
 ## GitHub integration
 
