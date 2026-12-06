@@ -42,7 +42,7 @@ printf 'Invented body.\n' >"$body"
 # run <args>...: bin/mentat in the repository, stopped after 20 seconds; stderr in $root/err,
 # the exit in rc. GHCFG, when set, is gh's config folder; P the PATH.
 run() {
-  (cd "$repo" && GH_CONFIG_DIR=${GHCFG:-$root/home/.config/gh} PATH=${P:-$withgh} MENTAT_WAIT_MERGE_INTERVAL_SECONDS=0.1 MENTAT_WAIT_MERGE_LIMIT_SECONDS=1 \
+  (cd "$repo" && GH_CONFIG_DIR=${GHCFG:-$root/home/.config/gh} PATH=${P:-$withgh} MENTAT_WAIT_MERGE_INTERVAL_SECONDS=${WINTERVAL:-0.1} MENTAT_WAIT_MERGE_LIMIT_SECONDS=${WLIMIT:-1} \
     perl -e 'alarm 20; exec @ARGV' /bin/bash "$mentat" "$@" </dev/null >"$root/out" 2>"$root/err")
   rc=$?
 }
@@ -87,6 +87,16 @@ none "mentat api" api repos/invented-owner/invented-repo
 none "mentat pr list" pr list
 none "mentat issue comment" issue comment 9 --body-file "$body"
 none "this form of mentat pr edit" pr edit 5 --add-reviewer invented-owner
+
+# wait-merge with its own interval and failure limit (60 seconds, 30 minutes): with no gh sign-in
+# it ends at once, exit 2, naming its step, rather than after half an hour of failed reads; signed
+# in, it waits through failed reads as before.
+WINTERVAL=60 WLIMIT=1800 run wait-merge 5
+check "wait-merge with no gh sign-in ends at once with exit 2, before any read, naming \`mentat-git wait-merge\`" '[ "$rc" = 2 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here; run \`mentat-git wait-merge 5 $a\` instead" ] && ! grep -q "error connecting" "$root/err"'
+P="$root/nogh" WINTERVAL=60 WLIMIT=1800 run wait-merge 5 6
+check "wait-merge with gh not installed ends at once with exit 2, naming its step" '[ "$rc" = 2 ] && [ "$(last)" = "mentat: gh is not installed here; run \`mentat-git wait-merge 5 6 $a\` instead" ]'
+GHCFG="$root/signed-in/gh" run wait-merge 5
+check "wait-merge signed in still reads through its failure limit, then exits 2 with no mentat-git line" '[ "$rc" = 2 ] && grep -q "error connecting" "$root/err" && ! grep -q mentat-git "$root/err"'
 
 # gh not installed.
 P="$root/nogh" run pr view 5 --json state

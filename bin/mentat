@@ -355,7 +355,12 @@ case "${1:-}" in
   fingerprint) shift; fingerprint_command "$@" ;;
   worktree) shift; worktree_command "$@" ;;
   takeover) shift; takeover_command "$@" ;;
-  wait-merge) shift; wait_merge_command "$@" ;;
+  # Its reads retry for half an hour; where gh cannot reach GitHub at all it ends at once, exit 2,
+  # and the exit names the mentat-git step (lib/gate-hint.sh).
+  wait-merge)
+    shift
+    [ -z "$(gate_gh_why)" ] || die "gh cannot read pull requests here, so no merge is watched" 2
+    wait_merge_command "$@" ;;
   publish) shift; publish_command "$@" ;;
   pr | issue | api) github_command "$@" ;;
   *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover <branch> <head> | mentat wait-merge <pull request number>... | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run] | mentat pr|issue|api <gh arguments>" 64 ;;

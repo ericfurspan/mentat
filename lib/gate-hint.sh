@@ -84,12 +84,23 @@ gate_step() {
   return 0
 }
 
+# gate_gh_why: why gh cannot reach GitHub here (it is not installed, or it has no github.com
+# sign-in: no github.com entry in its hosts.yml and no GH_TOKEN or GITHUB_TOKEN), else nothing.
+gate_gh_why() {
+  local cfg=${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml
+  if ! command -v gh >/dev/null 2>&1; then
+    printf 'gh is not installed here'
+  elif [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] && ! grep -q '^github\.com:' "$cfg" 2>/dev/null; then
+    printf 'gh has no github.com sign-in here'
+  fi
+}
+
 # gate_hint <mentat arguments>...: after the command failed, when this process cannot write
 # the repository's git directory, or, for a command that reaches GitHub, gh is missing or has
 # no sign-in, prints the mentat-git step to run instead, or that mentat-git has none yet.
 # Prints nothing otherwise.
 gate_hint() {
-  local why="" common probe cfg
+  local why="" common probe
   gate_step "$@"
   [ -n "$gate_kind" ] || return 0
   if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ -n "$common" ]; then
@@ -99,14 +110,7 @@ gate_hint() {
       why="this process cannot write the git directory $common"
     fi
   fi
-  if [ -z "$why" ] && [ "$gate_kind" = github ]; then
-    cfg=${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml
-    if ! command -v gh >/dev/null 2>&1; then
-      why="gh is not installed here"
-    elif [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] && ! grep -q '^github\.com:' "$cfg" 2>/dev/null; then
-      why="gh has no github.com sign-in here"
-    fi
-  fi
+  [ -n "$why" ] || [ "$gate_kind" != github ] || why=$(gate_gh_why)
   [ -n "$why" ] || return 0
   if [ -n "$gate_cmd" ]; then
     # shellcheck disable=SC2016 # The backticks are printed.
