@@ -19,13 +19,28 @@ unset GH_TOKEN GITHUB_TOKEN GH_CONFIG_DIR
 failures=0
 check() { if eval "$2"; then printf 'PASS: gate-hint %s\n' "$1"; else printf 'FAIL: gate-hint %s\n' "$1"; failures=$((failures + 1)); fi; }
 
-# gh: every call fails, as with no network.
+# gh: every call fails. Signed in (a hosts.yml in its config folder), as with no network, exit
+# 1; else as gh does when it has no sign-in, exit 4, gh's own "authentication required" status
+# (gh help exit-codes). GH_STUB_EXIT, when set, is the exit of every call.
 cat >"$root/bin/gh" <<'STUBEOF'
 #!/bin/bash
+code=${GH_STUB_EXIT:-}
+if [ -z "$code" ]; then if [ -f "$GH_CONFIG_DIR/hosts.yml" ]; then code=1; else code=4; fi; fi
+if [ "$code" = 4 ]; then echo "To get started with GitHub CLI, please run:  gh auth login" >&2
+else echo "error connecting to api.github.com" >&2; fi
+exit "$code"
+STUBEOF
+# A gh signed in through itself alone, as a wrapper that supplies its own token: no hosts.yml
+# entry and no token variable, yet pull request 5 reads as merged, and any other call fails as
+# with no network.
+mkdir -p "$root/self"
+cat >"$root/self/gh" <<'STUBEOF'
+#!/bin/bash
+if [ "$1 $2 $3" = "pr view 5" ]; then printf '{"state":"MERGED","mergedBy":{"login":"invented-maintainer"}}\n'; exit 0; fi
 echo "error connecting to api.github.com" >&2
 exit 1
 STUBEOF
-chmod +x "$root/bin/gh"
+chmod +x "$root/bin/gh" "$root/self/gh"
 # A PATH without gh, for the case where it is not installed.
 mkdir -p "$root/nogh"
 for t in git jq sed awk grep mktemp rm dirname basename cat tr head tail sort wc date sleep printf perl shasum cut env mkdir; do
@@ -42,25 +57,25 @@ printf 'Invented body.\n' >"$body"
 # run <args>...: bin/mentat in the repository (R, when set, another), stopped after 20 seconds;
 # stderr in $root/err, the exit in rc. GHCFG, when set, is gh's config folder; P the PATH.
 run() {
-  (cd "${R:-$repo}" && GH_CONFIG_DIR=${GHCFG:-$root/home/.config/gh} PATH=${P:-$withgh} MENTAT_WAIT_MERGE_INTERVAL_SECONDS=${WINTERVAL:-0.1} MENTAT_WAIT_MERGE_LIMIT_SECONDS=${WLIMIT:-1} \
+  (cd "${R:-$repo}" && GH_STUB_EXIT=${GHEXIT:-} GH_CONFIG_DIR=${GHCFG:-$root/home/.config/gh} PATH=${P:-$withgh} MENTAT_WAIT_MERGE_INTERVAL_SECONDS=${WINTERVAL:-0.1} MENTAT_WAIT_MERGE_LIMIT_SECONDS=${WLIMIT:-1} \
     perl -e 'alarm 20; exec @ARGV' /bin/bash "$mentat" "$@" </dev/null >"$root/out" 2>"$root/err")
   rc=$?
 }
 last() { tail -n 1 "$root/err"; }
-# step <expected mentat-git step> <args>...: with no gh sign-in, the command fails as before
-# and its last line names that step.
+# step <expected mentat-git step> <args>...: with gh saying it has no sign-in (exit 4), the
+# command fails as before and its last line names that step.
 step() {
   local want=$1
   shift
   run "$@"
-  check "mentat $* with no gh sign-in names \`$want\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here; run \`$want\` instead" ]'
+  check "mentat $* with no gh sign-in names \`$want\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh is not signed in here; run \`$want\` instead" ]'
 }
 # none <what> <args>...: with no gh sign-in, it says mentat-git has no step for it yet.
 none() {
   local what=$1
   shift
   run "$@"
-  check "mentat $* with no gh sign-in says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here, and mentat-git has no step for $what yet" ]'
+  check "mentat $* with no gh sign-in says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh is not signed in here, and mentat-git has no step for $what yet" ]'
 }
 
 a='--agent <your name>'
@@ -96,12 +111,12 @@ lrepo="$root/local repo"
 mkdir -p "$lrepo"
 git -C "$lrepo" init -q -b main && git -C "$lrepo" -c user.name=Invented -c user.email=invented@example.invalid commit -q --allow-empty -m init || exit 1
 git -C "$lrepo" remote add origin "$root/no such origin.git" || exit 1
+# The outside review fails on the reviewer setting before it runs gh, so gh never says it has no
+# sign-in, and no step is named; the git directory read-only (below) names it.
 R="$lrepo" run review --outside 5
-check "mentat review --outside with no gh sign-in names \`mentat-git review --outside\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here; run \`mentat-git review --outside 5 $a\` instead" ]'
-R="$lrepo" run review --request "$body" 5 --outside --require-ci
-check "mentat review --outside with its options and no gh sign-in names \`mentat-git review --outside\` with them" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here; run \`mentat-git review --outside 5 $a --require-ci --request < '"'"'$body'"'"'\` instead" ]'
+check "mentat review --outside failing before any gh call names no step, gh's sign-in unknown" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && ! grep -q mentat-git "$root/err"'
 R="$lrepo" run review 5
-check "mentat review with no gh sign-in names \`mentat-git review\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here; run \`mentat-git review 5 $a\` instead" ]'
+check "mentat review with no gh sign-in names \`mentat-git review\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh is not signed in here; run \`mentat-git review 5 $a\` instead" ]'
 for what in "mentat review" "mentat review --outside"; do
   eval "set -- ${what#mentat } 5"
   R="$lrepo" GHCFG="$root/signed-in/gh" run "$@"
@@ -112,11 +127,21 @@ done
 R="$lrepo" run second-opinion "$body"
 check "mentat second-opinion with no gh sign-in, failing, prints no mentat-git line" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && ! grep -q mentat-git "$root/err"'
 
-# wait-merge with its own interval and failure limit (60 seconds, 30 minutes): with no gh sign-in
-# it ends at once, exit 5, not the 2 of reads failing for half an hour, naming its step; signed
-# in, it waits through failed reads as before.
+# wait-merge with its own interval and failure limit (60 seconds, 30 minutes): with gh saying it
+# has no sign-in it ends at once, exit 5, not the 2 of reads failing for half an hour, naming its
+# step; signed in, it waits through failed reads as before.
 WINTERVAL=60 WLIMIT=1800 run wait-merge 5
-check "wait-merge with no gh sign-in ends at once with exit 5, before any read, naming \`mentat-git wait-merge\`" '[ "$rc" = 5 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here; run \`mentat-git wait-merge 5 $a\` instead" ] && ! grep -q "error connecting" "$root/err"'
+check "wait-merge with no gh sign-in ends at gh's first read with exit 5, naming \`mentat-git wait-merge\`" '[ "$rc" = 5 ] && [ "$(last)" = "mentat: gh is not signed in here; run \`mentat-git wait-merge 5 $a\` instead" ] && ! grep -q "error connecting" "$root/err"'
+# gh's own result decides, not its config files: signed in by hosts.yml, a gh exiting 4 (gh's
+# "authentication required") ends the wait at once, with no half hour of retries; a gh signed in
+# through itself alone (no hosts.yml entry, no token variable) is waited on, and a failure there
+# names no sign-in.
+GHEXIT=4 GHCFG="$root/signed-in/gh" WINTERVAL=60 WLIMIT=1800 run wait-merge 5
+check "wait-merge with a gh exiting 4 ends at once with exit 5, naming its step" '[ "$rc" = 5 ] && [ "$(last)" = "mentat: gh is not signed in here; run \`mentat-git wait-merge 5 $a\` instead" ]'
+P="$root/self:$PATH" WINTERVAL=60 WLIMIT=1800 run wait-merge 5
+check "wait-merge with a gh signed in through itself alone is not refused, and reads the merge" '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "#5 merged by invented-maintainer" ] && ! grep -q mentat-git "$root/err"'
+P="$root/self:$PATH" run pr view 6 --json state
+check "a failure with a gh signed in through itself alone names no sign-in and no step" '[ "$rc" = 1 ] && grep -q "error connecting" "$root/err" && ! grep -q "sign-in\|signed in" "$root/err" && ! grep -q mentat-git "$root/err"'
 P="$root/nogh" WINTERVAL=60 WLIMIT=1800 run wait-merge 5 6
 check "wait-merge with gh not installed ends at once with exit 5, naming its step" '[ "$rc" = 5 ] && [ "$(last)" = "mentat: gh is not installed here; run \`mentat-git wait-merge 5 6 $a\` instead" ]'
 GHCFG="$root/signed-in/gh" run wait-merge 5
@@ -127,32 +152,6 @@ for args in "" "05" "5 x"; do
   WINTERVAL=60 WLIMIT=1800 run wait-merge "$@"
   check "wait-merge usage ($args) with no gh sign-in exits 64 with its usage line, naming no step" '[ "$rc" = 64 ] && grep -qF "usage: mentat wait-merge <pull request number>..." "$root/err" && ! grep -q mentat-git "$root/err"'
 done
-
-# A repository on a GitHub Enterprise host: the sign-in that counts is gh's for origin's host,
-# in each URL form git takes.
-ghe="$root/ghe repo"
-mkdir -p "$ghe" "$root/ghe-in/gh"
-printf 'ghe.invented.example:\n    user: invented-agent\n' >"$root/ghe-in/gh/hosts.yml"
-git -C "$ghe" init -q -b main && git -C "$ghe" -c user.name=Invented -c user.email=invented@example.invalid commit -q --allow-empty -m init || exit 1
-git -C "$ghe" remote add origin https://ghe.invented.example/invented-owner/invented-repo.git || exit 1
-for url in https://ghe.invented.example/invented-owner/invented-repo.git https://invented-user@GHE.invented.example:8443/invented-owner/invented-repo git@ghe.invented.example:invented-owner/invented-repo.git ssh://git@ghe.invented.example:2222/invented-owner/invented-repo.git; do
-  git -C "$ghe" remote set-url origin "$url" || exit 1
-  R="$ghe" GHCFG="$root/ghe-in/gh" run pr view 5 --json state
-  check "origin $url, signed in to its host: a failure prints no mentat-git line and keeps gh's exit" '[ "$rc" = 1 ] && grep -q "error connecting" "$root/err" && ! grep -q mentat-git "$root/err"'
-done
-# An ssh host may be an ssh config alias gh maps to the real host, so any sign-in counts there.
-git -C "$ghe" remote set-url origin git@github.com-invented:invented-owner/invented-repo.git || exit 1
-R="$ghe" GHCFG="$root/signed-in/gh" run pr view 5 --json state
-check "origin on an ssh alias, signed in to github.com: no mentat-git line" '[ "$rc" = 1 ] && ! grep -q mentat-git "$root/err"'
-R="$ghe" run pr view 5 --json state
-check "origin on an ssh alias with no sign-in at all: the line names the alias" '[ "$rc" = 1 ] && [ "$(last)" = "mentat: gh has no github.com-invented sign-in here; run \`mentat-git pr view 5 --json state $a\` instead" ]'
-git -C "$ghe" remote set-url origin https://ghe.invented.example/invented-owner/invented-repo.git || exit 1
-R="$ghe" GHCFG="$root/signed-in/gh" run pr view 5 --json state
-check "origin on an Enterprise host, signed in to github.com alone: the line names that host" '[ "$rc" = 1 ] && [ "$(last)" = "mentat: gh has no ghe.invented.example sign-in here; run \`mentat-git pr view 5 --json state $a\` instead" ]'
-R="$ghe" GHCFG="$root/ghe-in/gh" run wait-merge 5
-check "wait-merge on an Enterprise host signed in to it reads through its failure limit, with no mentat-git line" '[ "$rc" = 2 ] && grep -q "error connecting" "$root/err" && ! grep -q mentat-git "$root/err"'
-R="$ghe" GHCFG="$root/signed-in/gh" WINTERVAL=60 WLIMIT=1800 run wait-merge 5
-check "wait-merge on an Enterprise host signed in to github.com alone ends at once with exit 5, naming that host" '[ "$rc" = 5 ] && [ "$(last)" = "mentat: gh has no ghe.invented.example sign-in here; run \`mentat-git wait-merge 5 $a\` instead" ] && ! grep -q "error connecting" "$root/err"'
 
 # gh not installed.
 P="$root/nogh" run pr view 5 --json state
@@ -199,6 +198,8 @@ R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion --lead codex "$body"
 check "mentat second-opinion --lead codex where the git directory is read-only names \`mentat-git second-opinion --lead codex\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git second-opinion --lead codex $a < '"'"'$body'"'"'\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run review --outside 5
 check "mentat review --outside where the git directory is read-only names \`mentat-git review --outside\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git review --outside 5 $a\` instead" ]'
+R="$lrepo" GHCFG="$root/signed-in/gh" run review --request "$body" 5 --outside --require-ci
+check "mentat review --outside with its options where the git directory is read-only names \`mentat-git review --outside\` with them" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git review --outside 5 $a --require-ci --request < '"'"'$body'"'"'\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run review 5 --require-ci
 check "mentat review where the git directory is read-only names \`mentat-git review\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git review 5 $a --require-ci\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion

@@ -22,7 +22,7 @@ wait_merge_args() {
 # gh pr view <N> --json state,mergedBy, and calls nothing else. After a round where any is
 # no longer open, prints "#N merged by <login>" or "#N closed" for each such, in the order
 # given, and exits 0; that holds even when another's failures reached the limit in the same
-# round. A read fails when gh exits non-zero or its output is not OPEN, CLOSED or MERGED
+# round. gh's exit 4 (authentication required) exits 5 at once. A read fails when gh exits non-zero or its output is not OPEN, CLOSED or MERGED
 # with a merger's login; a usable read ends that pull request's failure streak. When one
 # pull request's streak has lasted WAIT_MERGE_LIMIT_SECONDS since its first failure, prints
 # its last error and exits 2 at once. Rounds are WAIT_MERGE_INTERVAL_SECONDS apart. With
@@ -31,7 +31,7 @@ wait_merge_args() {
 # 64 on usage errors: no number, or an argument that is not a positive whole number without
 # leading zeros. A repeated number is read once a round.
 wait_merge_command() {
-  local a prs=() seen=" " i n now json state login reply done_lines worst="" worst_err="" start
+  local a prs=() seen=" " i n now json rc state login reply done_lines worst="" worst_err="" start
   local fail_since=() last_err=()
   wait_merge_args "$@"
   for a in "$@"; do
@@ -48,7 +48,11 @@ wait_merge_command() {
     done_lines="" worst=""
     for i in "${!prs[@]}"; do
       n=${prs[i]} state="" login=""
-      if json=$(gh_call pr view "$n" --json state,mergedBy 2>"$reply"); then
+      json=$(gh_call pr view "$n" --json state,mergedBy 2>"$reply")
+      rc=$?
+      # gh's exit 4, "authentication required" (gh help exit-codes): no retry signs it in.
+      [ "$rc" != 4 ] || die "gh is not signed in here, so no merge is watched from here" 5
+      if [ "$rc" = 0 ]; then
         state=$(printf '%s' "$json" | jq -r '.state | strings' 2>/dev/null)
         login=$(printf '%s' "$json" | jq -r '.mergedBy.login? // empty | strings' 2>/dev/null)
         case "$state" in
