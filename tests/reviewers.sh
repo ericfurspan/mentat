@@ -203,6 +203,17 @@ other-9: skipped (the mentat-reviewers module has no such reviewer)"
 listing "a name the module does not ship is skipped and named; the rest are listed" "$(on_with '{"MENTAT_REVIEWERS":"codex,other-9"}')" "reviewers: on
 codex: available
 other-9: skipped (the mentat-reviewers module has no such reviewer)"
+# A core that ships without the module folder hands the command to the module's entry on
+# PATH, so the module may run with an earlier core: here one whose lib/review.sh predates
+# review_env, the command the module's adapters start their tool under. The module's real
+# entries still find codex available.
+older="$root/older core"
+mkdir -p "$older" && cp -R "$(dirname "$mentat")" "$(dirname "$mentat")/../lib" "$older/" &&
+  grep -v '^review_env=' "$(dirname "$mentat")/../lib/review.sh" >"$older/lib/review.sh" || exit 1
+main_has "$(on_with '{"MENTAT_REVIEWERS":"codex"}')"
+rc=$(cd "$W" && PATH="$(dirname "$mentat")/../plugins/mentat-reviewers/bin:$PATH" "$older/bin/mentat" reviewers >"$STUB/out" 2>"$STUB/err"; echo $?)
+check "the module's entry on PATH, run by an earlier core with no review_env, finds codex available" 'said_lines "reviewers: on
+codex: available"'
 # Codex's offline check reports, with the reason, a Codex whose codex exec lacks
 # --ignore-rules, and a Codex or the node running it installed in or above the home folder.
 touch "$STUB/no_ignore_rules"
