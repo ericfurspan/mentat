@@ -894,6 +894,10 @@ reset; record "claude, codex"; rc=$(run)
 check "situation e: Claude and Codex both built the round: Claude does not run (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
 reset; rc=$(run)
 check "situation h: Codex listed and a commit no record covers: Claude does not run (exit 8), and the commit is named" 'not_run "no build record covers ${H:0:7}, in the whole pull request"'
+reset; record claude; mine "## Outside review of $H: spec fingerprint none, reviewers codex
+
+- codex: did not finish (timed out)"; rc=$(run)
+check "outside reviewers on and none finishing: Claude still does not review the round it built (exit 8), so the head stays not reviewed" 'not_run "claude built ${H:0:7}, in the whole pull request"'
 reset; record claude; runs completed '"failure"' >"$STUB/check_runs.json"; rc=$(run)
 check "failed CI (exit 4) outranks Claude's builder skip" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls"'
 reset; record claude; echo "$SHA1" >"$STUB/moved_head"; rc=$(run)

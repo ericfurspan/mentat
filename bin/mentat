@@ -245,8 +245,10 @@
 #     "#N closed" for each such, in the order given (even when another's reads reached the
 #     limit that round), 2 when one pull request's reads have failed (gh failing, or no
 #     open, closed or merged state with a merger's login) for 30 minutes in a row, printing
-#     its last error, at once, 64 usage (no number, or one that is not a positive whole
-#     number without leading zeros).
+#     its last error, at once, 5 at once, before any read, where it runs as in a sandbox (the
+#     git directory cannot be written, or gh is missing or has no sign-in),
+#     naming the mentat-git step to run instead, 64 usage (no number, or one that is
+#     not a positive whole number without leading zeros), checked first.
 #   mentat publish push <branch> --worktree <path> [--dry-run]  Pushes a clean
 #     non-default branch to an allowlisted GitHub repository (~/.config/mentat/publish-repos)
 #     using the dedicated Keychain publisher token (mentat-publish-github), after
@@ -305,7 +307,8 @@ done
 # and MENTAT_ROOT set to this folder, where the entry finds the shared code: the copy that
 # ships with this core while it exists, so core and module are one version, else the
 # entry on PATH, where the module puts it when it is on, for a core that ships without
-# the module folder. With neither, it exits 64.
+# the module folder. With neither, it exits 64. The entry sets the same gate_args, so its
+# failures name the mentat-git step as this file's do (lib/gate-hint.sh).
 handover() {
   local entry="mentat-$1"
   shift
@@ -315,20 +318,11 @@ handover() {
   die "this command needs the mentat-reviewers module, which was not found: turn it on and run again" 64
 }
 
-# Each exit of this shell itself, not of a subshell (BASH_SUBSHELL, which bash 3.2 has), with
-# a status but 0 and 64 first runs gate_hint, which names the mentat-git step to run instead
-# where this process cannot write the git directory or, for GitHub, gh is missing or has no
-# sign-in (lib/gate-hint.sh). mentat-git loads none of this file.
-mentat_args=("$@")
-# shellcheck disable=SC2329 # Every exit below runs it.
-exit() {
-  local rc=$?
-  [ $# -eq 0 ] || rc=$1
-  if [ "$BASH_SUBSHELL" = 0 ] && [ "$rc" != 0 ] && [ "$rc" != 64 ]; then
-    gate_hint ${mentat_args[@]+"${mentat_args[@]}"}
-  fi
-  builtin exit "$rc"
-}
+# Each failing exit of this shell names the mentat-git step to run instead where this process
+# cannot write the git directory or, for GitHub, gh is missing or has no sign-in
+# (lib/gate-hint.sh's exit). mentat-git loads none of this file.
+# shellcheck disable=SC2034 # read by lib/gate-hint.sh's exit
+gate_args=("$@")
 
 case "${1:-}" in
   review)
@@ -355,11 +349,13 @@ case "${1:-}" in
   fingerprint) shift; fingerprint_command "$@" ;;
   worktree) shift; worktree_command "$@" ;;
   takeover) shift; takeover_command "$@" ;;
-  # Its reads retry for half an hour; where gh cannot reach GitHub at all it ends at once, exit 2,
-  # and the exit names the mentat-git step (lib/gate-hint.sh).
+  # Its reads retry for half an hour; once its arguments pass, where it runs as in a sandbox (the
+  # git directory unwritable, or gh missing or with no sign-in) it ends at once, exit 5, and the
+  # exit names the mentat-git step (lib/gate-hint.sh).
   wait-merge)
     shift
-    [ -z "$(gate_gh_why)" ] || die "gh cannot read pull requests here, so no merge is watched" 2
+    wait_merge_args "$@"
+    [ -z "$(gate_why github)" ] || die "no merge is watched from here" 5
     wait_merge_command "$@" ;;
   publish) shift; publish_command "$@" ;;
   pr | issue | api) github_command "$@" ;;

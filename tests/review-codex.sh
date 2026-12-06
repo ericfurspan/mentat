@@ -85,6 +85,10 @@ trap cleanup EXIT
 export STUB="$root/stub"
 # A temporary home: the publish check reads the home path and the word list from it.
 export HOME="$root/home"
+# The stub gh stands for one signed in, as gh records a sign-in, so a refusal names no
+# mentat-git step, as it does with no sign-in (lib/gate-hint.sh).
+export GH_CONFIG_DIR="$root/gh"
+mkdir -p "$GH_CONFIG_DIR" && printf 'github.com:\n    user: invented-agent\n' >"$GH_CONFIG_DIR/hosts.yml"
 # Held comments, old logs and the folders the start sweep reads are the test's own.
 export TMPDIR="$root/tmp" XDG_CACHE_HOME="$root/cache"
 LIST="$HOME/.config/mentat/private-words"

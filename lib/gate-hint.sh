@@ -1,8 +1,23 @@
 # shellcheck shell=bash
 # The mentat-git step for a mentat command that failed where it cannot reach GitHub or write
-# the git directory, as in a sandbox (docs/adr/0027). Sourced by bin/mentat, which calls
-# gate_hint with the command's own arguments after it exits with neither 0 nor 64. mentat-git
-# sources Mentat's libraries but never bin/mentat, so nothing here runs inside the gate.
+# the git directory, as in a sandbox (docs/adr/0027). Sourced by bin/mentat and by the
+# reviewers module's entries it hands commands to with exec, each setting gate_args to the
+# mentat command's own arguments; the exit below then calls gate_hint with them after an exit
+# with neither 0 nor 64. mentat-git sources Mentat's libraries but never this one, so nothing
+# here runs inside the gate.
+
+# Each exit of the shell itself, not of a subshell (BASH_SUBSHELL, which bash 3.2 has), with a
+# status but 0 and 64 first runs gate_hint with gate_args; with none set, it prints nothing.
+gate_args=()
+# shellcheck disable=SC2329 # Every exit after this file is sourced runs it.
+exit() {
+  local rc=$?
+  [ $# -eq 0 ] || rc=$1
+  if [ "$BASH_SUBSHELL" = 0 ] && [ "$rc" != 0 ] && [ "$rc" != 64 ]; then
+    gate_hint ${gate_args[@]+"${gate_args[@]}"}
+  fi
+  builtin exit "$rc"
+}
 
 # gate_quote <word>: the word as a shell reads it back, quoted only when it needs it.
 gate_quote() {
@@ -35,7 +50,12 @@ gate_step() {
       shift
       if [ $# -eq 1 ]; then gate_cmd="mentat-git status $(gate_words "$1") $agent"
       elif [ $# -eq 3 ] && [ "$2" = --request ]; then gate_cmd="mentat-git status $(gate_words "$1") $agent --request < $(gate_quote "$3")"; fi ;;
-    review | takeover | publish) gate_what="mentat $group" ;;
+    review)
+      gate_what="mentat review"
+      for n in "$@"; do [ "$n" != --outside ] || gate_what="mentat review --outside"; done ;;
+    takeover | publish) gate_what="mentat $group" ;;
+    # It reads no GitHub through gh, but checks a commit out in a worktree of its own.
+    second-opinion) gate_kind=git gate_what="mentat second-opinion" ;;
     worktree)
       gate_what="this form of mentat worktree $(gate_quote "$verb")"
       shift 2
@@ -84,33 +104,63 @@ gate_step() {
   return 0
 }
 
-# gate_gh_why: why gh cannot reach GitHub here (it is not installed, or it has no github.com
-# sign-in: no github.com entry in its hosts.yml and no GH_TOKEN or GITHUB_TOKEN), else nothing.
+# gate_gh_why: why gh cannot reach the repository's GitHub host here (it is not installed, or
+# it has no sign-in for that host: no entry for it in its hosts.yml and none of the token
+# variables gh reads for it), else nothing. The host is origin's, as git reads its URL, in
+# lowercase; github.com where origin has none (no origin, a local path or file://). An ssh
+# URL's host may be an ssh config alias gh maps to another host, so there any entry counts.
 gate_gh_why() {
-  local cfg=${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml
+  local cfg=${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml url host="" ssh=no token
   if ! command -v gh >/dev/null 2>&1; then
     printf 'gh is not installed here'
-  elif [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] && ! grep -q '^github\.com:' "$cfg" 2>/dev/null; then
-    printf 'gh has no github.com sign-in here'
+    return 0
   fi
+  url=$(git remote get-url origin 2>/dev/null) || url=""
+  case "$url" in
+    file://*) ;;
+    *://*)
+      host=${url#*://} host=${host%%/*} host=${host##*@} host=${host%%:*}
+      case "$url" in ssh://* | git+ssh://* | ssh+git://*) ssh=yes ;; esac ;;
+    # git's scp-like form, [user@]host:path, has no slash before its first colon.
+    *:*) case "${url%%:*}" in */*) ;; *) host=${url%%:*} host=${host##*@} ssh=yes ;; esac ;;
+  esac
+  host=$(printf '%s' "${host:-github.com}" | tr '[:upper:]' '[:lower:]')
+  # gh's token variables: GH_TOKEN and GITHUB_TOKEN for github.com, a ghe.com subdomain or
+  # github.localhost; GH_ENTERPRISE_TOKEN and GITHUB_ENTERPRISE_TOKEN for any other host.
+  case "$host" in
+    github.com | *.ghe.com | github.localhost) token=${GH_TOKEN:-}${GITHUB_TOKEN:-} ;;
+    *) token=${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-} ;;
+  esac
+  [ -z "$token" ] || return 0
+  ! grep -qixF "$host:" "$cfg" 2>/dev/null || return 0
+  [ "$ssh" = no ] || ! grep -q '^[^[:space:]#][^:]*:' "$cfg" 2>/dev/null || return 0
+  printf 'gh has no %s sign-in here' "$host"
 }
 
-# gate_hint <mentat arguments>...: after the command failed, when this process cannot write
-# the repository's git directory, or, for a command that reaches GitHub, gh is missing or has
-# no sign-in, prints the mentat-git step to run instead, or that mentat-git has none yet.
+# gate_why <git|github>: why a command of that kind cannot run here as in a sandbox: this
+# process cannot write the repository's git directory, or, for github, gate_gh_why's reason.
 # Prints nothing otherwise.
-gate_hint() {
-  local why="" common probe
-  gate_step "$@"
-  [ -n "$gate_kind" ] || return 0
+gate_why() {
+  local common probe
   if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ -n "$common" ]; then
     if probe=$(mktemp "$common/mentat-probe.XXXXXX" 2>/dev/null); then
       rm -f "$probe"
     else
-      why="this process cannot write the git directory $common"
+      printf 'this process cannot write the git directory %s' "$common"
+      return 0
     fi
   fi
-  [ -n "$why" ] || [ "$gate_kind" != github ] || why=$(gate_gh_why)
+  [ "$1" != github ] || gate_gh_why
+}
+
+# gate_hint <mentat arguments>...: after the command failed, when gate_why gives a reason for
+# its kind, prints the mentat-git step to run instead, or that mentat-git has none yet.
+# Prints nothing otherwise.
+gate_hint() {
+  local why
+  gate_step "$@"
+  [ -n "$gate_kind" ] || return 0
+  why=$(gate_why "$gate_kind")
   [ -n "$why" ] || return 0
   if [ -n "$gate_cmd" ]; then
     # shellcheck disable=SC2016 # The backticks are printed.

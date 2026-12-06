@@ -6,8 +6,12 @@ set -uo pipefail
 
 module=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
 # shellcheck disable=SC2034 # read by lib/load.sh
-entry=mentat-review-outside via="mentat review --outside" core_libs="shared publish review status build-record" module_libs="adapter outside"
+entry=mentat-review-outside via="mentat review --outside" core_libs="shared publish review status build-record gate-hint" module_libs="adapter outside"
 # shellcheck source=/dev/null
 . "$module/lib/load.sh" || exit 1
 
+# A failing exit names the mentat-git step, as bin/mentat's do (core's lib/gate-hint.sh).
+# shellcheck disable=SC2034 # read by core's exit
+gate_args=(review --outside "$@")
 outside_review "$@"
+exit

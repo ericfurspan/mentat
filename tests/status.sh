@@ -373,6 +373,8 @@ reset; listed codex; commits "$X1" "$H"; built_by mentat-bot "$X1" codex "$X1"; 
 check "situation i: that head was rewritten away: the round is the whole pull request, which Codex helped build, so its review does not count" '[ "$rc" = 0 ] && says "head reviewed: no (last reviewed 1111111)"'
 reset; listed "alpha, beta"; built_by mentat-bot "$H" alpha "$OLD" "$H"; outside "$H" none "alpha, beta" "alpha: clean" "beta: did not finish (timed out)"; rc=$(run 7)
 check "situation j: a same-head comment whose only finished reviewer is ineligible is no coverage" '[ "$rc" = 0 ] && says "head reviewed: no (no review yet), outside: posted on 2222222 (alpha: clean (not counted), beta: did not finish;"'
+reset; listed "codex, antigravity"; built_by mentat-bot "$H" claude "$OLD" "$H"; claude_local "$H" clean; outside "$H" none "codex, antigravity" "codex: did not finish (timed out)" "antigravity: did not finish (timed out)"; rc=$(run 7)
+check "outside reviewers on and none finishing: a round Claude built stays not reviewed, its own review not counted" '[ "$rc" = 0 ] && says "reviewed heads 0 of 3, head reviewed: no (no review yet), outside: posted on 2222222 (codex: did not finish, antigravity: did not finish;"'
 reset; listed codex; outside "$H" none "codex, other-9" "codex: builder (built 2222222)" "other-9: skipped (the mentat-reviewers module has no such reviewer)"; rc=$(run 7)
 check "a builder row is its own state, not skipped, and is no finished review" '[ "$rc" = 0 ] && says "head reviewed: no (no review yet), outside: posted on 2222222 (codex: builder, other-9: skipped;"'
 reset; listed codex; built_by mentat-bot "$H" codex "$OLD" "$H"; claude_local "$H" clean; rc=$(run 7)
