@@ -34,7 +34,8 @@
 #     <git directory>/mentat-owners/<branch>, for the branch's life: --resume on a branch
 #     with an owner refuses any other agent (taking it over is the maintainer's step), while a
 #     branch with no owner record (made before owners were recorded, or by mentat worktree
-#     branch) resumes for any agent, as before. Prints
+#     branch) resumes for any agent, as before. An owner record left by a branch plain git
+#     deleted is stale: making the branch replaces it, or with no --agent removes it. Prints
 #     the worktree's path: 0 made; 3 the branch exists with no --resume, or another command
 #     made it meanwhile, which is the lock (nothing made); 1 refused or failed (nothing made:
 #     no folder, record or new branch, an existing branch as it was), also on an interrupt;
@@ -67,6 +68,28 @@
 #     "...: conflicts only with heads before it in <paths>", then "combined <commit>" and
 #     "worktree <path>": 0 made; 1 refused or failed (nothing made but, at most, objects
 #     unreachable), also on an interrupt; 64 usage.
+#   remove <worktree> --agent <name>  Removes <worktree>, checked as commit checks it, whose own
+#     record names <name> and the branch it is on, or, for combine's, the commit it is still
+#     detached at, never forcing: one a host has locked (git worktree lock) or whose git status
+#     lists anything but its .mentat-stage folder is kept. One rename moves its folder from the
+#     worktrees folder, entered as worktree enters it, into a folder of the run's own in the git
+#     directory. There, before git reads it, a walk that follows no symlink refuses a
+#     .gitignore, .gitattributes or .gitmodules that is not a regular file of its own or a .git
+#     below its root, in any spelling the volume matches, and files in a submodule's folder;
+#     then its status is read, every untracked file shown, and its files removed with its
+#     record; a folder swapped or linked meanwhile, or a dirty one, is moved back (or, when
+#     something took its name, left there and named). Its branch and the branch's owner stay.
+#     0 removed; 1 refused or failed (nothing removed, or as it says); 64 usage.
+#   cleanup <N> <branch> --agent <name>  What mentat worktree cleanup does, in the repository
+#     worktree finds: reads pull request N of origin's github.com repository once, through
+#     Mentat's GitHub transport with the read-only token fetch uses (and none to write), and
+#     only when it is merged with head branch <branch> and, when the local branch exists, its
+#     commit as head, removes the worktree on the branch as remove does (but kept for ignored
+#     files too), then deletes the local branch from that commit, and its owner file; never the
+#     remote branch. It refuses origin's default branch, main and master, a branch another
+#     agent owns, and a worktree remove refuses or that is the main checkout. 0 done or nothing
+#     to remove; 1 refused or failed (nothing changed, or as it says); 2 the pull request could
+#     not be read (nothing changed); 64 usage.
 #   publish push <worktree> --agent <name> [--dry-run]  Pushes the branch of <worktree>, an
 #     agent worktree checked as commit checks it whose own record names <name> and that branch
 #     (worktree --agent), to origin's github.com repository over HTTPS, fast-forward only,
@@ -104,7 +127,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -161,7 +184,9 @@ mg_unmake() {
 
 # A branch's owner: the agent whose worktree --agent made it, in a file of its own in the git
 # directory, mentat-owners/<branch>, kept for the branch's life outside any worktree's record,
-# so a worktree removed and resumed later keeps it (mg_worktree). Removed with the branch.
+# so a worktree removed and resumed later keeps it (mg_worktree). Removed wherever mentat-git
+# deletes the branch (cleanup, or a worktree run that fails); one whose branch plain git deleted
+# is stale, and worktree replaces it, or with no --agent removes it, when it makes the branch.
 mg_owners=mentat-owners
 # mg_unown <branch>: removes the branch's owner file, and the folders above it left empty.
 mg_unown() {
@@ -176,7 +201,8 @@ mg_cleanup() {
   trap '' INT TERM HUP
   mg_unmake
   [ -z "$mg_tmp" ] || rm -rf "$mg_tmp"
-  mg_tmp=""
+  [ -z "$mg_held_rm" ] || rmdir -- "$mg_held_rm" 2>/dev/null
+  mg_tmp="" mg_held_rm=""
 }
 mg_die() { printf 'mentat-git: %s\n' "$1" >&2; mg_cleanup; exit "${2:-1}"; }
 
@@ -867,10 +893,14 @@ mg_worktree() {
     fi
     mg_new_ref=refs/heads/$branch mg_new_oid=$oid
     # The agent that made it owns it from now on (with the branch removed again on a failure).
+    # An owner file already there is stale, its branch deleted by plain git: replaced, or with
+    # no agent removed.
+    own=$mg_common/$mg_owners/$branch
     if [ -n "$agent" ]; then
-      own=$mg_common/$mg_owners/$branch
       { mkdir -p -- "${own%/*}" && printf 'agent %s\n' "$agent" >"$own"; } ||
         mg_die "could not record the agent $agent as the owner of $branch; nothing made"
+    else
+      mg_unown "$branch"
     fi
   fi
   # The agent it is made for, and its branch, which mentat-git publish and merge require.
@@ -1052,6 +1082,247 @@ mg_combine() {
 
   mg_put "$repo" "$name" "agent $agent"$'\n'"detached $cur" "$cur" --detach
   printf 'base %s\n%scombined %s\nworktree %s\n' "$base" "$report" "$cur" "$repo/.claude/worktrees/$name"
+}
+
+# --- remove and cleanup ---
+# A worktree is removed the way worktree puts one in place, in reverse: from the worktrees
+# folder held (mg_enter), one rename moves its folder into a folder of the run's own in the git
+# directory, which no sandbox can write, and only there is its status read and its files
+# removed, so nothing a sandbox swaps or links meanwhile is followed out of the repository.
+
+# mg_held_rm: that folder, which mg_cleanup removes only while empty; mg_wt_name: the worktree's
+# folder name in it.
+mg_held_rm="" mg_wt_name=""
+
+# mg_enter <folder>: enters the folder, named in the current folder, after checking it is one (no
+# symlink) and that the folder entered is that same one (device and inode), as mg_hold does.
+mg_enter() {
+  local id
+  id=$(stat -f '%d %i %HT' -- "$1" 2>/dev/null) && [ "${id#* * }" = Directory ] &&
+    cd -P -- "$1" 2>/dev/null && [ "$(stat -f '%d %i %HT' . 2>/dev/null)" = "$id" ]
+}
+
+# mg_put_back <why>: moves what mg_remove moved into mg_held_rm back to its name in the worktrees
+# folder held (the current folder), with one rename that follows no symlink and fails where
+# anything but an empty folder is, then refuses with why. What cannot go back is left where it
+# is held, and named.
+mg_put_back() {
+  local p=$mg_held_rm/$mg_wt_name
+  if [ -e "$p" ] || [ -L "$p" ]; then
+    mv -f -- "$p" . 2>/dev/null
+    if [ -e "$p" ] || [ -L "$p" ]; then
+      mg_held_rm=""
+      mg_die "$1, and something took its name meanwhile, so it could not be put back: it is in $p"
+    fi
+  fi
+  mg_die "$1; $mg_nothing"
+}
+
+# mg_populated <path in the index>: whether the held worktree has anything at the path but an
+# empty folder, walking its folders from the root by lookups that follow no symlink, so names
+# match as the volume matches them; a folder missing on the way is nothing there.
+mg_populated() {
+  local rest=$1 p=$mg_held_rm/$mg_wt_name c e
+  while :; do
+    c=${rest%%/*}
+    case "$c" in '' | . | ..) return 0 ;; esac
+    p=$p/$c
+    [ -e "$p" ] || [ -h "$p" ] || return 1
+    { [ -d "$p" ] && [ ! -h "$p" ]; } || return 0
+    [ "$c" != "$rest" ] || break
+    rest=${rest#*/}
+  done
+  for e in "$p"/* "$p"/.[!.]* "$p"/..?*; do
+    if [ -e "$e" ] || [ -h "$e" ]; then return 0; fi
+  done
+  return 1
+}
+
+# mg_remove <account home> <worktree> <agent> [--ignored]: removes a worktree the gate made for
+# the agent (its own record names the agent, and its branch or, for combine's, the commit it is
+# detached at), never forcing: one a host has locked (git worktree lock) or whose status lists
+# anything but its .mentat-stage folder (with --ignored, ignored files too) is kept. Its record
+# goes with it; its branch, and the branch's owner, stay. Refusals end with mg_nothing.
+mg_remove() {
+  local home=$1 agent=$3 ignored=${4:-} id repo st line bad
+  mg_target "$home" "$2"
+  id=$(stat -f '%d %i' . 2>/dev/null) || mg_die "could not read $mg_wt; $mg_nothing"
+  [ -n "$mg_tmp" ] || mg_env
+  export GIT_DIR=$mg_gitdir GIT_WORK_TREE=.
+  mg_check_repo
+  mg_agent_tie "$agent" detached
+  if [ -e "$mg_gitdir/locked" ]; then
+    line=$(mg_first_line "$mg_gitdir/locked") || line=""
+    mg_die "$mg_wt is locked (git worktree lock${line:+: $line}), as a host locks the worktree its agent runs in; kept it; $mg_nothing"
+  fi
+
+  repo=${mg_common%/.git} mg_wt_name=${mg_wt##*/}
+  { cd -P -- "$repo" 2>/dev/null && [ "$(pwd -P)" = "$repo" ] && mg_enter .claude && mg_enter worktrees &&
+    [ "$(pwd -P)" = "$repo/.claude/worktrees" ]; } ||
+    mg_die "$repo/.claude/worktrees: a folder on the way is a symlink or not a folder, or changed while it was checked; $mg_nothing"
+  [ "$(stat -f '%d %i %HT' -- "$mg_wt_name" 2>/dev/null)" = "$id Directory" ] ||
+    mg_die "$mg_wt changed while it was checked; $mg_nothing"
+  mg_held_rm=$(mktemp -d "$mg_common/mentat-remove.XXXXXX") || { mg_held_rm=""; mg_die "could not make a folder in $mg_common; $mg_nothing"; }
+  # From the move on, an interrupt waits, so the worktree is left held only by a failure that
+  # names it.
+  trap '' INT TERM HUP
+  mv -f -- "$mg_wt_name" "$mg_held_rm/" 2>/dev/null
+  [ "$(stat -f '%d %i %HT' -- "$mg_held_rm/$mg_wt_name" 2>/dev/null)" = "$id Directory" ] ||
+    mg_put_back "$mg_wt changed while it was checked"
+
+  # Before git reads anything there: git opens each folder's .gitignore, .gitattributes and
+  # .gitmodules following symlinks, and reads a .git it meets below the root, by names the volume
+  # matches as it matches them (in any case, or with a long s for s, on macOS's default volume).
+  # So each folder, found by a walk that follows no symlink (find -P, which opens no file), is
+  # asked for those names through the volume's own lookups, and any there is refused unless it is
+  # a regular file of its own; any .git below the root is refused.
+  # shellcheck disable=SC2016 # The lookup loop's own code, which its shell expands.
+  (cd -P -- "$mg_held_rm/$mg_wt_name" 2>/dev/null && find -P . -type d -exec /bin/sh -c '
+    for d; do
+      for n in .gitignore .gitattributes .gitmodules .git; do
+        [ "$d/$n" != ./.git ] || continue
+        if [ -e "$d/$n" ] || [ -h "$d/$n" ]; then printf "%s\0" "$d/$n"; fi
+      done
+    done' sh {} + 2>/dev/null) >"$mg_tmp/found" || mg_put_back "could not list the folders of $mg_wt"
+  while IFS= read -r -d '' bad; do
+    case "$bad" in */.git) ;; *)
+      [ "$(stat -f '%HT %l' -- "$mg_held_rm/$mg_wt_name/$bad" 2>/dev/null)" != "Regular File 1" ] || continue ;;
+    esac
+    mg_put_back "$mg_wt holds $bad, which mentat-git does not let git read (an ignore, attributes or .gitmodules file that is not a regular file of its own, or a .git below its root, in any spelling the volume matches); kept it"
+  done <"$mg_tmp/found"
+  # Submodules are not entered, as git would run in a folder whose .git the sandbox wrote, so the
+  # folder at each tracked submodule path, its paths read from the index NUL-delimited, must be
+  # empty or missing.
+  mg_git ls-files -s -z >"$mg_tmp/index-entries" 2>/dev/null || mg_put_back "git could not list the submodules of $mg_wt"
+  while IFS= read -r -d '' line; do
+    case "$line" in "160000 "*) ;; *) continue ;; esac
+    ! mg_populated "${line#*$'\t'}" ||
+      mg_put_back "$mg_wt has files in the submodule folder ${line#*$'\t'}, or something else at its path, which git status does not show; kept it"
+  done <"$mg_tmp/index-entries"
+  # Every untracked file shown, whatever the repository's config says, and no ignore or
+  # attributes file read from a path the config names.
+  st=$(cd -P -- "$mg_held_rm/$mg_wt_name" 2>/dev/null &&
+    mg_git -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null --no-optional-locks status --porcelain \
+      --untracked-files=all --ignore-submodules=all ${ignored:+--ignored} -- . ':(top,exclude).mentat-stage' \
+      2>"$mg_tmp/status-errors") || {
+    cat -- "$mg_tmp/status-errors" >&2
+    mg_put_back "git could not read the status of $mg_wt (git's error above)"
+  }
+  [ -z "$st" ] || mg_put_back "$mg_wt is not clean (git status${ignored:+ $ignored} lists:"$'\n'"$st"$'\n'"); kept it"
+  rm -rf -- "$mg_held_rm" 2>/dev/null ||
+    mg_die "could not remove all of the files of $mg_wt: what is left is in $mg_held_rm, and its record $mg_gitdir is kept"
+  mg_held_rm=""
+  rm -rf -- "$mg_gitdir" || mg_die "removed the files of $mg_wt, but not its record $mg_gitdir"
+  rmdir -- "$mg_common/worktrees" 2>/dev/null
+}
+
+# mg_remove_cmd <account home> <worktree> <agent>: mentat-git remove.
+mg_remove_cmd() {
+  mg_nothing="nothing removed"
+  mg_remove "$1" "$2" "$3"
+  mg_cleanup
+  printf 'mentat-git: removed the worktree %s%s\n' "$mg_wt" "${mg_branch:+, keeping its branch $mg_branch}"
+}
+
+# mg_read_helpers <agent>: writes the token helpers cleanup gives Mentat's GitHub transport. The
+# read helper (mg_helper) prints curl's Authorization header with the read-only token in the
+# agent's Keychain item, which it reads at each request with no HOME, as fetch's credential
+# helper reads it, so the token is in no file, argument or environment variable; the publish
+# helper refuses, so nothing is written.
+mg_read_helpers() {
+  mg_helper=$mg_tmp/read-token-helper
+  # shellcheck disable=SC2016 # The helper's own code, which its shell expands.
+  {
+    printf '#!/bin/sh\n'
+    printf '[ "$1" = header ] || exit 1\n'
+    printf 'token=$(unset HOME; security find-generic-password -s %s -a %s -w 2>/dev/null) || exit 1\n' \
+      "$(mg_sq "$mg_keychain_service")" "$(mg_sq "$1")"
+    printf 'case $token in "" | *[!A-Za-z0-9_]*) exit 1 ;; esac\n'
+    printf 'printf '"'"'Authorization: Bearer %%s\\n'"'"' "$token"\n'
+  } >"$mg_helper" || mg_die "could not write the token helpers in $mg_tmp; nothing changed"
+  printf '#!/bin/sh\nexit 1\n' >"$mg_tmp/no-writes" || mg_die "could not write the token helpers in $mg_tmp; nothing changed"
+  chmod 700 "$mg_helper" "$mg_tmp/no-writes" || mg_die "could not make the token helpers in $mg_tmp runnable; nothing changed"
+}
+
+# mg_after_merge <account home> <pull request> <branch> <agent>: mentat-git cleanup, which does
+# what mentat worktree cleanup does, with every check made before anything changes.
+mg_after_merge() {
+  local home=$1 n=$2 branch=$3 agent=$4 here repo lower own line json state head_name head_oid tip list l path="" wt=""
+  mg_nothing="nothing changed"
+  here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
+  mg_list_holding "$home" "$here"
+  repo=$mg_found
+  mg_repo "$home" "$repo"
+  mg_common=$repo/.git mg_gitdir=$repo/.git
+  mg_env
+  mg_check_repo
+  mg_git check-ref-format "refs/heads/$branch" >/dev/null 2>&1 || mg_die "$mg_usage" 64
+  mg_default "$branch is it"
+  lower=$(printf '%s' "$branch" | mg_lower)
+  case "$lower" in main | master | "$(printf '%s' "$mg_def" | mg_lower)")
+    mg_die "$branch is origin's default branch or main or master; nothing changed" ;;
+  esac
+  mg_origin
+  # The branch's owner, when it has one, alone cleans it up.
+  own=$mg_common/$mg_owners/$branch
+  if [ -e "$own" ] || [ -L "$own" ]; then
+    { [ -f "$own" ] && [ ! -L "$own" ] && line=$(mg_first_line "$own"); } ||
+      mg_die "the owner record of $branch in $mg_common/$mg_owners cannot be read; nothing changed"
+    [ "$line" = "agent $agent" ] || mg_die "$branch belongs to the agent ${line#agent }, whose cleanup it is; nothing changed"
+  fi
+  for l in curl security; do
+    command -v "$l" >/dev/null 2>&1 || mg_die "$l is not on mentat-git's fixed PATH ($PATH); nothing changed"
+  done
+
+  # The pull request: one read, through the transport with the read-only token. A failed or
+  # unusable read is not "not merged".
+  mg_item="the Keychain item of service $mg_keychain_service and account $agent"
+  mg_read_helpers "$agent"
+  github_use_tokens "$mg_helper" "$mg_tmp/no-writes" "$home" ||
+    mg_die "could not select the read-only token for Mentat's GitHub transport; nothing changed"
+  if ! json=$(gh_call pr view "$n" -R "$mg_slug" --json state,headRefName,headRefOid) ||
+    ! state=$(printf '%s' "$json" | jq -er '.state | strings' 2>/dev/null) ||
+    ! head_name=$(printf '%s' "$json" | jq -er '.headRefName | strings' 2>/dev/null) ||
+    ! head_oid=$(printf '%s' "$json" | jq -er '.headRefOid | strings' 2>/dev/null) || ! mg_oid "$head_oid"; then
+    mg_die "could not read pull request #$n of $mg_slug with the read-only token in $mg_item (the line above says why: a 401 is a token rejected or expired, a failed request may be a missing item), or there is no such pull request; nothing changed" 2
+  fi
+  [ "$state" = MERGED ] || mg_die "pull request #$n is not merged (its state is $state); nothing changed"
+  [ "$head_name" = "$branch" ] || mg_die "pull request #$n's head branch is $head_name, not $branch; nothing changed"
+  # The local branch, when it exists, is the pull request's head.
+  tip=$(mg_git rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null) || tip=""
+  [ -z "$tip" ] || [ "$tip" = "$head_oid" ] ||
+    mg_die "pull request #$n's head is $head_oid, but branch $branch is at $tip; nothing changed"
+
+  # The worktree on the branch, if any, from git's list.
+  list=$(mg_git worktree list --porcelain) || mg_die "git could not list the worktrees; nothing changed"
+  while IFS= read -r l; do
+    case "$l" in
+      "worktree "*) path=${l#worktree } ;;
+      "branch "*) [ "${l#branch }" != "refs/heads/$branch" ] || wt=$path ;;
+    esac
+  done <<<"$list"
+  [ "$wt" != "$repo" ] || mg_die "the main checkout $repo is on $branch; nothing changed"
+  if [ -z "$tip" ] && [ -z "$wt" ]; then
+    mg_unown "$branch"
+    mg_cleanup
+    printf 'mentat-git: nothing to remove: branch %s is gone and no worktree has it; pull request #%s merged\n' "$branch" "$n"
+    return 0
+  fi
+  if [ -n "$wt" ]; then
+    mg_remove "$home" "$wt" "$agent" --ignored
+    printf 'mentat-git: removed the worktree %s\n' "$mg_wt"
+    export GIT_DIR=$mg_common
+  fi
+  # Only from the commit checked: an empty old value would delete it unchecked.
+  if [ -n "$tip" ]; then
+    mg_git update-ref -m "mentat-git cleanup: pull request #$n merged" -d "refs/heads/$branch" "$tip" 2>"$mg_tmp/delete-errors" || {
+      cat -- "$mg_tmp/delete-errors" >&2
+      mg_die "could not delete branch $branch (git's error above); branch $branch is left"
+    }
+  fi
+  mg_unown "$branch"
+  mg_cleanup
+  printf 'mentat-git: deleted branch %s (the remote branch is left alone)\n' "$branch"
 }
 
 
@@ -1262,15 +1533,22 @@ mg_publish_lists() {
   fi
 }
 
-# mg_agent_tie <agent>: refuses unless the worktree's own record in the git directory names
-# the agent (mentat-git worktree --agent wrote it) and the branch the worktree is on now.
-# Sets mg_branch to that branch. Its refusals end with mg_nothing.
+# mg_agent_tie <agent> [detached]: refuses unless the worktree's own record in the git directory
+# names the agent (mentat-git worktree --agent wrote it) and the branch the worktree is on now,
+# or, given detached, the commit a combined-test worktree (combine) is still detached at. Sets
+# mg_branch to that branch, empty for a detached one. Its refusals end with mg_nothing.
 mg_agent_tie() {
   local rec=$mg_gitdir/$mg_agent_file a="" b="" cur
   [ -f "$rec" ] && [ ! -L "$rec" ] ||
     mg_die "$mg_wt has no record of the agent it was made for (mentat-git worktree <branch> --agent <name> makes one); $mg_nothing"
   { IFS= read -r a; IFS= read -r b; } <"$rec" 2>/dev/null || :
   [ "$a" = "agent $1" ] || mg_die "$mg_wt was not made for the agent $1; $mg_nothing"
+  mg_branch=""
+  if [ -n "${2:-}" ] && [ "${b%% *}" = detached ]; then
+    ! mg_git symbolic-ref -q HEAD >/dev/null && [ "$(mg_git rev-parse -q --verify HEAD)" = "${b#detached }" ] ||
+      mg_die "$mg_wt is not detached at the commit recorded for it; $mg_nothing"
+    return 0
+  fi
   cur=$(mg_git symbolic-ref -q HEAD) || mg_die "$mg_wt is not on a branch; $mg_nothing"
   [ "$b" = "branch $cur" ] || mg_die "$mg_wt is on ${cur#refs/heads/}, not the branch recorded for it; $mg_nothing"
   mg_branch=${cur#refs/heads/}
@@ -1616,6 +1894,18 @@ mentat_git() {
       done
       [ -n "$agent" ] && [ -n "$base" ] || mg_die "$mg_usage" 64
       mg_merge "$home" "$wt" "$agent" "$base" ;;
+    remove)
+      [ $# -eq 4 ] && [ -n "$2" ] && [ "$3" = --agent ] && [ -n "$4" ] || mg_die "$mg_usage" 64
+      mg_valid_agent "$4" ||
+        mg_die "$4 is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing removed"
+      mg_remove_cmd "$home" "$2" "$4" ;;
+    cleanup)
+      [ $# -eq 5 ] && [ "$4" = --agent ] && [ -n "$5" ] || mg_die "$mg_usage" 64
+      case "$2" in '' | 0* | *[!0-9]*) mg_die "$mg_usage" 64 ;; esac
+      case "$3" in '' | -*) mg_die "$mg_usage" 64 ;; esac
+      mg_valid_agent "$5" ||
+        mg_die "$5 is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
+      mg_after_merge "$home" "$2" "$3" "$5" ;;
     fetch)
       [ $# -eq 3 ] && [ "$2" = --agent ] && [ -n "$3" ] || mg_die "$mg_usage" 64
       mg_valid_agent "$3" ||

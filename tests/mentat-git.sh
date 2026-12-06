@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for mentat-git commit, worktree, fetch, merge and combine (bin/mentat-git and lib/mentat-git.sh), on real git
+# Behavior tests for mentat-git commit, worktree, fetch, merge, combine, remove and cleanup (bin/mentat-git and lib/mentat-git.sh), on real git
 # repositories at paths with spaces. The caller's environment is tested through the entry
 # file alone, which reads the real account's list and so refuses every invented
 # repository: a hostile environment must still end in that refusal, with no marker file
@@ -896,6 +896,21 @@ check "x: a branch with no owner record (made outside mentat-git) resumes as bef
 fresh
 wrun feat/n
 check "x: worktree with no --agent records no owner" 'made feat/n feat-n && [ ! -e "$common/mentat-owners" ]'
+# A branch deleted with plain git leaves its owner file, which is then stale: making the branch
+# again removes it, or with --agent replaces it, so the old owner holds nothing.
+stale_owner() { # [arguments after the branch]...
+  fresh
+  warun feat/s --agent codex
+  [ "$rc" = 0 ] && git -C "$repo" worktree remove --force "$repo/.claude/worktrees/feat-s" && git -C "$repo" branch -q -D feat/s || exit 1
+  warun feat/s "$@"
+}
+stale_owner
+check "x: worktree making a branch whose owner file is stale (its branch deleted with plain git) removes that file" 'made feat/s feat-s && [ ! -e "$common/mentat-owners" ]'
+git -C "$repo" worktree remove --force "$repo/.claude/worktrees/feat-s" || exit 1
+warun feat/s --resume --agent antigravity
+check "x: once the stale owner file is gone, any agent resumes the branch" 'made feat/s feat-s'
+stale_owner --agent antigravity
+check "x: worktree --agent making a branch whose owner file is stale replaces it with the new owner" 'made feat/s feat-s && [ "$(owner_of feat/s)" = "agent antigravity" ]'
 
 # j. Refused, nothing made.
 wrefuse() { # <setup> <branch> <what is refused> <message> [current folder [--resume]]
@@ -1616,6 +1631,352 @@ for how in fail term; do
 done
 rm -rf "$tmp/term"
 
+# mentat-git remove <worktree> --agent <name>: a clean worktree the gate made, removed with its
+# record; its branch and the branch's owner kept.
+# rmrun [arguments after remove]...: mentat_git remove (by default $wt --agent codex), with the
+# invented account home, under env -i and run_path, from outside the repository.
+rmrun() {
+  [ $# -gt 0 ] || set -- "$wt" --agent codex
+  (cd "$tmp" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" remove "$@"' _ "$root" "$home" "$@") \
+    </dev/null >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+# rfresh: fresh, then $wt the worktree mentat-git worktree feat/r --agent codex made, with one
+# commit, and $gitdir its record.
+rfresh() {
+  fresh
+  warun feat/r --agent codex
+  [ "$rc" = 0 ] || exit 1
+  wt=$repo/.claude/worktrees/feat-r
+  gitdir=$(git -C "$wt" rev-parse --absolute-git-dir)
+  printf 'mine\n' >"$wt/mine.txt" && git -C "$wt" add mine.txt && git -C "$wt" commit -q -m mine || exit 1
+}
+# gone_clean: nothing mentat-git made is left in the git directory (no temporary or holding
+# folder, no lock).
+gone_clean() {
+  local p
+  for p in "$common"/*mentat-git* "$common"/mentat-remove.* "$common"/*lock*; do [ ! -e "$p" ] || return 1; done
+}
+# removed <path> <record>: exit 0 saying so, the folder and its record gone, git lists no
+# worktree there, and nothing left in the git directory.
+removed() {
+  [ "$rc" = 0 ] && grep -q "^mentat-git: removed the worktree $1" "$tmp/stdout" && [ ! -e "$1" ] && [ ! -L "$1" ] &&
+    [ ! -e "$2" ] && ! git -C "$repo" worktree list --porcelain | grep -qxF "worktree $1" && gone_clean
+}
+# rkept <what>: refused (exit 1, mentat-git's message), nothing printed, nothing changed.
+rkept() { [ "$rc" = 1 ] && grep -q "^mentat-git: .*$1" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(wstate)" = "$before" ]; }
+
+# y. A clean worktree is removed; its branch and the branch's owner stay, as the item goes on.
+rfresh
+rmrun
+check "y: remove takes a clean agent worktree away with its record, exit 0" 'removed "$wt" "$gitdir"'
+check "y: remove keeps the branch, at its commit, and the branch's owner" '[ "$(git -C "$repo" log -1 --format=%s feat/r)" = mine ] && [ "$(owner_of feat/r)" = "agent codex" ]'
+warun feat/r --resume --agent codex
+check "y: once removed, the owner resumes its branch" 'made feat/r feat-r'
+# The sandbox's own .mentat-stage folder, and files the repository ignores, are no local edits.
+rfresh
+mkdir -p "$wt/.mentat-stage" && printf 'pack\n' >"$wt/.mentat-stage/stage.pack" && printf 'x\n' >"$wt/build.repoignored" || exit 1
+rmrun
+check "y: a worktree holding only .mentat-stage and ignored files is removed, as git worktree remove takes it" 'removed "$wt" "$gitdir"'
+# A combined-test worktree is removed by the agent that made it.
+cfresh
+crun
+p=$(cpath) pgd=$(git -C "$p" rev-parse --absolute-git-dir)
+rmrun "$p" --agent codex
+check "y: remove takes away a combined-test worktree its agent made, moving no branch" 'removed "$p" "$pgd" && [ "$(git -C "$repo" for-each-ref --format="%(refname) %(objectname)" refs/heads/)" = "$heads" ]'
+
+# Refused, nothing changed: the worktree, its files and its record are as they were.
+rrefuse() { # <setup, after rfresh> <what is refused> <message> [arguments after remove]...
+  local setup=$1 what=$2 why=$3
+  shift 3
+  rfresh
+  eval "$setup"
+  before=$(wstate)
+  rmrun "$@"
+  check "y: $what refuses, nothing removed" 'rkept "$why"'
+}
+rrefuse 'printf "edited\n" >"$wt/mine.txt"' "a worktree with a local edit" "worktrees/feat-r is not clean"
+rrefuse 'printf "new\n" >"$wt/new file.txt"' "a worktree with an untracked file" "worktrees/feat-r is not clean"
+rrefuse : "another agent" "was not made for the agent antigravity" "$wt" --agent antigravity
+rrefuse 'wt="$repo/.claude/worktrees/wt one"' "a worktree the gate did not make (no agent record)" "has no record of the agent it was made for"
+rrefuse 'git -C "$repo" worktree lock --reason "held by its host" "$wt"' "a worktree a host holds (git worktree lock)" "is locked"
+rrefuse 'ln -s "$wt" "$repo/.claude/worktrees/link"' "a worktree reached through a symlink" "link is a symlink or not a folder" "$repo/.claude/worktrees/link" --agent codex
+rrefuse 'mv "$repo/.claude" "$repo/real claude" && ln -s "real claude" "$repo/.claude"' "a symlinked .claude folder" ".claude is a symlink or not a folder"
+rrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed" "is not listed in ~/.config/mentat/git-repos"
+rrefuse : "an invalid agent name" "is not a valid agent name" "$wt" --agent ../codex
+rrefuse : "the main checkout" "is not in a repository.s .claude/worktrees folder" "$repo" --agent codex
+cfresh
+crun
+p=$(cpath)
+before=$(wstate)
+rmrun "$p" --agent antigravity
+check "y: a combined-test worktree another agent made refuses, nothing removed" 'rkept "was not made for the agent antigravity"'
+for a in "" "--agent" "--agent codex extra" "codex" "--other codex"; do
+  rfresh
+  before=$(wstate)
+  # shellcheck disable=SC2086 # Each case is its words.
+  rmrun "$wt" $a
+  check "y: remove <worktree> ${a:-with no options} prints its usage and exits 64, nothing removed" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git remove <worktree> --agent <name>" "$tmp/out" && [ "$(wstate)" = "$before" ]'
+done
+
+# The worktree's folder swapped after its checks, as a sandbox can swap it: a stat put first
+# on PATH runs the real one on the folder's last check, then swaps the folder for a symlink to
+# an outside folder, or for another folder. Nothing outside is moved or removed, and the
+# worktree, moved aside by the swap, is as it was.
+mkdir -p "$tmp/swap"
+rswap() { # <what it is swapped for: link | folder>
+  rfresh
+  mkdir -p "$tmp/r/outside" && printf 'kept\n' >"$tmp/r/outside/precious" || exit 1
+  local put
+  case "$1" in
+    link) put="/bin/ln -s $(printf '%q' "$tmp/r/outside") $(printf '%q' "$wt")" ;;
+    folder) put="/bin/mkdir $(printf '%q' "$wt") && /bin/cp $(printf '%q' "$tmp/r/outside/precious") $(printf '%q' "$wt")/" ;;
+  esac
+  printf '#!/bin/bash\nfor a; do\n  if [ "$a" = feat-r ] && [ ! -e %s ]; then : >%s; /usr/bin/stat "$@"; rc=$?; /bin/mv %s %s && %s; exit "$rc"; fi\ndone\nexec /usr/bin/stat "$@"\n' \
+    "$(printf '%q' "$tmp/swap/done")" "$(printf '%q' "$tmp/swap/done")" "$(printf '%q' "$wt")" "$(printf '%q' "$repo/.claude/aside")" "$put" >"$tmp/swap/stat"
+  chmod +x "$tmp/swap/stat"
+  rm -f "$tmp/swap/done"
+  run_path=$tmp/swap:$tmp/stub:$fixed
+  rmrun
+  run_path=$tmp/stub:$fixed
+}
+rswap link
+check "y: the worktree folder swapped for a symlink to an outside folder after its checks refuses, moving and removing nothing outside" '[ -e "$tmp/swap/done" ] && [ "$rc" = 1 ] && grep -q "^mentat-git: .*changed while it was checked" "$tmp/out" && [ -L "$wt" ] && [ "$(ls -A "$tmp/r/outside")" = precious ] && [ -f "$repo/.claude/aside/mine.txt" ] && [ -e "$gitdir" ] && gone_clean'
+rswap folder
+check "y: the worktree folder swapped for another folder after its checks refuses, putting that folder back" '[ -e "$tmp/swap/done" ] && [ "$rc" = 1 ] && grep -q "^mentat-git: .*changed while it was checked" "$tmp/out" && [ "$(ls -A "$wt")" = precious ] && [ -f "$repo/.claude/aside/mine.txt" ] && [ -e "$gitdir" ] && gone_clean'
+rm -rf "$tmp/swap"
+# A dirty worktree whose name something takes while it is held: it cannot go back, so it is
+# left where it was held, named, and nothing of it is removed.
+mkdir -p "$tmp/term"
+rfresh
+printf 'new\n' >"$wt/new file.txt"
+at_git status "\"\$g\" \"\$@\"; rc=\$?; /bin/mkdir $(printf '%q' "$wt") && : >$(printf '%q' "$wt/planted"); exit \"\$rc\""
+: >"$tmp/pid"
+run_path=$tmp/term:$tmp/stub:$fixed
+rmrun
+run_path=$tmp/stub:$fixed
+held=$(sed -n 's/^.*could not be put back: it is in \(.*\)$/\1/p' "$tmp/out")
+check "y: a dirty worktree whose name was taken while it was held is left where it was held, named, nothing of it removed" '[ "$rc" = 1 ] && [ -n "$held" ] && [ -f "$held/new file.txt" ] && [ -f "$held/mine.txt" ] && [ -f "$wt/planted" ] && [ -e "$gitdir" ]'
+rm -rf "$tmp/term"
+
+# What git would open or follow in the held folder, planted by a sandbox: an ignore or
+# attributes file that is a symlink to an outside file (here holding a line of an invented
+# private word list), a hard link to it or a FIFO, or a .git below the worktree's root. Each is
+# refused before git runs there, the worktree put back and nothing of the outside file shown.
+# A git put first on PATH logs each status run, which must not happen.
+mkdir -p "$tmp/term"
+printf '#!/bin/bash\nfor a; do [ "$a" != status ] || echo status >>%s; done\nexec %s "$@"\n' \
+  "$(printf '%q' "$tmp/term/ran")" "$(printf '%q' "$real_git")" >"$tmp/term/git"
+chmod +x "$tmp/term/git"
+plant() { # <setup, after rfresh, with $out an outside file> <what it is>
+  local setup=$1
+  rfresh
+  out="$tmp/r/outside words"
+  printf 'invented-private-line\n' >"$out" && mkdir -p "$wt/notes" || exit 1
+  eval "$setup"
+  before=$(wstate)
+  rm -f "$tmp/term/ran"
+  run_path=$tmp/term:$tmp/stub:$fixed
+  rmrun
+  run_path=$tmp/stub:$fixed
+  check "y: $2 refuses before git reads the held folder, the worktree put back, nothing removed" 'rkept "holds ./.*, which mentat-git does not let git read" && [ ! -e "$tmp/term/ran" ] && ! grep -q invented-private-line "$tmp/out"'
+}
+plant 'ln -s "$out" "$wt/notes/.gitignore"' "a .gitignore that is a symlink to an outside file"
+plant 'rm "$wt/.gitignore" && ln -s "$out" "$wt/.gitignore"' "the root .gitignore made a symlink to an outside file"
+plant 'ln "$out" "$wt/notes/.gitattributes"' "a .gitattributes hard-linked to an outside file"
+plant 'mkfifo "$wt/.gitattributes"' "a .gitattributes that is a FIFO (never opened, so the run does not wait)"
+plant 'ln -s "$out" "$wt/.gitmodules"' "a .gitmodules that is a symlink to an outside file"
+plant 'printf "gitdir: %s\n" "$out" >"$wt/notes/.git"' "an untracked .git file below the root"
+plant 'git init -q "$wt/notes/inner"' "an untracked repository (a .git folder) below the root"
+plant 'mkdir -p "$wt/.mentat-stage" && ln -s "$out" "$wt/.mentat-stage/.gitignore"' "a symlinked .gitignore inside .mentat-stage"
+# On a volume that matches names as macOS's default does, git's open of .gitignore reaches a
+# file spelled in another case, or with a long s (U+017F) for s, so these are refused too.
+mkdir -p "$tmp/case probe" && : >"$tmp/case probe/a" || exit 1
+if [ -e "$tmp/case probe/A" ]; then
+  plant 'ln -s "$out" "$wt/notes/.GitIgnore"' "a .GitIgnore (another case) that is a symlink to an outside file"
+  plant 'mkfifo "$wt/.GitAttributes"' "a .GitAttributes (another case) that is a FIFO"
+  plant 'git init -q "$wt/notes/inner" && mv "$wt/notes/inner/.git" "$wt/notes/inner/.Git"' "a repository below the root whose .git folder is spelled .Git"
+  plant 'ln -s "$out" "$wt/.gitattribute$(printf "\305\277")"' "a .gitattributes spelled with a long s, a symlink to an outside file"
+else
+  printf 'SKIP: mentat-git y: names in another case (the test volume tells case apart)\n'
+fi
+rm -rf "$tmp/term"
+# The .gitignore mentat-stage itself writes in .mentat-stage is a plain file, and passes.
+rfresh
+mkdir -p "$wt/.mentat-stage" && printf '*\n' >"$wt/.mentat-stage/.gitignore" && printf 'pack\n' >"$wt/.mentat-stage/stage.pack" || exit 1
+rmrun
+check "y: the plain .gitignore mentat-stage writes in .mentat-stage passes, and the worktree is removed" 'removed "$wt" "$gitdir"'
+
+# A submodule: a populated folder at a tracked gitlink path keeps the worktree, as git would
+# not show what is in it; an empty one (as worktree leaves it) is removed.
+gitlink_fresh() {
+  rfresh
+  git -C "$wt" update-index --add --cacheinfo "160000,$(git -C "$repo" rev-parse main),mod" && git -C "$wt" commit -q -m mod || exit 1
+  mkdir -p "$wt/mod"
+}
+gitlink_fresh
+printf 'work in the submodule\n' >"$wt/mod/file.txt"
+before=$(wstate)
+rmrun
+check "y: a populated folder at a submodule's path refuses, the worktree put back, nothing removed" 'rkept "has files in the submodule folder mod"'
+gitlink_fresh
+rmrun
+check "y: an empty folder at a submodule's path is removed with the worktree" 'removed "$wt" "$gitdir"'
+# Submodule paths holding a tab or a newline, and one whose folder on disk is spelled in
+# another case, as a case-insensitive volume holds it: each populated folder keeps the worktree.
+gitlink_named() { # <path in the index> <folder made on disk>
+  rfresh
+  git -C "$wt" update-index --add --cacheinfo "160000,$(git -C "$repo" rev-parse main),$1" && git -C "$wt" commit -q -m mod || exit 1
+  mkdir -p "$wt/$2" && printf 'work in the submodule\n' >"$wt/$2/file.txt" || exit 1
+  before=$(wstate)
+  rmrun
+}
+gitlink_named "$(printf 'mod\tx')" "$(printf 'mod\tx')"
+check "y: a populated submodule folder whose path holds a tab refuses, nothing removed" 'rkept "has files in the submodule folder"'
+gitlink_named "$(printf 'sub/mod\nx')" "$(printf 'sub/mod\nx')"
+check "y: a populated submodule folder whose path holds a newline refuses, nothing removed" 'rkept "has files in the submodule folder"'
+if [ -e "$tmp/case probe/A" ]; then
+  gitlink_named Mod mod
+  check "y: a populated submodule folder spelled in another case on disk refuses, nothing removed" 'rkept "has files in the submodule folder"'
+fi
+# Something other than a folder at a submodule's path, which git status does not show either:
+# a symlink to an outside folder with files, and a file.
+gitlink_fresh
+rmdir "$wt/mod" && mkdir -p "$tmp/outside mod" && printf 'outside\n' >"$tmp/outside mod/file.txt" && ln -s "$tmp/outside mod" "$wt/mod" || exit 1
+before=$(wstate)
+rmrun
+check "y: a symlink at a submodule's path refuses, nothing removed" 'rkept "has files in the submodule folder mod, or something else at its path" && [ -f "$tmp/outside mod/file.txt" ]'
+gitlink_fresh
+rmdir "$wt/mod" && printf 'a file where the submodule was\n' >"$wt/mod" || exit 1
+before=$(wstate)
+rmrun
+check "y: a file at a submodule's path refuses, nothing removed" 'rkept "has files in the submodule folder mod, or something else at its path"'
+# A repository config that shows no untracked files never makes a worktree with new ones look clean.
+rrefuse 'git -C "$repo" config status.showUntrackedFiles no && printf "new\n" >"$wt/new file.txt"' "an untracked file, with status.showUntrackedFiles no in the repository's config," "worktrees/feat-r is not clean"
+
+# mentat-git cleanup <N> <branch> --agent <name>: after pull request N merged with the branch's
+# head, read through Mentat's GitHub transport with the agent's read-only token, the worktree on
+# the branch and the local branch go, with the branch's owner file; the remote branch stays.
+# A curl put first on PATH stands in for api.github.com: it logs each request, takes the token
+# only as the Authorization header on its standard input, accepts only $fs/accepted, and
+# answers GraphQL with $fs/pr.json (no such pull request when it is missing).
+cat >"$fs/bin/curl" <<EOF
+#!/bin/bash
+fs=$qfs
+printf '%s\n' "\$*" >>"\$fs/curl.args"
+env >>"\$fs/env"
+hdr=\$(cat)
+m=GET out="" data="" u="" dump=""
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    -X) m=\$2; shift ;;
+    -o) out=\$2; shift ;;
+    -D) dump=\$2; shift ;;
+    --data-binary) data=\${2#@}; shift ;;
+    -w | -H | --proto | --connect-timeout | --max-redirs) shift ;;
+    https://*) u=\$1 ;;
+  esac
+  shift
+done
+vars=""
+[ -z "\$data" ] || vars=\$(jq -c .variables "\$data" 2>/dev/null)
+printf '%s %s %s\n' "\$m" "\$u" "\$vars" >>"\$fs/requests"
+[ -z "\$dump" ] || : >"\$dump"
+if [ "\$hdr" != "Authorization: Bearer \$(cat "\$fs/accepted")" ]; then
+  echo no >>"\$fs/curl-auth"; printf '{"message":"Bad credentials"}' >"\$out"; printf 401; exit 0
+fi
+echo yes >>"\$fs/curl-auth"
+if [ "\$m \$u" = "POST https://api.github.com/graphql" ] && [ -f "\$fs/pr.json" ]; then cp "\$fs/pr.json" "\$out"
+else printf '{"data":{"repository":{"pullRequest":null}}}' >"\$out"; fi
+printf 200
+EOF
+chmod +x "$fs/bin/curl"
+# pr_is <state> <head branch> <head commit>: the pull request the stand-in answers with.
+pr_is() { printf '{"data":{"repository":{"pullRequest":{"state":"%s","headRefName":"%s","headRefOid":"%s"}}}}' "$1" "$2" "$3" >"$fs/pr.json"; }
+# zfresh: rfresh with origin a github.com repository whose copy of feat/r is at the branch's
+# commit ($tip), the agent's token item holding $tok_ok, and pull request 7 merged from feat/r at $tip.
+zfresh() {
+  rfresh
+  rm -f "$fs/argv" "$fs/env" "$fs/security.log" "$fs/curl.args" "$fs/curl-auth" "$fs/requests" "$fs/pr.json"
+  git -C "$repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1
+  tip=$(git -C "$repo" rev-parse feat/r) && git -C "$repo" update-ref refs/remotes/origin/feat/r "$tip" || exit 1
+  printf '%s\n' "$tok_ok" >"$fs/accepted" && printf '%s\n' "$tok_ok" >"$fs/item" || exit 1
+  pr_is MERGED feat/r "$tip"
+}
+# zrun [arguments after cleanup]...: mentat_git cleanup (by default 7 feat/r --agent codex) from
+# the repository, the stand-ins first on PATH.
+zrun() {
+  [ $# -gt 0 ] || set -- 7 feat/r --agent codex
+  zraw "$@"
+}
+# zraw [arguments after cleanup]...: the same with exactly those arguments.
+zraw() {
+  (cd "$repo" && exec env -i PATH="$fs/bin:$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" cleanup "$@"' _ "$root" "$home" "$@") \
+    </dev/null >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+z_token_hidden() { ! grep -rqF -e "$tok_ok" -e "$tok_bad" "$tmp/out" "$tmp/stdout" "$fs/curl.args" "$fs/argv" "$fs/env" "$common" 2>/dev/null; }
+# zkept <code> <what>: refused with that exit and mentat-git's message, nothing printed on
+# standard output, nothing changed.
+zkept() { [ "$rc" = "$1" ] && grep -q "^mentat-git: .*$2" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(wstate)" = "$before" ]; }
+
+# z. Merged with the branch's head: the worktree, the local branch and its owner file go.
+zfresh
+mkdir -p "$wt/.mentat-stage" && printf 'pack\n' >"$wt/.mentat-stage/stage.pack" || exit 1
+zrun
+check "z: cleanup after a merge removes the worktree, then deletes the local branch, exit 0" 'removed "$wt" "$gitdir" && grep -qxF "mentat-git: deleted branch feat/r (the remote branch is left alone)" "$tmp/stdout" && ! git -C "$repo" rev-parse -q --verify refs/heads/feat/r >/dev/null'
+check "z: cleanup removes the branch's owner file and the folders it leaves empty" '[ ! -e "$common/mentat-owners" ]'
+check "z: cleanup leaves the remote branch alone" '[ "$(git -C "$repo" rev-parse refs/remotes/origin/feat/r)" = "$tip" ]'
+check "z: cleanup reads the pull request once, through the transport, with the agent's read-only token" '[ "$(cat "$fs/requests")" = "POST https://api.github.com/graphql {\"owner\":\"invented-owner\",\"name\":\"invented-repo\",\"n\":7}" ] && [ "$(cat "$fs/curl-auth")" = yes ] && grep -q -- "-H User-Agent: mentat " "$fs/curl.args" && [ "$(sort -u "$fs/security.log")" = "unset|find-generic-password -s mentat-read-github -a codex -w" ]'
+check "z: the token is in no argument, environment, output or file in the git directory" 'z_token_hidden'
+# The branch with no worktree left (removed after its round): the branch and owner file go.
+zfresh
+rmrun
+zrun
+check "z: cleanup with the worktree already removed deletes the branch and its owner file" '[ "$rc" = 0 ] && grep -qxF "mentat-git: deleted branch feat/r (the remote branch is left alone)" "$tmp/stdout" && ! git -C "$repo" rev-parse -q --verify refs/heads/feat/r >/dev/null && [ ! -e "$common/mentat-owners" ] && gone_clean'
+# Nothing left but a stale owner file (the branch deleted with plain git): it goes.
+zfresh
+git -C "$repo" worktree remove --force "$wt" && git -C "$repo" branch -q -D feat/r || exit 1
+zrun
+check "z: cleanup with the branch already gone exits 0, saying nothing was left, and removes the stale owner file" '[ "$rc" = 0 ] && grep -q "^mentat-git: nothing to remove: branch feat/r is gone and no worktree has it" "$tmp/stdout" && [ ! -e "$common/mentat-owners" ]'
+
+# Refused, nothing changed: no worktree, branch or owner file removed.
+zrefuse() { # <setup, after zfresh> <what is refused> <code> <message> [arguments after cleanup]...
+  local setup=$1 what=$2 code=$3 why=$4
+  shift 4
+  zfresh
+  eval "$setup"
+  before=$(wstate)
+  zrun "$@"
+  check "z: $what refuses, exit $code, nothing removed" 'zkept "$code" "$why"'
+}
+zrefuse 'printf "new\n" >"$wt/new file.txt"' "a dirty worktree, kept and named," 1 "worktrees/feat-r is not clean"
+zrefuse 'printf "x\n" >"$wt/build.repoignored"' "a worktree holding an ignored file (as mentat worktree cleanup)" 1 "worktrees/feat-r is not clean"
+zrefuse 'git -C "$repo" worktree lock --reason "held by its host" "$wt"' "a worktree a host holds, kept and named," 1 "worktrees/feat-r is locked"
+zrefuse 'pr_is OPEN feat/r "$tip"' "a pull request not merged" 1 "pull request #7 is not merged (its state is OPEN)"
+zrefuse 'pr_is MERGED feat/r "$zero"' "a pull request merged with another head" 1 "pull request #7.s head is $zero, but branch feat/r is at"
+zrefuse 'pr_is MERGED feat/other "$tip"' "a pull request from another branch" 1 "pull request #7.s head branch is feat/other, not feat/r"
+zrefuse 'rm -f "$fs/pr.json"' "no such pull request" 2 "could not read pull request #7"
+zrefuse 'printf "%s\n" "$tok_bad" >"$fs/item"' "a rejected token (lookup failure)" 2 "could not read pull request #7"
+zrefuse 'rm -f "$fs/item"' "no token item (lookup failure)" 2 "could not read pull request #7"
+zrefuse : "another agent than the branch's owner" 1 "feat/r belongs to the agent codex" 7 feat/r --agent antigravity
+zrefuse 'wt="$repo/.claude/worktrees/wt one" && tip=$(git -C "$repo" rev-parse feat/x) && pr_is MERGED feat/x "$tip"' "a worktree on the branch the gate did not make" 1 "has no record of the agent it was made for" 7 feat/x --agent codex
+zrefuse 'git -C "$repo" worktree remove --force "$wt" && git -C "$repo" switch -q feat/r' "the branch checked out in the main checkout" 1 "the main checkout .* is on feat/r"
+zrefuse 'mkdir "$wt/notes" && ln -s "$tmp/r/outside words" "$wt/notes/.gitignore"' "a worktree holding a symlinked .gitignore, kept and named," 1 "holds ./notes/.gitignore, which mentat-git does not let git read"
+zrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed" 1 "is in no repository listed"
+check "z: a repository not listed is refused before GitHub is asked" '[ ! -e "$fs/requests" ] && [ ! -e "$fs/security.log" ]'
+zrefuse : "the default branch" 1 "main is origin.s default branch or main or master" 7 main --agent codex
+zrefuse 'git -C "$repo" config remote.origin.url https://gitlab.example.test/invented-owner/invented-repo.git' "an origin not on github.com" 1 "is not a github.com repository"
+for a in "" "7" "7 feat/r" "7 feat/r --agent" "x feat/r --agent codex" "07 feat/r --agent codex" "7 feat/r codex" "7 feat/r --agent codex extra" "7 -x --agent codex" "7 a..b --agent codex"; do
+  zfresh
+  before=$(wstate)
+  # shellcheck disable=SC2086 # Each case is its words.
+  zraw $a
+  check "z: cleanup ${a:-with no arguments} prints its usage and exits 64, nothing removed" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository)" "$tmp/out" && [ "$(wstate)" = "$before" ] && [ ! -e "$fs/requests" ]'
+done
+
 # f. A hostile caller's environment, through the entry file. The real account's list
 # never names this invented repository, so each run must end in the list's refusal (the
 # list missing, a symlink or in a linked folder, or the repository not listed), with no
@@ -1671,13 +2032,15 @@ entry_run() {
   check "f: $sub with a hostile $payload takes no effect: no marker, no temporary file, nothing changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$($st)" = "$before" ]'
 }
 git -C "$repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1
-for sub in commit worktree fetch merge combine; do
+for sub in commit worktree fetch merge combine remove cleanup; do
   case "$sub" in
     commit) set -- state commit "$wt" --tree "$zero" --base "$zero" ;;
     worktree) set -- wstate worktree new ;;
     fetch) set -- wstate fetch --agent codex ;;
     merge) set -- state merge "$wt" --agent codex --head "$zero" ;;
     combine) set -- wstate combine --agent codex "$zero" ;;
+    remove) set -- wstate remove "$wt" --agent codex ;;
+    cleanup) set -- wstate cleanup 7 feat/x --agent codex ;;
   esac
   entry_run bash_env "BASH_ENV" "$@"
   entry_run functions "exported function" "$@"
