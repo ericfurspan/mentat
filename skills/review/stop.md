@@ -2,7 +2,7 @@
 
 ## Goal evidence
 
-At any head, when findings or a disproved assumption still open in the item's recorded assumptions (`../backlog/records.md` "Assumptions") show the change cannot meet its goal or a required safeguard without a scope change, stop at once: rewrite the Status line with the state `Blocked: <why>` (load `mentat:pr`), push nothing and commission no fixes, and ask "The question" below.
+At any head, when findings or a disproved assumption still open in the item's recorded assumptions (`../backlog/records.md` "Assumptions") show the change cannot meet its goal or a required safeguard without a scope change, stop at once: rewrite the Status line with the state `Blocked: <why>` (load `mentat:pr`), mark the item waiting (`mentat:backlog` "Marking a wait"), push nothing and commission no fixes, and ask "The question" below.
 
 ## The question
 
@@ -17,6 +17,7 @@ When the third head finishes `clean` or `non-blocking only` (or every blocking f
 
 Otherwise, when the 3-head budget or the 2-per-head cap stops a needed review (including an exit 7 for an exhausted budget or cap), push no further fix and never auto-close the pull request:
 - Rewrite the Status line (load `mentat:pr`) to `Not reviewed: <why>` when no review of the head finished, its latest finished review did not cover the current spec, or an outside review needed for the current spec or reviewer list could not run, else `Blocked: review budget spent (3 of 3 heads)`.
+- Mark the item waiting (`mentat:backlog` "Marking a wait").
 - Tell the maintainer, reporting each remaining blocking finding (or failing check, unimplemented maintainer request, or why the review was `Not reviewed`) and why the loop did not converge (for example a fix regression, spec ambiguity, or a pull request that should be split or re-scoped), with no routine raise option, ending with the last line `mentat:backlog` "Ending a session" gives.
 
 ## Durable pause

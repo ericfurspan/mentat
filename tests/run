@@ -117,9 +117,11 @@ fi
 # `; build: later`), an `Agreed by default` line or a recorded wait condition, and tells its starter
 # what it left out. An agreeing session that does not implement in its own conversation, and a
 # lead, start one fresh implementation session per batch per repository, reading plan usage first;
-# the lead re-reads held and waiting items whenever it acts. Agreement records `; waits` when an
-# agreed item is left waiting, and a session whose started session has unfinished work ends with
-# the keep-open line.
+# the lead re-reads held and waiting items whenever it acts, and after its own compaction or resume the
+# items it agreed and has not briefed. A planning session that loads no build here ends with its
+# session line, and a take-over goes on in mentat:build in the same session. A review stop marks the
+# item waiting. Agreement records `; waits` when an agreed item is left waiting, and a session whose
+# started session has unfinished work ends with the keep-open line.
 while IFS='|' read -r f section want; do
   [ -n "$f" ] || continue
   if [ -z "$want" ]; then
@@ -184,7 +186,8 @@ skills/plan/session.md||and again after a compaction or a resume, then go on wit
 skills/plan/session.md||An item not yet agreed, an agreed one whose recorded fingerprint is missing or differs from its current spec's, or one taking in scope that still needs agreement, such as an item another is folded into, goes through \`SKILL.md\` steps 2 to 8; any other agreed item gets only steps 2 and 4, the skeptic's pass and its open maintainer decisions asked and recorded, with no plan check, agreement question or spec.
 skills/plan/session.md||on an item left with an open decision, and its removal once none is open.
 skills/plan/session.md||none already answered except one with new evidence that changes its outcome, premise or likelihood, such as a skeptic's-pass finding (\`SKILL.md\` step 2) or a changed answer it rests on, asked once as revisiting,
-skills/plan/session.md||Then, when at least one ready item was answered \`Agree\` in this session, not left waiting or withdrawn, unless step 5 or 6 ended the session or a compaction or resume came after an Agree answer, load \`mentat:build\` with those items, in the order step 3 followed,
+skills/plan/session.md||Then, when at least one ready item was answered \`Agree\` in this session, not left waiting or withdrawn, unless step 5 or 6 ended the session, load \`mentat:build\` with those items, in the order step 3 followed, unless a compaction or resume came after an Agree answer;
+skills/plan/session.md||Sessions \`SKILL.md\` "Starting implementation" starts replace that load, after a compaction or resume as it says.
 rules.md|What goes to the maintainer|After agreement, stop for the maintainer only when:
 rules.md|What goes to the maintainer|Name an item's next step, never a command or paste line moving it on (wait steps excepted); do it here when asked in plain words.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|answered "Plan them in this order" (recommended) or "Not now"
@@ -215,7 +218,7 @@ skills/plan/SKILL.md|Steps|A chat request's turn that records agreement with no 
 skills/plan/SKILL.md|Starting implementation|A chat request's \`Agree\`, unless left waiting, loads \`mentat:build\` with its id once agreement is recorded, in a turn with no "Ending a session" line;
 skills/plan/session.md||either is skipped, and with no other item, the session ends with the last line \`mentat:backlog\` "Ending a session" gives.
 skills/plan/session.md||committed, with its Agree answer and, unless it starts below or by step 5, as waiting in Todo, implemented when the maintainer asks;
-skills/plan/session.md||Otherwise, call nothing and, unless step 5 started implementing, end with the last line \`mentat:backlog\` "Ending a session" gives.
+skills/plan/session.md||Otherwise, call nothing. Unless \`mentat:build\` loads in this conversation, end with the last line \`mentat:backlog\` "Ending a session" gives.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|A report with no closing question, and the reply to "Not now" with part 6, end with the last line \`mentat:backlog\` "Ending a session" gives.
 plugins/mentat-linear/skills/triage/SKILL.md|Report|With no closing question, the reply is the report, ending with the last line the end of this section gives.
 skills/plan/SKILL.md||or says yes to the order question of \`mentat-linear:triage\` "Report", read \`session.md\`
@@ -256,7 +259,7 @@ skills/build/SKILL.md||an item depends on one when it needs that item's change t
 skills/build/SKILL.md||Items that only change the same files start side by side.
 skills/build/SKILL.md||The maintainer's word to take items over also starts a run, its queue only the items \`mentat-lead:lead\` "Taking over" lets go on, each going on from the step "Taking over" gives it, not through steps 2, 3 and 5; it reads plan usage as step 4 says, then goes to \`helpers.md\` "Recovery" before any other step.
 skills/build/SKILL.md||A run that compacted or resumed mid-run goes first to \`helpers.md\` "Recovery", before anything else.
-plugins/mentat-lead/skills/lead/SKILL.md|Taking over|Every check passed: go on from the record's next step, leading as "Leading" says.
+plugins/mentat-lead/skills/lead/SKILL.md|Taking over|Every check passed: go on here from the record's next step in \`mentat:build\`.
 plugins/mentat-lead/skills/lead/SKILL.md|Taking over|name what was found to the maintainer and act on that item only on their word, going on as above.
 plugins/mentat-lead/skills/grill/SKILL.md||ask for confirmation in one message in the message form, within its about 150 words.
 plugins/mentat-lead/skills/grill/SKILL.md||Its labeled lines are one short plain line per decision answered in the grill, naming the outcome chosen, not only its topic, those that most change what the maintainer gets, pays or risks first.
@@ -387,7 +390,9 @@ skills/build/helpers.md|Worktree|\`maintainer\` for commits on a head this sessi
 skills/plan/SKILL.md|Starting implementation|start one fresh implementation session per batch per repository in the folder those instructions name, with a brief naming the batch's items in order (\`mentat:build\`), never briefing an existing session.
 skills/plan/SKILL.md|Starting implementation|Before each start, read plan usage as \`mentat:build\` step 4 says; at a limit, start nothing and say so.
 skills/plan/SKILL.md|Starting implementation|With no folder named or a host unable to start sessions, this repository's items are implemented here unless those instructions say this session does not; other items wait in Todo, named, as do those of a failed start.
-skills/plan/SKILL.md|Starting implementation|Whenever a lead acts, a compaction or resume included, it re-reads each agreed item held by a blocked-by link or \`; waits\`, with readiness and plan usage, and briefs those now ready in a new session.
+skills/plan/SKILL.md|Starting implementation|Whenever a lead acts, a compaction or resume included, it re-reads each agreed item held by a blocked-by link or \`; waits\`, and, after its own compaction or resume, each item it agreed and has not briefed, with readiness and plan usage, and briefs those now ready in a new session.
+skills/review/stop.md|Goal evidence|rewrite the Status line with the state \`Blocked: <why>\` (load \`mentat:pr\`), mark the item waiting (\`mentat:backlog\` "Marking a wait"), push nothing
+skills/review/stop.md|Review budget|- Mark the item waiting (\`mentat:backlog\` "Marking a wait").
 plugins/mentat-lead/skills/lead/SKILL.md|Leading|Implement the agreed work as \`mentat:plan\` "Starting implementation" says
 skills/backlog/SKILL.md|Agreement|Add \`; waits\` after it when an Agree is left waiting, the maintainer says to wait on or not implement an agreed item, or "Stop here" leaves one unstarted; their later word to implement it, or a typed start naming it, removes it.
 skills/backlog/SKILL.md|Ending a session|a session it started with unfinished work, such as an open pull request, a question or a held item,
@@ -511,7 +516,7 @@ fi
 
 # Instruction text: rules.md, AGENTS.md and every .md file under skills/, agents/ and plugins/ except CREDITS.md files, tracked or untracked and not ignored.
 # The ceiling is the exact count, so each instruction word a change adds needs one it cuts, and a change that cuts lowers it.
-instruction_ceiling=28386
+instruction_ceiling=28384
 if instruction_words=$(git ls-files -z --cached --others --exclude-standard -- rules.md AGENTS.md 'skills/*.md' 'agents/*.md' 'plugins/*.md' ':(exclude,glob)**/CREDITS.md' |
   xargs -0 -n 1 wc -w | awk '{ n += $1 } END { print n + 0 }'); then
   if [ "$instruction_words" -lt "$instruction_ceiling" ]; then
