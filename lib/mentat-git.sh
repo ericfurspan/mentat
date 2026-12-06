@@ -2270,8 +2270,10 @@ review_checkout() {
 # mg_reviewer_settings <account home>: reads the reviewer settings from
 # ~/.config/mentat/reviewer-settings in the account's own home alone, as data, never sourced:
 # one KEY=value a line, blank lines and lines starting with # skipped, a trailing CR dropped,
-# each key one of mentat's own settings, which it sets here (an empty value as unset), then
-# review's from them (review_settings). No file leaves every default. Refuses (exits) a file
+# each key one of the local review's own settings (MENTAT_REVIEW_MODEL,
+# MENTAT_REVIEW_TIMEOUT_SECONDS, MENTAT_CLAUDE_PATH), which it sets here (an empty value as
+# unset), then review's from them (review_settings); any other key, an outside reviewer's
+# included, is refused. No file leaves every default. Refuses (exits) a file
 # that is a symlink, in a folder that resolves anywhere but the account home's own
 # .config/mentat (as mg_list_has checks it), unreadable, over 65536 bytes or holding a NUL
 # byte, a line with no = or another key, a key twice, and a value its key does not take: a
@@ -2292,7 +2294,7 @@ mg_reviewer_settings() {
     case "$line" in '' | '#'*) continue ;; *=*) ;; *) mg_die "$label holds a line that is not KEY=value; $mg_nothing" ;; esac
     key=${line%%=*} value=${line#*=}
     case "$key" in
-      MENTAT_REVIEW_MODEL | MENTAT_CODEX_MODEL)
+      MENTAT_REVIEW_MODEL)
         [ -z "$value" ] || [[ $value =~ ^[][A-Za-z0-9._:/@][][A-Za-z0-9._:/@-]*$ ]] ||
           mg_die "$key in $label is not a model name (letters, digits and ._:/@[]-, not starting with -); $mg_nothing" ;;
       MENTAT_REVIEW_TIMEOUT_SECONDS)
@@ -2300,19 +2302,16 @@ mg_reviewer_settings() {
         [ "${#value}" -le 9 ] && [ $((10#$value)) -ge 1 ] ||
           mg_die "$key in $label must be a whole number of 1 or more; $mg_nothing"
         value=${line#*=} ;;
-      MENTAT_CLAUDE_PATH | MENTAT_ANTIGRAVITY_RUNNER)
+      MENTAT_CLAUDE_PATH)
         case "$value" in '' | /*) ;; *) mg_die "$key in $label is not an absolute path (~ is not expanded); $mg_nothing" ;; esac ;;
       *[!A-Z_]* | '') mg_die "$label holds a line whose key is not a reviewer setting; $mg_nothing" ;;
       *) mg_die "$label holds $key, which is not a reviewer setting; $mg_nothing" ;;
     esac
     case "$seen" in *" $key "*) mg_die "$label sets $key twice; $mg_nothing" ;; esac
     seen="$seen$key "
-    # shellcheck disable=SC2034 # The outside reviewers' keys, which the review here does not read.
     case "$key" in
       MENTAT_REVIEW_MODEL) MENTAT_REVIEW_MODEL=$value ;;
       MENTAT_REVIEW_TIMEOUT_SECONDS) MENTAT_REVIEW_TIMEOUT_SECONDS=$value ;;
-      MENTAT_CODEX_MODEL) MENTAT_CODEX_MODEL=$value ;;
-      MENTAT_ANTIGRAVITY_RUNNER) MENTAT_ANTIGRAVITY_RUNNER=$value ;;
       MENTAT_CLAUDE_PATH) MENTAT_CLAUDE_PATH=$value ;;
     esac
   done <"$f"

@@ -1333,7 +1333,7 @@ done
 # The reviewer settings, from ~/.config/mentat/reviewer-settings in the account's own home alone,
 # read as data: the review model, the time limit and the claude to run.
 settings=$home/.config/mentat/reviewer-settings
-rstart 'printf "# invented\n\nMENTAT_REVIEW_MODEL=sonnet\nMENTAT_CLAUDE_PATH=%s\nMENTAT_CODEX_MODEL=\nMENTAT_ANTIGRAVITY_RUNNER=/invented/runner\r\n" "$base/other tools/claude" >"$settings"'
+rstart 'printf "# invented\n\nMENTAT_REVIEW_MODEL=sonnet\nMENTAT_CLAUDE_PATH=%s\r\n" "$base/other tools/claude" >"$settings"'
 nrun "" review 5 --agent codex
 check "review settings: the model and the claude to run come from the account's reviewer settings file" '[ "$rc" = 0 ] && [ "$(cat "$ps/claude.which")" = other ] && [ "$(arg --model)" = sonnet ] && wrote POST issues/5/comments ".body | contains(\"- Model: invented-sonnet\n\")"'
 rstart 'printf "MENTAT_REVIEW_TIMEOUT_SECONDS=1\n" >"$settings"; echo 4 >"$ps/claude-sleep"'
@@ -1357,7 +1357,8 @@ scase 'printf "MENTAT_REVIEW_TIMEOUT_SECONDS=\n" >"$settings"' "an empty time li
 scase 'printf "MENTAT_REVIEW_TIMEOUT_SECONDS=0\n" >"$settings"' "a time limit of 0" "MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/reviewer-settings must be a whole number of 1 or more"
 scase 'printf "MENTAT_REVIEW_MODEL=--dangerous\n" >"$settings"' "a model that is an option" "MENTAT_REVIEW_MODEL in ~/.config/mentat/reviewer-settings is not a model name"
 scase 'printf "MENTAT_CLAUDE_PATH=claude\n" >"$settings"' "a relative claude path" "MENTAT_CLAUDE_PATH in ~/.config/mentat/reviewer-settings is not an absolute path"
-scase 'printf "MENTAT_ANTIGRAVITY_RUNNER=~/runner\n" >"$settings"' "a runner path with ~" "MENTAT_ANTIGRAVITY_RUNNER in ~/.config/mentat/reviewer-settings is not an absolute path"
+scase 'printf "MENTAT_CODEX_MODEL=invented-model\n" >"$settings"' "an outside reviewer's key" "reviewer-settings holds MENTAT_CODEX_MODEL, which is not a reviewer setting"
+scase 'printf "MENTAT_ANTIGRAVITY_RUNNER=/invented/runner\n" >"$settings"' "another outside reviewer's key" "reviewer-settings holds MENTAT_ANTIGRAVITY_RUNNER, which is not a reviewer setting"
 scase 'printf "MENTAT_CLAUDE_PATH=%s\n" "$base/other tools/none" >"$settings"' "a claude path that is no runnable file" "MENTAT_CLAUDE_PATH in ~/.config/mentat/reviewer-settings (.*none) is not a runnable file"
 scase 'printf "MENTAT_REVIEW_MODEL=sonnet\n" >"$base/elsewhere" && ln -s "$base/elsewhere" "$settings"' "a file that is a symlink" "reviewer-settings is a symlink"
 scase 'mkdir "$settings"' "a folder" "reviewer-settings is unreadable"
