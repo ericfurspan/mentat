@@ -1348,11 +1348,12 @@ rstart 'mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"
 nrun "" review 5 --agent codex
 check "review: a pull request whose branch another agent owns is refused, nothing fetched, run or posted" 'grefused 1 "feat/x belongs to the agent antigravity" && [ ! -e "$ps/claude.args" ] && ! grep -q " fetch " "$ps/argv"'
 rstart :
-for a in "" "5" "--agent codex" "05 --agent codex" "5 6 --agent codex" "5 --agent codex --agent codex" "5 --agent codex --outside" \
+for a in "" "5" "--agent codex" "05 --agent codex" "5 6 --agent codex" "5 --agent codex --agent codex" "5 --agent codex --outside --outside" \
+  "--outside --agent codex" "--outside 5" "--outside 05 --agent codex" "5 --agent codex --outside --request $tmp/stdin" \
   "5 --agent codex --request $tmp/stdin" "5 --agent codex --request --request" "5 --agent codex --require-ci --require-ci" "5 --agent"; do
   # shellcheck disable=SC2086 # Each case is its words.
   nrun "" review $a
-  check "usage: review ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git review <number> --agent <name> \[--request\] \[--require-ci\] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
+  check "usage: review ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git review \[--outside\] <number> --agent <name> \[--request\] \[--require-ci\] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
 done
 
 # The reviewer settings, from ~/.config/mentat/reviewer-settings in the account's own home alone,
@@ -1407,6 +1408,159 @@ mkdir -p "$tmp/caller home" "$tmp/caller tmp"
 rc=$?
 check "12 review: through the entry, the caller's environment and the worktree's and repository's settings are ignored, the account's file read" '[ "$rc" = 0 ] && [ "$(arg --model)" = from-account ] && [ "$(cat "$ps/claude.which")" = path ] && grep -qxF "HOME=$home" "$ps/claude.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && no_token && no_temp'
 
+# --- review --outside: the outside reviewers of pull request 5, through the gate ---
+# codex: a stub put first on PATH as $ps/bin/codex, which the Codex adapter runs. --version and
+# exec --help answer its offline checks; else it records its arguments (one per line), its
+# environment and the folder it ran in, reads the prompt and writes a clean review to the file
+# after -o. The Antigravity runner: a stub at a path with a space, which the account's settings
+# file names; it records its environment and the folder it ran in, and replies with a clean
+# review quoting the question's end token, its last line.
+cat >"$ps/bin/codex" <<EOF
+#!/bin/bash
+ps=$qps
+[ "\${1:-}" = --version ] && { echo codex-stub; exit 0; }
+if [ "\$*" = "exec --help" ]; then printf '%s\n' "      --ignore-rules"; exit 0; fi
+printf '%s\n' "\$@" >"\$ps/codex.args"
+env >"\$ps/codex.env"
+pwd -P >"\$ps/codex.pwd"
+find . -type l >"\$ps/codex.links"
+cat link >"\$ps/codex.link" 2>/dev/null
+cat >"\$ps/codex.prompt"
+out=""
+while [ \$# -gt 0 ]; do [ "\$1" = -o ] && out=\$2; shift; done
+printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN\n' >"\$out"
+EOF
+runner="$base/other tools/agy runner"
+cat >"$runner" <<EOF
+#!/bin/bash
+ps=$qps
+env >"\$ps/agy.env"
+pwd -P >"\$ps/agy.pwd"
+cp "\$2" "\$ps/agy.question"
+printf 'agy conversation: 01234567-89ab-cdef-0123-456789abcdef\n\nNothing to flag.\n%s\n\nREVIEW RESULT: CLEAN\n' "\$(tail -n 1 "\$2")"
+EOF
+chmod +x "$ps/bin/codex" "$runner"
+# built <names>: pull request 5's comments hold a build record of its head naming them.
+built() {
+  jq -n --arg r "$(printf '## Build record of %s\n\n- Built by: %s\n- Range: trunk..%s (from the base of the pull request)\n- Commits (2):\n  - %s\n  - %s' "$head" "$1" "$head" "$parent" "$head")" \
+    '[{user: {login: "invented-publisher"}, body: $r}]' >"$ps/comments5"
+}
+# oset: the outside reviewers on in .claude/settings.json on github.com, listing codex and
+# antigravity; a build record naming claude, so both may review; the account's settings file
+# naming Codex's model and the runner; no record of an earlier run of either tool.
+oset() {
+  printf '%s\n' '{"enabledPlugins": {"mentat-reviewers@mentat": true}, "env": {"MENTAT_REVIEWERS": "codex antigravity"}}' >"$ps/settings"
+  built claude
+  printf 'MENTAT_CODEX_MODEL=from-account\nMENTAT_ANTIGRAVITY_RUNNER=%s\n' "$runner" >"$settings"
+  rm -f "$ps/codex."* "$ps/agy."*
+}
+# has_opt <word>: Codex got the word as one of its arguments.
+has_opt() { grep -qxF -- "$1" "$ps/codex.args"; }
+# tool_env_clean <file>: the tool ran with the account's home for its sign-in, a temporary folder
+# in the git directory, and nothing of the gate or the caller: no git, cache, Mentat or token.
+tool_env_clean() {
+  grep -qxF "HOME=$home" "$1" && grep -q "^TMPDIR=$common/mentat-git\.[^/]*/" "$1" && ! grep -qE "^(GIT_|XDG_|GITLEAKS_|MENTAT_)" "$1" &&
+    ! grep -qF -e "$tok_ok" -e "$tok_read" "$1"
+}
+# outside_posted <text>: the one write was a comment on pull request 5 holding the text.
+outside_posted() {
+  [ "$(grep -v '^GET ' "$ps/requests" | grep -vx 'POST https://api.github.com/graphql')" = "POST $api/issues/5/comments" ] &&
+    wrote POST issues/5/comments ".body | contains($(jq -n --arg t "$1" '$t'))"
+}
+
+rstart oset
+nrun "" review --outside 5 --agent codex
+check "review --outside: both outside reviewers review pull request 5's head and one comment records the run, exit 0, as mentat review --outside does" '[ "$rc" = 0 ] && [ "$(tail -n 1 "$tmp/stdout")" = "The outside review found no blocking findings on $head: https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && outside_posted "## Outside review of $head: spec fingerprint none, reviewers codex, antigravity
+
+- codex: clean
+- antigravity: clean
+"'
+check "review --outside: Codex runs read-only as mentat review --outside runs it, on the model the account's settings file names" 'has_opt --ignore-user-config && has_opt --ignore-rules && has_opt --strict-config && has_opt --model=from-account && has_opt "approval_policy=\"never\"" && grep -qF "commit $head" "$ps/codex.prompt"'
+check "review --outside: the runner the account's settings file names runs, on a question holding the change" '[ -s "$ps/agy.env" ] && grep -qF "commit $head" "$ps/agy.question"'
+check "review --outside: each reviewer reads a checkout of the head in a temporary folder in the git directory, the link a plain file" 'grep -q "^$common/mentat-git\.[^/]*/" "$ps/codex.pwd" && grep -q "^$common/mentat-git\.[^/]*/" "$ps/agy.pwd" && [ ! -s "$ps/codex.links" ] && [ "$(cat "$ps/codex.link")" = ../outside ]'
+check "review --outside: each tool runs with the account home for its sign-in and nothing else of the gate or the caller" 'tool_env_clean "$ps/codex.env" && tool_env_clean "$ps/agy.env"'
+check "review --outside: the head and base are fetched over https with the read-only token, into refs removed after" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && [ -z "$(git -C "$repo" for-each-ref refs/mentat)" ]'
+check "review --outside: the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET https://api.github.com/user
+publish POST $api/issues/5/comments"'
+check "review --outside: each reviewer's run is recorded in the gate's own cache folder in the git directory, not a home's" 'grep -q " ok invented-owner/invented-repo#5 " "$cache/reviewer-failures-codex" && grep -q " ok invented-owner/invented-repo#5 " "$cache/reviewer-failures-antigravity" && [ ! -e "$home/.cache" ]'
+check "review --outside: the tokens are in no argument, environment, output or file in the git directory, nothing temporary left" 'no_token && no_temp && ! grep -rqF -e "$tok_ok" -e "$tok_read" "$ps/codex.args" "$ps/agy.question"'
+
+# The exit-8 rule and the per-reviewer rows stay: a reviewer that built the head's round never
+# starts and its row says so; with every listed reviewer the builder, nothing runs or is posted.
+rstart 'oset; built codex'
+nrun "" review --outside 5 --agent codex
+check "review --outside: a reviewer that built the head's round never starts, its row saying so, the others review" '[ "$rc" = 0 ] && [ ! -e "$ps/codex.args" ] && [ -s "$ps/agy.env" ] && outside_posted "- codex: builder (built ${head:0:7})
+- antigravity: clean"'
+rstart 'oset; built "codex, antigravity"'
+nrun "" review --outside 5 --agent codex
+check "review --outside: a head whose round every listed reviewer built exits 8, no reviewer run and nothing posted" '[ "$rc" = 8 ] && grep -q "^mentat: not run: codex built" "$tmp/out" && [ ! -e "$ps/codex.args" ] && [ ! -e "$ps/agy.env" ] && no_writes && no_token && no_temp'
+
+# The reviewer list comes from the default branch on github.com alone: one the worktree's own
+# .claude/settings.json lists, with none on github.com, runs no reviewer (exit 6).
+rstart 'oset; rm -f "$ps/settings"; mkdir -p "$wt/.claude" && printf "%s\n" "{\"enabledPlugins\": {\"mentat-reviewers@mentat\": true}, \"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$wt/.claude/settings.json"'
+nrun "" review --outside 5 --agent codex
+check "review --outside: reviewers the worktree lists but github.com does not are off, exit 6, nothing run or posted" '[ "$rc" = 6 ] && grep -q "outside reviewers are off in this repository" "$tmp/out" && [ ! -e "$ps/codex.args" ] && no_writes && no_token && no_temp'
+
+# --request and --require-ci, as the local step takes them.
+rstart oset
+nrun $'Invented spec.\n' review --outside 5 --agent codex --request
+check "review --outside --request: the spec on standard input is fingerprinted into the posted review and given to each reviewer" '[ "$rc" = 0 ] && outside_posted "spec fingerprint $spec_fp, reviewers codex, antigravity" && grep -qF "Invented spec." "$ps/codex.prompt" && grep -qF "Invented spec." "$ps/agy.question"'
+rstart oset
+nrun "$(head -c 65537 /dev/zero | tr '\0' a)" review --outside 5 --agent codex --request
+check "review --outside --request: a spec over 65536 bytes is refused before anything is read" 'grefused 1 "the spec on standard input is longer than 65536 bytes; nothing changed" && [ ! -e "$ps/requests" ] && [ ! -e "$ps/codex.args" ]'
+rstart oset
+nrun $' \n\n' review --outside --request 5 --agent codex
+check "review --outside --request: a blank spec is refused before anything is read" 'grefused 1 "the spec on standard input is missing or blank; nothing changed" && [ ! -e "$ps/requests" ]'
+rstart 'oset; rm -f "$ps/checks-$head"'
+crun review --outside 5 --agent codex --require-ci
+check "review --outside --require-ci: with no CI check on the head, it exits 4, no reviewer run and nothing posted" '[ "$rc" = 4 ] && [ ! -e "$ps/codex.args" ] && [ ! -e "$ps/agy.env" ] && no_writes && no_token'
+
+# Refusals, before any reviewer runs: the repository not on the publish allowlist, the folder in
+# no listed repository, a closed pull request, one from a fork, one on a branch another agent
+# owns, and a settings file with a key no reviewer reads.
+rstart 'oset; printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+nrun "" review --outside 5 --agent codex
+check "review --outside: a repository not on the publish allowlist is refused, nothing read or run" 'grefused 1 "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched && [ ! -e "$ps/codex.args" ]'
+rstart oset
+prun "" review --outside 5 --agent codex
+check "review --outside: run from outside any listed repository, it is refused, nothing read or run" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched && [ ! -e "$ps/codex.args" ]'
+rstart 'oset; pull5 closed false feat/x invented-owner/invented-repo invented-agent'
+nrun "" review --outside 5 --agent codex
+check "review --outside: a closed pull request is refused, nothing fetched, run or posted" 'grefused 1 "pull request #5 is not open" && [ ! -e "$ps/codex.args" ] && ! grep -q " fetch " "$ps/argv"'
+rstart 'oset; pull5 open false feat/x someone-else/invented-repo invented-agent'
+nrun "" review --outside 5 --agent codex
+check "review --outside: a pull request from a fork is refused, nothing fetched, run or posted" 'grefused 1 "pull request #5.s head is not a branch of invented-owner/invented-repo" && [ ! -e "$ps/codex.args" ] && ! grep -q " fetch " "$ps/argv"'
+rstart 'oset; mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"$common/mentat-owners/feat/x"'
+nrun "" review --outside 5 --agent codex
+check "review --outside: a pull request whose branch another agent owns is refused, nothing fetched, run or posted" 'grefused 1 "feat/x belongs to the agent antigravity" && [ ! -e "$ps/codex.args" ] && ! grep -q " fetch " "$ps/argv"'
+rstart 'oset; printf "MENTAT_CODEX_MODELS=invented-model\n" >"$settings"'
+nrun "" review --outside 5 --agent codex
+check "review --outside: a settings file with a key no reviewer reads is refused before anything is read" 'grefused 1 "reviewer-settings holds MENTAT_CODEX_MODELS, which is not a reviewer setting" && [ ! -e "$ps/requests" ] && [ ! -e "$ps/codex.args" ]'
+# A mentat-git with no reviewers module beside it (a copy of its code alone) refuses the step
+# before reading github.com, and takes no outside reviewer's key.
+nomod="$base/no module"
+mkdir -p "$nomod" && cp -R "$root/lib" "$root/git-hooks" "$nomod/" || exit 1
+rstart 'oset; printf "MENTAT_ANTIGRAVITY_RUNNER=%s\n" "$runner" >"$settings"'
+(cd "$wt" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$nomod" "$home" review --outside 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "review --outside: with no reviewers module beside mentat-git, an outside reviewer's key is not a reviewer setting" 'grefused 1 "reviewer-settings holds MENTAT_ANTIGRAVITY_RUNNER, which is not a reviewer setting" && [ ! -e "$ps/requests" ]'
+rstart 'oset; rm -f "$settings"'
+(cd "$wt" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$nomod" "$home" review --outside 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "review --outside: with no reviewers module beside mentat-git, the step is refused before github.com is read, no reviewer run" 'grefused 1 "review --outside needs the mentat-reviewers module beside mentat-git" && [ ! -e "$ps/requests" ] && [ ! -e "$ps/codex.args" ] && [ ! -e "$ps/agy.env" ]'
+
+# The caller's environment and the worktree's files never set the outside reviewers' settings:
+# through the entry copy with each in its environment and in the worktree's .claude/settings.json,
+# and the account's file naming the runner alone, Codex runs on its own default model and the
+# account's runner runs.
+rstart 'oset; printf "MENTAT_ANTIGRAVITY_RUNNER=%s\n" "$runner" >"$settings"
+  mkdir -p "$wt/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_CODEX_MODEL\": \"from-worktree\", \"MENTAT_ANTIGRAVITY_RUNNER\": \"/invented/worktree-runner\"}}" >"$wt/.claude/settings.json"'
+rm -rf "$tmp/caller home" "$tmp/caller tmp" && mkdir -p "$tmp/caller home" "$tmp/caller tmp"
+(cd "$wt" && exec env MENTAT_CODEX_MODEL=from-caller MENTAT_ANTIGRAVITY_RUNNER=/invented/caller-runner MENTAT_REVIEWERS=codex \
+  HOME="$tmp/caller home" TMPDIR="$tmp/caller tmp" XDG_CACHE_HOME="$tmp/caller home/.cache" CODEX_HOME="$tmp/caller home" "$base/entry/bin/mentat-git" review --outside 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "12 review --outside: through the entry, the caller's environment and the worktree's settings are ignored, the account's file read" '[ "$rc" = 0 ] && ! grep -q "^--model" "$ps/codex.args" && [ -s "$ps/agy.env" ] && outside_posted "reviewers codex, antigravity" && tool_env_clean "$ps/codex.env" && ! grep -q "^CODEX_HOME=" "$ps/codex.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && no_token && no_temp'
+
 # Through the entry file, and with a hostile caller's environment.
 gstart :
 (cd "$wt" && exec "$base/entry/bin/mentat-git" ci 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
@@ -1420,5 +1574,6 @@ hostile pr view 5 --agent codex --json state
 hostile status 5 --agent codex
 hostile pr diff 5 --agent codex
 hostile review 5 --agent codex
+hostile review --outside 5 --agent codex
 
 [ "$failures" -eq 0 ] || exit 1
