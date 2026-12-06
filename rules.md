@@ -18,7 +18,7 @@ After compaction or resume, reload the current skill and `mentat:build`'s `helpe
 
 Finish the step in flight first; never interrupt a running implementer, review or test run.
 
-Backlog work follows `mentat:backlog`; GitHub records are public-safe (its `records.md`).
+Backlog work follows `mentat:backlog`; GitHub records are public-safe (`mentat:backlog`'s `records.md`).
 
 ## What goes to the maintainer
 Outcomes, scope, cost and risk are theirs; settle the rest. Read `mentat:plan`'s "Decisions" before asking or recommending. Only the maintainer's own choice or words count as their answer.
