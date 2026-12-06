@@ -4,7 +4,7 @@ Run `mentat review --outside <N>` in parallel with `mentat review <N>` (or stand
 
 - 0: no blocking findings (clean, non-blocking only, or none finished). Wait for `mentat review <N>` if still running, rerun as below, then follow `SKILL.md` step 2, its exit 1 bullet included.
 - 2: blocking findings. Wait for `mentat review <N>` if still running, then go on as `SKILL.md` steps 3 and 4 say.
-- 3 or 4: the head moved or CI did not pass; on 4 no reviewer ran, and on either nothing was posted. Go on as `SKILL.md` step 2's exit 3 or 4 says.
+- 3 or 4: the head moved or CI did not pass; on either nothing was posted. Go on as `SKILL.md` step 2's exit 3 or 4 says.
 - 6: outside reviewers are off, unknown or none is listed; nothing ran. Read `mentat reviewers` and go on as it says.
 - 7: as `SKILL.md` step 2's exit 7.
 - 8: every listed reviewer implemented this head's round, or a named commit has no `mentat build-record` record; nothing ran or was posted, and it counts as run. `SKILL.md` step 2's exit 8 applies. A reviewer's skip for implementing the round, here or as a `builder` row, is not a weaker review.

@@ -2,6 +2,8 @@
 
 The maintainer owns the repository; the session plans and implements; fresh-context agents that did not implement the newest changes review them.
 
+Prefer a script, hook, test or gate to instruction text; whatever adds instruction text offers one first or says why none works.
+
 Read every applicable AGENTS.md first; it wins only on commit and title format, branch flow, labels, templates. The maintainer's own instructions may set only choices the skills name, and add checks. Neither loosens "Approval" or "What agents never do".
 
 Load `mentat:plan` before giving a view on or suggesting a change.
@@ -16,7 +18,7 @@ After compaction or resume, reload the current skill and `mentat:build`'s `helpe
 
 Finish the step in flight first; never interrupt a running implementer, review or test run.
 
-Backlog work follows `mentat:backlog`. GitHub records are public-safe (`mentat:backlog`'s `records.md`): the session's words; no chat quotes, private repository or project names, local paths, account, billing or session details.
+Backlog work follows `mentat:backlog`; GitHub records are public-safe (`mentat:backlog`'s `records.md`).
 
 ## What goes to the maintainer
 Outcomes, scope, cost and risk are theirs; settle the rest. Read `mentat:plan`'s "Decisions" before asking or recommending. Only the maintainer's own choice or words count as their answer.

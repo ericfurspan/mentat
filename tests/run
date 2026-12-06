@@ -110,6 +110,7 @@ fi
 # the head it expects, writes the pull request body with mentat-git pr create or edit, and marks
 # it ready with the owner's review requested with mentat-git pr ready. It fetches with mentat-git
 # fetch, falling back to the local copy; a failed mentat command names its mentat-git step itself.
+# Every session prefers a mechanical check to instruction text, as rules.md says near its top.
 while IFS='|' read -r f section want; do
   [ -n "$f" ] || continue
   if [ -z "$want" ]; then
@@ -191,6 +192,7 @@ skills/build/SKILL.md||8. End with one message, worded as \`mentat:plan\` "Decis
 skills/build/SKILL.md||and each call made without the maintainer for an item that ends the run with no pull request.
 skills/build/SKILL.md||It holds only what the maintainer acts on or must know before merging: no step already done, no part with nothing in it, no other subject (an answer already posted in its thread stays there) and not the push notification sent after it.
 rules.md|What goes to the maintainer|Log other calls in the pull request; with none, in \`mentat:build\`'s final message.
+rules.md||Prefer a script, hook, test or gate to instruction text; whatever adds instruction text offers one first or says why none works.
 skills/backlog/SKILL.md|Ending a session|an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending
 skills/review/after-ready.md||tell the maintainer the new head was not reviewed, with no new "Ready to merge: #N", ending with the session line, which waits until #N merges or closes.
 skills/review/after-ready.md||The session line is the last line \`mentat:backlog\` "Ending a session" gives.
@@ -488,11 +490,14 @@ if [ "$budget_counted" = 1 ]; then
 fi
 
 # Instruction text: rules.md, AGENTS.md and every .md file under skills/, agents/ and plugins/ except CREDITS.md files, tracked or untracked and not ignored.
-instruction_ceiling=28392
+# The ceiling is the exact count, so each instruction word a change adds needs one it cuts, and a change that cuts lowers it.
+instruction_ceiling=28388
 if instruction_words=$(git ls-files -z --cached --others --exclude-standard -- rules.md AGENTS.md 'skills/*.md' 'agents/*.md' 'plugins/*.md' ':(exclude,glob)**/CREDITS.md' |
   xargs -0 -n 1 wc -w | awk '{ n += $1 } END { print n + 0 }'); then
-  if [ "$instruction_words" -le "$instruction_ceiling" ]; then
-    pass "the instruction text is $instruction_words words, within the ceiling of $instruction_ceiling"
+  if [ "$instruction_words" -lt "$instruction_ceiling" ]; then
+    fail "the instruction text is $instruction_words words, under the ceiling of $instruction_ceiling: lower instruction_ceiling to $instruction_words in this change"
+  elif [ "$instruction_words" -eq "$instruction_ceiling" ]; then
+    pass "the instruction text is $instruction_words words, at the ceiling of $instruction_ceiling"
   else
     fail "the instruction text is $instruction_words words, over the ceiling of $instruction_ceiling: cut other instruction text first, or file raising the ceiling as its own backlog item for the maintainer; never raise it in the change that reaches it"
   fi
