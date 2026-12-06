@@ -121,7 +121,7 @@
 #     <name>, pr reply <N> <comment id> --agent <name>  From inside the repository worktree
 #     finds, with the publish allowlist, token and transport pr create uses: edits pull request
 #     N's title, its body from standard input with --body, or both; marks it ready (when a
-#     draft) and requests the review of the repository's owner unless the owner wrote it or
+#     draft) and requests the review of the repository's owner unless an organization owns it, the owner wrote it or
 #     their latest submitted review approved its head (a failed read of the reviews requests
 #     it); closes it, never merging; or posts a comment on it, or a reply in the review thread
 #     of comment <comment id>, from standard input. Each first reads N once and refuses unless
@@ -1837,7 +1837,7 @@ mg_pr_tie() {
 # mg_pr_write <number> <comment id> <title given> <title> <body given> <sub>: the write by
 # number, after mg_pr_tie, each title and body through the strict public-text check first.
 mg_pr_write() {
-  local n=$1 cid=$2 titled=$3 title=$4 bodied=$5 sub=$6 owner request link args
+  local n=$1 cid=$2 titled=$3 title=$4 bodied=$5 sub=$6 owner request link args kind
   case "$sub" in
     edit)
       [ -z "$titled" ] || mg_public "the pull request title" "$title"
@@ -1867,11 +1867,19 @@ mg_pr_write() {
       mg_cleanup
       printf 'mentat-git: closed pull request #%s without merging\n' "$n" ;;
     ready)
+      # The owner's kind first, as mentat status reads it: an organization is no single owner,
+      # whose review is never requested; a kind that cannot be read stops before any write.
+      kind=$(gh_call api "repos/$mg_slug" --jq '.owner.type // ""' 2>/dev/null) || kind=""
+      case "$kind" in User | Organization) ;; *)
+        mg_die "could not read who owns $mg_slug (a user or an organization) with the token in $mg_item; nothing sent" ;;
+      esac
       [ -z "$mg_pr_draft" ] || mg_gh "mark pull request #$n of $mg_slug ready" pr ready "$n" -R "$mg_slug"
       # The repository owner's review, unless the owner wrote it or their latest submitted
       # review approved its head; a failed read of the reviews requests it.
       owner=${mg_slug%%/*} request=yes
-      if [ "$(printf '%s' "$mg_pr_author" | mg_lower)" = "$(printf '%s' "$owner" | mg_lower)" ]; then
+      if [ "$kind" = Organization ]; then
+        request=organization
+      elif [ "$(printf '%s' "$mg_pr_author" | mg_lower)" = "$(printf '%s' "$owner" | mg_lower)" ]; then
         request=author
       elif gh_call api --paginate "repos/$mg_slug/pulls/$n/reviews?per_page=100" >"$mg_tmp/reviews" 2>/dev/null &&
         [ "$(jq -rs --arg o "$(printf '%s' "$owner" | mg_lower)" \
@@ -1888,6 +1896,7 @@ mg_pr_write() {
         yes) printf 'mentat-git: marked pull request #%s ready; requested the review of %s\n' "$n" "$owner" ;;
         author) printf 'mentat-git: marked pull request #%s ready; its author is the owner, so no review is requested\n' "$n" ;;
         approved) printf 'mentat-git: marked pull request #%s ready; %s approved its head already\n' "$n" "$owner" ;;
+        organization) printf 'mentat-git: marked pull request #%s ready; an organization owns %s, so it has no single owner whose review to request\n' "$n" "$mg_slug" ;;
       esac ;;
   esac
 }

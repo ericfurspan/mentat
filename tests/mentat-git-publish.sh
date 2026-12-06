@@ -143,7 +143,9 @@ else
   case "\$m \$(printf '%s' "\$u" | tr '[:upper:]' '[:lower:]')" in
     "GET https://api.github.com/repos/invented-owner/invented-repo")
       p=false; [ ! -f "\$ps/private" ] || p=true
-      body=\$(printf '{"private": %s, "default_branch": "%s"}' "\$p" "\$(cat "\$ps/default")") ;;
+      # Owned by a user, or by an organization while \$ps/org exists.
+      o=User; [ ! -f "\$ps/org" ] || o=Organization
+      body=\$(printf '{"private": %s, "default_branch": "%s", "owner": {"login": "invented-owner", "type": "%s"}}' "\$p" "\$(cat "\$ps/default")" "\$o") ;;
     "GET https://api.github.com/repos/invented-owner/invented-repo/pulls?"*) body=\$(cat "\$ps/open-pulls") ;;
     "POST https://api.github.com/repos/invented-owner/invented-repo/pulls")
       if [ -f "\$ps/kill" ]; then kill -KILL "\$(cat "\$ps/pid")"; sleep 1; exit 1; fi
@@ -184,7 +186,7 @@ pfresh() {
   rm -rf "$tmp/r" "$marker" "$ps/remote.git"
   rm -f "$ps/argv" "$ps/env" "$ps/security.log" "$ps/offered-elsewhere" "$ps/github-offer" "$ps/curl.args" \
     "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" \
-    "$ps/scopes" "$ps/reject-workflow" "$ps/writes"
+    "$ps/scopes" "$ps/reject-workflow" "$ps/writes" "$ps/org"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
   common=$repo/.git
   mkdir -p "$home/.config/mentat" || exit 1
@@ -686,6 +688,9 @@ start 'jq -n --arg sha "$(git -C "$wt" rev-parse HEAD)" "[{user: {login: \"inven
 nrun "" pr ready 5 --agent codex
 check "pr ready: an owner whose latest review is not an approval of the head is asked" '[ "$rc" = 0 ] && writes_are "POST https://api.github.com/graphql
 POST $api/pulls/5/requested_reviewers"'
+start ': >"$ps/org"'
+nrun "" pr ready 5 --agent codex
+check "pr ready: a repository an organization owns is marked ready with no review requested, as mentat status reads no single owner" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: marked pull request #5 ready; an organization owns invented-owner/invented-repo, so it has no single owner whose review to request" ] && writes_are "POST https://api.github.com/graphql"'
 
 # The number writes' refusals: the allowlist, the public-text check, the size cap, an empty
 # body, a reserved heading, and a pull request that is not the agent's.

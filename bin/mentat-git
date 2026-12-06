@@ -95,7 +95,7 @@
 #   mentat-git pr edit <N> --agent <name> [--title <title>] [--body] | pr ready|close|comment
 #     <N> --agent <name> | pr reply <N> <comment id> --agent <name>  In the same repository as
 #     worktree, with the same list, token and checks, edits open pull request N's title or body,
-#     marks it ready with the repository owner's review requested, closes it without merging,
+#     marks it ready with the owner's review requested (none for an organization), closes it without merging,
 #     or comments or replies in a review thread on it, a body, comment or reply on standard
 #     input (65536 bytes at most); N's head must be a branch of the repository, not its default,
 #     that no other agent owns. No form merges. 0 done, 1 refused or failed, 64 usage.
