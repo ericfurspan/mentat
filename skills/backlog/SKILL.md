@@ -43,9 +43,9 @@ The steps go in full in the last message of the turn that first leaves the wait 
 
 ## Ending a session
 
-Every turn ending while the session holds a Ready, held or blocked pull request of its own first starts the wait `../build/helpers.md` "After merge" gives, where that applies, line or no line. In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build` or `mentat:review`, the turn that resolves the handoff ends with exactly one of these as its last line, once per turn:
+Every turn ending while the session holds a Ready, held or blocked pull request of its own first starts the wait `../build/helpers.md` "After merge" gives, where that applies, line or no line. In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build`, `mentat:review` or `mentat-lead:lead`, the turn that resolves the handoff ends with exactly one of these as its last line, once per turn:
 
-- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>).", adding "and say so here" only where no such wait runs.
+- "Keep this session open until <event>.", naming each thing it waits for, while the session has a pull request of its own still open (Ready, held, blocked or not reviewed), a session it started with unfinished work, such as an open pull request, a question or a held item, an item it holds and will start itself, a branch or worktree it kept and listed for the maintainer's word, or a cleanup after a merge still pending, such as "Keep this session open until you merge PR #N (<item id>).", adding "and say so here" only where no such wait runs.
 - "You can close or archive this session." otherwise.
 
 No line on a turn ending with a question or giving a "Hold #N" line, while an implementer, review or test run of the session is still running, or with no Mentat skill running. Only the maintainer's chat gets it; agents keep their reply formats.
@@ -70,7 +70,7 @@ When the maintainer agrees in answer to `mentat:plan`'s agreement question, firs
 
 - Write the spec: one sentence of intent; numbered requirements, each checkable in one or two lines and may name the entry point it is tested through; and "Out of scope:", scaled to the change. The pull request's requirement table cites each by number. Reviewers read it in public, so it is public-safe (`records.md`) and names neither the workspace nor the item; a requirement that cannot be public goes to the maintainer.
 - On an item created here, write the plan check and second opinion records kept for it.
-- Record the fingerprint: read the spec back from the tracker, which may re-serialize Markdown, save that body to a temporary file and run `mentat fingerprint <file>`, never on the text written. Record it, citing the agreement, in the agent records. Record it again whenever an agreed change of scope rewrites the spec.
+- Record the fingerprint: read the spec back from the tracker, which may re-serialize Markdown, save that body to a temporary file and run `mentat fingerprint <file>`, never on the text written. Record it, citing the agreement, in the agent records. Record it again whenever an agreed change of scope rewrites the spec. Add `; waits` after it when an Agree is left waiting, the maintainer says to wait on or not implement an agreed item, or "Stop here" leaves one unstarted; their later word to implement it, or a typed start naming it, removes it.
 - Scope triage merged into a Todo item joins the spec only once agreed through `mentat:plan`; if the item ends without that, it goes to the Inbox as one entry naming the item.
 - Move the item to Todo on agreement, In Progress when the branch exists and Done when the pull request merges. Link the pull request from the item.
 

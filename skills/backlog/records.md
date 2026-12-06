@@ -9,7 +9,7 @@
 
 An item keeps its agent records in one comment whose first line is `Agent records`. The fingerprint and assumptions records are public-safe; the settlements may hold private evidence but no local path, secret or log path (GitHub issues hold none, so there the whole comment is public-safe). Each record sits under its own label:
 
-- `Spec fingerprint: <12 hex>`, citing the agreement (`SKILL.md` "Agreement"); an older record's `; build: now` or `; build: later` after it is read as the fingerprint alone. An older item may carry, on its own line below that record, `Agreed by default: nothing was open for the maintainer`, written by the orchestrator Mentat used to have; it is never read as the maintainer's answer. That line stays until the maintainer's Agree answer that re-records the fingerprint removes it.
+- `Spec fingerprint: <12 hex>`, citing the agreement (`SKILL.md` "Agreement"); an older record's `; build: now` after it is read as the fingerprint alone, and `; build: later` as `; waits` for a brief. An older item may carry, on its own line below that record, `Agreed by default: nothing was open for the maintainer`, written by the orchestrator Mentat used to have; it is never read as the maintainer's answer. That line stays until the maintainer's Agree answer that re-records the fingerprint removes it.
 - `Spec document: <id>`, with a tracker whose adapter keeps the spec in a document, kept on every later edit.
 - `Material assumptions:` and the list ("Assumptions").
 - `Plan check:` and `Second opinion, round <n>:`, the settlements ("Plan check and second opinions").
