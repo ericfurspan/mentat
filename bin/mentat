@@ -292,7 +292,7 @@ while [ -L "$src" ]; do
   case "$src" in /*) ;; *) src="$dir/$src" ;; esac
 done
 root=$(cd -P "$(dirname "$src")/.." && pwd) || exit 1
-for lib in shared publish review git-hooks check status build-record worktree takeover wait-merge; do
+for lib in shared publish review git-hooks check status build-record worktree takeover wait-merge gate-hint; do
   if [ ! -f "$root/lib/$lib.sh" ]; then
     printf 'mentat: missing %s\n' "$root/lib/$lib.sh" >&2
     exit 1
@@ -313,6 +313,21 @@ handover() {
   if [ -x "$root/plugins/mentat-reviewers/bin/$entry" ]; then exec "$root/plugins/mentat-reviewers/bin/$entry" "$@"; fi
   if command -v "$entry" >/dev/null 2>&1; then exec "$entry" "$@"; fi
   die "this command needs the mentat-reviewers module, which was not found: turn it on and run again" 64
+}
+
+# Each exit of this shell itself, not of a subshell (BASH_SUBSHELL, which bash 3.2 has), with
+# a status but 0 and 64 first runs gate_hint, which names the mentat-git step to run instead
+# where this process cannot write the git directory or, for GitHub, gh is missing or has no
+# sign-in (lib/gate-hint.sh). mentat-git loads none of this file.
+mentat_args=("$@")
+# shellcheck disable=SC2329 # Every exit below runs it.
+exit() {
+  local rc=$?
+  [ $# -eq 0 ] || rc=$1
+  if [ "$BASH_SUBSHELL" = 0 ] && [ "$rc" != 0 ] && [ "$rc" != 64 ]; then
+    gate_hint ${mentat_args[@]+"${mentat_args[@]}"}
+  fi
+  builtin exit "$rc"
 }
 
 case "${1:-}" in
@@ -345,3 +360,4 @@ case "${1:-}" in
   pr | issue | api) github_command "$@" ;;
   *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover <branch> <head> | mentat wait-merge <pull request number>... | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run] | mentat pr|issue|api <gh arguments>" 64 ;;
 esac
+exit

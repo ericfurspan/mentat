@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034
+# (File-wide: each check is a string evaluated after its case runs.)
+# Behavior tests for the line bin/mentat prints after a command fails where it cannot reach
+# GitHub or write the git directory, as in a sandbox: the mentat-git step to run instead, with
+# the same arguments and --agent, or that mentat-git has none yet. Run through bin/mentat under
+# /bin/bash (macOS's bash 3.2) in an invented repository, with a stub gh whose every call fails
+# as a blocked network does. Prints PASS/FAIL per case; exits 1 on any FAIL.
+set -uo pipefail
+
+mentat="$(cd "$(dirname "$0")/.." && pwd)/bin/mentat"
+root=$(mktemp -d)
+repo="$root/invented repo"
+trap 'chmod -R u+w "$root" 2>/dev/null; rm -rf "$root"' EXIT
+mkdir -p "$root/bin" "$root/home" "$root/signed-in/gh" "$repo"
+printf 'github.com:\n    user: invented-agent\n' >"$root/signed-in/gh/hosts.yml"
+export HOME="$root/home" XDG_CONFIG_HOME="$root/home/.config"
+unset GH_TOKEN GITHUB_TOKEN GH_CONFIG_DIR
+failures=0
+check() { if eval "$2"; then printf 'PASS: gate-hint %s\n' "$1"; else printf 'FAIL: gate-hint %s\n' "$1"; failures=$((failures + 1)); fi; }
+
+# gh: every call fails, as with no network.
+cat >"$root/bin/gh" <<'STUBEOF'
+#!/bin/bash
+echo "error connecting to api.github.com" >&2
+exit 1
+STUBEOF
+chmod +x "$root/bin/gh"
+# A PATH without gh, for the case where it is not installed.
+mkdir -p "$root/nogh"
+for t in git jq sed awk grep mktemp rm dirname basename cat tr head tail sort wc date sleep printf perl shasum cut env mkdir; do
+  p=$(command -v "$t") && ln -s "$p" "$root/nogh/$t"
+done
+withgh="$root/bin:$PATH"
+
+git -C "$repo" init -q -b main && git -C "$repo" -c user.name=Invented -c user.email=invented@example.invalid commit -q --allow-empty -m init || exit 1
+git -C "$repo" remote add origin https://github.com/invented-owner/invented-repo.git || exit 1
+base=$(git -C "$repo" rev-parse HEAD)
+body="$root/invented body.md"
+printf 'Invented body.\n' >"$body"
+
+# run <args>...: bin/mentat in the repository, stopped after 20 seconds; stderr in $root/err,
+# the exit in rc. GHCFG, when set, is gh's config folder; P the PATH.
+run() {
+  (cd "$repo" && GH_CONFIG_DIR=${GHCFG:-$root/home/.config/gh} PATH=${P:-$withgh} MENTAT_WAIT_MERGE_INTERVAL_SECONDS=0.1 MENTAT_WAIT_MERGE_LIMIT_SECONDS=1 \
+    perl -e 'alarm 20; exec @ARGV' /bin/bash "$mentat" "$@" </dev/null >"$root/out" 2>"$root/err")
+  rc=$?
+}
+last() { tail -n 1 "$root/err"; }
+# step <expected mentat-git step> <args>...: with no gh sign-in, the command fails as before
+# and its last line names that step.
+step() {
+  local want=$1
+  shift
+  run "$@"
+  check "mentat $* with no gh sign-in names \`$want\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here; run \`$want\` instead" ]'
+}
+# none <what> <args>...: with no gh sign-in, it says mentat-git has no step for it yet.
+none() {
+  local what=$1
+  shift
+  run "$@"
+  check "mentat $* with no gh sign-in says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here, and mentat-git has no step for $what yet" ]'
+}
+
+a='--agent <your name>'
+step "mentat-git ci 5 $a" ci 5
+step "mentat-git ci --rerun 9 --require-ci 5 $a" ci --rerun 9 --require-ci 5
+step "mentat-git status 5 $a" status 5
+step "mentat-git build-record 5 --head $base claude $a" build-record 5 --head "$base" claude
+step "mentat-git wait-merge 5 6 $a" wait-merge 5 6
+step "mentat-git cleanup 5 feat/invented $a" worktree cleanup 5 feat/invented
+step "mentat-git pr view 5 --json state,headRefOid $a" pr view 5 --json state,headRefOid
+step "mentat-git pr view https://github.com/invented-owner/invented-repo/pull/5 --json state $a" pr view https://github.com/invented-owner/invented-repo/pull/5 --json state
+step "mentat-git pr diff 5 $a" pr diff 5
+step "mentat-git issue view 9 --json title,body $a" issue view 9 --json title,body
+step "mentat-git pr create feat/invented $a --title 'Invented title' --draft < '$body'" pr create --head feat/invented --title "Invented title" --body-file "$body" --draft
+step "mentat-git pr edit 5 $a --body < '$body'" pr edit 5 --body-file "$body"
+step "mentat-git pr edit 5 $a --title 'Invented title'" pr edit 5 --title "Invented title"
+step "mentat-git pr ready 5 $a" pr ready 5
+step "mentat-git pr close 5 $a" pr close 5
+step "mentat-git pr comment 5 $a < '$body'" pr comment 5 --body-file "$body"
+
+none "mentat review" review 5
+none "mentat status with these options" status 5 --request "$body"
+none "mentat api" api repos/invented-owner/invented-repo
+none "mentat pr list" pr list
+none "mentat issue comment" issue comment 9 --body-file "$body"
+none "this form of mentat pr edit" pr edit 5 --add-reviewer invented-owner
+
+# gh not installed.
+P="$root/nogh" run pr view 5 --json state
+check "with gh not installed, the line says so and names the step" '[ "$rc" != 0 ] && [ "$(last)" = "mentat: gh is not installed here; run \`mentat-git pr view 5 --json state $a\` instead" ]'
+
+# Signed in, the git directory writable: no line, the exit as before.
+GHCFG="$root/signed-in/gh" run pr view 5 --json state
+check "signed in, a failure prints no mentat-git line and keeps gh's exit" '[ "$rc" = 1 ] && ! grep -q mentat-git "$root/err"'
+GHCFG="$root/signed-in/gh" run ci 5
+check "signed in, a failed ci prints no mentat-git line" '[ "$rc" != 0 ] && ! grep -q mentat-git "$root/err"'
+# A usage error names no step.
+run status
+check "a usage error (64) names no step" '[ "$rc" = 64 ] && ! grep -q mentat-git "$root/err"'
+# A command that writes the git directory alone names no step for a missing gh sign-in.
+run worktree branch feat/writable
+check "worktree branch where the git directory is writable names no step" '! grep -q mentat-git "$root/err"'
+git -C "$repo" worktree remove --force "$repo/.claude/worktrees/feat-writable" >/dev/null 2>&1
+git -C "$repo" branch -D feat/writable >/dev/null 2>&1
+
+# The git directory read-only, as a sandbox keeps it, signed in to gh.
+gitdir=$(cd "$repo/.git" && pwd -P)
+chmod -R a-w "$repo/.git"
+GHCFG="$root/signed-in/gh" run worktree branch feat/invented
+check "worktree branch where the git directory is read-only names \`mentat-git worktree\`" '[ "$rc" != 0 ] && [ "$(last)" = "mentat: this process cannot write the git directory $gitdir; run \`mentat-git worktree feat/invented $a\` instead" ]'
+GHCFG="$root/signed-in/gh" run worktree merge "$base" "$base"
+check "worktree merge where the git directory is read-only names \`mentat-git combine\`" '[ "$rc" != 0 ] && [ "$(last)" = "mentat: this process cannot write the git directory $gitdir; run \`mentat-git combine $a $base $base\` instead" ]'
+GHCFG="$root/signed-in/gh" run pr view 5 --json state
+check "a GitHub read where the git directory is read-only names its step, signed in or not" '[ "$rc" != 0 ] && [ "$(last)" = "mentat: this process cannot write the git directory $gitdir; run \`mentat-git pr view 5 --json state $a\` instead" ]'
+GHCFG="$root/signed-in/gh" run takeover feat/invented "$base"
+check "takeover where the git directory is read-only says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$(last)" = "mentat: this process cannot write the git directory $gitdir, and mentat-git has no step for mentat takeover yet" ]'
+chmod -R u+w "$repo/.git"
+
+[ "$failures" -eq 0 ] || exit 1

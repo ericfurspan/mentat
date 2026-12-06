@@ -1,0 +1,116 @@
+# shellcheck shell=bash
+# The mentat-git step for a mentat command that failed where it cannot reach GitHub or write
+# the git directory, as in a sandbox (docs/adr/0027). Sourced by bin/mentat, which calls
+# gate_hint with the command's own arguments after it exits with neither 0 nor 64. mentat-git
+# sources Mentat's libraries but never bin/mentat, so nothing here runs inside the gate.
+
+# gate_quote <word>: the word as a shell reads it back, quoted only when it needs it.
+gate_quote() {
+  case "$1" in
+    '' | *[!A-Za-z0-9_./:@,=+%-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+# gate_words <word>...: the words, each quoted as it needs, separated by spaces.
+gate_words() {
+  local w out=""
+  for w in "$@"; do out="$out${out:+ }$(gate_quote "$w")"; done
+  printf '%s' "$out"
+}
+
+# gate_step <mentat arguments>...: sets gate_kind (git: the command writes the git directory
+# and reaches no GitHub; github: it reaches GitHub, and may write the git directory; empty:
+# neither, so no step is named), and gate_cmd (the mentat-git step with the same arguments and
+# --agent, empty when mentat-git has none yet) and gate_what (the command, for the message).
+gate_step() {
+  local agent='--agent <your name>' group=${1:-} verb=${2:-} title="" head="" file="" draft="" n=""
+  gate_kind=github gate_cmd="" gate_what="mentat $(gate_words "${@:1:2}")"
+  case "$group" in
+    ci | build-record | wait-merge)
+      shift
+      gate_what="mentat $group"
+      gate_cmd="mentat-git $group $(gate_words "$@") $agent" ;;
+    status)
+      gate_what="mentat status with these options"
+      shift
+      if [ $# -eq 1 ]; then gate_cmd="mentat-git status $(gate_words "$1") $agent"; fi ;;
+    review | takeover | publish) gate_what="mentat $group" ;;
+    worktree)
+      gate_what="this form of mentat worktree $(gate_quote "$verb")"
+      shift 2
+      case "$verb" in
+        branch) gate_kind=git; [ $# -ne 1 ] || gate_cmd="mentat-git worktree $(gate_words "$1") $agent" ;;
+        merge) gate_kind=git; [ $# -lt 1 ] || gate_cmd="mentat-git combine $agent $(gate_words "$@")" ;;
+        cleanup) [ $# -ne 2 ] || gate_cmd="mentat-git cleanup $(gate_words "$1" "$2") $agent" ;;
+        *) gate_kind="" ;;
+      esac ;;
+    issue)
+      shift 2
+      [ "$verb" != view ] || gate_cmd="mentat-git issue view $(gate_words "$@") $agent" ;;
+    pr)
+      case "$verb" in ready | close | comment | edit | create) gate_what="this form of mentat pr $verb" ;; esac
+      shift 2
+      case "$verb" in
+        view | diff) gate_cmd="mentat-git pr $verb $(gate_words "$@") $agent" ;;
+        ready) [ $# -ne 1 ] || gate_cmd="mentat-git pr ready $(gate_words "$1") $agent" ;;
+        close) [ $# -ne 1 ] || gate_cmd="mentat-git pr close $(gate_words "$1") $agent" ;;
+        comment | edit | create)
+          # gh's own options as the skills pass them; any other leaves no step to name.
+          [ "$verb" = create ] || { n=${1:-}; [ $# -eq 0 ] || shift; }
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              --title | -t) [ $# -ge 2 ] || return 0; title=$2; shift 2 ;;
+              --head | -H) [ $# -ge 2 ] || return 0; head=$2; shift 2 ;;
+              --body-file | -F) [ $# -ge 2 ] || return 0; file=$2; shift 2 ;;
+              --draft | -d) draft=" --draft"; shift ;;
+              *) return 0 ;;
+            esac
+          done
+          case "$verb" in
+            comment) [ -n "$n" ] && [ -n "$file" ] && [ -z "$title$head$draft" ] || return 0
+              gate_cmd="mentat-git pr comment $(gate_words "$n") $agent < $(gate_quote "$file")" ;;
+            edit) [ -n "$n" ] && [ -n "$title$file" ] && [ -z "$head$draft" ] || return 0
+              gate_cmd="mentat-git pr edit $(gate_words "$n") $agent"
+              [ -z "$title" ] || gate_cmd="$gate_cmd --title $(gate_quote "$title")"
+              [ -z "$file" ] || gate_cmd="$gate_cmd --body < $(gate_quote "$file")" ;;
+            create) [ -n "$head" ] && [ -n "$title" ] && [ -n "$file" ] || return 0
+              gate_cmd="mentat-git pr create $(gate_words "$head") $agent --title $(gate_quote "$title")$draft < $(gate_quote "$file")" ;;
+          esac ;;
+      esac ;;
+    api) gate_what="mentat api" ;;
+    *) gate_kind="" ;;
+  esac
+  return 0
+}
+
+# gate_hint <mentat arguments>...: after the command failed, when this process cannot write
+# the repository's git directory, or, for a command that reaches GitHub, gh is missing or has
+# no sign-in, prints the mentat-git step to run instead, or that mentat-git has none yet.
+# Prints nothing otherwise.
+gate_hint() {
+  local why="" common probe cfg
+  gate_step "$@"
+  [ -n "$gate_kind" ] || return 0
+  if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ -n "$common" ]; then
+    if probe=$(mktemp "$common/mentat-probe.XXXXXX" 2>/dev/null); then
+      rm -f "$probe"
+    else
+      why="this process cannot write the git directory $common"
+    fi
+  fi
+  if [ -z "$why" ] && [ "$gate_kind" = github ]; then
+    cfg=${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml
+    if ! command -v gh >/dev/null 2>&1; then
+      why="gh is not installed here"
+    elif [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] && ! grep -q '^github\.com:' "$cfg" 2>/dev/null; then
+      why="gh has no github.com sign-in here"
+    fi
+  fi
+  [ -n "$why" ] || return 0
+  if [ -n "$gate_cmd" ]; then
+    # shellcheck disable=SC2016 # The backticks are printed.
+    printf 'mentat: %s; run `%s` instead\n' "$why" "$gate_cmd" >&2
+  else
+    printf 'mentat: %s, and mentat-git has no step for %s yet\n' "$why" "$gate_what" >&2
+  fi
+}
