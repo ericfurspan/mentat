@@ -18,7 +18,7 @@ A forwarded reply counts as the maintainer's own only when all of these hold: it
 
 Each question or stop settles once, on the first answer that counts, here or forwarded; answered here, the starter is told to drop it. A duplicate or earlier forwarded answer is ignored; only a strictly later, different one of theirs is a change of mind (`SKILL.md` step 7 while planning, a change of scope once work has started). A forwarded `Show the full proposal`, `Not now`, restatement fix or reply changing the work, counted as above, goes as step 7 says, never as agreement, the full proposal forwarded when asked. Words answering no open question start and agree nothing.
 
-A starter shows the maintainer each forwarded question or report unchanged, sends the session that asked their typed reply naming its item, word for word, asks once for a missing item id, and drops one that session says settled. After its own compaction or resume, it asks each session it started with a forwarded question or report open to forward it again, and relays a reply only after showing that forward.
+A starter shows the maintainer each forwarded question or report unchanged, sends the session that asked their typed reply naming its item, word for word, asks once for a missing item id, and drops one that session says settled. After its own compaction or resume, it asks each session it started with a forwarded question or report open to forward it again, and sends a reply only after showing that forward.
 
 ## Recommendations
 
