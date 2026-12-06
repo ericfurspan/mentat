@@ -104,9 +104,7 @@ fi
 # remove, and cleans up after a merge with mentat-git cleanup; it pushes with mentat-git push at
 # the head it expects, writes the pull request body with mentat-git pr create or edit, and marks
 # it ready with the owner's review requested with mentat-git pr ready. It fetches with mentat-git
-# fetch, falling back to the local copy, waits for merges with mentat-git wait-merge, run again
-# when it ends at its bound, and runs mentat ci, build-record, pr view and issue view as the
-# mentat-git steps of those names.
+# fetch, falling back to the local copy; a failed mentat command names its mentat-git step itself.
 while IFS='|' read -r f section want; do
   [ -n "$f" ] || continue
   if [ -z "$want" ]; then
@@ -260,14 +258,13 @@ skills/build/helpers.md|Combined test|which also makes step 3's worktree, each r
 skills/build/helpers.md|Worktree|it takes \`<head>\` from \`git -C <path> rev-parse HEAD\` before testing and pushes it with \`git -C <path> push origin <head>:refs/heads/<branch>\` (a host making no worktree: \`mentat-git push <path> --agent <your name> --head <head>\`).
 skills/pr/SKILL.md||A host making no worktree: piped to \`mentat-git pr create <branch> --agent <your name> --title <title>\` or \`mentat-git pr edit <N> --agent <your name> --body\`.
 skills/review/ready-gate.md||(a host making no worktree: \`mentat-git pr ready <N> --agent <your name>\` does both).
-skills/build/SKILL.md||2. Fetch origin's default branch (a host making no worktree: \`mentat-git fetch --agent <your name>\`; on exit 4 stop, else use the local copy, saying so)
-skills/review/SKILL.md|Reading the state|A host making no worktree runs \`mentat ci\`, \`status\`, \`build-record\`, \`pr view\` and \`issue view\` as \`mentat-git\` steps of those names and arguments, adding \`--agent <your name>\`.
+skills/build/SKILL.md||2. Fetch origin's default branch (a host making no worktree: \`mentat-git fetch --agent <your name>\`; on failure, use the local copy and say so)
 docs/adr/0019-another-session-continues-a-handed-over-item-on-the-maintainers-word.md||Now a session the maintainer tells to take over a lead's items checks each against its hand-over record, the tracker and git
 skills/build/SKILL.md|Held items|When the maintainer says in this session that a pull request one waits on merged, or this session's wait does (\`helpers.md\` "After merge"), and \`../review/after-ready.md\` has read it merged and done its after-merge steps, the run resumes step 6 for its held items, in queue order, with step 6's re-checks.
 skills/build/SKILL.md|Held items|No item starts, and no blocked pull request resumes, on a merge only the recovery read found (\`helpers.md\` "Recovery"), a wait read after a compaction or resume since it started, or the agents' own account (\`mentat api user\`) made, with no word from the maintainer in this session:
 skills/build/helpers.md|Recovery|with \`mentat status <N>\` for an open one, and its item's stage.
 skills/build/helpers.md|Recovery|or after merge, as \`SKILL.md\` "Held items" limits, each after-merge step running unless its item or branch already shows it done, as a Done item or a deleted branch does; the repository's post-merge steps run again).
-skills/build/helpers.md|After merge|Where a background command's end wakes the session, the wait (\`mentat:backlog\` "Ending a session") is one background \`mentat wait-merge\` over its Ready, held and blocked pull requests not handed over (a host making no worktree: \`mentat-git wait-merge <N>... --agent <your name>\`, rerun on exit 3), replacing any running, and none in a turn that handled its exit 2.
+skills/build/helpers.md|After merge|Where a background command's end wakes the session, the wait (\`mentat:backlog\` "Ending a session") is one background \`mentat wait-merge\` over its Ready, held and blocked pull requests not handed over, replacing any running, and none in a turn that handled its exit 2.
 skills/build/helpers.md|After merge|Exit 0 is, for each pull request it names not handled in this conversation, the maintainer's merge word (\`../review/after-ready.md\`), or after a compaction or resume since the wait started a merge the recovery read found ("Recovery"), as \`SKILL.md\` "Held items" limits; exit 2, one line saying merges go unnoticed until the maintainer says so; other ends, nothing.
 skills/build/helpers.md|After merge|A wake is ignored for one handed over, waits for a running implementer, review or test step, and leaves an open question open.
 skills/build/helpers.md|After merge|When the maintainer's word, this session's wait or the recovery read finds #N merged, run \`mentat worktree cleanup <N> <branch>\`
