@@ -2,7 +2,7 @@
 
 Read this from `SKILL.md` when step 1 runs an outside review, and again after a compaction.
 
-Run `mentat review --outside <N>` in parallel with `mentat review <N>` (or standalone when local already matches this head and spec, or after a same-head `MENTAT_REVIEWERS` change), with the same `--request` and `--require-ci` as `SKILL.md` step 1. It waits for CI on that head first, then runs each listed, available reviewer that did not implement the head's newest changes (one that did shows `builder`), as `SKILL.md` step 1 says, prints each reply and summary line, and posts one comment while the head has not moved. On resume, skip it when `mentat status` already shows an `outside:` comment on this head for the listed reviewers and, where `SKILL.md` "Spec" applies, the current spec, unless every finished result in it is `(not counted)` (its reviewer implemented the round); such a comment stands. Its exit codes:
+Run `mentat review --outside <N>` in parallel with `mentat review <N>` (or standalone when local already matches this head and spec, or after a same-head `MENTAT_REVIEWERS` change), with the same `--request` and `--require-ci` as `SKILL.md` step 1. It runs each listed, available reviewer that did not implement the head's newest changes (one that did shows `builder`), as `SKILL.md` step 1 says, and posts one comment while the head has not moved. On resume, skip it when `mentat status` already shows an `outside:` comment on this head for the listed reviewers and, where `SKILL.md` "Spec" applies, the current spec, unless every finished result in it is `(not counted)` (its reviewer implemented the round); such a comment stands. Its exit codes:
 
 - 0: no blocking findings (clean, non-blocking only, or none finished). Wait for `mentat review <N>` if still running, rerun as below, then follow `SKILL.md` step 2, its exit 1 bullet included.
 - 2: blocking findings. Wait for `mentat review <N>` if still running, then go on as `SKILL.md` steps 3 and 4 say.
@@ -15,4 +15,4 @@ Run `mentat review --outside <N>` in parallel with `mentat review <N>` (or stand
 
 Rerun: on exit 1 with no summary line (nothing ran), or on exit 0 or 1 when none finished and Local Claude has not completed on that head, run `mentat review --outside <N>` once more on that head.
 
-A reviewer that is missing, signed out, refused, timed out or failed shows `<name>: did not finish (<why>)`. It never blocks and is not a pass, blocking findings it printed are sorted as `SKILL.md` step 3 says whatever the exit, and the final check names it. Beyond that rerun, a failed post or a not-finished reviewer is not run again to reach Ready.
+A reviewer that is missing, signed out, refused, timed out or failed never blocks and is not a pass, blocking findings it printed are sorted as `SKILL.md` step 3 says whatever the exit, and the final check names it. Beyond that rerun, a failed post or a not-finished reviewer is not run again to reach Ready.

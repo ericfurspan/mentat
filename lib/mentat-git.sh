@@ -30,7 +30,7 @@
 #     a plain file holding its target, the worktree's own config keeping core.symlinks false
 #     (with extensions.worktreeConfig set in the repository's config). With --agent, the worktree's own
 #     record in the git directory names the agent and the branch it was made for, which
-#     publish requires, and a new branch it makes gets that agent as its owner, in
+#     push requires, and a new branch it makes gets that agent as its owner, in
 #     <git directory>/mentat-owners/<branch>, for the branch's life: --resume on a branch
 #     with an owner refuses any other agent (taking it over is the maintainer's step), while a
 #     branch with no owner record (made before owners were recorded, or by mentat worktree
@@ -90,9 +90,10 @@
 #     agent owns, and a worktree remove refuses or that is the main checkout. 0 done or nothing
 #     to remove; 1 refused or failed (nothing changed, or as it says); 2 the pull request could
 #     not be read (nothing changed); 64 usage.
-#   publish push <worktree> --agent <name> [--dry-run]  Pushes the branch of <worktree>, an
-#     agent worktree checked as commit checks it whose own record names <name> and that branch
-#     (worktree --agent), to origin's github.com repository over HTTPS, fast-forward only,
+#   push <worktree> --agent <name> --head <commit> [--dry-run]  Pushes the branch of <worktree>,
+#     an agent worktree checked as commit checks it whose own record names <name> and that branch
+#     (worktree --agent), a branch whose owner record names no other agent, only while it is at
+#     <commit>, which is the commit pushed, to origin's github.com repository over HTTPS, fast-forward only,
 #     never origin's default branch as github.com reports it, when ~/.config/mentat/publish-repos
 #     in the account's own home lists that repository. Both that list and
 #     ~/.config/mentat/private-words there are read first, and either missing refuses. The
@@ -104,9 +105,11 @@
 #     transport (X-OAuth-Scopes) when github.com names its scopes, else told from github.com's
 #     refusal of the push. --dry-run makes the same reads and checks, running the
 #     pre-push hook as the push would, and sends nothing. 0 pushed; 1 refused or failed; 64 usage.
-#   publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run]  Opens a
-#     draft pull request in that repository, checked as push checks it, with the worktree's
-#     branch as head and origin's default branch as github.com reports it as base, unless an
+#   pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run]
+#     From inside the repository worktree finds, so after the branch's worktree is removed too,
+#     opens a pull request (a draft with --draft) with the publish allowlist and token push
+#     uses, from <branch>, a local branch whose owner record names no other agent (none passes),
+#     as head and origin's default branch as github.com reports it as base, unless an
 #     open pull request already has that head repository and branch. The body is standard
 #     input alone, at most 65536 bytes; a blank one is sent, empty, only with --empty-body.
 #     The title (one line, at most 256 bytes) and body pass the strict public-text check. Its
@@ -114,12 +117,25 @@
 #     both its tokens and the account's own home for the transport's write checks, so curl
 #     runs with its default config off (-q) and the token on its standard input. 0 opened; 1
 #     refused or failed; 64 usage.
+#   pr edit <N> --agent <name> [--title <title>] [--body], pr ready|close|comment <N> --agent
+#     <name>, pr reply <N> <comment id> --agent <name>  From inside the repository worktree
+#     finds, with the publish allowlist, token and transport pr create uses: edits pull request
+#     N's title, its body from standard input with --body, or both; marks it ready (when a
+#     draft) and requests the review of the repository's owner unless an organization owns it, the owner wrote it or
+#     their latest submitted review approved its head (a failed read of the reviews requests
+#     it); closes it, never merging; or posts a comment on it, or a reply in the review thread
+#     of comment <comment id>, from standard input. Each first reads N once and refuses unless
+#     it is open, its head a branch of the repository itself, not origin's default branch, main
+#     or master, whose owner record names no other agent. A title passes pr create's checks; a
+#     body, comment or reply is at most 65536 bytes and not blank, and each passes the strict
+#     public-text check, and a comment or reply the transport's reserved-heading refusal. No
+#     form merges, enables auto-merge or uses admin rights. 0 done; 1 refused or failed; 64 usage.
 
 mg_message_max=65536
 mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
 mg_hooks=$mg_root/git-hooks/hooks
 # The strict public-text matcher publish runs, given the account's own home, and Mentat's
-# GitHub transport, which publish's API requests go through with its token.
+# GitHub transport, which the GitHub writes go through with its token.
 # shellcheck source=lib/public-text-match.sh
 . "$mg_root/lib/public-text-match.sh" || return 1
 # shellcheck source=lib/github.sh
@@ -127,7 +143,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git publish push <worktree> --agent <name> [--dry-run], or mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run] (the body on standard input)"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input); no form merges"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -903,7 +919,7 @@ mg_worktree() {
       mg_unown "$branch"
     fi
   fi
-  # The agent it is made for, and its branch, which mentat-git publish and merge require.
+  # The agent it is made for, and its branch, which push and merge require.
   mg_put "$repo" "$name" "${agent:+agent $agent${nl}branch refs/heads/$branch}" "$branch"
   printf '%s\n' "$repo/.claude/worktrees/$name"
 }
@@ -1485,7 +1501,7 @@ mg_fetch() {
   printf 'mentat-git: fetched %s into refs/remotes/origin/, its default branch %s\n' "$mg_slug" "$def"
 }
 
-# --- publish ---
+# --- push and pull request writes ---
 # It pushes an agent's branch with the publisher token of mentat publish, so it crosses the
 # same boundary as the rest (docs/adr/0021-mentat-git-publish-crosses-the-same-boundary.md):
 # its lists come from the account's own home, its worktree, agent and branch from the git
@@ -1509,7 +1525,7 @@ mg_publish_lists() {
     alabel='~/.config/mentat/publish-repos' wlabel='~/.config/mentat/private-words' size entry o r count=0 cr=$'\r'
   mg_allow=""
   { [ -e "$allow" ] || [ -L "$allow" ]; } ||
-    mg_die "$alabel is missing in the account's home, so mentat-git publish refuses every repository; nothing sent"
+    mg_die "$alabel is missing in the account's home, so mentat-git writes to no GitHub repository; nothing sent"
   [ -f "$allow" ] && [ -r "$allow" ] || mg_die "$alabel is unreadable; nothing sent"
   size=$(wc -c <"$allow") && [ "$(LC_ALL=C tr -d '\000' <"$allow" | wc -c)" = "$size" ] ||
     mg_die "$alabel is unreadable or holds a NUL byte; nothing sent"
@@ -1525,7 +1541,7 @@ mg_publish_lists() {
     count=$((count + 1))
     mg_allow="$mg_allow$(printf '%s' "$entry" | mg_lower)"$'\n'
   done <"$allow"
-  [ "$count" -gt 0 ] || mg_die "$alabel lists no repository, so mentat-git publish refuses every repository; nothing sent"
+  [ "$count" -gt 0 ] || mg_die "$alabel lists no repository, so mentat-git writes to no GitHub repository; nothing sent"
   { [ -e "$words" ] || [ -L "$words" ]; } ||
     mg_die "$wlabel is missing in the account's home, so the public-text check cannot run (an empty file is enough); nothing sent"
   if ! { [ -f "$words" ] && [ -r "$words" ] && head -c 1 "$words" >/dev/null 2>&1; }; then
@@ -1654,6 +1670,8 @@ mg_workflow_scope() {
 mg_publish_push() {
   local url=https://github.com/$mg_slug.git lsha advert def rsha have msgs params wf zero=0000000000000000000000000000000000000000
   lsha=$(mg_git rev-parse -q --verify "refs/heads/$mg_branch^{commit}") || mg_die "$mg_branch has no commit; nothing sent"
+  # The commit pushed is the one checked here, so a branch that moves later changes nothing sent.
+  [ "$lsha" = "$mg_expect" ] || mg_die "$mg_branch is at $lsha, not the head $mg_expect (it moved; read it again); nothing sent"
   mg_public "the branch name" "$mg_branch"
 
   # Origin's branches and default branch, read live from github.com with the token.
@@ -1742,7 +1760,7 @@ mg_publish_body() {
 }
 
 mg_publish_pr() {
-  local title=$1 base head_q n slug_lc reply=$mg_tmp/reply num link
+  local title=$1 draft=$2 base head_q n slug_lc reply=$mg_tmp/reply num link
   mg_public "the pull request title" "$title"
   [ -z "$mg_body" ] || mg_public "the pull request body" "$mg_body"
   # Origin's default branch, as github.com reports it, is the base.
@@ -1764,11 +1782,11 @@ mg_publish_pr() {
 
   if [ -n "$mg_dry" ]; then
     mg_cleanup
-    printf 'mentat-git: dry run: would open a draft pull request from %s into %s in %s; nothing sent\n' "$mg_branch" "$base" "$mg_slug"
+    printf 'mentat-git: dry run: would open a %spull request from %s into %s in %s; nothing sent\n' "${draft:+draft }" "$mg_branch" "$base" "$mg_slug"
     return 0
   fi
   # The transport's write path checks the allowlist and the title and body again.
-  mg_gh "open a draft pull request from $mg_branch in $mg_slug" pr create -R "$mg_slug" --draft \
+  mg_gh "open a pull request from $mg_branch in $mg_slug" pr create -R "$mg_slug" ${draft:+--draft} \
     --title "$title" --body-file "$mg_tmp/body" --base "$base" --head "$mg_branch"
   IFS= read -r link <"$reply" || [ -n "$link" ] || link=""
   num=${link##*/pull/}
@@ -1776,30 +1794,157 @@ mg_publish_pr() {
   case "$(printf '%s' "$link" | mg_lower)" in "https://github.com/$slug_lc/pull/"?*) ;; *) num="" ;; esac
   case "$num" in '' | *[!0-9]*) mg_die "github.com answered with no pull request link; it may have opened one from $mg_branch" ;; esac
   mg_cleanup
-  printf 'mentat-git: opened draft pull request #%s: %s\n' "$num" "$link"
+  printf 'mentat-git: opened %spull request #%s: %s\n' "${draft:+draft }" "$num" "$link"
 }
 
-# mg_publish <account home> <push | pr> <worktree> <options>...
+# mg_owner_ok <agent> <branch>: refuses when the branch's owner record names another agent; a
+# branch with no owner record passes, as cleanup lets it.
+mg_owner_ok() {
+  local own=$mg_common/$mg_owners/$2 line
+  { [ -e "$own" ] || [ -L "$own" ]; } || return 0
+  { [ -f "$own" ] && [ ! -L "$own" ] && line=$(mg_first_line "$own"); } ||
+    mg_die "the owner record of $2 in $mg_common/$mg_owners cannot be read; $mg_nothing"
+  [ "$line" = "agent $1" ] || mg_die "$2 belongs to the agent ${line#agent }, so only that agent writes to it; $mg_nothing"
+}
+
+# mg_pr_tie <number> <agent>: reads pull request <number> once, and refuses unless it is open,
+# its head a branch of the repository itself that is not origin's default branch (as github.com
+# reports it), main or master, and that branch has no owner record naming another agent. Sets
+# mg_branch, mg_pr_head (its head commit), mg_pr_author (its author's login) and mg_pr_draft.
+mg_pr_head="" mg_pr_author="" mg_pr_draft=""
+mg_pr_tie() {
+  local n=$1 f=$mg_tmp/pull state repo
+  mg_gh "read pull request #$n of $mg_slug" api "repos/$mg_slug/pulls/$n"
+  mv -f -- "$mg_tmp/reply" "$f" || mg_die "could not keep the reply in $mg_tmp; nothing sent"
+  state=$(jq -r 'if type == "object" and (.state | type) == "string" then .state else "" end' "$f" 2>/dev/null) || state=""
+  [ -n "$state" ] || mg_die "github.com's reply for pull request #$n of $mg_slug is not a pull request; nothing sent"
+  [ "$state" = open ] || mg_die "pull request #$n is not open (its state is $state); nothing sent"
+  repo=$(jq -r '.head.repo.full_name // "" | strings' "$f" 2>/dev/null) || repo=""
+  [ "$(printf '%s' "$repo" | mg_lower)" = "$(printf '%s' "$mg_slug" | mg_lower)" ] ||
+    mg_die "pull request #$n's head is not a branch of $mg_slug; nothing sent"
+  mg_branch=$(jq -r '.head.ref // "" | strings' "$f" 2>/dev/null) || mg_branch=""
+  mg_pr_head=$(jq -r '.head.sha // "" | strings' "$f" 2>/dev/null) || mg_pr_head=""
+  mg_pr_author=$(jq -r '.user.login // "" | strings' "$f" 2>/dev/null) || mg_pr_author=""
+  mg_pr_draft=$(jq -r 'if .draft == true then "yes" else "" end' "$f" 2>/dev/null) || mg_pr_draft=""
+  { mg_git check-ref-format "refs/heads/$mg_branch" >/dev/null 2>&1 && mg_oid "$mg_pr_head"; } ||
+    mg_die "github.com's reply for pull request #$n of $mg_slug names no head branch and commit; nothing sent"
+  mg_read_repo
+  [ -n "$mg_default_branch" ] || mg_die "github.com reports no default branch for $mg_slug; nothing sent"
+  mg_not_default "$mg_default_branch"
+  mg_owner_ok "$2" "$mg_branch"
+}
+
+# mg_pr_write <number> <comment id> <title given> <title> <body given> <sub>: the write by
+# number, after mg_pr_tie, each title and body through the strict public-text check first.
+mg_pr_write() {
+  local n=$1 cid=$2 titled=$3 title=$4 bodied=$5 sub=$6 owner request link args kind
+  case "$sub" in
+    edit)
+      [ -z "$titled" ] || mg_public "the pull request title" "$title"
+      [ -z "$bodied" ] || mg_public "the pull request body" "$mg_body"
+      args=(pr edit "$n" -R "$mg_slug")
+      [ -z "$titled" ] || args+=(--title "$title")
+      [ -z "$bodied" ] || args+=(--body-file "$mg_tmp/body")
+      mg_gh "edit pull request #$n of $mg_slug" "${args[@]}"
+      IFS= read -r link <"$mg_tmp/reply" || [ -n "$link" ] || link=""
+      mg_cleanup
+      printf 'mentat-git: edited pull request #%s: %s\n' "$n" "$link" ;;
+    comment)
+      mg_public "the comment" "$mg_body"
+      mg_gh "comment on pull request #$n of $mg_slug" pr comment "$n" -R "$mg_slug" --body-file "$mg_tmp/body"
+      IFS= read -r link <"$mg_tmp/reply" || [ -n "$link" ] || link=""
+      mg_cleanup
+      printf 'mentat-git: commented on pull request #%s: %s\n' "$n" "$link" ;;
+    reply)
+      mg_public "the reply" "$mg_body"
+      mg_gh "reply in the review thread of comment $cid on pull request #$n of $mg_slug" \
+        api --method POST "repos/$mg_slug/pulls/$n/comments/$cid/replies" -F "body=@$mg_tmp/body" --jq '.html_url // ""'
+      IFS= read -r link <"$mg_tmp/reply" || [ -n "$link" ] || link=""
+      mg_cleanup
+      printf 'mentat-git: replied in the review thread on pull request #%s: %s\n' "$n" "$link" ;;
+    close)
+      mg_gh "close pull request #$n of $mg_slug" pr close "$n" -R "$mg_slug"
+      mg_cleanup
+      printf 'mentat-git: closed pull request #%s without merging\n' "$n" ;;
+    ready)
+      # The owner's kind first, as mentat status reads it: an organization is no single owner,
+      # whose review is never requested; a kind that cannot be read stops before any write.
+      kind=$(gh_call api "repos/$mg_slug" --jq '.owner.type // ""' 2>/dev/null) || kind=""
+      case "$kind" in User | Organization) ;; *)
+        mg_die "could not read who owns $mg_slug (a user or an organization) with the token in $mg_item; nothing sent" ;;
+      esac
+      [ -z "$mg_pr_draft" ] || mg_gh "mark pull request #$n of $mg_slug ready" pr ready "$n" -R "$mg_slug"
+      # The repository owner's review, unless the owner wrote it or their latest submitted
+      # review approved its head; a failed read of the reviews requests it.
+      owner=${mg_slug%%/*} request=yes
+      if [ "$kind" = Organization ]; then
+        request=organization
+      elif [ "$(printf '%s' "$mg_pr_author" | mg_lower)" = "$(printf '%s' "$owner" | mg_lower)" ]; then
+        request=author
+      elif gh_call api --paginate "repos/$mg_slug/pulls/$n/reviews?per_page=100" >"$mg_tmp/reviews" 2>/dev/null &&
+        [ "$(jq -rs --arg o "$(printf '%s' "$owner" | mg_lower)" \
+          'add // [] | map(select((.user.login // "" | ascii_downcase) == $o and .state != "PENDING")) | last | if . == null then "" else "\(.state) \(.commit_id)" end' \
+          "$mg_tmp/reviews" 2>/dev/null)" = "APPROVED $mg_pr_head" ]; then
+        request=approved
+      fi
+      if [ "$request" = yes ]; then
+        gh_call pr edit "$n" -R "$mg_slug" --add-reviewer "$owner" >/dev/null ||
+          mg_die "pull request #$n is ready, but github.com would not request the review of $owner (the line above says why)"
+      fi
+      mg_cleanup
+      case "$request" in
+        yes) printf 'mentat-git: marked pull request #%s ready; requested the review of %s\n' "$n" "$owner" ;;
+        author) printf 'mentat-git: marked pull request #%s ready; its author is the owner, so no review is requested\n' "$n" ;;
+        approved) printf 'mentat-git: marked pull request #%s ready; %s approved its head already\n' "$n" "$owner" ;;
+        organization) printf 'mentat-git: marked pull request #%s ready; an organization owns %s, so it has no single owner whose review to request\n' "$n" "$mg_slug" ;;
+      esac ;;
+  esac
+}
+
+# mg_publish <account home> <push | create | edit | ready | close | comment | reply> <worktree or
+# number> [<comment id>] <options>...: push takes an agent's worktree, create a branch and the others a
+# pull request's number in the repository the current folder is in. No form merges.
 mg_publish() {
-  local home=$1 sub=$2 wt=$3 agent="" dry="" title="" titled="" empty="" slug t
+  local home=$1 sub=$2 target=$3 cid="" agent="" dry="" title="" titled="" empty="" draft="" bodied="" slug t here
   shift 3
+  if [ "$sub" = reply ]; then
+    [ $# -ge 1 ] || mg_die "$mg_usage" 64
+    cid=$1
+    shift
+  fi
+  mg_expect=""
   while [ $# -gt 0 ]; do
-    case "$1" in
-      --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
-      --dry-run) [ -z "$dry" ] || mg_die "$mg_usage" 64; dry=yes; shift ;;
-      --title) [ "$sub" = pr ] && [ $# -ge 2 ] && [ -z "$titled" ] || mg_die "$mg_usage" 64; title=$2 titled=yes; shift 2 ;;
-      --empty-body) [ "$sub" = pr ] && [ -z "$empty" ] || mg_die "$mg_usage" 64; empty=yes; shift ;;
+    case "$sub:$1" in
+      *:--agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
+      push:--dry-run | create:--dry-run) [ -z "$dry" ] || mg_die "$mg_usage" 64; dry=yes; shift ;;
+      push:--head) [ $# -ge 2 ] && [ -z "$mg_expect" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; mg_expect=$2; shift 2 ;;
+      create:--title | edit:--title) [ $# -ge 2 ] && [ -z "$titled" ] || mg_die "$mg_usage" 64; title=$2 titled=yes; shift 2 ;;
+      create:--empty-body) [ -z "$empty" ] || mg_die "$mg_usage" 64; empty=yes; shift ;;
+      create:--draft) [ -z "$draft" ] || mg_die "$mg_usage" 64; draft=yes; shift ;;
+      edit:--body) [ -z "$bodied" ] || mg_die "$mg_usage" 64; bodied=yes; shift ;;
       *) mg_die "$mg_usage" 64 ;;
     esac
   done
   [ -n "$agent" ] || mg_die "$mg_usage" 64
-  [ "$sub" != pr ] || [ -n "$titled" ] || mg_die "$mg_usage" 64
+  case "$sub" in
+    push) [ -n "$mg_expect" ] || mg_die "$mg_usage" 64 ;;
+    create) [ -n "$titled" ] || mg_die "$mg_usage" 64 ;;
+    edit) [ -n "$titled$bodied" ] || mg_die "$mg_usage" 64 ;;
+  esac
+  case "$sub" in
+    push) ;;
+    create) case "$target" in -*) mg_die "$mg_usage" 64 ;; esac ;;
+    *) case "$target:${cid:-1}" in [1-9]*:[1-9]*) ;; *) mg_die "$mg_usage" 64 ;; esac
+       case "$target$cid" in *[!0-9]*) mg_die "$mg_usage" 64 ;; esac ;;
+  esac
   mg_nothing="nothing sent"
   # The lists first, before anything else is read or run.
   mg_publish_lists "$home"
   mg_valid_agent "$agent" ||
     mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing sent"
-  if [ "$sub" = pr ]; then
+  [ "$sub" != push ] || mg_oid "$mg_expect" ||
+    mg_die "the head must be a full object id (40 or 64 lowercase hexadecimal digits); nothing sent"
+  if [ -n "$titled" ]; then
     case "$title" in *[![:space:]]*) ;; *) mg_die "the title is empty; nothing sent" ;; esac
     case "$title" in *[[:cntrl:]]*) mg_die "the title must be one line, with no control character; nothing sent" ;; esac
     [ "${#title}" -le "$mg_title_max" ] || mg_die "the title is longer than $mg_title_max bytes; nothing sent"
@@ -1808,19 +1953,43 @@ mg_publish() {
     command -v "$t" >/dev/null 2>&1 || mg_die "$t is not on mentat-git's fixed PATH ($PATH); nothing sent"
   done
   mg_home=$home mg_dry=$dry
-  mg_target "$home" "$wt"
-  mg_env
-  mg_check_repo
-  [ -f "$mg_hooks/pre-push" ] && [ -x "$mg_hooks/pre-push" ] && [ -f "$mg_root/git-hooks/own-hook.sh" ] ||
-    mg_die "Mentat's git hooks are missing from $mg_hooks; nothing sent"
-  mg_agent_tie "$agent"
+  case "$sub" in
+    push)
+      mg_target "$home" "$target"
+      mg_env
+      mg_check_repo
+      [ -f "$mg_hooks/pre-push" ] && [ -x "$mg_hooks/pre-push" ] && [ -f "$mg_root/git-hooks/own-hook.sh" ] ||
+        mg_die "Mentat's git hooks are missing from $mg_hooks; nothing sent"
+      mg_agent_tie "$agent"
+      mg_owner_ok "$agent" "$mg_branch" ;;
+    *)
+      here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing sent"
+      mg_list_holding "$home" "$here"
+      mg_repo "$home" "$mg_found"
+      mg_common=$mg_found/.git mg_gitdir=$mg_found/.git
+      mg_env
+      mg_check_repo
+      # pr create's branch: a local branch of the repository, whose owner record, when it has
+      # one, names the calling agent; its worktree may be gone.
+      if [ "$sub" = create ]; then
+        mg_git check-ref-format "refs/heads/$target" >/dev/null 2>&1 || mg_die "$mg_usage" 64
+        mg_git rev-parse -q --verify "refs/heads/$target^{commit}" >/dev/null ||
+          mg_die "the repository has no branch $target; nothing sent"
+        mg_branch=$target
+        mg_owner_ok "$agent" "$mg_branch"
+      fi ;;
+  esac
   mg_origin
   mg_no_http_credential
   slug=$(printf '%s' "$mg_slug" | mg_lower)
   case $'\n'"$mg_allow" in *$'\n'"$slug"$'\n'*) ;; *)
     mg_die "$mg_slug is not in ~/.config/mentat/publish-repos; nothing sent" ;;
   esac
-  [ "$sub" != pr ] || mg_publish_body "$empty"
+  case "$sub" in
+    create) mg_publish_body "$empty" ;;
+    comment | reply) mg_publish_body "" ;;
+    edit) [ -z "$bodied" ] || mg_publish_body "" ;;
+  esac
 
   mg_item="the Keychain item of service $mg_publish_service"
   mg_publish_helper
@@ -1834,7 +2003,9 @@ mg_publish() {
   mg_args=(-c credential.helper= -c "credential.helper=!$(mg_sq "$mg_helper")" -c push.recurseSubmodules=no -c submodule.recurse=false)
   case "$sub" in
     push) mg_publish_push ;;
-    pr) mg_publish_pr "$title" ;;
+    create) mg_publish_pr "$title" "$draft" ;;
+    *) mg_pr_tie "$target" "$agent"
+       mg_pr_write "$target" "$cid" "$titled" "$title" "$bodied" "$sub" ;;
   esac
 }
 
@@ -1911,8 +2082,13 @@ mentat_git() {
       mg_valid_agent "$3" ||
         mg_die "$3 is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
       mg_fetch "$home" "$3" ;;
-    publish)
-      [ $# -ge 3 ] && { [ "$2" = push ] || [ "$2" = pr ]; } && [ -n "$3" ] || mg_die "$mg_usage" 64
+    push)
+      [ $# -ge 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
+      mg_publish "$home" "$@" ;;
+    pr)
+      # The pull request writes; none merges, so merge is no form here.
+      [ $# -ge 3 ] && [ -n "$3" ] || mg_die "$mg_usage" 64
+      case "$2" in create | edit | ready | close | comment | reply) ;; *) mg_die "$mg_usage" 64 ;; esac
       shift
       mg_publish "$home" "$@" ;;
     *) mg_die "$mg_usage" 64 ;;

@@ -81,6 +81,7 @@ case "$method $url" in
   "POST $repo/pulls") code=201 reply='{"html_url":"https://github.com/example-org/example-repo/pull/8"}' ;;
   "PATCH $repo/pulls/5" | "PATCH $repo/issues/5") reply='{"html_url":"https://github.com/example-org/example-repo/issues/5"}' ;;
   "PATCH $repo/issues/comments/9") reply='{"id":9}' ;;
+  "POST $repo/pulls/5/comments/77/replies") code=201 reply='{"id":78,"html_url":"https://github.com/example-org/example-repo/pull/5#discussion_r78"}' ;;
   "POST $repo/pulls/5/requested_reviewers" | "POST $repo/issues/5/labels" | "POST $repo/issues/5/dependencies/blocked_by") code=201 ;;
   "POST $api/graphql")
     case "$body" in
@@ -171,6 +172,9 @@ check "api fails on an HTTP error, saying so" '[ "$rc" = 1 ] && grep -q "Not Fou
 rc=$(tok api --method PATCH repos/example-org/example-repo/issues/comments/9 -F "body=@$root/body file")
 check "api PATCH of a comment sends the file's text with the publish token" \
   '[ "$rc" = 0 ] && requests_are "PATCH https://api.github.com/repos/example-org/example-repo/issues/comments/9 publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -r .body)" = "Body text." ] && no_token_in_args'
+rc=$(tok api --method POST repos/example-org/example-repo/pulls/5/comments/77/replies -F "body=@$root/body file")
+check "api POST of a review-thread reply sends the file's text with the publish token" \
+  '[ "$rc" = 0 ] && requests_are "POST https://api.github.com/repos/example-org/example-repo/pulls/5/comments/77/replies publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -r .body)" = "Body text." ] && no_token_in_args'
 rc=$(tok pr view 5 --json state,headRefOid,author,mergedBy,reviewRequests,closingIssuesReferences)
 check "pr view reads through GraphQL with the read token, shaped like gh's --json" \
   '[ "$rc" = 0 ] && requests_are "POST https://api.github.com/graphql read" &&
@@ -294,6 +298,12 @@ check "the token write path refuses a comment starting with the build record hea
 printf '## Local review\n\nInvented.\n' >"$root/review body"
 rc=$(tok api --method PATCH repos/example-org/example-repo/issues/comments/9 -F "body=@$root/review body")
 check "the token write path refuses a comment edit to a reserved review heading" '[ "$rc" = 1 ] && no_write && grep -q "reserved" "$root/err"'
+rc=$(tok api --method POST repos/example-org/example-repo/pulls/5/comments/77/replies -F "body=@$root/review body")
+check "the token write path refuses a review-thread reply starting with a reserved heading" '[ "$rc" = 1 ] && no_write && grep -q "reserved" "$root/err"'
+rc=$(tok api --method POST repos/example-org/example-repo/pulls/5/comments/77/replies -F "body=@$root/private body")
+check "the token write path refuses a private word in a review-thread reply for a public repository" '[ "$rc" = 1 ] && no_write && grep -q "the body for a public repository holds a configured private name" "$root/err"'
+rc=$(tok api --method POST repos/other-org/other-repo/pulls/5/comments/77/replies -F "body=@$root/body file")
+check "the token write path refuses a review-thread reply outside the publish allowlist" '[ "$rc" = 1 ] && [ ! -f "$STUB/requests" ] && grep -q "is not in ~/.config/mentat/publish-repos" "$root/err"'
 rc=$(tok pr close 5 --comment "## Outside review of something")
 check "the token write path refuses a closing comment with a reserved heading" '[ "$rc" = 1 ] && no_write'
 rc=$(own pr comment 5 --body-file "$root/review body")
@@ -309,7 +319,7 @@ check "the environment cannot mark a post as Mentat's own" 'no_write && grep -q 
 rc=$(tok pr merge 5)
 check "the token backend refuses a merge and sends nothing" '[ "$rc" != 0 ] && [ ! -f "$STUB/requests" ]'
 rc=$(tok api -X PUT repos/example-org/example-repo/pulls/5/merge)
-check "the token backend sends no api write but a comment edit and a CI rerun" '[ "$rc" != 0 ] && [ ! -f "$STUB/requests" ]'
+check "the token backend sends no api write but a comment edit, a review-thread reply and a CI rerun" '[ "$rc" != 0 ] && [ ! -f "$STUB/requests" ]'
 
 # The mentat commands: each form a skill names passes through to gh as given.
 while IFS= read -r line; do

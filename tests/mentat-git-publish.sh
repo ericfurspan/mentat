@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for mentat-git publish (bin/mentat-git and lib/mentat-git.sh), on real git
+# Behavior tests for mentat-git's GitHub writes, push and pr (bin/mentat-git and lib/mentat-git.sh), on real git
 # repositories at paths with spaces, under bash 3.2 (/bin/bash, the entry's own shell).
 # Neither the real Keychain nor the network is used: a security stub gives an invented token
 # for the item of service mentat-publish-github while $ps/item holds one; a git put first on
@@ -133,6 +133,7 @@ while [ \$# -gt 0 ]; do
   shift
 done
 printf '%s %s\n' "\$m" "\$u" >>"\$ps/requests"
+[ -z "\$data" ] || { printf -- '--- %s %s\n' "\$m" "\$u"; cat "\$data"; printf '\n'; } >>"\$ps/writes"
 code=200 body='{}'
 if [ "\$hdr" != "Authorization: Bearer \$(cat "\$ps/accepted")" ]; then
   echo no >>"\$ps/curl-auth"; code=401 body='{"message":"Bad credentials"}'
@@ -142,13 +143,25 @@ else
   case "\$m \$(printf '%s' "\$u" | tr '[:upper:]' '[:lower:]')" in
     "GET https://api.github.com/repos/invented-owner/invented-repo")
       p=false; [ ! -f "\$ps/private" ] || p=true
-      body=\$(printf '{"private": %s, "default_branch": "%s"}' "\$p" "\$(cat "\$ps/default")") ;;
+      # Owned by a user, or by an organization while \$ps/org exists.
+      o=User; [ ! -f "\$ps/org" ] || o=Organization
+      body=\$(printf '{"private": %s, "default_branch": "%s", "owner": {"login": "invented-owner", "type": "%s"}}' "\$p" "\$(cat "\$ps/default")" "\$o") ;;
     "GET https://api.github.com/repos/invented-owner/invented-repo/pulls?"*) body=\$(cat "\$ps/open-pulls") ;;
     "POST https://api.github.com/repos/invented-owner/invented-repo/pulls")
       if [ -f "\$ps/kill" ]; then kill -KILL "\$(cat "\$ps/pid")"; sleep 1; exit 1; fi
       cp "\$data" "\$ps/posted.json"
       code=201 body='{"number": 7, "html_url": "https://github.com/invented-owner/invented-repo/pull/7"}' ;;
     "GET https://api.github.com/user") body='{"login": "invented-publisher"}' ;;
+    # Pull request 5: $ps/pull5, its reviews $ps/reviews; its writes answered as GitHub does.
+    "GET https://api.github.com/repos/invented-owner/invented-repo/pulls/5") body=\$(cat "\$ps/pull5") ;;
+    "GET https://api.github.com/repos/invented-owner/invented-repo/pulls/5/reviews?per_page=100") body=\$(cat "\$ps/reviews") ;;
+    "PATCH https://api.github.com/repos/invented-owner/invented-repo/pulls/5") body='{"html_url": "https://github.com/invented-owner/invented-repo/pull/5"}' ;;
+    "POST https://api.github.com/repos/invented-owner/invented-repo/pulls/5/requested_reviewers") code=201 ;;
+    "POST https://api.github.com/repos/invented-owner/invented-repo/issues/5/comments")
+      code=201 body='{"html_url": "https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11"}' ;;
+    "POST https://api.github.com/repos/invented-owner/invented-repo/pulls/5/comments/77/replies")
+      code=201 body='{"html_url": "https://github.com/invented-owner/invented-repo/pull/5#discussion_r78"}' ;;
+    "POST https://api.github.com/graphql") body='{"data": {"markPullRequestReadyForReview": {"pullRequest": {"isDraft": false}}}}' ;;
     *) code=404 body='{"message":"Not Found"}' ;;
   esac
 fi
@@ -173,7 +186,7 @@ pfresh() {
   rm -rf "$tmp/r" "$marker" "$ps/remote.git"
   rm -f "$ps/argv" "$ps/env" "$ps/security.log" "$ps/offered-elsewhere" "$ps/github-offer" "$ps/curl.args" \
     "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" \
-    "$ps/scopes" "$ps/reject-workflow"
+    "$ps/scopes" "$ps/reject-workflow" "$ps/writes" "$ps/org"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
   common=$repo/.git
   mkdir -p "$home/.config/mentat" || exit 1
@@ -197,16 +210,38 @@ pfresh() {
   : >"$ps/private"
   printf 'trunk\n' >"$ps/default"
   printf '[]\n' >"$ps/open-pulls"
+  pull5 open true feat/x Invented-Owner/Invented-Repo invented-agent
+  printf '[]\n' >"$ps/reviews"
   rm -f "$ps/argv"
 }
-# prun <standard input> <arguments after publish>...: mentat_git publish with the invented
-# account home, under env -i and the stand-ins first on the entry's fixed PATH, from a folder
-# outside the repository. The shell that runs it writes its process id to $ps/pid.
+# pull5 <state> <draft> <head branch> <head repository> <author>: pull request 5 as GitHub
+# reports it, its head the worktree's commit.
+pull5() {
+  jq -n --arg s "$1" --argjson d "$2" --arg h "$3" --arg r "$4" --arg a "$5" --arg sha "$(git -C "$wt" rev-parse HEAD)" \
+    '{number: 5, node_id: "PR_invented5", state: $s, draft: $d, head: {ref: $h, sha: $sha, repo: {full_name: $r}}, user: {login: $a}, html_url: "https://github.com/invented-owner/invented-repo/pull/5"}' >"$ps/pull5"
+}
+# prun <standard input> <mentat-git arguments>...: mentat_git with the invented account home,
+# under env -i and the stand-ins first on the entry's fixed PATH, from $from (a folder outside
+# the repository unless a case sets it). A push given --agent and no --head is given the
+# worktree's commit as its expected head (else an invented one). The shell that runs it writes
+# its process id to $ps/pid.
+from=""
 prun() {
+  local a h=""
   printf '%s' "$1" >"$tmp/stdin"
   shift
-  (cd "$tmp" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
-    'printf "%s\n" "$$" >"$1"; . "$2/lib/mentat-git.sh" && h=$3 && shift 3 && mentat_git "$h" publish "$@"' _ "$ps/pid" "$root" "$home" "$@") \
+  if [ "$1" = push ]; then
+    for a; do case "$a" in --head) h=given ;; --agent) [ -n "$h" ] || h=add ;; esac; done
+    if [ "$h" = add ]; then
+      h=$(git -C "$2" rev-parse -q --verify HEAD 2>/dev/null) || h=1111111111111111111111111111111111111111
+      set -- "$@" --head "$h"
+    fi
+  fi
+  # pr create runs from inside the repository unless a case sets $from.
+  local where=${from:-$tmp}
+  [ -n "$from" ] || [ "$1 ${2:-}" != "pr create" ] || where=$repo
+  (cd "$where" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+    'printf "%s\n" "$$" >"$1"; . "$2/lib/mentat-git.sh" && h=$3 && shift 3 && mentat_git "$h" "$@"' _ "$ps/pid" "$root" "$home" "$@") \
     <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
   rc=$?
 }
@@ -425,16 +460,18 @@ start 'rm "$ps/item"'
 prun "" push "$wt" --agent codex --dry-run
 check "11k push: a dry run with no Keychain item fails as the push would" 'prefused "the Keychain item of service mentat-publish-github"'
 
-# publish pr: a draft pull request from the worktree's branch into origin's default branch.
+# pr create: a pull request from the worktree's branch into origin's default branch.
 # pstart <setup>: start, with the branch already on github.com.
 pstart() {
   start "git -C \"\$repo\" push -q \"\$ps/remote.git\" feat/x:refs/heads/feat/x && $1"
 }
-# posted <title> <body> <base>: the request sent was exactly that draft pull request.
+# posted <title> <body> <base> [true]: the request sent was exactly that pull request, a draft
+# only when the fourth argument is true.
 posted() {
-  [ "$(jq -Sc . "$ps/posted.json" 2>/dev/null)" = "$(jq -nSc --arg t "$1" --arg b "$2" --arg base "$3" '{title: $t, body: $b, head: "feat/x", base: $base, draft: true}')" ]
+  [ "$(jq -Sc . "$ps/posted.json" 2>/dev/null)" = "$(jq -nSc --arg t "$1" --arg b "$2" --arg base "$3" --argjson d "${4:-false}" '{title: $t, body: $b, head: "feat/x", base: $base, draft: $d}')" ]
 }
-opened() { [ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: opened draft pull request #7: https://github.com/invented-owner/invented-repo/pull/7" ]; }
+# opened [draft]: exit 0, the pull request's number and link printed.
+opened() { [ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: opened ${1:+$1 }pull request #7: https://github.com/invented-owner/invented-repo/pull/7" ]; }
 # curl_clean: every curl run had -q first, no config file, the token as a header alone, and
 # HOME in mentat-git's own temporary folder in the git directory.
 curl_clean() {
@@ -444,35 +481,38 @@ curl_clean() {
 
 # 11a. Opened.
 pstart :
-prun $'What it does.\n\nWhy.\n' pr "$wt" --agent codex --title "Add a change"
-check "11a pr: opens a draft pull request, exit 0, its number and link printed" 'opened'
-check "11a pr (4): the request is a draft from the worktree's branch into origin's default branch, with the title and body given" 'posted "Add a change" $'"'"'What it does.\n\nWhy.\n'"'"' trunk'
+prun $'What it does.\n\nWhy.\n' pr create feat/x --agent codex --title "Add a change"
+check "11a pr: opens a pull request, exit 0, its number and link printed" 'opened'
+check "11a pr (4): the request is a pull request, not a draft, from the worktree's branch into origin's default branch, with the title and body given" 'posted "Add a change" $'"'"'What it does.\n\nWhy.\n'"'"' trunk'
 check "11a pr (4): it first looked for an open pull request with that head" 'grep -qxF "GET https://api.github.com/repos/invented-owner/invented-repo/pulls?state=open&head=invented-owner%3Afeat%2Fx&per_page=100" "$ps/requests"'
 check "11a pr (7): curl ran with -q first and no config file, the token only on its standard input, HOME in the git directory" 'curl_clean'
 check "11a pr: every request went through Mentat's GitHub transport (lib/github.sh)" '[ "$(grep -c -- "-H User-Agent: mentat " "$ps/curl.args")" = "$(wc -l <"$ps/curl.args" | tr -d " ")" ]'
 check "11a pr (7): the token is in no argument, environment, output, log or file in the git directory, and nothing is left there" 'no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
 pstart 'git -C "$repo" config remote.origin.url https://github.com/Invented-Owner/Invented-Repo.git'
-prun "Body." pr "$wt" --agent codex --title "Add a change"
-check "11a pr: an origin URL in another letter case than GitHub's link opens the draft and prints that link" 'opened'
+prun "Body." pr create feat/x --agent codex --title "Add a change"
+check "11a pr: an origin URL in another letter case than GitHub's link opens the pull request and prints that link" 'opened'
+pstart :
+prun "Body." pr create feat/x --agent codex --title "Add a change" --draft
+check "pr create: with --draft, the pull request is opened as a draft" 'opened draft && posted "Add a change" "Body." trunk true'
 pstart 'printf "develop\n" >"$ps/default"'
-prun "Body." pr "$wt" --agent codex --title "Add a change"
+prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11a pr (4): the base is origin's default branch as github.com reports it" 'opened && posted "Add a change" "Body." develop'
 pstart ':'
-prun "" pr "$wt" --agent codex --title "Add a change" --empty-body
+prun "" pr create feat/x --agent codex --title "Add a change" --empty-body
 check "11a pr (6): with --empty-body, an empty body is sent" 'opened && posted "Add a change" "" trunk'
 pstart 'printf "%s\n" "[{\"number\": 3, \"head\": {\"ref\": \"feat/x\", \"repo\": {\"full_name\": \"someone-else/invented-repo\"}}}]" >"$ps/open-pulls"'
-prun "Body." pr "$wt" --agent codex --title "Add a change"
+prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11a pr (4): an open pull request from a fork's branch of the same name does not count" 'opened'
 pstart 'rm "$ps/private"'
-prun "Body." pr "$wt" --agent codex --title "Add a change"
+prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11a pr: a public repository with a clean title and body is opened" 'opened'
 
 # 11e. An open pull request already has the worktree's branch as head: refused.
 pstart 'printf "%s\n" "[{\"number\": 3, \"head\": {\"ref\": \"feat/x\", \"repo\": {\"full_name\": \"Invented-Owner/Invented-Repo\"}}}]" >"$ps/open-pulls"'
-prun "Body." pr "$wt" --agent codex --title "Add a change"
+prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11e pr: an open pull request with the same head repository and branch refuses, nothing sent" 'prefused "pull request #3 is already open from feat/x"'
 pstart 'printf "%s\n" "{\"message\": \"invented\"}" >"$ps/open-pulls"'
-prun "Body." pr "$wt" --agent codex --title "Add a change"
+prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11e pr: a reply that is not a list of pull requests refuses, nothing sent" 'prefused "could not read the open pull requests"'
 
 # 11f. The body over the cap, empty without the flag, or a title or body failing the check.
@@ -480,7 +520,7 @@ fcase() { # <setup> <what> <message> <standard input> <arguments after the workt
   local why=$3 input=$4 what=$2
   pstart "$1"
   shift 4
-  prun "$input" pr "$wt" --agent codex "$@"
+  prun "$input" pr create feat/x --agent codex "$@"
   check "11f pr: $what refuses, nothing sent" 'prefused "$why"'
 }
 fcase : "a body over 65536 bytes" "body on standard input is longer than 65536 bytes" "$(head -c 65537 /dev/zero | tr '\0' a)" --title "Add a change"
@@ -494,56 +534,230 @@ fcase 'rm "$ps/private"' "a private word in the title, for a public repository" 
 fcase 'rm "$ps/private"' "a private word in the body, for a public repository" "the pull request body for a public repository holds a configured private name" "About stubprivateword." --title "Add a change"
 fcase 'rm "$ps/private"' "the account home's path in the body, for a public repository" "the pull request body for a public repository holds a local path" "See $home/notes." --title "Add a change"
 pstart :
-prun "About StubPrivateWord." pr "$wt" --agent codex --title "Add a change"
+prun "About StubPrivateWord." pr create feat/x --agent codex --title "Add a change"
 check "11f pr: a private word for a private repository passes, as mentat publish lets it" 'opened'
 pstart :
-prun "$(head -c 65536 /dev/zero | tr '\0' a)" pr "$wt" --agent codex --title "Add a change"
+prun "$(head -c 65536 /dev/zero | tr '\0' a)" pr create feat/x --agent codex --title "Add a change"
 check "11f pr: a body of 65536 bytes is sent" 'opened'
 
 # 11c, 11d, 11g, 11h and 11i for pr.
 pstart :
-prun "Body." pr "$wt" --agent antigravity --title "Add a change"
-check "11c pr: a worktree recorded for another agent is refused, nothing sent" 'prefused "was not made for the agent antigravity" && untouched'
+prun "Body." pr create feat/x --agent antigravity --title "Add a change"
+check "11c pr: a branch another agent owns is refused, nothing sent" 'prefused "feat/x belongs to the agent codex" && untouched'
+# pr create takes the branch from inside the repository, so it works once the worktree is gone.
+pstart '(cd "$repo" && env -i PATH="$fixed" /bin/bash --noprofile --norc -c ". \"\$1/lib/mentat-git.sh\" && mentat_git \"\$2\" remove \"\$3\" --agent codex" _ "$root" "$home" "$wt") >/dev/null 2>&1 && [ ! -e "$wt" ]'
+prun "Body." pr create feat/x --agent codex --title "Add a change"
+check "pr create: after the worktree is removed, the branch's pull request is opened" 'opened && posted "Add a change" "Body." trunk'
+pstart 'git -C "$repo" branch -q feat/free main && git -C "$repo" push -q "$ps/remote.git" feat/free:refs/heads/feat/free'
+prun "Body." pr create feat/free --agent antigravity --title "Add a change"
+check "pr create: a branch with no owner record is opened for any agent" '[ "$rc" = 0 ] && jq -e ".head == \"feat/free\"" "$ps/posted.json" >/dev/null'
+pstart :
+prun "Body." pr create main --agent codex --title "Add a change"
+check "pr create: main is refused, nothing sent" 'prefused "main is origin.s default branch"'
+pstart 'git -C "$repo" branch -q trunk main'
+prun "Body." pr create trunk --agent codex --title "Add a change"
+check "pr create: origin's default branch as github.com reports it is refused, nothing sent" 'prefused "trunk is origin.s default branch"'
+pstart :
+prun "Body." pr create feat/none --agent codex --title "Add a change"
+check "pr create: a branch the repository does not have is refused, nothing sent" 'prefused "the repository has no branch feat/none" && untouched'
+pstart :
+prun "Body." pr create --agent --agent codex --title "Add a change"
+check "pr create: a branch name that is an option is usage, nothing sent" '[ "$rc" = 64 ] && untouched'
+pstart :
+from=$tmp
+prun "Body." pr create feat/x --agent codex --title "Add a change"
+from=""
+check "pr create: run from outside any listed repository, it is refused, nothing sent" 'prefused "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
 pstart 'printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
-prun "Body." pr "$wt" --agent codex --title "Add a change"
+prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11c pr: a repository not on the publish allowlist is refused, nothing sent" 'prefused "is not in ~/.config/mentat/publish-repos" && untouched'
 pstart 'printf "feat/x\n" >"$ps/default"'
-prun "Body." pr "$wt" --agent codex --title "Add a change"
+prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11d pr: the branch github.com reports as the default is refused, nothing sent" 'prefused "feat/x is origin.s default branch"'
 pstart 'rm "$home/.config/mentat/private-words" "$home/.config/mentat/git-repos"'
-prun "Body." pr "$wt" --agent codex --title "Add a change"
+prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11g pr: a missing word list is refused before any other operation" 'prefused "private-words is missing in the account.s home" && untouched && [ ! -e "$ps/argv" ]'
 pstart 'rm "$ps/item"'
-prun "Body." pr "$wt" --agent codex --title "Add a change"
+prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11h pr: no Keychain item fails naming it, nothing sent, api.github.com never reached" 'prefused "the Keychain item of service mentat-publish-github" && [ ! -e "$ps/requests" ]'
 pstart 'printf "%s\n" "$tok_bad" >"$ps/item"'
-prun "Body." pr "$wt" --agent codex --title "Add a change"
+prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11h pr: a token github.com rejects fails naming the item and the 401, nothing sent" 'prefused "with the token in the Keychain item of service mentat-publish-github" && grep -q "^mentat: Bad credentials (HTTP 401)" "$tmp/out"'
 pstart ': >"$ps/kill"'
 # The shell's own note of the kill goes nowhere.
-prun "Body." pr "$wt" --agent codex --title "Add a change" 2>/dev/null
+prun "Body." pr create feat/x --agent codex --title "Add a change" 2>/dev/null
 check "11i pr: killed while the request is sent, no token is on disk" '[ "$rc" = 137 ] && [ -n "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ] && no_token && [ ! -e "$ps/posted.json" ]'
 
 # 11k. --dry-run: the same reads and checks, nothing sent.
 pstart :
-prun "Body." pr "$wt" --agent codex --title "Add a change" --dry-run
-check "11k pr: a dry run reads the repository and its open pull requests, and sends nothing" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: dry run: would open a draft pull request from feat/x into trunk in invented-owner/invented-repo; nothing sent" ] && [ "$(cut -d" " -f1 "$ps/requests" | sort -u)" = GET ] && [ "$(wc -l <"$ps/requests")" -eq 2 ] && nothing_sent && no_token'
+prun "Body." pr create feat/x --agent codex --title "Add a change" --dry-run
+check "11k pr: a dry run reads the repository and its open pull requests, and sends nothing" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: dry run: would open a pull request from feat/x into trunk in invented-owner/invented-repo; nothing sent" ] && [ "$(cut -d" " -f1 "$ps/requests" | sort -u)" = GET ] && [ "$(wc -l <"$ps/requests")" -eq 2 ] && nothing_sent && no_token'
 pstart 'printf "%s\n" "[{\"number\": 3, \"head\": {\"ref\": \"feat/x\", \"repo\": {\"full_name\": \"invented-owner/invented-repo\"}}}]" >"$ps/open-pulls"'
-prun "Body." pr "$wt" --agent codex --title "Add a change" --dry-run
+prun "Body." pr create feat/x --agent codex --title "Add a change" --dry-run
 check "11k pr: a dry run refuses what the real run would" 'prefused "pull request #3 is already open"'
 
 # Usage.
 start :
 for a in "--agent codex" "--title t" "--agent codex --title t --title t" "--agent codex --title t --empty-body --empty-body" "--agent codex --title"; do
   # shellcheck disable=SC2086 # Each case is its words.
-  prun "" pr "$wt" $a
-  check "usage: pr $a prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git publish pr <worktree> --agent <name> --title <title> \[--empty-body\] \[--dry-run\] (the body on standard input)" "$tmp/out" && untouched'
+  prun "" pr create feat/x $a
+  check "usage: pr create $a prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git pr create <branch> --agent <name> --title <title> \[--draft\] \[--empty-body\] \[--dry-run\] (from inside the repository, the body on standard input)" "$tmp/out" && untouched'
 done
 start :
-for a in "" "--agent" "--agent codex --agent codex" "--agent codex --dry-run --dry-run" "--agent codex extra" "--title t --agent codex"; do
+for a in "" "--agent" "--agent codex --agent codex" "--agent codex --dry-run --dry-run" "--agent codex extra" "--title t --agent codex" \
+  "--agent codex --head" "--agent codex --head 1111111111111111111111111111111111111111 --head 1111111111111111111111111111111111111111"; do
   # shellcheck disable=SC2086 # Each case is its words.
   prun "" push "$wt" $a
-  check "usage: push ${a:-with no --agent} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git publish push <worktree> --agent <name> \[--dry-run\]" "$tmp/out" && untouched'
+  check "usage: push ${a:-with no --agent} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git push <worktree> --agent <name> --head <commit> \[--dry-run\]" "$tmp/out" && untouched'
+done
+# Pushed only with an expected head: none given is usage, and the old publish forms are gone.
+start :
+(cd "$tmp" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && mentat_git "$2" push "$3" --agent codex' _ "$root" "$home" "$wt") </dev/null >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "usage: push with no --head prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: " "$tmp/out" && untouched'
+for a in "publish push $wt --agent codex" "publish pr $wt --agent codex --title t --empty-body"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  prun "" $a
+  check "usage: the removed form ${a%% "$wt"*} prints the usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: " "$tmp/out" && untouched'
+done
+
+# push: the worktree's tie to the caller, its branch's owner and the expected head.
+start :
+lsha=$(git -C "$wt" rev-parse HEAD)
+prun "" push "$wt" --agent codex --head "$(git -C "$wt" rev-parse HEAD~1)"
+check "push: a branch that moved from the expected head is refused, nothing sent" 'prefused "feat/x is at $lsha, not the head $(git -C "$wt" rev-parse HEAD~1) (it moved" && [ -z "$(remote_head feat/x)" ]'
+start :
+prun "" push "$wt" --agent codex --head HEAD
+check "push: an expected head that is not a full object id is refused, nothing sent" 'prefused "the head must be a full object id" && untouched'
+start 'mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"$common/mentat-owners/feat/x"'
+prun "" push "$wt" --agent codex
+check "push: a branch whose owner record names another agent is refused, nothing sent" 'prefused "feat/x belongs to the agent antigravity" && untouched'
+start 'mkdir -p "$common/mentat-owners/feat" && printf "agent codex\n" >"$common/mentat-owners/feat/x"'
+prun "" push "$wt" --agent codex
+check "push: a branch the calling agent owns, at the expected head, is pushed" '[ "$rc" = 0 ] && [ "$(remote_head feat/x)" = "$(git -C "$wt" rev-parse HEAD)" ]'
+
+# The pull request writes by number: from inside the repository, on its open pull request 5,
+# whose head is the agent's branch feat/x.
+# nrun <standard input> <mentat-git arguments>...: prun from the worktree.
+nrun() { from=$wt; prun "$@"; from=""; }
+# wrote <method> <url> <jq filter>: a write of that method to that URL was sent, its body
+# passing the filter.
+wrote() {
+  awk -v h="--- $1 https://api.github.com/repos/invented-owner/invented-repo/$2" '$0 == h { on = 1; next } /^--- / { on = 0 } on' "$ps/writes" 2>/dev/null | jq -e "$3" >/dev/null 2>&1
+}
+writes_are() { [ "$(grep -v '^GET ' "$ps/requests" 2>/dev/null)" = "$1" ]; }
+api=https://api.github.com/repos/invented-owner/invented-repo
+
+start :
+nrun $'Thanks, fixed in the next push.\n' pr comment 5 --agent codex
+check "pr comment: posts the body on standard input on pull request 5 with the token, its link printed" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: commented on pull request #5: https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && writes_are "POST $api/issues/5/comments" && wrote POST issues/5/comments ".body == \"Thanks, fixed in the next push.\n\""'
+check "pr comment: curl clean, the token in no argument, environment, output or file in the git directory, nothing left there" 'curl_clean && no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
+start :
+nrun $'Answered in the thread.\n' pr reply 5 77 --agent codex
+check "pr reply: replies in the review thread of comment 77 on pull request 5, its link printed" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: replied in the review thread on pull request #5: https://github.com/invented-owner/invented-repo/pull/5#discussion_r78" ] && writes_are "POST $api/pulls/5/comments/77/replies" && wrote POST pulls/5/comments/77/replies ".body == \"Answered in the thread.\n\""'
+check "pr reply: the token is in no argument, environment or output" 'no_token'
+start :
+nrun $'New body.\n' pr edit 5 --agent codex --title "fix: a new title" --body
+check "pr edit: sends the title and the body on standard input" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: edited pull request #5: https://github.com/invented-owner/invented-repo/pull/5" ] && writes_are "PATCH $api/pulls/5" && wrote PATCH pulls/5 ". == {title: \"fix: a new title\", body: \"New body.\n\"}"'
+start :
+nrun "" pr edit 5 --agent codex --title "fix: a new title"
+check "pr edit: with --title alone, sends the title alone and reads no body" '[ "$rc" = 0 ] && wrote PATCH pulls/5 ". == {title: \"fix: a new title\"}"'
+start :
+nrun $'New body.\n' pr edit 5 --agent codex --body
+check "pr edit: with --body alone, sends the body alone" '[ "$rc" = 0 ] && wrote PATCH pulls/5 ". == {body: \"New body.\n\"}"'
+start :
+nrun "" pr close 5 --agent codex
+check "pr close: closes pull request 5 without merging" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: closed pull request #5 without merging" ] && writes_are "PATCH $api/pulls/5" && wrote PATCH pulls/5 ". == {state: \"closed\"}"'
+
+# pr ready: marks a draft ready, then asks the repository owner's review unless the owner wrote
+# it or approved its head.
+start :
+nrun "" pr ready 5 --agent codex
+check "pr ready: marks the draft ready and requests the owner's review" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: marked pull request #5 ready; requested the review of invented-owner" ] && writes_are "POST https://api.github.com/graphql
+POST $api/pulls/5/requested_reviewers" && wrote POST pulls/5/requested_reviewers ". == {reviewers: [\"invented-owner\"]}" && no_token'
+start 'pull5 open false feat/x invented-owner/invented-repo invented-agent'
+nrun "" pr ready 5 --agent codex
+check "pr ready: a pull request already ready is not marked again, and the owner's review is requested" '[ "$rc" = 0 ] && writes_are "POST $api/pulls/5/requested_reviewers"'
+start 'pull5 open true feat/x invented-owner/invented-repo Invented-Owner'
+nrun "" pr ready 5 --agent codex
+check "pr ready: the owner's own pull request is marked ready with no review requested" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: marked pull request #5 ready; its author is the owner, so no review is requested" ] && writes_are "POST https://api.github.com/graphql"'
+start 'jq -n --arg sha "$(git -C "$wt" rev-parse HEAD)" "[{user: {login: \"invented-owner\"}, state: \"APPROVED\", commit_id: \$sha}]" >"$ps/reviews"'
+nrun "" pr ready 5 --agent codex
+check "pr ready: an owner who approved the head is not asked again" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: marked pull request #5 ready; invented-owner approved its head already" ] && writes_are "POST https://api.github.com/graphql"'
+start 'jq -n --arg sha "$(git -C "$wt" rev-parse HEAD)" "[{user: {login: \"invented-owner\"}, state: \"APPROVED\", commit_id: \"0000000000000000000000000000000000000000\"}, {user: {login: \"invented-owner\"}, state: \"COMMENTED\", commit_id: \$sha}]" >"$ps/reviews"'
+nrun "" pr ready 5 --agent codex
+check "pr ready: an owner whose latest review is not an approval of the head is asked" '[ "$rc" = 0 ] && writes_are "POST https://api.github.com/graphql
+POST $api/pulls/5/requested_reviewers"'
+start ': >"$ps/org"'
+nrun "" pr ready 5 --agent codex
+check "pr ready: a repository an organization owns is marked ready with no review requested, as mentat status reads no single owner" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: marked pull request #5 ready; an organization owns invented-owner/invented-repo, so it has no single owner whose review to request" ] && writes_are "POST https://api.github.com/graphql"'
+
+# The number writes' refusals: the allowlist, the public-text check, the size cap, an empty
+# body, a reserved heading, and a pull request that is not the agent's.
+start 'printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+nrun "Body." pr comment 5 --agent codex
+check "pr comment: a repository not on the publish allowlist is refused, nothing sent" 'prefused "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched'
+start 'rm "$ps/private"'
+nrun "About StubPrivateWord." pr comment 5 --agent codex
+check "pr comment: a private word in a comment, for a public repository, is refused, nothing sent" 'prefused "the comment for a public repository holds a configured private name"'
+start 'rm "$ps/private"'
+nrun "About StubPrivateWord." pr reply 5 77 --agent codex
+check "pr reply: a private word in a reply, for a public repository, is refused, nothing sent" 'prefused "the reply for a public repository holds a configured private name"'
+start 'rm "$ps/private"'
+nrun "" pr edit 5 --agent codex --title "Add StubPrivateWord"
+check "pr edit: a private word in a title, for a public repository, is refused, nothing sent" 'prefused "the pull request title for a public repository holds a configured private name"'
+start 'rm "$ps/private"'
+nrun "See $home/notes." pr edit 5 --agent codex --body
+check "pr edit: the account home's path in a body, for a public repository, is refused, nothing sent" 'prefused "the pull request body for a public repository holds a local path"'
+start :
+nrun "$(head -c 65537 /dev/zero | tr '\0' a)" pr comment 5 --agent codex
+check "pr comment: a comment over 65536 bytes is refused, nothing sent" 'prefused "longer than 65536 bytes" && untouched'
+start :
+nrun "$(head -c 65537 /dev/zero | tr '\0' a)" pr edit 5 --agent codex --body
+check "pr edit: a body over 65536 bytes is refused, nothing sent" 'prefused "longer than 65536 bytes" && untouched'
+start :
+nrun "$(head -c 65537 /dev/zero | tr '\0' a)" pr reply 5 77 --agent codex
+check "pr reply: a reply over 65536 bytes is refused, nothing sent" 'prefused "longer than 65536 bytes" && untouched'
+start :
+nrun $' \n' pr comment 5 --agent codex
+check "pr comment: a blank comment is refused, nothing sent" 'prefused "missing or blank" && untouched'
+start :
+nrun $'## Local review of 0123456\n\nInvented.\n' pr comment 5 --agent codex
+check "pr comment: a comment starting with a heading reserved for Mentat's reviews is refused, nothing sent" '[ "$rc" = 1 ] && grep -q "reserved" "$tmp/out" && nothing_sent && no_token'
+start :
+nrun $'## Build record of 0123456\n' pr reply 5 77 --agent codex
+check "pr reply: a reply starting with a reserved heading is refused, nothing sent" '[ "$rc" = 1 ] && grep -q "reserved" "$tmp/out" && nothing_sent && no_token'
+start 'pull5 closed false feat/x invented-owner/invented-repo invented-agent'
+nrun "Body." pr comment 5 --agent codex
+check "pr comment: a pull request that is not open is refused, nothing sent" 'prefused "pull request #5 is not open (its state is closed)"'
+start 'pull5 open false feat/x someone-else/invented-repo invented-agent'
+nrun "" pr close 5 --agent codex
+check "pr close: a pull request from another repository's branch is refused, nothing sent" 'prefused "pull request #5.s head is not a branch of invented-owner/invented-repo"'
+start 'pull5 open false trunk invented-owner/invented-repo invented-agent'
+nrun "" pr ready 5 --agent codex
+check "pr ready: a pull request whose head is origin's default branch is refused, nothing sent" 'prefused "trunk is origin.s default branch"'
+start 'mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"$common/mentat-owners/feat/x"'
+nrun "Body." pr edit 5 --agent codex --body
+check "pr edit: a pull request whose branch another agent owns is refused, nothing sent" 'prefused "feat/x belongs to the agent antigravity"'
+start :
+prun "Body." pr comment 5 --agent codex
+check "pr comment: run from outside any listed repository, it is refused, nothing sent" 'prefused "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+
+# Never a merge: no form merges, enables auto-merge or uses admin rights, and the code holds no
+# merge request at all.
+start :
+for a in "pr merge 5 --agent codex" "pr merge 5 --agent codex --auto" "pr ready 5 --agent codex --auto" "pr close 5 --agent codex --admin" \
+  "pr edit 5 --agent codex --title t --merge" "pr comment 5 --agent codex --squash" "merge-pr 5 --agent codex" "pr create feat/x --agent codex --title t --auto"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "Body." $a
+  check "never a merge: ${a%% "$wt"*} prints the usage and exits 64, nothing sent" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: " "$tmp/out" && untouched'
+done
+check "never a merge: lib/mentat-git.sh sends no merge, auto-merge or admin request" '! grep -vE "^[[:space:]]*#" "$root/lib/mentat-git.sh" | grep -Ei "pr merge|pulls/[^ ]*/merge|automerge|auto-merge|--admin|mergePullRequest"'
+for a in "pr ready" "pr close five" "pr comment 05" "pr reply 5" "pr reply 5 x" "pr edit 5" "pr edit 5 --body --body" "pr comment 5 --title t" \
+  "pr close 5 --dry-run" "pr reply 5 77 --body"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "Body." $a --agent codex
+  check "usage: $a prints the usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: " "$tmp/out" && untouched'
 done
 prun "" push "$wt" --agent "../codex"
 check "usage: push with an invalid agent name refuses, nothing sent" 'prefused "../codex is not a valid agent name" && untouched'
@@ -585,17 +799,20 @@ EOF
 chmod +x "$tmp/launch"
 # hostile <entry's arguments>...: the entry file with each payload, from the repository.
 hostile() {
-  local kind sub=$2
+  local kind sub=$1
+  [ "$1" != pr ] || sub="$1 $2"
   for kind in bash_env functions path home all; do
     rm -f "$marker"; rm -rf "$tmp/hostile tmp"; mkdir -p "$tmp/hostile tmp"
     (cd "$repo" && exec "$tmp/launch" "$kind" "$entry" "$marker" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@") >"$tmp/out" 2>&1
     rc=$?
-    check "11b $sub: with a hostile $kind, the entry file ends in a list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/(publish-repos|private-words) is missing|~/.config/mentat/publish-repos lists no|invented-owner/invented-repo is not in ~/.config/mentat/publish-repos|~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|~/.config/mentat/git-repos is a symlink;|~/.config/mentat/git-repos is not in the account home|repository .* is not listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+    check "11b $sub: with a hostile $kind, the entry file ends in a list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/(publish-repos|private-words) is missing|~/.config/mentat/publish-repos lists no|invented-owner/invented-repo is not in ~/.config/mentat/publish-repos|~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|~/.config/mentat/git-repos is a symlink;|~/.config/mentat/git-repos is not in the account home|repository .* is not listed|the current folder .* is in no repository listed in ~/.config/mentat/git-repos)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
     check "11b $sub: with a hostile $kind, no effect: no marker, no temporary file, nothing sent or changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$(pstate)" = "$before" ] && nothing_sent && untouched'
   done
 }
-hostile publish push "$wt" --agent codex
-hostile publish pr "$wt" --agent codex --title "Invented title" --empty-body
+hostile push "$wt" --agent codex --head "$(git -C "$wt" rev-parse HEAD)"
+hostile pr create feat/x --agent codex --title "Invented title" --empty-body
+hostile pr comment 5 --agent codex
+hostile pr close 5 --agent codex
 
 # 12. One success through the entry file: a copy of it that differs only in its first line's
 # PATH (the stand-ins first) and in the account home it passes (the invented one, in place
@@ -610,13 +827,18 @@ want="< $(sed -n 1p "$entry")
 < mentat_git ~ \"\$@\"
 > mentat_git '$home' \"\$@\""
 lsha=$(git -C "$wt" rev-parse HEAD)
-(cd "$tmp" && exec "$base/entry/bin/mentat-git" publish push "$wt" --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
+(cd "$tmp" && exec "$base/entry/bin/mentat-git" push "$wt" --agent codex --head "$lsha") </dev/null >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
 check "12: the entry copy differs from the entry file in its PATH and account home lines alone" '[ "$changed" = "$want" ]'
 check "12 (11a): through the entry, the agent's branch is pushed with the token, which is on no disk" '[ "$rc" = 0 ] && [ "$(remote_head feat/x)" = "$lsha" ] && [ "$(sort -u "$ps/github-offer")" = token ] && no_token && temps_inside'
 printf 'What it does.\n' >"$tmp/stdin"
-(cd "$tmp" && exec "$base/entry/bin/mentat-git" publish pr "$wt" --agent codex --title "Add a change") <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
+(cd "$repo" && exec "$base/entry/bin/mentat-git" pr create feat/x --agent codex --title "Add a change") <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
-check "12 (11a): through the entry, a draft pull request is opened from it, with curl clean and the token on no disk" 'opened && posted "Add a change" $'"'"'What it does.\n'"'"' trunk && curl_clean && no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
+check "12 (11a): through the entry, a pull request is opened from it, with curl clean and the token on no disk" 'opened && posted "Add a change" $'"'"'What it does.\n'"'"' trunk && curl_clean && no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
+rm -f "$ps/env" "$ps/curl-auth" "$ps/writes" "$ps/requests"
+printf 'Invented comment.\n' >"$tmp/stdin"
+(cd "$wt" && exec "$base/entry/bin/mentat-git" pr comment 5 --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "12: through the entry, from inside the repository, a comment is posted with curl clean and the token on no disk" '[ "$rc" = 0 ] && wrote POST issues/5/comments ".body == \"Invented comment.\n\"" && curl_clean && no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
 
 [ "$failures" -eq 0 ] || exit 1

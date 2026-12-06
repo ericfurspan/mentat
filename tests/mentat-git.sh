@@ -848,7 +848,7 @@ wrun feat/locked
 check "r: once the lock is gone, a retry makes the worktree" 'made feat/locked feat-locked && [ "$(git -C "$repo" config --bool extensions.worktreeConfig)" = true ]'
 
 # p. worktree --agent <name>: the worktree's own record in the git directory names the agent
-# and the branch it was made for, which mentat-git publish requires; with no --agent there is
+# and the branch it was made for, which mentat-git push and pr create require; with no --agent there is
 # no such record.
 # agent_record <folder name>: the agent record in the worktree's own record folder.
 agent_record() { cat "$(git -C "$repo/.claude/worktrees/$1" rev-parse --absolute-git-dir)/mentat-agent" 2>/dev/null; }

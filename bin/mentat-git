@@ -27,7 +27,7 @@
 #     an existing folder, a symlink on the way to it and a missing origin/<default>. It checks
 #     out a committed symlink as a plain file, the worktree keeping core.symlinks false. With
 #     --agent, it records in the worktree's own record in the git directory the agent and
-#     branch it made the worktree for, which mentat-git publish requires, and a new branch it
+#     branch it made the worktree for, which mentat-git push requires, and a new branch it
 #     makes gets that agent as its owner for the branch's life (<git directory>/mentat-owners):
 #     --resume refuses any other agent on an owned branch (taking it over is the maintainer's
 #     step), and resumes a branch with no owner record (made before owners were recorded, or
@@ -46,7 +46,7 @@
 #     cookie file in the repository's config and an invalid name. 0 fetched, 1 refused or failed (a missing, rejected or expired token on a private
 #     repository named by its Keychain item), 64 usage.
 #   mentat-git merge <worktree> --agent <name> --head <commit>  Merges origin's default branch
-#     as last fetched into the worktree's branch, for a worktree checked as publish checks it,
+#     as last fetched into the worktree's branch, for a worktree checked as push checks it,
 #     from git objects alone, never reading or writing the worktree's files: the branch moves
 #     only from <commit>, after Mentat's pre-commit hook scans the merge, the worktree's index
 #     is written from it, and it prints the line that brings the files up inside the sandbox
@@ -76,20 +76,29 @@
 #     remove does (kept for ignored files too), deletes the local branch and its owner file, and
 #     leaves the remote branch. It refuses a branch another agent owns. 0 done or nothing to
 #     remove, 1 refused or failed, 2 the pull request could not be read, 64 usage.
-#   mentat-git publish push <worktree> --agent <name> [--dry-run]  Pushes the worktree's
-#     branch, fast-forward only, to origin's github.com repository when the worktree (checked
-#     as commit checks it) was made by worktree --agent <name> for that branch, the repository
+#   mentat-git push <worktree> --agent <name> --head <commit> [--dry-run]  Pushes the
+#     worktree's branch, fast-forward only, at <commit> (refused if it moved), to origin's
+#     github.com repository when the worktree (checked as commit checks it) was made by
+#     worktree --agent <name> for that branch, no other agent owns the branch, the repository
 #     is in ~/.config/mentat/publish-repos and the branch is not origin's default branch as
 #     github.com reports it; through the public-text check and Mentat's pre-push hook, with
 #     the token in the Keychain item of service mentat-publish-github, which needs the
 #     workflow scope for a change to a workflow file. lib/mentat-git.sh says what it refuses.
 #     0 pushed, 1 refused or failed (nothing sent), 64 usage.
-#   mentat-git publish pr <worktree> --agent <name> --title <title> [--empty-body] [--dry-run]
-#     Opens a draft pull request from the same worktree's branch, checked the same way, into
-#     origin's default branch as github.com reports it, unless one is open from that branch
-#     already; the body on standard input (65536 bytes at most, empty only with
+#   mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run]
+#     In the same repository as worktree, with the same list and token, opens a pull request (a
+#     draft with --draft) from <branch>, a local branch no other agent owns (its worktree may be
+#     gone), into origin's default branch as github.com reports it, unless one is open from
+#     that branch already; the body on standard input (65536 bytes at most, empty only with
 #     --empty-body), title and body through the public-text check. 0 opened, 1 refused or
 #     failed (nothing sent), 64 usage.
+#   mentat-git pr edit <N> --agent <name> [--title <title>] [--body] | pr ready|close|comment
+#     <N> --agent <name> | pr reply <N> <comment id> --agent <name>  In the same repository as
+#     worktree, with the same list, token and checks, edits open pull request N's title or body,
+#     marks it ready with the owner's review requested (none for an organization), closes it without merging,
+#     or comments or replies in a review thread on it, a body, comment or reply on standard
+#     input (65536 bytes at most); N's head must be a branch of the repository, not its default,
+#     that no other agent owns. No form merges. 0 done, 1 refused or failed, 64 usage.
 # The line above starts it with no environment but a fixed PATH, before any shell or
 # startup file runs, so nothing the caller sets takes effect: not PATH, HOME, TMPDIR,
 # BASH_ENV, exported shell functions or GIT_ variables. It reads its lists from the
