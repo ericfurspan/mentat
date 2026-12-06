@@ -34,7 +34,8 @@
 #     <git directory>/mentat-owners/<branch>, for the branch's life: --resume on a branch
 #     with an owner refuses any other agent (taking it over is the maintainer's step), while a
 #     branch with no owner record (made before owners were recorded, or by mentat worktree
-#     branch) resumes for any agent, as before. Prints
+#     branch) resumes for any agent, as before. An owner record left by a branch plain git
+#     deleted is stale: making the branch replaces it, or with no --agent removes it. Prints
 #     the worktree's path: 0 made; 3 the branch exists with no --resume, or another command
 #     made it meanwhile, which is the lock (nothing made); 1 refused or failed (nothing made:
 #     no folder, record or new branch, an existing branch as it was), also on an interrupt;
@@ -161,7 +162,9 @@ mg_unmake() {
 
 # A branch's owner: the agent whose worktree --agent made it, in a file of its own in the git
 # directory, mentat-owners/<branch>, kept for the branch's life outside any worktree's record,
-# so a worktree removed and resumed later keeps it (mg_worktree). Removed with the branch.
+# so a worktree removed and resumed later keeps it (mg_worktree). Removed with the branch; one
+# whose branch plain git deleted is stale, and worktree replaces it, or with no --agent removes
+# it, when it makes the branch.
 mg_owners=mentat-owners
 # mg_unown <branch>: removes the branch's owner file, and the folders above it left empty.
 mg_unown() {
@@ -867,10 +870,14 @@ mg_worktree() {
     fi
     mg_new_ref=refs/heads/$branch mg_new_oid=$oid
     # The agent that made it owns it from now on (with the branch removed again on a failure).
+    # An owner file already there is stale, its branch deleted by plain git: replaced, or with
+    # no agent removed.
+    own=$mg_common/$mg_owners/$branch
     if [ -n "$agent" ]; then
-      own=$mg_common/$mg_owners/$branch
       { mkdir -p -- "${own%/*}" && printf 'agent %s\n' "$agent" >"$own"; } ||
         mg_die "could not record the agent $agent as the owner of $branch; nothing made"
+    else
+      mg_unown "$branch"
     fi
   fi
   # The agent it is made for, and its branch, which mentat-git publish and merge require.

@@ -31,7 +31,8 @@
 #     makes gets that agent as its owner for the branch's life (<git directory>/mentat-owners):
 #     --resume refuses any other agent on an owned branch (taking it over is the maintainer's
 #     step), and resumes a branch with no owner record (made before owners were recorded, or
-#     by mentat worktree branch) for any agent. 0 made (its path
+#     by mentat worktree branch) for any agent. An owner record left by a branch plain git
+#     deleted is stale: making the branch replaces it, or with no --agent removes it. 0 made (its path
 #     printed alone), 3 the branch exists with no --resume (the lock; nothing made), 1
 #     refused or failed (nothing made, an existing branch as it was), 64 usage.
 #   mentat-git fetch --agent <name>  In the same repository, fetches the branches of origin's

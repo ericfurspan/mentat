@@ -896,6 +896,21 @@ check "x: a branch with no owner record (made outside mentat-git) resumes as bef
 fresh
 wrun feat/n
 check "x: worktree with no --agent records no owner" 'made feat/n feat-n && [ ! -e "$common/mentat-owners" ]'
+# A branch deleted with plain git leaves its owner file, which is then stale: making the branch
+# again removes it, or with --agent replaces it, so the old owner holds nothing.
+stale_owner() { # [arguments after the branch]...
+  fresh
+  warun feat/s --agent codex
+  [ "$rc" = 0 ] && git -C "$repo" worktree remove --force "$repo/.claude/worktrees/feat-s" && git -C "$repo" branch -q -D feat/s || exit 1
+  warun feat/s "$@"
+}
+stale_owner
+check "x: worktree making a branch whose owner file is stale (its branch deleted with plain git) removes that file" 'made feat/s feat-s && [ ! -e "$common/mentat-owners" ]'
+git -C "$repo" worktree remove --force "$repo/.claude/worktrees/feat-s" || exit 1
+warun feat/s --resume --agent antigravity
+check "x: once the stale owner file is gone, any agent resumes the branch" 'made feat/s feat-s'
+stale_owner --agent antigravity
+check "x: worktree --agent making a branch whose owner file is stale replaces it with the new owner" 'made feat/s feat-s && [ "$(owner_of feat/s)" = "agent antigravity" ]'
 
 # j. Refused, nothing made.
 wrefuse() { # <setup> <branch> <what is refused> <message> [current folder [--resume]]
