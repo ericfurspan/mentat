@@ -245,8 +245,10 @@
 #     "#N closed" for each such, in the order given (even when another's reads reached the
 #     limit that round), 2 when one pull request's reads have failed (gh failing, or no
 #     open, closed or merged state with a merger's login) for 30 minutes in a row, printing
-#     its last error, at once, 64 usage (no number, or one that is not a positive whole
-#     number without leading zeros).
+#     its last error, at once, 5 at once, before any read, where it runs as in a sandbox (the
+#     git directory cannot be written, or gh is missing or has no sign-in),
+#     naming the mentat-git step to run instead, 64 usage (no number, or one that is
+#     not a positive whole number without leading zeros), checked first.
 #   mentat publish push <branch> --worktree <path> [--dry-run]  Pushes a clean
 #     non-default branch to an allowlisted GitHub repository (~/.config/mentat/publish-repos)
 #     using the dedicated Keychain publisher token (mentat-publish-github), after
@@ -356,12 +358,12 @@ case "${1:-}" in
   worktree) shift; worktree_command "$@" ;;
   takeover) shift; takeover_command "$@" ;;
   # Its reads retry for half an hour; once its arguments pass, where it runs as in a sandbox (the
-  # git directory unwritable, or gh missing or with no sign-in) it ends at once, exit 2, and the
+  # git directory unwritable, or gh missing or with no sign-in) it ends at once, exit 5, and the
   # exit names the mentat-git step (lib/gate-hint.sh).
   wait-merge)
     shift
     wait_merge_args "$@"
-    [ -z "$(gate_why github)" ] || die "no merge is watched from here" 2
+    [ -z "$(gate_why github)" ] || die "no merge is watched from here" 5
     wait_merge_command "$@" ;;
   publish) shift; publish_command "$@" ;;
   pr | issue | api) github_command "$@" ;;
