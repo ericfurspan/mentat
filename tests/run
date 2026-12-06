@@ -108,7 +108,8 @@ fi
 # A host making no worktree removes each worktree, a combined-test one included, with mentat-git
 # remove, and cleans up after a merge with mentat-git cleanup; it pushes with mentat-git push at
 # the head it expects, writes the pull request body with mentat-git pr create or edit, and marks
-# it ready with the owner's review requested with mentat-git pr ready.
+# it ready with the owner's review requested with mentat-git pr ready. It fetches with mentat-git
+# fetch, falling back to the local copy; a failed mentat command names its mentat-git step itself.
 while IFS='|' read -r f section want; do
   [ -n "$f" ] || continue
   if [ -z "$want" ]; then
@@ -268,13 +269,14 @@ skills/build/helpers.md|Combined test|which also makes step 3's worktree, each r
 skills/build/helpers.md|Worktree|it takes \`<head>\` from \`git -C <path> rev-parse HEAD\` before testing and pushes it with \`git -C <path> push origin <head>:refs/heads/<branch>\` (a host making no worktree: \`mentat-git push <path> --agent <your name> --head <head>\`).
 skills/pr/SKILL.md||A host making no worktree: piped to \`mentat-git pr create <branch> --agent <your name> --title <title>\` or \`mentat-git pr edit <N> --agent <your name> --body\`.
 skills/review/ready-gate.md||(a host making no worktree: \`mentat-git pr ready <N> --agent <your name>\` does both).
+skills/build/SKILL.md||2. Fetch origin's default branch (a host making no worktree: \`mentat-git fetch --agent <your name>\`; on exit 4 stop, else use the local copy, saying so)
 docs/adr/0019-another-session-continues-a-handed-over-item-on-the-maintainers-word.md||Now a session the maintainer tells to take over a lead's items checks each against its hand-over record, the tracker and git
 skills/build/SKILL.md|Held items|When the maintainer says in this session that a pull request one waits on merged, or this session's wait does (\`helpers.md\` "After merge"), and \`../review/after-ready.md\` has read it merged and done its after-merge steps, the run resumes step 6 for its held items, in queue order, with step 6's re-checks.
 skills/build/SKILL.md|Held items|No item starts, and no blocked pull request resumes, on a merge only the recovery read found (\`helpers.md\` "Recovery"), a wait read after a compaction or resume since it started, or the agents' own account (\`mentat api user\`) made, with no word from the maintainer in this session:
 skills/build/helpers.md|Recovery|with \`mentat status <N>\` for an open one, and its item's stage.
 skills/build/helpers.md|Recovery|or after merge, as \`SKILL.md\` "Held items" limits, each after-merge step running unless its item or branch already shows it done, as a Done item or a deleted branch does; the repository's post-merge steps run again).
 skills/build/helpers.md|After merge|Where a background command's end wakes the session, the wait (\`mentat:backlog\` "Ending a session") is one background \`mentat wait-merge\` over its Ready, held and blocked pull requests not handed over, replacing any running, and none in a turn that handled its exit 2.
-skills/build/helpers.md|After merge|Exit 0 is, for each pull request it names not handled in this conversation, the maintainer's merge word (\`../review/after-ready.md\`), or after a compaction or resume since the wait started a merge the recovery read found ("Recovery"), as \`SKILL.md\` "Held items" limits; exit 2, one line saying merges go unnoticed until the maintainer says so; other ends, nothing.
+skills/build/helpers.md|After merge|Exit 0 is, for each pull request it names not handled in this conversation, the maintainer's merge word (\`../review/after-ready.md\`), or after a compaction or resume since the wait started a merge the recovery read found ("Recovery"), as \`SKILL.md\` "Held items" limits; exit 2, one line saying merges go unnoticed until the maintainer says so; exit 3, run it again; other ends, nothing.
 skills/build/helpers.md|After merge|A wake is ignored for one handed over, waits for a running implementer, review or test step, and leaves an open question open.
 skills/build/helpers.md|After merge|When the maintainer's word, this session's wait or the recovery read finds #N merged, run \`mentat worktree cleanup <N> <branch>\`
 skills/build/helpers.md|Blocked pull requests|has been read merged after the maintainer's merge word or wait ("After merge"), or read closed, and none is still open.
@@ -1136,7 +1138,7 @@ if out=$(tests/references-cases.sh 2>&1); then printf '%s\n' "$out"; else printf
 # the ones used here.
 # They run at once, each into its own file, and print whole in this order.
 if command -v jq >/dev/null 2>&1; then
-  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh)
+  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh)
   outs=$(mktemp -d) || exit 1
   # mentat-git commit, worktree, fetch, merge, combine and publish hold their boundary, and mentat-stage makes
   # the pack mentat-git commit takes.
@@ -1347,7 +1349,7 @@ fi
 
 # Shell scripts pass shellcheck.
 if command -v shellcheck >/dev/null 2>&1; then
-  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh bin/mentat-stage tests/mentat-stage.sh)
+  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh bin/mentat-stage tests/mentat-stage.sh)
   if shellcheck "${checked[@]}"; then
     pass "shellcheck ${checked[*]}"
   else
@@ -1359,7 +1361,8 @@ fi
 
 # mentat-git and its test pass shellcheck, its code given with its entry so the entry's source is followed.
 if command -v shellcheck >/dev/null 2>&1; then
-  if shellcheck bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh tests/mentat-git.sh tests/mentat-git-publish.sh; then pass "shellcheck bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh tests/mentat-git.sh tests/mentat-git-publish.sh"; else fail "shellcheck bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh tests/mentat-git.sh tests/mentat-git-publish.sh"; fi
+  mg_checked=(bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh tests/mentat-git.sh tests/mentat-git-publish.sh)
+  if shellcheck "${mg_checked[@]}"; then pass "shellcheck ${mg_checked[*]}"; else fail "shellcheck ${mg_checked[*]}"; fi
 else
   fail "shellcheck not installed, bin/mentat-git, tests/mentat-git.sh and tests/mentat-git-publish.sh not checked"
 fi

@@ -46,7 +46,9 @@
 #     current folder or holds it. Its only credential is the read-only token in the Keychain
 #     item of service mentat-read-github and account <name>, which its own credential helper
 #     gives to https github.com alone; with no such item it fetches without one. 0 fetched;
-#     1 refused or failed (a line names the item when github.com wants a credential); 64 usage.
+#     1 refused or failed (a line names the item when github.com wants a credential); 4 refused
+#     by ~/.config/mentat/git-repos (the repository is not on it, or it has no usable entry),
+#     so a lead tells that refusal from a failed fetch; 64 usage.
 #   merge <worktree> --agent <name> --head <commit>  Merges origin's default branch as last
 #     fetched into the branch of <worktree>, an agent worktree checked as commit checks it
 #     whose own record names <name> and that branch, from git objects alone (merge-tree and
@@ -130,6 +132,32 @@
 #     body, comment or reply is at most 65536 bytes and not blank, and each passes the strict
 #     public-text check, and a comment or reply the transport's reserved-heading refusal. No
 #     form merges, enables auto-merge or uses admin rights. 0 done; 1 refused or failed; 64 usage.
+#   ci <N> --agent <name> [--rerun <job id>] [--require-ci], build-record <N> --agent <name>
+#     --head <commit> <name>..., wait-merge <N>... --agent <name>  From inside the repository
+#     worktree finds, checked as cleanup checks it, run mentat ci, mentat build-record and
+#     mentat wait-merge (lib/shared.sh, lib/build-record.sh, lib/wait-merge.sh), with their
+#     output and exits, on its pull requests, through Mentat's GitHub transport alone with the
+#     agent's read-only token cleanup reads with. The rerun and the build record each write once,
+#     with the publisher token pr create uses and its lists read first, after reading N once as
+#     pr comment does (open, its head a branch of the repository, not the default, that no other
+#     agent owns); the record passes the transport's strict public-text check. A refusal of the
+#     rerun exits 10, as mentat ci's do. The wait ends with exit 3 after mg_wait_max seconds with
+#     every pull request still open. 1 refused or failed, else as those commands; 64 usage.
+#   pr view|issue view <N or URL> --agent <name> --json <fields>  From inside the repository
+#     worktree finds, before any worktree exists too, prints the fields of the repository's own
+#     pull request or issue (a number, or its github.com URL in any case) as mentat pr view and
+#     issue view print them, read with the read-only token. 0 printed; 1 refused or failed (another
+#     repository's URL is refused); 64 usage.
+#   pr diff <N or URL> --agent <name>  As pr view, prints the pull request's diff as mentat pr diff
+#     does.
+#   status <N> --agent <name> [--request]  As pr view, runs mentat status (lib/status.sh) on pull
+#     request N with its output and exits, reading the account that posts (api user) with the
+#     publisher token in the Keychain item of service mentat-publish-github, which writes nothing
+#     here, and all else with the read-only token; the outside reviewers from .claude/settings.json
+#     on the default branch as github.com has it now, read with that token (off when it has no
+#     such file, unknown when a read fails), with no fetch. With --request, the spec comes on standard input
+#     alone (65536 bytes at most, not blank, no NUL byte), read as mentat status --request reads
+#     its file; mentat-git reads no file the caller names.
 
 mg_message_max=65536
 mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
@@ -140,10 +168,19 @@ mg_hooks=$mg_root/git-hooks/hooks
 . "$mg_root/lib/public-text-match.sh" || return 1
 # shellcheck source=lib/github.sh
 . "$mg_root/lib/github.sh" || return 1
+# Mentat's own ci, build-record and wait-merge, which those steps run through the transport.
+# shellcheck source=lib/shared.sh
+. "$mg_root/lib/shared.sh" || return 1
+# shellcheck source=lib/build-record.sh
+. "$mg_root/lib/build-record.sh" || return 1
+# shellcheck source=lib/wait-merge.sh
+. "$mg_root/lib/wait-merge.sh" || return 1
+# shellcheck source=lib/status.sh
+. "$mg_root/lib/status.sh" || return 1
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input); no form merges"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input), or mentat-git ci <number> --agent <name> [--rerun <job id>] [--require-ci] (from inside the repository), or mentat-git build-record <number> --agent <name> --head <commit> <name>... (from inside the repository), or mentat-git wait-merge <number>... --agent <name> (from inside the repository), or mentat-git pr view|issue view <number or URL> --agent <name> --json <fields> (from inside the repository), or mentat-git pr diff <number or URL> --agent <name> (from inside the repository), or mentat-git status <number> --agent <name> [--request] (from inside the repository, the spec on standard input with --request); no form merges"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -220,7 +257,19 @@ mg_cleanup() {
   [ -z "$mg_held_rm" ] || rmdir -- "$mg_held_rm" 2>/dev/null
   mg_tmp="" mg_held_rm=""
 }
-mg_die() { printf 'mentat-git: %s\n' "$1" >&2; mg_cleanup; exit "${2:-1}"; }
+# The exit of a refusal: 1, or 10 for ci --rerun, as mentat ci refuses a rerun.
+mg_fail=1
+# The exit of a refusal by ~/.config/mentat/git-repos (the repository is not on it, or it has
+# no usable entry): empty for mg_fail's, or 4 for fetch, so a lead tells it from a failed fetch.
+mg_unlisted=""
+mg_die() {
+  printf 'mentat-git: %s\n' "$1" >&2
+  # fetch's refusal by the list: the lead stops rather than read a stale copy of origin.
+  [ "${2:-}" != 4 ] || [ "$mg_unlisted" != 4 ] ||
+    printf 'mentat-git: fetch refused this repository, so its copy of origin is not to be used: stop the item and tell the maintainer\n' >&2
+  mg_cleanup
+  exit "${2:-$mg_fail}"
+}
 
 # mg_list_has <account home> <repository>: whether the repository's main checkout is a
 # line of the list. Fails closed (exits) when the list is missing, a symlink, in a folder
@@ -234,13 +283,13 @@ mg_list_has() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
   local list=$1/.config/mentat/git-repos label='~/.config/mentat/git-repos' size entry count=0 found=no cr=$'\r' home dir
   mg_list=""
-  { [ -e "$list" ] || [ -L "$list" ]; } || mg_die "$label is missing, so mentat-git refuses every repository; nothing changed"
-  [ ! -L "$list" ] || mg_die "$label is a symlink; nothing changed"
+  { [ -e "$list" ] || [ -L "$list" ]; } || mg_die "$label is missing, so mentat-git refuses every repository; nothing changed" "$mg_unlisted"
+  [ ! -L "$list" ] || mg_die "$label is a symlink; nothing changed" "$mg_unlisted"
   home=$(mg_resolve / "$1") && dir=$(mg_resolve / "$1/.config/mentat") && [ "$dir" = "${home%/}/.config/mentat" ] ||
-    mg_die "$label is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered; nothing changed"
-  [ -f "$list" ] && [ -r "$list" ] || mg_die "$label is unreadable; nothing changed"
+    mg_die "$label is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered; nothing changed" "$mg_unlisted"
+  [ -f "$list" ] && [ -r "$list" ] || mg_die "$label is unreadable; nothing changed" "$mg_unlisted"
   size=$(wc -c <"$list") && [ "$(LC_ALL=C tr -d '\000' <"$list" | wc -c)" = "$size" ] ||
-    mg_die "$label is unreadable or holds a NUL byte; nothing changed"
+    mg_die "$label is unreadable or holds a NUL byte; nothing changed" "$mg_unlisted"
   # Read from the file itself: a here-string would pass through a temporary file outside
   # the git directory.
   while IFS= read -r entry || [ -n "$entry" ]; do
@@ -248,13 +297,13 @@ mg_list_has() {
     case "$entry" in '' | '#'*) continue ;; esac
     while :; do case "$entry" in ?*/) entry=${entry%/} ;; *) break ;; esac; done
     case "$entry" in
-      / | [!/]* | *//* | */./* | */../* | */. | */..) mg_die "$label holds an entry that is not a plain absolute path ($entry); nothing changed" ;;
+      / | [!/]* | *//* | */./* | */../* | */. | */..) mg_die "$label holds an entry that is not a plain absolute path ($entry); nothing changed" "$mg_unlisted" ;;
     esac
     count=$((count + 1))
     mg_list="$mg_list$entry"$'\n'
     [ "$entry" != "$2" ] || found=yes
   done <"$list"
-  [ "$count" -gt 0 ] || mg_die "$label lists no repository, so mentat-git refuses every repository; nothing changed"
+  [ "$count" -gt 0 ] || mg_die "$label lists no repository, so mentat-git refuses every repository; nothing changed" "$mg_unlisted"
   [ "$found" = yes ]
 }
 
@@ -273,11 +322,11 @@ mg_list_holding() {
     case "$2/" in "$entry"/*) ;; *) continue ;; esac
     [ "$entry" != "$mg_found" ] || continue
     [ -z "$mg_found" ] ||
-      mg_die "the current folder $2 is in more than one repository listed in ~/.config/mentat/git-repos ($mg_found and $entry); nothing changed"
+      mg_die "the current folder $2 is in more than one repository listed in ~/.config/mentat/git-repos ($mg_found and $entry); nothing changed" "$mg_unlisted"
     mg_found=$entry
   done
   [ -n "$mg_found" ] ||
-    mg_die "the current folder $2 is in no repository listed in ~/.config/mentat/git-repos; nothing changed"
+    mg_die "the current folder $2 is in no repository listed in ~/.config/mentat/git-repos; nothing changed" "$mg_unlisted"
 }
 
 # mg_resolve <base folder> <path>: prints the physical folder <path> names, relative to
@@ -2009,8 +2058,170 @@ mg_publish() {
   esac
 }
 
+# --- CI, build records, merge waits and the planning reads ---
+# They run Mentat's own commands (lib/shared.sh's ci, lib/build-record.sh and lib/wait-merge.sh)
+# and the transport's pr and issue views on the repository worktree finds, through the
+# transport alone, its reads with the agent's read-only token and its one write (a job's rerun
+# or a build record) with the publisher token, to a repository on the publish allowlist.
+
+# held_comment, which mentat build-record runs before posting (lib/publish.sh's, for gh): here
+# the transport's write path makes the strict public-text check on the record, refusing a hit.
+held_comment() { return 1; }
+
+# ci_before_rerun, which mentat ci runs right before it sends a job's rerun: the pull request read
+# and tied again as before the wait (open, its head a branch of the repository that no other
+# agent owns), so one closed while the rerun waited for CI is refused then, nothing rerun. In a
+# subshell whose refusal keeps the temporary folder, which the token helpers live in.
+mg_tie_agent=""
+ci_before_rerun() { (mg_cleanup() { :; }; mg_pr_tie "$1" "$mg_tie_agent"); }
+
+# The longest merge wait, in seconds: six hours, after which it exits 3 to be run again.
+mg_wait_max=21600
+
+# reviewers_here, which mentat status reads the outside reviewers with (lib/shared.sh's fetches
+# origin's default branch with the caller's git): here .claude/settings.json on the default
+# branch github.com reports, read now through the transport with the read-only token, so a
+# setting changed since the last fetch counts; off when github.com has no such file, unknown when
+# a read fails or the file is not a regular file.
+reviewers_here() {
+  local def ref got f
+  reviewers=unknown reviewers_list="" reviewers_why="" reviewers_def=""
+  def=$(gh_call api "repos/$mg_slug" --jq .default_branch 2>/dev/null) && [ -n "$def" ] ||
+    { reviewers_why="the default branch of $mg_slug could not be read from github.com"; return 0; }
+  reviewers_def=$def f=".claude/settings.json on $def"
+  ref=$(jq -rn --arg b "$def" '$b | @uri') || { reviewers_why="$f could not be read from github.com"; return 0; }
+  if ! got=$(gh_call api "repos/$mg_slug/contents/.claude/settings.json?ref=$ref" 2>"$mg_tmp/reviewers.err"); then
+    if grep -q '(HTTP 404)' "$mg_tmp/reviewers.err"; then reviewers=off; else reviewers_why="$f could not be read from github.com"; fi
+    return 0
+  fi
+  [ "$(jq -r 'if type == "object" then .type // "" else "" end' <<<"$got" 2>/dev/null)" = file ] ||
+    { reviewers_why="$f is not a regular file"; return 0; }
+  if ! got=$(jq -j 'if .encoding == "base64" then .content | gsub("[\\n\\r ]"; "") | @base64d else error("encoding") end' <<<"$got" 2>/dev/null | reviewers_settings_jq); then
+    reviewers_why="$f could not be read as JSON"; return 0
+  fi
+  reviewers_settings "$got" "$f"
+}
+
+# mg_gh_steps <account home> <agent> [write | login]: in the repository worktree finds, checked
+# as cleanup checks it, selects the transport's tokens: for reads, the agent's read-only token as
+# cleanup reads with it; with write, after the publish lists are read first as pr create reads
+# them and with the repository on the allowlist, the publisher token for writes, else none; with
+# login, the publisher token for the transport's api user alone (status writes nothing).
+# The transport's requests name that repository.
+mg_gh_steps() {
+  local home=$1 agent=$2 write=${3:-} here read t slug
+  mg_nothing="nothing changed"
+  if [ "$write" = write ]; then
+    mg_nothing="nothing sent"
+    mg_publish_lists "$home"
+  fi
+  mg_valid_agent "$agent" ||
+    mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); $mg_nothing"
+  here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; $mg_nothing"
+  mg_list_holding "$home" "$here"
+  mg_repo "$home" "$mg_found"
+  mg_common=$mg_found/.git mg_gitdir=$mg_found/.git
+  mg_env
+  mg_check_repo
+  mg_origin
+  for t in curl security; do
+    command -v "$t" >/dev/null 2>&1 || mg_die "$t is not on mentat-git's fixed PATH ($PATH); $mg_nothing"
+  done
+  mg_item="the Keychain item of service $mg_keychain_service and account $agent"
+  mg_read_helpers "$agent"
+  read=$mg_helper mg_helper=$mg_tmp/no-writes
+  if [ -n "$write" ]; then
+    if [ "$write" = write ]; then
+      slug=$(printf '%s' "$mg_slug" | mg_lower)
+      case $'\n'"$mg_allow" in *$'\n'"$slug"$'\n'*) ;; *)
+        mg_die "$mg_slug is not in ~/.config/mentat/publish-repos; nothing sent" ;;
+      esac
+    fi
+    mg_publish_helper
+    "$mg_helper" check ||
+      mg_die "no token could be read from the Keychain item of service $mg_publish_service (it is missing, holds anything but a token, or the Keychain would not give it to mentat-git); $mg_nothing"
+  fi
+  github_use_tokens "$read" "$mg_helper" "$home" || mg_die "could not select the tokens for Mentat's GitHub transport; $mg_nothing"
+  gh_repo=$mg_slug mg_home=$home
+}
+
+# mg_run <command> [arguments]...: runs Mentat's own command in a subshell, so its exits end
+# it alone, then removes the temporary folder and exits as it did.
+mg_run() {
+  local rc
+  ("$@")
+  rc=$?
+  mg_cleanup
+  exit "$rc"
+}
+
+# mg_spec <file>: the spec on standard input alone, for status --request, into <file> in the
+# temporary folder, which mentat status then reads and fingerprints as it reads its own file:
+# at most mg_body_max bytes, with no NUL byte and not blank.
+mg_spec() {
+  local size
+  head -c $((mg_body_max + 1)) >"$1" || mg_die "could not read the spec from standard input; nothing changed"
+  size=$(wc -c <"$1") && [ "$(LC_ALL=C tr -d '\000' <"$1" | wc -c)" = "$size" ] ||
+    mg_die "could not read the spec, or it holds a NUL byte; nothing changed"
+  [ "$size" -le "$mg_body_max" ] || mg_die "the spec on standard input is longer than $mg_body_max bytes; nothing changed"
+  grep -q '[^[:space:]]' "$1" || mg_die "the spec on standard input is missing or blank; nothing changed"
+}
+
+# mg_view <account home> <agent> <pr | issue> <number or URL> <fields>: prints the fields of the
+# repository's own pull request or issue, as mentat pr view and issue view print them; with no
+# fields, the pull request's diff, as mentat pr diff prints it.
+mg_view() {
+  local kind=$3 n=$4 lower what mine verb=view
+  mg_gh_steps "$1" "$2"
+  case "$n" in
+    https://*)
+      lower=$(printf '%s' "$n" | mg_lower) mine=https://github.com/$(printf '%s' "$mg_slug" | mg_lower)
+      if [[ $lower =~ ^https://github\.com/[^/]+/[^/]+/(pull|issues)/([1-9][0-9]*)/?$ ]] &&
+        [ "${lower%/"${BASH_REMATCH[1]}"/*}" = "$mine" ] && { [ "$kind" = issue ] || [ "${BASH_REMATCH[1]}" = pull ]; }; then
+        n=${BASH_REMATCH[2]}
+      else
+        what="an issue"
+        [ "$kind" = issue ] || what="a pull request"
+        mg_die "$n is not $what of $mg_slug; nothing changed"
+      fi ;;
+  esac
+  if [ -n "$5" ]; then
+    gh_call "$kind" view "$n" -R "$mg_slug" --json "$5" >"$mg_tmp/reply"
+  else
+    verb="diff"
+    gh_call pr diff "$n" -R "$mg_slug" >"$mg_tmp/reply"
+  fi ||
+    mg_die "github.com could not read the $verb of $kind #$n of $mg_slug with the read-only token in $mg_item (the line above says why: a 401 is a token rejected or expired, a failed request may be a missing item); nothing changed"
+  cat -- "$mg_tmp/reply"
+  mg_cleanup
+}
+
+# mg_view_cmd <account home> <pr | issue | diff> <number or URL> --agent <name> --json <fields>:
+# pr view or issue view, the options in either order, the fields names, comma-separated; or pr
+# diff, with --agent alone.
+mg_view_cmd() {
+  local home=$1 kind=$2 n=${3:-} agent="" fields=""
+  [ $# -ge 3 ] || mg_die "$mg_usage" 64
+  shift 3
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
+      --json) [ "$kind" != diff ] && [ $# -ge 2 ] && [ -z "$fields" ] && [[ $2 =~ ^[A-Za-z]+(,[A-Za-z]+)*$ ]] || mg_die "$mg_usage" 64; fields=$2; shift 2 ;;
+      *) mg_die "$mg_usage" 64 ;;
+    esac
+  done
+  case "$n" in https://github.com/*) ;; '' | 0* | *[!0-9]*) mg_die "$mg_usage" 64 ;; esac
+  [ -n "$agent" ] || mg_die "$mg_usage" 64
+  if [ "$kind" = diff ]; then
+    mg_view "$home" "$agent" pr "$n" ""
+  else
+    [ -n "$fields" ] || mg_die "$mg_usage" 64
+    mg_view "$home" "$agent" "$kind" "$n" "$fields"
+  fi
+}
+
 mentat_git() {
-  local home=$1 wt tree="" base="" branch agent="" resume=""
+  local home=$1 wt tree="" base="" branch agent="" resume="" n job="" req="" names=()
   shift
   umask 022
   unset CDPATH
@@ -2079,13 +2290,106 @@ mentat_git() {
       mg_after_merge "$home" "$2" "$3" "$5" ;;
     fetch)
       [ $# -eq 3 ] && [ "$2" = --agent ] && [ -n "$3" ] || mg_die "$mg_usage" 64
+      mg_unlisted=4
       mg_valid_agent "$3" ||
         mg_die "$3 is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); nothing changed"
       mg_fetch "$home" "$3" ;;
     push)
       [ $# -ge 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
       mg_publish "$home" "$@" ;;
+    ci)
+      # <number> --agent <name> [--rerun <job id>] [--require-ci], in any order, so mentat ci's
+      # own arguments with --agent added.
+      n=""
+      shift
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
+          --rerun)
+            [ $# -ge 2 ] && [ -z "$job" ] || mg_die "$mg_usage" 64
+            case "$2" in '' | 0* | *[!0-9]*) mg_die "$mg_usage" 64 ;; esac
+            job=$2
+            shift 2 ;;
+          --require-ci) [ -z "$req" ] || mg_die "$mg_usage" 64; req=--require-ci; shift ;;
+          *) [ -z "$n" ] || mg_die "$mg_usage" 64; n=$1; shift ;;
+        esac
+      done
+      case "$n" in '' | 0* | *[!0-9]*) mg_die "$mg_usage" 64 ;; esac
+      [ -n "$agent" ] || mg_die "$mg_usage" 64
+      if [ -n "$job" ]; then
+        # The rerun is a write on the agent's own open pull request.
+        mg_fail=10
+        mg_gh_steps "$home" "$agent" write
+        mg_pr_tie "$n" "$agent"
+        mg_tie_agent=$agent
+        mg_run ci --rerun "$job" ${req:+"$req"} "$n"
+      fi
+      mg_gh_steps "$home" "$agent"
+      mg_run ci ${req:+"$req"} "$n" ;;
+    build-record)
+      # <number> --agent <name> --head <commit> <name>..., the options in any order.
+      [ $# -ge 2 ] || mg_die "$mg_usage" 64
+      n=$2
+      shift 2
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
+          --head) [ $# -ge 2 ] && [ -z "$base" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; base=$2; shift 2 ;;
+          -*) mg_die "$mg_usage" 64 ;;
+          *)
+            # A builder's name as mentat build-record takes it: lowercase letters, digits and hyphens.
+            case "$1" in '' | *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) mg_die "$mg_usage" 64 ;; esac
+            names+=("$1")
+            shift ;;
+        esac
+      done
+      case "$n" in '' | 0* | *[!0-9]*) mg_die "$mg_usage" 64 ;; esac
+      case "$base" in *[!0123456789abcdef]*) mg_die "$mg_usage" 64 ;; esac
+      [ "${#base}" -eq 40 ] && [ "${#names[@]}" -gt 0 ] && [ -n "$agent" ] || mg_die "$mg_usage" 64
+      mg_gh_steps "$home" "$agent" write
+      mg_pr_tie "$n" "$agent"
+      mg_run build_record_command "$n" --head "$base" "${names[@]}" ;;
+    wait-merge)
+      # <number>... --agent <name>, in any order.
+      shift
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
+          '' | 0* | *[!0-9]*) mg_die "$mg_usage" 64 ;;
+          *) names+=("$1"); shift ;;
+        esac
+      done
+      [ "${#names[@]}" -gt 0 ] && [ -n "$agent" ] || mg_die "$mg_usage" 64
+      mg_gh_steps "$home" "$agent"
+      wait_merge_bound=$mg_wait_max
+      mg_run wait_merge_command "${names[@]}" ;;
+    issue)
+      [ "${2:-}" = view ] || mg_die "$mg_usage" 64
+      shift 2
+      mg_view_cmd "$home" issue "$@" ;;
+    status)
+      # <number> --agent <name> [--request], in any order; with --request, the spec on standard input.
+      shift
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
+          --request) [ -z "$req" ] || mg_die "$mg_usage" 64; req=yes; shift ;;
+          '' | 0* | *[!0-9]*) mg_die "$mg_usage" 64 ;;
+          *) [ -z "${n:-}" ] || mg_die "$mg_usage" 64; n=$1; shift ;;
+        esac
+      done
+      [ -n "${n:-}" ] && [ -n "$agent" ] || mg_die "$mg_usage" 64
+      mg_gh_steps "$home" "$agent" login
+      if [ -n "$req" ]; then
+        mg_spec "$mg_tmp/spec"
+        mg_run status "$n" --request "$mg_tmp/spec"
+      fi
+      mg_run status "$n" ;;
     pr)
+      case "${2:-}" in
+        view) shift 2; mg_view_cmd "$home" pr "$@"; return ;;
+        diff) shift 2; mg_view_cmd "$home" diff "$@"; return ;;
+      esac
       # The pull request writes; none merges, so merge is no form here.
       [ $# -ge 3 ] && [ -n "$3" ] || mg_die "$mg_usage" 64
       case "$2" in create | edit | ready | close | comment | reply) ;; *) mg_die "$mg_usage" 64 ;; esac

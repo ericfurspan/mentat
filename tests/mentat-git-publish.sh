@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for mentat-git's GitHub writes, push and pr (bin/mentat-git and lib/mentat-git.sh), on real git
+# Behavior tests for mentat-git's GitHub steps, push, pr, ci, build-record, wait-merge and the
+# pr and issue views (bin/mentat-git and lib/mentat-git.sh), on real git
 # repositories at paths with spaces, under bash 3.2 (/bin/bash, the entry's own shell).
 # Neither the real Keychain nor the network is used: a security stub gives an invented token
-# for the item of service mentat-publish-github while $ps/item holds one; a git put first on
+# for the item of service mentat-publish-github while $ps/item holds one, and an invented
+# read-only token for the agent codex's item of service mentat-read-github while $ps/read-item
+# holds one; a git put first on
 # PATH stands in for github.com, running the real git on a local bare repository in place of
 # https://github.com/invented-owner/invented-repo.git and accepting only the token in
 # $ps/accepted; a curl stub stands in for api.github.com. The caller's environment is tested
@@ -39,6 +42,7 @@ run_path=$ps/bin:$fixed
 # Invented tokens, built in pieces so this file holds no whole one.
 tok_ok="Inv"; tok_ok="${tok_ok}ented_pub_"; for _p in 5Wq8 Hc3n T7mJ; do tok_ok="${tok_ok}${_p}"; done
 tok_bad="Inv"; tok_bad="${tok_bad}ented_old_"; for _p in 2Kd9 Rv4s M8pX; do tok_bad="${tok_bad}${_p}"; done
+tok_read="Inv"; tok_read="${tok_read}ented_read_"; for _p in 9Ld2 Qx7v N3bH; do tok_read="${tok_read}${_p}"; done
 url=https://github.com/invented-owner/invented-repo.git
 qps=$(printf '%q' "$ps")
 
@@ -62,10 +66,15 @@ cat >"$ps/bin/security" <<EOF
 #!/bin/bash
 ps=$qps
 printf '%s|%s\n' "\${HOME-unset}" "\$*" >>"\$ps/security.log"
-cmd=\$1 s="" w=""
-while [ \$# -gt 0 ]; do case "\$1" in -s) s=\$2; shift ;; -w) w=yes ;; esac; shift; done
+cmd=\$1 s="" a="" w=""
+while [ \$# -gt 0 ]; do case "\$1" in -s) s=\$2; shift ;; -a) a=\$2; shift ;; -w) w=yes ;; esac; shift; done
 if [ "\$cmd" = find-generic-password ] && [ "\$s" = mentat-publish-github ] && [ "\$w" = yes ] && [ -f "\$ps/item" ]; then
   cat "\$ps/item"; exit 0
+fi
+# The read-only token of the agent codex, in the item of service mentat-read-github, while
+# \$ps/read-item exists.
+if [ "\$cmd" = find-generic-password ] && [ "\$s" = mentat-read-github ] && [ "\$a" = codex ] && [ "\$w" = yes ] && [ -f "\$ps/read-item" ]; then
+  cat "\$ps/read-item"; exit 0
 fi
 echo 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.' >&2
 exit 44
@@ -120,32 +129,48 @@ printf '%s\n' "\$*" >>"\$ps/curl.args"
 env >>"\$ps/env"
 [ "\$1" = -q ] || echo "-q is not first" >>"\$ps/curl-auth"
 hdr=\$(cat)
-m=GET out="" data="" u="" dump=""
+m=GET out="" data="" u="" dump="" mt="" acc=""
 while [ \$# -gt 0 ]; do
   case "\$1" in
     -X) m=\$2; shift ;;
     -o) out=\$2; shift ;;
     -D) dump=\$2; shift ;;
     --data-binary) data=\${2#@}; shift ;;
-    -w | -H | --proto | --connect-timeout) shift ;;
+    -H) case "\$2" in Accept:*) acc=\$2 ;; esac; shift ;;
+    -w | --proto | --connect-timeout) shift ;;
+    --max-time) mt=\$2; shift ;;
     https://*) u=\$1 ;;
   esac
   shift
 done
+# While \$ps/stall exists, a request stalls: curl gives up at its --max-time, as curl does, or
+# with none the reply comes 30 seconds late.
+if [ -f "\$ps/stall" ]; then
+  if [ -n "\$mt" ]; then sleep "\$mt"; echo "curl: (28) Operation timed out after \$mt seconds" >&2; exit 28; fi
+  sleep 30
+fi
 printf '%s %s\n' "\$m" "\$u" >>"\$ps/requests"
 [ -z "\$data" ] || { printf -- '--- %s %s\n' "\$m" "\$u"; cat "\$data"; printf '\n'; } >>"\$ps/writes"
 code=200 body='{}'
-if [ "\$hdr" != "Authorization: Bearer \$(cat "\$ps/accepted")" ]; then
+# Which token each request carried: the publisher token, the read-only token of
+# \$ps/read-accepted (which writes nothing; GraphQL reads are POSTs), or none.
+kind=none
+if [ "\$hdr" = "Authorization: Bearer \$(cat "\$ps/accepted")" ]; then kind=publish
+elif [ -f "\$ps/read-accepted" ] && [ "\$hdr" = "Authorization: Bearer \$(cat "\$ps/read-accepted")" ]; then kind=read; fi
+printf '%s %s %s\n' "\$kind" "\$m" "\$u" >>"\$ps/auth-by"
+if [ "\$kind" = none ]; then
   echo no >>"\$ps/curl-auth"; code=401 body='{"message":"Bad credentials"}'
+elif [ "\$kind" = read ] && [ "\$m" != GET ] && { [ "\$m \$u" != "POST https://api.github.com/graphql" ] || grep -q mutation "\$data"; }; then
+  echo read-write >>"\$ps/curl-auth"; code=403 body='{"message":"Resource not accessible by integration"}'
 else
-  echo yes >>"\$ps/curl-auth"
+  if [ "\$kind" = read ]; then echo read >>"\$ps/curl-auth"; else echo yes >>"\$ps/curl-auth"; fi
   # GitHub takes an owner and repository name in any case.
   case "\$m \$(printf '%s' "\$u" | tr '[:upper:]' '[:lower:]')" in
     "GET https://api.github.com/repos/invented-owner/invented-repo")
       p=false; [ ! -f "\$ps/private" ] || p=true
       # Owned by a user, or by an organization while \$ps/org exists.
       o=User; [ ! -f "\$ps/org" ] || o=Organization
-      body=\$(printf '{"private": %s, "default_branch": "%s", "owner": {"login": "invented-owner", "type": "%s"}}' "\$p" "\$(cat "\$ps/default")" "\$o") ;;
+      body=\$(printf '{"full_name": "invented-owner/invented-repo", "private": %s, "default_branch": "%s", "owner": {"login": "invented-owner", "type": "%s"}}' "\$p" "\$(cat "\$ps/default")" "\$o") ;;
     "GET https://api.github.com/repos/invented-owner/invented-repo/pulls?"*) body=\$(cat "\$ps/open-pulls") ;;
     "POST https://api.github.com/repos/invented-owner/invented-repo/pulls")
       if [ -f "\$ps/kill" ]; then kill -KILL "\$(cat "\$ps/pid")"; sleep 1; exit 1; fi
@@ -153,7 +178,13 @@ else
       code=201 body='{"number": 7, "html_url": "https://github.com/invented-owner/invented-repo/pull/7"}' ;;
     "GET https://api.github.com/user") body='{"login": "invented-publisher"}' ;;
     # Pull request 5: $ps/pull5, its reviews $ps/reviews; its writes answered as GitHub does.
-    "GET https://api.github.com/repos/invented-owner/invented-repo/pulls/5") body=\$(cat "\$ps/pull5") ;;
+    # Pull request 5's diff, \$ps/diff5, when asked for as a diff. While \$ps/pull5-later exists,
+    # every read of pull request 5 after the first is it.
+    "GET https://api.github.com/repos/invented-owner/invented-repo/pulls/5")
+      case "\$acc" in
+        *diff*) body=\$(cat "\$ps/diff5") ;;
+        *) if [ -f "\$ps/pull5-later" ] && [ -f "\$ps/pull5-read" ]; then body=\$(cat "\$ps/pull5-later"); else body=\$(cat "\$ps/pull5"); : >"\$ps/pull5-read"; fi ;;
+      esac ;;
     "GET https://api.github.com/repos/invented-owner/invented-repo/pulls/5/reviews?per_page=100") body=\$(cat "\$ps/reviews") ;;
     "PATCH https://api.github.com/repos/invented-owner/invented-repo/pulls/5") body='{"html_url": "https://github.com/invented-owner/invented-repo/pull/5"}' ;;
     "POST https://api.github.com/repos/invented-owner/invented-repo/pulls/5/requested_reviewers") code=201 ;;
@@ -161,7 +192,36 @@ else
       code=201 body='{"html_url": "https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11"}' ;;
     "POST https://api.github.com/repos/invented-owner/invented-repo/pulls/5/comments/77/replies")
       code=201 body='{"html_url": "https://github.com/invented-owner/invented-repo/pull/5#discussion_r78"}' ;;
-    "POST https://api.github.com/graphql") body='{"data": {"markPullRequestReadyForReview": {"pullRequest": {"isDraft": false}}}}' ;;
+    # GraphQL: the ready mutation, or a read of pull request 5 ($ps/gql-pr) or issue 9
+    # ($ps/gql-issue), each GitHub's whole reply.
+    "POST https://api.github.com/graphql")
+      if grep -q markPullRequestReadyForReview "\$data"; then body='{"data": {"markPullRequestReadyForReview": {"pullRequest": {"isDraft": false}}}}'
+      elif grep -q 'pullRequest(number' "\$data" && grep -q '"n":5' "\$data" && [ -f "\$ps/gql-pr" ]; then body=\$(cat "\$ps/gql-pr")
+      elif grep -q 'issue(number' "\$data" && grep -q '"n":9' "\$data" && [ -f "\$ps/gql-issue" ]; then body=\$(cat "\$ps/gql-issue")
+      else body='{"data": {"repository": {"pullRequest": null, "issue": null}}}'; fi ;;
+    # CI: the check runs of a commit, \$ps/checks-<commit>; an Actions job, \$ps/job-<id>; the
+    # jobs of every attempt of a run, \$ps/run-jobs; a run, completed; the default branch's
+    # tip, \$ps/tip. A job's rerun is taken, and then the head's check runs are \$ps/checks-after.
+    "GET https://api.github.com/repos/invented-owner/invented-repo/commits/"*"/check-runs")
+      f=\${u%/check-runs}; f=\$ps/checks-\${f##*/}
+      if [ -f "\$f" ]; then body=\$(cat "\$f"); else body='{"total_count": 0, "check_runs": []}'; fi ;;
+    "GET https://api.github.com/repos/invented-owner/invented-repo/actions/jobs/"*)
+      f=\$ps/job-\${u##*/}
+      if [ -f "\$f" ]; then body=\$(cat "\$f"); else code=404 body='{"message":"Not Found"}'; fi ;;
+    "GET https://api.github.com/repos/invented-owner/invented-repo/actions/runs/"*"/jobs?"*) body=\$(cat "\$ps/run-jobs") ;;
+    "GET https://api.github.com/repos/invented-owner/invented-repo/actions/runs/"*) body='{"status": "completed"}' ;;
+    "GET https://api.github.com/repos/invented-owner/invented-repo/git/ref/heads/trunk") body=\$(printf '{"object": {"sha": "%s"}}' "\$(cat "\$ps/tip")") ;;
+    "POST https://api.github.com/repos/invented-owner/invented-repo/actions/jobs/"*"/rerun")
+      code=201
+      [ ! -f "\$ps/checks-after" ] || cp "\$ps/checks-after" "\$ps/checks-\$(cat "\$ps/head-sha")" ;;
+    # The default branch's .claude/settings.json on github.com, \$ps/settings, as the contents API
+    # gives a file; with none, 404.
+    "GET https://api.github.com/repos/invented-owner/invented-repo/contents/.claude/settings.json?ref=trunk")
+      if [ -f "\$ps/settings" ]; then body=\$(jq -n --rawfile c "\$ps/settings" '{type: "file", encoding: "base64", content: (\$c | @base64)}')
+      else code=404 body='{"message":"Not Found"}'; fi ;;
+    # Build records: pull request 5's commits, \$ps/commits5, and its comments, \$ps/comments5.
+    "GET https://api.github.com/repos/invented-owner/invented-repo/pulls/5/commits") body=\$(cat "\$ps/commits5") ;;
+    "GET https://api.github.com/repos/invented-owner/invented-repo/issues/5/comments") body=\$(cat "\$ps/comments5") ;;
     *) code=404 body='{"message":"Not Found"}' ;;
   esac
 fi
@@ -186,7 +246,8 @@ pfresh() {
   rm -rf "$tmp/r" "$marker" "$ps/remote.git"
   rm -f "$ps/argv" "$ps/env" "$ps/security.log" "$ps/offered-elsewhere" "$ps/github-offer" "$ps/curl.args" \
     "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" \
-    "$ps/scopes" "$ps/reject-workflow" "$ps/writes" "$ps/org"
+    "$ps/scopes" "$ps/reject-workflow" "$ps/writes" "$ps/org" "$ps/read-item" "$ps/read-accepted" "$ps/auth-by" \
+    "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5" "$ps/stall" "$ps/diff5" "$ps/pull5-later" "$ps/pull5-read" "$ps/settings"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
   common=$repo/.git
   mkdir -p "$home/.config/mentat" || exit 1
@@ -256,7 +317,7 @@ pstate() {
 remote_head() { git -C "$ps/remote.git" rev-parse -q --verify "refs/heads/$1" 2>/dev/null; }
 # no_token: neither invented token is in any argument, environment, output or log, or
 # anywhere in the git directory.
-no_token() { ! grep -rqF -e "$tok_ok" -e "$tok_bad" "$tmp/out" "$tmp/stdout" "$ps/argv" "$ps/env" "$ps/security.log" "$ps/curl.args" "$common" 2>/dev/null; }
+no_token() { ! grep -rqF -e "$tok_ok" -e "$tok_bad" -e "$tok_read" "$tmp/out" "$tmp/stdout" "$ps/argv" "$ps/env" "$ps/security.log" "$ps/curl.args" "$common" 2>/dev/null; }
 # nothing_sent: no push reached the stand-in and no write reached api.github.com.
 nothing_sent() { [ "$(git -C "$ps/remote.git" for-each-ref)" = "$remote_before" ] && [ ! -e "$ps/posted.json" ] && ! grep -qv '^GET ' "$ps/requests" 2>/dev/null; }
 # untouched: neither the Keychain nor github.com was reached.
@@ -840,5 +901,314 @@ printf 'Invented comment.\n' >"$tmp/stdin"
 (cd "$wt" && exec "$base/entry/bin/mentat-git" pr comment 5 --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
 check "12: through the entry, from inside the repository, a comment is posted with curl clean and the token on no disk" '[ "$rc" = 0 ] && wrote POST issues/5/comments ".body == \"Invented comment.\n\"" && curl_clean && no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
+
+# --- CI, build records, merge waits and the planning reads ---
+# They read with the agent's read-only token, which the stand-in takes for reads alone, and
+# write (a job's rerun, a build record) with the publisher token.
+# gql_pr <state> [merger]: pull request 5 as GraphQL reads it, its head the worktree's commit.
+gql_pr() {
+  jq -n --arg s "$1" --arg h "$head" --arg m "${2:-}" '{data: {repository: {pullRequest: {state: $s, headRefOid: $h, baseRefName: "trunk",
+    mergedBy: (if $m == "" then null else {__typename: "User", login: $m, id: "U_invented", name: ""} end),
+    author: {__typename: "User", login: "invented-agent", id: "U_agent", name: ""}, reviews: {nodes: []},
+    reviewRequests: {nodes: [{requestedReviewer: {__typename: "User", login: "invented-owner"}}]},
+    body: "Status: invented.\n\n## Decisions and Risks\n\nNone.\n"}}}}' >"$ps/gql-pr"
+}
+# checks <commit> <JSON list>: the check runs of the commit.
+checks() { jq -n --argjson c "$2" '{total_count: ($c | length), check_runs: $c}' >"$ps/checks-$1"; }
+passing='[{"id": 310, "name": "test", "status": "completed", "conclusion": "success", "completed_at": "2020-01-01T00:00:00Z", "details_url": "https://ci.example.test/310"}]'
+# gstart <setup>: pfresh, then the read-only token in its item; pull request 5 open with the
+# worktree's commit as head; one passing check on it; that one commit as its commits and no
+# comments; issue 9; then the setup, and the state a refusal must leave.
+gstart() {
+  pfresh
+  head=$(git -C "$wt" rev-parse HEAD) parent=$(git -C "$wt" rev-parse HEAD~1)
+  printf '%s\n' "$tok_read" >"$ps/read-item"
+  printf '%s\n' "$tok_read" >"$ps/read-accepted"
+  printf '%s\n' "$head" >"$ps/head-sha"
+  printf '%s\n' "$parent" >"$ps/tip"
+  gql_pr OPEN
+  checks "$head" "$passing"
+  jq -n --arg h "$head" --arg p "$parent" '[{sha: $h, parents: [{sha: $p}]}]' >"$ps/commits5"
+  printf '[]\n' >"$ps/comments5"
+  printf '%s\n' '{"data": {"repository": {"issue": {"title": "Invented issue", "body": "Invented spec.", "state": "OPEN"}}}}' >"$ps/gql-issue"
+  printf 'diff --git a/change.txt b/change.txt\n+change\n' >"$ps/diff5"
+  eval "$1"
+  before=$(pstate)
+  remote_before=$(git -C "$ps/remote.git" for-each-ref)
+}
+# reads_only: every request carried the read-only token, read from the agent's own item alone.
+reads_only() {
+  [ -s "$ps/auth-by" ] && ! grep -qv '^read ' "$ps/auth-by" &&
+    [ "$(sort -u "$ps/security.log")" = "unset|find-generic-password -s mentat-read-github -a codex -w" ]
+}
+# wrote_only <lines>: the requests that did not carry the read-only token, exactly.
+wrote_only() { [ "$(grep -v '^read ' "$ps/auth-by" 2>/dev/null)" = "$1" ]; }
+no_temp() { [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]; }
+# no_writes: nothing pushed and no request but a read (a GraphQL read is a POST).
+no_writes() { [ "$(git -C "$ps/remote.git" for-each-ref)" = "$remote_before" ] && ! grep -v '^GET ' "$ps/requests" 2>/dev/null | grep -qvx 'POST https://api.github.com/graphql'; }
+# grefused <code> <what>: refused with that exit and mentat-git's (or mentat's) message, nothing
+# on standard output, the repository as it was, nothing written and no token anywhere.
+grefused() { [ "$rc" = "$1" ] && grep -q "^mentat\(-git\)\{0,1\}: .*$2" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(pstate)" = "$before" ] && no_writes && no_token; }
+# wrun <arguments>...: nrun with the merge wait's bound at 0 seconds, so it ends after one round.
+wrun() {
+  (cd "$wt" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && mg_wait_max=0 && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$root" "$home" "$@") </dev/null >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+
+# ci: mentat ci on pull request 5, from inside the repository, with the read-only token.
+gstart :
+nrun "" ci 5 --agent codex
+check "ci: reads CI on pull request 5's head and prints that it passed, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "CI passed on $head" ]'
+check "ci: every request carried the read-only token from the agent's item, curl run with -q first" 'reads_only && ! grep -q "^-q is not first" "$ps/curl-auth" && ! grep -qv "^[A-Z]* https://api.github.com/\(graphql\|repos/invented-owner/invented-repo\)" "$ps/requests"'
+check "ci: the tokens are in no argument, environment, output or file in the git directory, nothing left there" 'no_token && no_temp && no_writes'
+gstart 'checks "$head" "[{\"id\": 311, \"name\": \"lint\", \"status\": \"completed\", \"conclusion\": \"failure\", \"completed_at\": \"2020-01-01T00:00:00Z\", \"details_url\": \"https://ci.example.test/311\"}]"'
+nrun "" ci 5 --agent codex
+check "ci: a failing check exits 4 and names it, as mentat ci does" '[ "$rc" = 4 ] && grep -qxF "CI did not pass on $head. Failing checks:" "$tmp/stdout" && grep -qxF -- "- lint" "$tmp/stdout" && reads_only && no_token'
+# A failed Actions job (job 200 of run 100, its check run 300) whose check passed on trunk's tip
+# is rerun; its new attempt (job 201, check run 301) passes.
+rerun_setup='
+  checks "$head" "[{\"id\": 300, \"name\": \"test\", \"status\": \"completed\", \"conclusion\": \"failure\", \"completed_at\": \"2020-01-01T00:00:00Z\", \"details_url\": \"https://github.com/invented-owner/invented-repo/actions/runs/100/job/200\"}]"
+  checks "$parent" "$passing"
+  jq -n "{total_count: 1, check_runs: [{id: 301, name: \"test\", status: \"completed\", conclusion: \"success\", completed_at: \"2020-01-01T00:00:00Z\", details_url: \"https://github.com/invented-owner/invented-repo/actions/runs/100/job/201\"}]}" >"$ps/checks-after"
+  jq -n --arg h "$head" "{run_id: 100, run_attempt: 1, name: \"test\", head_sha: \$h, check_run_url: \"https://api.github.com/repos/invented-owner/invented-repo/check-runs/300\"}" >"$ps/job-200"
+  jq -n --arg h "$head" "{run_id: 100, run_attempt: 2, name: \"test\", head_sha: \$h, check_run_url: \"https://api.github.com/repos/invented-owner/invented-repo/check-runs/301\"}" >"$ps/job-201"
+  printf "%s\n" "{\"jobs\": [{\"id\": 200, \"run_attempt\": 1, \"name\": \"test\", \"conclusion\": \"failure\"}]}" >"$ps/run-jobs"'
+gstart "$rerun_setup"
+nrun "" ci 5 --agent codex --rerun 200
+check "ci --rerun: reruns the failed job that passed on the default branch, then waits for it, exit 0" '[ "$rc" = 0 ] && grep -qxF "Rerunning job 200, which failed at attempt 1 and passed on trunk ($parent)" "$tmp/stdout" && [ "$(tail -n 1 "$tmp/stdout")" = "CI passed on $head" ]'
+check "ci --rerun: the rerun alone is sent with the publisher token, every read with the read-only token" 'wrote_only "publish POST $api/actions/jobs/200/rerun" && grep -q "^read GET $api/pulls/5\$" "$ps/auth-by" && grep -qxF "unset|find-generic-password -s mentat-publish-github -w" "$ps/security.log"'
+check "ci --rerun: the tokens are in no argument, environment, output or file in the git directory, nothing left there" 'no_token && no_temp'
+# mentat ci's own arguments, with --agent added: the number after the options.
+gstart "$rerun_setup"
+nrun "" ci --rerun 200 5 --agent codex
+check "ci --rerun: takes mentat ci's own order, the number after the options" '[ "$rc" = 0 ] && wrote_only "publish POST $api/actions/jobs/200/rerun" && [ "$(tail -n 1 "$tmp/stdout")" = "CI passed on $head" ]'
+# The rerun is a write on the agent's open pull request: its refusals exit 10, as mentat ci's do.
+# Read again right before the rerun is sent: a pull request closed while the rerun waited for CI,
+# its head unchanged, is refused then, nothing rerun.
+gstart "$rerun_setup"'; pull5 closed false feat/x invented-owner/invented-repo invented-agent; mv "$ps/pull5" "$ps/pull5-later"; pull5 open false feat/x invented-owner/invented-repo invented-agent'
+nrun "" ci 5 --agent codex --rerun 200
+check "ci --rerun: a pull request closed after the first read, its head unchanged, is refused with exit 10 right before the rerun, nothing rerun" 'grefused 10 "pull request #5 is not open (its state is closed)" && [ "$(grep -c "GET $api/pulls/5\$" "$ps/requests")" -ge 2 ]'
+gstart "$rerun_setup; pull5 closed false feat/x invented-owner/invented-repo invented-agent"
+nrun "" ci 5 --agent codex --rerun 200
+check "ci --rerun: a pull request that is not open is refused with exit 10, nothing rerun" 'grefused 10 "pull request #5 is not open (its state is closed)"'
+gstart "$rerun_setup; pull5 open false feat/x someone-else/invented-repo invented-agent"
+nrun "" ci 5 --agent codex --rerun 200
+check "ci --rerun: a pull request from another repository's branch is refused with exit 10, nothing rerun" 'grefused 10 "pull request #5.s head is not a branch of invented-owner/invented-repo"'
+gstart "$rerun_setup"' && mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"$common/mentat-owners/feat/x"'
+nrun "" ci 5 --agent codex --rerun 200
+check "ci --rerun: a pull request whose branch another agent owns is refused with exit 10, nothing rerun" 'grefused 10 "feat/x belongs to the agent antigravity"'
+gstart "$rerun_setup"' && printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+nrun "" ci 5 --agent codex --rerun 200
+check "ci --rerun: a repository not on the publish allowlist is refused with exit 10, nothing read or sent" 'grefused 10 "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched'
+gstart :
+prun "" ci 5 --agent codex
+check "ci: run from outside any listed repository, it is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+gstart :
+nrun "" ci 5 --agent ../codex
+check "ci: an invalid agent name is refused, nothing read" 'grefused 1 "../codex is not a valid agent name" && untouched'
+for a in "" "five --agent codex" "05 --agent codex" "5" "5 --agent" "5 --agent codex --agent codex" "5 --agent codex --rerun" "5 --agent codex --rerun x" \
+  "5 --agent codex --rerun 200 --rerun 200" "5 --agent codex --require-ci --require-ci" "5 --agent codex --dry-run" "5 6 --agent codex" \
+  "--agent codex --rerun 200"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "" ci $a
+  check "usage: ci ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git ci <number> --agent <name> \[--rerun <job id>\] \[--require-ci\] (from inside the repository)" "$tmp/out" && untouched'
+done
+
+# build-record: mentat build-record on pull request 5, naming who built its commits.
+record() { printf '## Build record of %s\n\n- Built by: %s\n- Range: trunk..%s (from the base of the pull request)\n- Commits (1):\n  - %s\n' "$head" "$1" "$head" "$head"; }
+gstart :
+nrun "" build-record 5 --agent codex --head "$head" codex
+check "build-record: posts the record naming the agent that built the commits since the base, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "posted the build record of $head on #5 (1 commits, built by codex): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && wrote POST issues/5/comments ".body == $(record codex | jq -Rs .)"'
+check "build-record: the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET https://api.github.com/user
+publish POST $api/issues/5/comments"'
+check "build-record: the tokens are in no argument, environment, output or file in the git directory, nothing left there" 'no_token && no_temp'
+gstart 'rm "$ps/private"'
+nrun "" build-record 5 --agent codex --head "$head" codex stubprivateword
+check "build-record: a private word in the record, for a public repository, is refused by the public-text check, nothing posted" '[ "$rc" = 1 ] && grep -q "the body for a public repository holds a configured private name" "$tmp/out" && grep -q "^mentat: could not post the build record on #5" "$tmp/out" && no_writes && no_token'
+gstart :
+nrun "" build-record 5 --agent codex --head "$parent" codex
+check "build-record: a head that is not pull request 5's exits 3, nothing posted" 'grefused 3 "the head of #5 is $head, not $parent"'
+gstart 'pull5 closed false feat/x invented-owner/invented-repo invented-agent'
+nrun "" build-record 5 --agent codex --head "$head" codex
+check "build-record: a pull request that is not open is refused, nothing posted" 'grefused 1 "pull request #5 is not open (its state is closed)"'
+gstart 'pull5 open false feat/x someone-else/invented-repo invented-agent'
+nrun "" build-record 5 --agent codex --head "$head" codex
+check "build-record: a pull request from another repository's branch is refused, nothing posted" 'grefused 1 "pull request #5.s head is not a branch of invented-owner/invented-repo"'
+gstart 'mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"$common/mentat-owners/feat/x"'
+nrun "" build-record 5 --agent codex --head "$head" codex
+check "build-record: a pull request whose branch another agent owns is refused, nothing posted" 'grefused 1 "feat/x belongs to the agent antigravity"'
+gstart 'printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+nrun "" build-record 5 --agent codex --head "$head" codex
+check "build-record: a repository not on the publish allowlist is refused, nothing read or posted" 'grefused 1 "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched'
+gstart :
+prun "" build-record 5 --agent codex --head "$head" codex
+check "build-record: run from outside any listed repository, it is refused, nothing posted" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+gstart :
+for a in "" "5 --agent codex codex" "5 --agent codex --head abc codex" "5 --agent codex --head $head" "5 --agent codex --head $head Codex" \
+  "--agent codex --head $head codex" "5 --head $head codex" "5 --agent codex --head $head --head $head codex" "5 --agent codex --head $head codex --dry-run"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "" build-record $a
+  check "usage: build-record ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git build-record <number> --agent <name> --head <commit> <name>\.\.\. (from inside the repository)" "$tmp/out" && untouched'
+done
+
+# wait-merge: mentat wait-merge, reads only, ending at its bound.
+gstart 'gql_pr MERGED invented-maintainer'
+nrun "" wait-merge 5 --agent codex
+check "wait-merge: a merged pull request ends the wait, naming who merged it, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "#5 merged by invented-maintainer" ] && reads_only && no_writes && no_token && no_temp'
+gstart 'gql_pr CLOSED'
+nrun "" wait-merge 5 --agent codex
+check "wait-merge: a closed pull request ends the wait, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "#5 closed" ] && reads_only && no_token'
+gstart :
+wrun wait-merge 5 --agent codex
+check "wait-merge: still open at its bound, it exits 3, saying so" '[ "$rc" = 3 ] && grep -q "^mentat: no pull request merged or closed within 0 seconds; still open: #5" "$tmp/out" && reads_only && no_writes && no_token && no_temp'
+# A stalled read: each request through the gate's tokens gives up at the transport's time limit
+# (here 2 seconds), so the wait still reaches its bound.
+gstart ': >"$ps/stall"'
+t0=$(date +%s)
+(cd "$wt" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+  '. "$1/lib/mentat-git.sh" && mg_wait_max=0 && gh_max_time=2 && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$root" "$home" wait-merge 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
+rc=$? t1=$(date +%s)
+check "wait-merge: a stalled read gives up at the transport's time limit, and the wait reaches its bound" '[ "$rc" = 3 ] && [ $((t1 - t0)) -lt 15 ] && grep -q -- "--max-time 2 " "$ps/curl.args" && grep -q "^mentat: no pull request merged or closed within 0 seconds" "$tmp/out" && no_token && no_temp'
+gstart :
+prun "" wait-merge 5 --agent codex
+check "wait-merge: run from outside any listed repository, it is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+for a in "" "--agent codex" "05 --agent codex" "5" "5 --agent codex --agent codex" "5 x --agent codex" "5 --agent codex --rerun 1"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "" wait-merge $a
+  check "usage: wait-merge ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git wait-merge <number>\.\.\. --agent <name> (from inside the repository)" "$tmp/out" && untouched'
+done
+
+# pr view and issue view: the planning reads, before any worktree exists, so from the main
+# checkout too.
+gstart :
+from=$repo
+prun "" pr view 5 --agent codex --json state,headRefOid
+from=""
+check "pr view: from the main checkout, prints the fields asked for of pull request 5, exit 0" '[ "$rc" = 0 ] && [ "$(jq -c . "$tmp/stdout")" = "{\"state\":\"OPEN\",\"headRefOid\":\"$head\"}" ] && reads_only && no_writes && no_token && no_temp'
+gstart :
+nrun "" pr view https://github.com/Invented-Owner/Invented-Repo/pull/5 --agent codex --json state
+check "pr view: by the repository's own pull request URL, in any case" '[ "$rc" = 0 ] && [ "$(jq -c . "$tmp/stdout")" = "{\"state\":\"OPEN\"}" ] && reads_only'
+gstart :
+nrun "" issue view 9 --agent codex --json title,body
+check "issue view: prints the fields asked for of issue 9, exit 0" '[ "$rc" = 0 ] && [ "$(jq -c . "$tmp/stdout")" = "{\"title\":\"Invented issue\",\"body\":\"Invented spec.\"}" ] && reads_only && no_token && no_temp'
+gstart :
+nrun "" issue view https://github.com/invented-owner/invented-repo/issues/9 --agent codex --json state
+check "issue view: by the repository's own issue URL" '[ "$rc" = 0 ] && [ "$(jq -c . "$tmp/stdout")" = "{\"state\":\"OPEN\"}" ]'
+gstart :
+nrun "" pr view https://github.com/invented-owner/other-repo/pull/5 --agent codex --json state
+check "pr view: another repository's pull request is refused, nothing read" 'grefused 1 "https://github.com/invented-owner/other-repo/pull/5 is not a pull request of invented-owner/invented-repo" && untouched'
+gstart :
+nrun "" issue view https://github.com/someone-else/invented-repo/issues/9 --agent codex --json state
+check "issue view: another repository's issue is refused, nothing read" 'grefused 1 "is not an issue of invented-owner/invented-repo" && untouched'
+gstart :
+nrun "" pr view https://github.com/invented-owner/invented-repo/issues/9 --agent codex --json state
+check "pr view: an issue's URL is refused, nothing read" 'grefused 1 "is not a pull request of invented-owner/invented-repo" && untouched'
+gstart :
+prun "" issue view 9 --agent codex --json title
+check "issue view: run from outside any listed repository, it is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+gstart 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"'
+nrun "" pr view 5 --agent codex --json state
+check "pr view: a repository not listed in git-repos is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+gstart :
+for a in "pr view 5 --agent codex" "pr view 5 --json state" "pr view 5 --agent codex --json state --jq .state" "pr view 5 --agent codex --json state;x" \
+  "pr view 05 --agent codex --json state" "pr view --agent codex --json state" "pr view 5 --agent codex --json state --json state" "issue view 9 --json title" \
+  "issue create --agent codex --title t" "issue view 9 --agent codex --json"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "" $a
+  check "usage: $a prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git pr view|issue view <number or URL> --agent <name> --json <fields> (from inside the repository)" "$tmp/out" && untouched'
+done
+
+# status: mentat status, reading the posting account's login with the publisher token and all
+# else with the read-only token; the reviewers' switch from origin's default branch as last
+# fetched, with no fetch of its own.
+gstart :
+nrun "" status 5 --agent codex
+check "status: prints pull request 5's review state and build line, as mentat status does, exit 0" '[ "$rc" = 0 ] && [ "$(sed -n 1p "$tmp/stdout")" = "head ${head:0:7}, reviewed heads 0 of 3, head reviewed: no (no review yet), outside: none, ci: passed, owner review: requested, calls section: present" ] && [ "$(sed -n 2p "$tmp/stdout")" = "built: no build records; not covered: ${head:0:7}" ]'
+check "status: only the posting account's login takes the publisher token; nothing is written or fetched" 'wrote_only "publish GET https://api.github.com/user" && no_writes && ! grep -qE "(^| )(fetch|ls-remote)( |\$)" "$ps/argv" 2>/dev/null && no_token && no_temp'
+gstart 'rm "$ps/item"'
+nrun "" status 5 --agent codex
+check "status: with no publisher token to tell the posting account, it is refused, nothing read" 'grefused 1 "no token could be read from the Keychain item of service mentat-publish-github" && [ ! -e "$ps/requests" ]'
+gstart :
+prun "" status 5 --agent codex
+check "status: run from outside any listed repository, it is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+for a in "" "5" "05 --agent codex" "5 6 --agent codex" "5 --agent codex --request $tmp/stdin" "5 --agent codex --request --request" "--agent codex"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "" status $a
+  check "usage: status ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git status <number> --agent <name> \[--request\] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
+done
+# status: the outside reviewers from the default branch's .claude/settings.json as github.com has
+# it now, read with the read-only token, not from the last fetch (whose copy has no such file, so
+# reads off): turned on since with Codex listed, Claude's own review of a head no build record
+# covers does not count.
+reviewers_on='printf "%s\n" "{\"enabledPlugins\": {\"mentat-reviewers@mentat\": true}, \"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$ps/settings"'
+claude_review='jq -n --arg b "## Local Claude review of $head: clean, spec fingerprint none" "[{user: {login: \"invented-publisher\"}, body: \$b}]" >"$ps/comments5"'
+gstart "$claude_review"
+nrun "" status 5 --agent codex
+check "status: with no settings file on github.com (reviewers off), Claude's own review of the head counts" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes," "$tmp/stdout" && grep -qx "read GET $api/contents/.claude/settings.json?ref=trunk" "$ps/auth-by"'
+gstart "$claude_review; $reviewers_on"
+nrun "" status 5 --agent codex
+check "status: reviewers turned on on github.com since the last fetch: Claude's own review of the head does not count, read with the read-only token" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 0 of 3, head reviewed: no" "$tmp/stdout" && grep -qx "read GET $api/contents/.claude/settings.json?ref=trunk" "$ps/auth-by" && wrote_only "publish GET https://api.github.com/user" && no_writes'
+# A build record says Claude built the head: with reviewers off Claude reviews its own build and
+# counts; with the setting unknown (a file on github.com that is not JSON), it does not.
+claude_built='jq -n --arg b "## Local Claude review of $head: clean, spec fingerprint none" --arg r "## Build record of $head
+
+- Built by: claude
+- Range: trunk..$head (from the base of the pull request)
+- Commits (1):
+  - $head" "[{user: {login: \"invented-publisher\"}, body: \$r}, {user: {login: \"invented-publisher\"}, body: \$b}]" >"$ps/comments5"'
+gstart "$claude_built"
+nrun "" status 5 --agent codex
+check "status: reviewers off on github.com, Claude's review of a head it built counts" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes," "$tmp/stdout"'
+gstart "$claude_built"'; printf "not json\n" >"$ps/settings"'
+nrun "" status 5 --agent codex
+check "status: a settings file on github.com that is not JSON reads unknown, so Claude's review of a head it built does not count" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 0 of 3, head reviewed: no" "$tmp/stdout"'
+# status --request: the spec on standard input, as mentat status --request reads its file, against
+# the head's Local Claude review of fingerprint $spec_fp (the spec "Invented spec.").
+spec_fp=$(printf 'Invented spec.' | shasum -a 256 | cut -c1-12)
+other_fp=$(printf 'Another spec.' | shasum -a 256 | cut -c1-12)
+spec_review='jq -n --arg b "## Local Claude review of $head: clean, spec fingerprint $spec_fp" "[{user: {login: \"invented-publisher\"}, body: \$b}]" >"$ps/comments5"'
+gstart "$spec_review"
+nrun $'Invented spec.\n' status 5 --agent codex --request
+check "status --request: the spec on standard input matching the head's review prints spec: matches, as mentat status --request does" '[ "$rc" = 0 ] && [ "$(sed -n 1p "$tmp/stdout")" = "head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes, outside: none, ci: passed, spec: matches, owner review: requested, calls section: present" ] && wrote_only "publish GET https://api.github.com/user" && no_writes && no_token && no_temp'
+gstart "$spec_review"
+nrun $'Another spec.\n' status --request 5 --agent codex
+check "status --request: a spec that is not the reviewed one prints spec: differs with both fingerprints, the options in any order" '[ "$rc" = 0 ] && grep -qF ", spec: differs (last review $spec_fp, file $other_fp)," "$tmp/stdout"'
+gstart "$spec_review"
+nrun "$(head -c 65537 /dev/zero | tr '\0' a)" status 5 --agent codex --request
+check "status --request: a spec over 65536 bytes is refused before anything is read" 'grefused 1 "the spec on standard input is longer than 65536 bytes; nothing changed" && [ ! -e "$ps/requests" ]'
+gstart "$spec_review"
+nrun $' \n\n' status 5 --agent codex --request
+check "status --request: a blank spec is refused before anything is read" 'grefused 1 "the spec on standard input is missing or blank; nothing changed" && [ ! -e "$ps/requests" ]'
+
+
+# pr diff: the diff the pr skill reads, with the read-only token.
+gstart :
+nrun "" pr diff 5 --agent codex
+check "pr diff: prints pull request 5's diff, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "$(cat "$ps/diff5")" ] && reads_only && no_writes && no_token && no_temp'
+gstart :
+nrun "" pr diff https://github.com/invented-owner/invented-repo/pull/5 --agent codex
+check "pr diff: by the repository's own pull request URL" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "$(cat "$ps/diff5")" ]'
+gstart :
+nrun "" pr diff https://github.com/invented-owner/other-repo/pull/5 --agent codex
+check "pr diff: another repository's pull request is refused, nothing read" 'grefused 1 "is not a pull request of invented-owner/invented-repo" && untouched'
+for a in "pr diff 5" "pr diff 5 --agent codex --json state" "pr diff --agent codex" "pr diff 05 --agent codex"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "" $a
+  check "usage: $a prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git pr diff <number or URL> --agent <name> (from inside the repository)" "$tmp/out" && untouched'
+done
+
+# Through the entry file, and with a hostile caller's environment.
+gstart :
+(cd "$wt" && exec "$base/entry/bin/mentat-git" ci 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "12: through the entry, CI is read with the read-only token, which is on no disk" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "CI passed on $head" ] && reads_only && no_token && no_temp'
+gstart :
+hostile ci 5 --agent codex
+hostile build-record 5 --agent codex --head "$head" codex
+hostile wait-merge 5 --agent codex
+hostile pr view 5 --agent codex --json state
+hostile status 5 --agent codex
+hostile pr diff 5 --agent codex
 
 [ "$failures" -eq 0 ] || exit 1

@@ -5,6 +5,8 @@
 WAIT_MERGE_INTERVAL_SECONDS="${MENTAT_WAIT_MERGE_INTERVAL_SECONDS:-60}"
 WAIT_MERGE_LIMIT_SECONDS="${MENTAT_WAIT_MERGE_LIMIT_SECONDS:-1800}"
 wait_merge_usage="usage: mentat wait-merge <pull request number>..."
+# The longest wait in seconds, or empty for none: set by mentat-git, never the environment.
+wait_merge_bound=""
 
 # mentat wait-merge <N>...: each round reads every listed pull request once with
 # gh pr view <N> --json state,mergedBy, and calls nothing else. After a round where any is
@@ -13,11 +15,13 @@ wait_merge_usage="usage: mentat wait-merge <pull request number>..."
 # round. A read fails when gh exits non-zero or its output is not OPEN, CLOSED or MERGED
 # with a merger's login; a usable read ends that pull request's failure streak. When one
 # pull request's streak has lasted WAIT_MERGE_LIMIT_SECONDS since its first failure, prints
-# its last error and exits 2 at once. Rounds are WAIT_MERGE_INTERVAL_SECONDS apart.
+# its last error and exits 2 at once. Rounds are WAIT_MERGE_INTERVAL_SECONDS apart. With
+# wait_merge_bound set, a round that ends that many seconds after the first began with every
+# pull request still open, or unread, exits 3.
 # 64 on usage errors: no number, or an argument that is not a positive whole number without
 # leading zeros. A repeated number is read once a round.
 wait_merge_command() {
-  local a prs=() seen=" " i n now json state login reply done_lines worst="" worst_err=""
+  local a prs=() seen=" " i n now json state login reply done_lines worst="" worst_err="" start
   local fail_since=() last_err=()
   [ $# -ge 1 ] || die "$wait_merge_usage" 64
   for a in "$@"; do
@@ -29,6 +33,7 @@ wait_merge_command() {
   # shellcheck disable=SC2064 # the path is fixed now
   trap "rm -f '$reply'" EXIT
   for i in "${!prs[@]}"; do fail_since[i]="" last_err[i]=""; done
+  start=$(date -u +%s)
 
   while :; do
     done_lines="" worst=""
@@ -65,6 +70,9 @@ wait_merge_command() {
       exit 0
     fi
     [ -z "$worst" ] || die "could not read pull request #$worst for $WAIT_MERGE_LIMIT_SECONDS seconds; last error: $worst_err" 2
+    if [ -n "$wait_merge_bound" ] && [ $(($(date -u +%s) - start)) -ge "$wait_merge_bound" ]; then
+      die "no pull request merged or closed within $wait_merge_bound seconds; still open: $(printf '#%s ' "${prs[@]}" | sed 's/ $//'); run it again to keep waiting" 3
+    fi
     sleep "$WAIT_MERGE_INTERVAL_SECONDS"
   done
 }
