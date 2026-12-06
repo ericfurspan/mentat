@@ -491,7 +491,7 @@ fi
 
 # Instruction text: rules.md, AGENTS.md and every .md file under skills/, agents/ and plugins/ except CREDITS.md files, tracked or untracked and not ignored.
 # The ceiling is the exact count, so each instruction word a change adds needs one it cuts, and a change that cuts lowers it.
-instruction_ceiling=28388
+instruction_ceiling=28030
 if instruction_words=$(git ls-files -z --cached --others --exclude-standard -- rules.md AGENTS.md 'skills/*.md' 'agents/*.md' 'plugins/*.md' ':(exclude,glob)**/CREDITS.md' |
   xargs -0 -n 1 wc -w | awk '{ n += $1 } END { print n + 0 }'); then
   if [ "$instruction_words" -lt "$instruction_ceiling" ]; then

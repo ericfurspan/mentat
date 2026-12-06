@@ -43,9 +43,9 @@ Material assumptions:
 - <assumption>; state: <unchecked|holds|false>; evidence: <one line>
 ```
 
-Evidence is in public-safe words. When a state changes, a report from an implementer included, the main session replaces the whole list before the next brief, which carries it as `../build/helpers.md` "Briefs" says.
+When a state changes, a report from an implementer included, the main session replaces the whole list before the next brief, which carries it as `../build/helpers.md` "Briefs" says.
 
-Nothing the maintainer must see is only there: the standing assumptions reach them in `mentat:plan`'s agreement question. A disproof that changes scope, cost or risk, or would change a numbered requirement, reaches them in chat as the scope question and, until answered, is recorded as a decision for the maintainer that blocks the item's work; an agreed change rewrites the spec and records its fingerprint (`SKILL.md` "Agreement"). Any other disproof changes only how the work meets and tests the requirements.
+A disproof that changes scope, cost or risk, or would change a numbered requirement, reaches them in chat as the scope question and, until answered, is recorded as a decision for the maintainer that blocks the item's work; an agreed change rewrites the spec and records its fingerprint (`SKILL.md` "Agreement"). Any other disproof changes only how the work meets and tests the requirements.
 
 ## Wait steps
 

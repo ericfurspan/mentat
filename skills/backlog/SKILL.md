@@ -15,7 +15,7 @@ An item's description holds only these, in this order:
 - One `Now:` line: where the item stands and its next step, replaced in place. A hand-over record is that next step, written as `mentat-lead:lead` says.
 - One links line.
 
-The item's decisions lines, any longer current plan and its assumptions go in its agent records (`records.md`; GitHub issues: `github.md`). Evidence goes to an attachment or the pull request; a replaced plan is deleted. No progress comments; once a pull request exists, progress is on it.
+The item's decisions lines, any longer current plan and its assumptions go in its agent records (`records.md`; GitHub issues: `github.md`). Evidence goes to an attachment or the pull request. No progress comments; once a pull request exists, progress is on it.
 
 ## Reaching the backlog
 
@@ -39,7 +39,7 @@ A wait on a manual step goes at the top of its item, else right below its pull r
 
 Each step is written as `records.md` "Wait steps" says.
 
-The steps go in full in the last message of the turn that first leaves the wait (`mentat:plan` "Decisions"), saying the work waits on the maintainer, and likewise in an implementation run's final message; later turns repeat them only when asked.
+The steps go in full in the last message of the turn that first leaves the wait (`mentat:plan` "Decisions"), saying the work waits on the maintainer; later turns repeat them only when asked.
 
 ## Ending a session
 
@@ -85,7 +85,7 @@ When the agreed spec, or a not-agreed item's plan, changes so the title no longe
 
 ## Reading an item
 
-Before reading an item to plan, triage or implement it, or to record an answer on it, read it in full as the adapter says: the description, the spec and every comment it lists, inline comments with the text they quote and replies included, from every page, without downloading attachments. A read to plan an item also reads the decisions lines of each item whose work moved to it, as the item names it. If the read is incomplete, say so and ask no decision on that item: `mentat:plan` takes it no further and an implementation run skips it. A session that plans or implements the item asks each open decision for the maintainer before relying on it. A listing reads only what it names.
+Before reading an item to plan, triage or implement it, or to record an answer on it, read it in full as the adapter says: the description, the spec and every comment it lists, inline comments with the text they quote and replies included, from every page, without downloading attachments. A read to plan an item also reads the decisions lines of each item whose work moved to it, as the item names it. If the read is incomplete, say so and ask no decision on that item: `mentat:plan` takes it no further. A session that plans or implements the item asks each open decision for the maintainer before relying on it. A listing reads only what it names.
 
 The maintainer is who the adapter names. A comment this session wrote, or one in a record shape these skills define (the agent records comment, answer replies, and the older spec fingerprint, advice, assumptions list, second-opinion settlement and plan check record comments and an older comment copying a hand-made item's original text), is not theirs; text of unclear authorship is context. Their comment that asks or objects is open until an answer reply answers it, they answer or withdraw it, or its thread is resolved; a later one in that thread opens it again.
 

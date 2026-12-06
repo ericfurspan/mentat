@@ -6,8 +6,6 @@ argument-hint: "[item id]"
 
 Plans one change with the maintainer, up to their agreement. When the maintainer types `/mentat:plan` with no argument or one item id (one id-shaped word, like `ABC-12`), asks in plain words to plan the backlog or named items, or says yes to the order question of `mentat-linear:triage` "Report", read `session.md`, again after a compaction or resume, and follow it; other text after the command is the request. When the session loads this skill itself to give a view on or suggest a change, other than on that triage yes or ask, it plans one change and starts no planning session; when a rule or skill sends it here only for "Decisions", its "Recommendations" included, it applies that section and runs none of the steps.
 
-A change the session suggests outside its request, or a defect it finds, is filed as `mentat:backlog` "Filing" says.
-
 Nothing is implemented before the maintainer agrees. The plan check's `DO IT` is not agreement. The maintainer agrees once, and agreed work whose spec is unchanged and that takes in no scope still needing agreement, such as scope triage merged into it, gets no further plan check.
 
 ## Steps
@@ -41,7 +39,7 @@ A small, clear request (one line, nothing for the maintainer to decide, no assum
 
 ## Starting implementation
 
-A chat request's `Agree`, unless left waiting, loads `mentat:build` with its id once agreement is recorded, in a turn with no "Ending a session" line; a planning session's, as `session.md` step 7 says. Other starts follow `mentat:build` on the maintainer's own message in any conversation here. Items held by blocked-by links or kept out of Todo get no call, named with why. After a compaction or resume between an Agree answer and its run, nothing starts: name its items, implemented when the maintainer asks, with no command, line or example wording to say, type or paste.
+A chat request's `Agree`, unless left waiting, loads `mentat:build` with its id once agreement is recorded, in a turn with no "Ending a session" line; a planning session's, as `session.md` step 7 says. After a compaction or resume between an Agree answer and its run, nothing starts: name its items, implemented when the maintainer asks.
 
 ## Decisions
 
