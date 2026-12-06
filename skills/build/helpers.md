@@ -1,6 +1,6 @@
 # Implementers
 
-Read this before briefing an implementer, before each push and again after a compaction or resume. It covers every implementer run, fixes and work after a hold included.
+This covers every implementer run, fixes and work after a hold included.
 
 ## Briefs
 

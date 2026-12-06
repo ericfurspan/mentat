@@ -23,6 +23,7 @@ When your task gives one recommendation (a question or view, its options and the
 - each fact it rests on that you can reach, unchecked or contradicted;
 - whether it aims at the goal and constraints the item, the repository's AGENTS.md and its decision records state, not a pilot, phase or partial step nobody asked for;
 - whether it treats as decided only the maintainer's answers, not passing remarks or ballpark numbers;
+- whether the question asks the maintainer anything other than goals, scope, constraints, irreversible trade-offs, budgets and limits, splitting an item, or which independent work comes first;
 - for a recommendation reversing an earlier one, whether new facts or found errors support the reversal.
 
 Give evidence for each point (file:line or quoted words), in under about 200 words. End your reply with exactly one final line, one of:
