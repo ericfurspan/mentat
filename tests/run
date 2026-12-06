@@ -255,7 +255,7 @@ skills/build/helpers.md|After merge|A host making no worktree: \`mentat-git clea
 skills/build/helpers.md|Worktree|Then it removes the worktree with \`git worktree remove <path>\` (a host making no worktree: \`mentat-git remove <path> --agent <your name>\`), never \`--force\`
 skills/build/helpers.md|Combined test|which also makes step 3's worktree, each removed with \`mentat-git remove <path> --agent <your name>\`.
 skills/build/helpers.md|Worktree|(a host making no worktree: \`mentat-git push <path> --agent <your name> --head <head>\`); the pushed head is \`git -C <path> rev-parse HEAD\`.
-skills/pr/SKILL.md||A host making no worktree: piped to \`mentat-git pr create <path> --agent <your name> --title <title>\` or \`mentat-git pr edit <N> --agent <your name> --body\`.
+skills/pr/SKILL.md||A host making no worktree: piped to \`mentat-git pr create <branch> --agent <your name> --title <title>\` or \`mentat-git pr edit <N> --agent <your name> --body\`.
 skills/review/ready-gate.md||(a host making no worktree: \`mentat-git pr ready <N> --agent <your name>\` does both).
 docs/adr/0019-another-session-continues-a-handed-over-item-on-the-maintainers-word.md||Now a session the maintainer tells to take over a lead's items checks each against its hand-over record, the tracker and git
 skills/build/SKILL.md|Held items|When the maintainer says in this session that a pull request one waits on merged, or this session's wait does (\`helpers.md\` "After merge"), and \`../review/after-ready.md\` has read it merged and done its after-merge steps, the run resumes step 6 for its held items, in queue order, with step 6's re-checks.

@@ -27,7 +27,7 @@
 #     an existing folder, a symlink on the way to it and a missing origin/<default>. It checks
 #     out a committed symlink as a plain file, the worktree keeping core.symlinks false. With
 #     --agent, it records in the worktree's own record in the git directory the agent and
-#     branch it made the worktree for, which mentat-git push and pr create require, and a new branch it
+#     branch it made the worktree for, which mentat-git push requires, and a new branch it
 #     makes gets that agent as its owner for the branch's life (<git directory>/mentat-owners):
 #     --resume refuses any other agent on an owned branch (taking it over is the maintainer's
 #     step), and resumes a branch with no owner record (made before owners were recorded, or
@@ -85,9 +85,10 @@
 #     the token in the Keychain item of service mentat-publish-github, which needs the
 #     workflow scope for a change to a workflow file. lib/mentat-git.sh says what it refuses.
 #     0 pushed, 1 refused or failed (nothing sent), 64 usage.
-#   mentat-git pr create <worktree> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run]
-#     Opens a pull request (a draft with --draft) from the same worktree's branch, checked the
-#     same way, into origin's default branch as github.com reports it, unless one is open from
+#   mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run]
+#     In the same repository as worktree, with the same list and token, opens a pull request (a
+#     draft with --draft) from <branch>, a local branch no other agent owns (its worktree may be
+#     gone), into origin's default branch as github.com reports it, unless one is open from
 #     that branch already; the body on standard input (65536 bytes at most, empty only with
 #     --empty-body), title and body through the public-text check. 0 opened, 1 refused or
 #     failed (nothing sent), 64 usage.

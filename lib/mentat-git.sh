@@ -30,7 +30,7 @@
 #     a plain file holding its target, the worktree's own config keeping core.symlinks false
 #     (with extensions.worktreeConfig set in the repository's config). With --agent, the worktree's own
 #     record in the git directory names the agent and the branch it was made for, which
-#     push and pr create require, and a new branch it makes gets that agent as its owner, in
+#     push requires, and a new branch it makes gets that agent as its owner, in
 #     <git directory>/mentat-owners/<branch>, for the branch's life: --resume on a branch
 #     with an owner refuses any other agent (taking it over is the maintainer's step), while a
 #     branch with no owner record (made before owners were recorded, or by mentat worktree
@@ -105,10 +105,11 @@
 #     transport (X-OAuth-Scopes) when github.com names its scopes, else told from github.com's
 #     refusal of the push. --dry-run makes the same reads and checks, running the
 #     pre-push hook as the push would, and sends nothing. 0 pushed; 1 refused or failed; 64 usage.
-#   pr create <worktree> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run]
-#     Opens a pull request (a draft with --draft) in that repository, checked as push checks it
-#     but for the head, with the worktree's
-#     branch as head and origin's default branch as github.com reports it as base, unless an
+#   pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run]
+#     From inside the repository worktree finds, so after the branch's worktree is removed too,
+#     opens a pull request (a draft with --draft) with the publish allowlist and token push
+#     uses, from <branch>, a local branch whose owner record names no other agent (none passes),
+#     as head and origin's default branch as github.com reports it as base, unless an
 #     open pull request already has that head repository and branch. The body is standard
 #     input alone, at most 65536 bytes; a blank one is sent, empty, only with --empty-body.
 #     The title (one line, at most 256 bytes) and body pass the strict public-text check. Its
@@ -142,7 +143,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <worktree> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input); no form merges"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input); no form merges"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -918,7 +919,7 @@ mg_worktree() {
       mg_unown "$branch"
     fi
   fi
-  # The agent it is made for, and its branch, which push, pr create and merge require.
+  # The agent it is made for, and its branch, which push and merge require.
   mg_put "$repo" "$name" "${agent:+agent $agent${nl}branch refs/heads/$branch}" "$branch"
   printf '%s\n' "$repo/.claude/worktrees/$name"
 }
@@ -1892,7 +1893,7 @@ mg_pr_write() {
 }
 
 # mg_publish <account home> <push | create | edit | ready | close | comment | reply> <worktree or
-# number> [<comment id>] <options>...: push and create take an agent's worktree, the others a
+# number> [<comment id>] <options>...: push takes an agent's worktree, create a branch and the others a
 # pull request's number in the repository the current folder is in. No form merges.
 mg_publish() {
   local home=$1 sub=$2 target=$3 cid="" agent="" dry="" title="" titled="" empty="" draft="" bodied="" slug t here
@@ -1922,7 +1923,8 @@ mg_publish() {
     edit) [ -n "$titled$bodied" ] || mg_die "$mg_usage" 64 ;;
   esac
   case "$sub" in
-    push | create) ;;
+    push) ;;
+    create) case "$target" in -*) mg_die "$mg_usage" 64 ;; esac ;;
     *) case "$target:${cid:-1}" in [1-9]*:[1-9]*) ;; *) mg_die "$mg_usage" 64 ;; esac
        case "$target$cid" in *[!0-9]*) mg_die "$mg_usage" 64 ;; esac ;;
   esac
@@ -1943,7 +1945,7 @@ mg_publish() {
   done
   mg_home=$home mg_dry=$dry
   case "$sub" in
-    push | create)
+    push)
       mg_target "$home" "$target"
       mg_env
       mg_check_repo
@@ -1957,7 +1959,16 @@ mg_publish() {
       mg_repo "$home" "$mg_found"
       mg_common=$mg_found/.git mg_gitdir=$mg_found/.git
       mg_env
-      mg_check_repo ;;
+      mg_check_repo
+      # pr create's branch: a local branch of the repository, whose owner record, when it has
+      # one, names the calling agent; its worktree may be gone.
+      if [ "$sub" = create ]; then
+        mg_git check-ref-format "refs/heads/$target" >/dev/null 2>&1 || mg_die "$mg_usage" 64
+        mg_git rev-parse -q --verify "refs/heads/$target^{commit}" >/dev/null ||
+          mg_die "the repository has no branch $target; nothing sent"
+        mg_branch=$target
+        mg_owner_ok "$agent" "$mg_branch"
+      fi ;;
   esac
   mg_origin
   mg_no_http_credential
