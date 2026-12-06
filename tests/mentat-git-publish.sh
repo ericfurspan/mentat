@@ -1330,6 +1330,49 @@ for a in "" "5" "--agent codex" "05 --agent codex" "5 6 --agent codex" "5 --agen
   check "usage: review ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git review <number> --agent <name> \[--request\] \[--require-ci\] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
 done
 
+# The reviewer settings, from ~/.config/mentat/reviewer-settings in the account's own home alone,
+# read as data: the review model, the time limit and the claude to run.
+settings=$home/.config/mentat/reviewer-settings
+rstart 'printf "# invented\n\nMENTAT_REVIEW_MODEL=sonnet\nMENTAT_CLAUDE_PATH=%s\nMENTAT_CODEX_MODEL=\nMENTAT_ANTIGRAVITY_RUNNER=/invented/runner\r\n" "$base/other tools/claude" >"$settings"'
+nrun "" review 5 --agent codex
+check "review settings: the model and the claude to run come from the account's reviewer settings file" '[ "$rc" = 0 ] && [ "$(cat "$ps/claude.which")" = other ] && [ "$(arg --model)" = sonnet ] && wrote POST issues/5/comments ".body | contains(\"- Model: invented-sonnet\n\")"'
+rstart 'printf "MENTAT_REVIEW_TIMEOUT_SECONDS=1\n" >"$settings"; echo 4 >"$ps/claude-sleep"'
+nrun "" review 5 --agent codex
+check "review settings: the time limit comes from the file, a run past it not reviewed and recorded as a failure in the gate's cache" '[ "$rc" = 1 ] && grep -q "^mentat: not reviewed: Claude did not finish within 1 seconds" "$tmp/out" && grep -q " fail invented-owner/invented-repo#5 " "$cache/reviewer-failures-claude" && no_writes && no_token && no_temp'
+# A failure names where the model is set.
+rstart 'printf "MENTAT_REVIEW_MODEL=sonnet\n" >"$settings"; printf "#!/bin/sh\nexit 3\n" >"$base/other tools/failing"; chmod +x "$base/other tools/failing"; printf "MENTAT_CLAUDE_PATH=%s\n" "$base/other tools/failing" >>"$settings"'
+nrun "" review 5 --agent codex
+check "review settings: a failed Claude run names the setting in the account's file" '[ "$rc" = 1 ] && grep -qF "claude exited with status 3; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/reviewer-settings (now sonnet)" "$tmp/out" && no_writes'
+# Refusals: before anything is read from github.com, nothing run.
+scase() { # <file setup> <what> <message>
+  local why=$3
+  rstart "$1"
+  nrun "" review 5 --agent codex
+  check "review settings: $2 is refused before anything is read" 'grefused 1 "$why" && [ ! -e "$ps/requests" ] && [ ! -e "$ps/claude.args" ]'
+}
+scase 'printf "MENTAT_REVIEW_MODELS=sonnet\n" >"$settings"' "an unknown key" "reviewer-settings holds MENTAT_REVIEW_MODELS, which is not a reviewer setting"
+scase 'printf "MENTAT_REVIEW_MODEL sonnet\n" >"$settings"' "a line with no =" "reviewer-settings holds a line that is not KEY=value"
+scase 'printf "MENTAT_REVIEW_MODEL=opus\nMENTAT_REVIEW_MODEL=sonnet\n" >"$settings"' "a key set twice" "reviewer-settings sets MENTAT_REVIEW_MODEL twice"
+scase 'printf "MENTAT_REVIEW_TIMEOUT_SECONDS=\n" >"$settings"' "an empty time limit" "MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/reviewer-settings must be a whole number of 1 or more"
+scase 'printf "MENTAT_REVIEW_TIMEOUT_SECONDS=0\n" >"$settings"' "a time limit of 0" "MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/reviewer-settings must be a whole number of 1 or more"
+scase 'printf "MENTAT_REVIEW_MODEL=--dangerous\n" >"$settings"' "a model that is an option" "MENTAT_REVIEW_MODEL in ~/.config/mentat/reviewer-settings is not a model name"
+scase 'printf "MENTAT_CLAUDE_PATH=claude\n" >"$settings"' "a relative claude path" "MENTAT_CLAUDE_PATH in ~/.config/mentat/reviewer-settings is not an absolute path"
+scase 'printf "MENTAT_ANTIGRAVITY_RUNNER=~/runner\n" >"$settings"' "a runner path with ~" "MENTAT_ANTIGRAVITY_RUNNER in ~/.config/mentat/reviewer-settings is not an absolute path"
+scase 'printf "MENTAT_CLAUDE_PATH=%s\n" "$base/other tools/none" >"$settings"' "a claude path that is no runnable file" "MENTAT_CLAUDE_PATH in ~/.config/mentat/reviewer-settings (.*none) is not a runnable file"
+scase 'printf "MENTAT_REVIEW_MODEL=sonnet\n" >"$base/elsewhere" && ln -s "$base/elsewhere" "$settings"' "a file that is a symlink" "reviewer-settings is a symlink"
+scase 'mkdir "$settings"' "a folder" "reviewer-settings is unreadable"
+# The caller's environment and the repository's own files never set them: through the entry
+# copy with each setting in its environment, a .claude/settings.json in the worktree and on
+# github.com naming them, and the account's file setting the model alone.
+rstart 'printf "MENTAT_REVIEW_MODEL=from-account\n" >"$settings"
+  mkdir -p "$wt/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_REVIEW_MODEL\": \"from-worktree\", \"MENTAT_CLAUDE_PATH\": \"/invented/claude\"}}" >"$wt/.claude/settings.json"
+  printf "%s\n" "{\"env\": {\"MENTAT_REVIEW_MODEL\": \"from-repository\", \"MENTAT_REVIEW_TIMEOUT_SECONDS\": \"1\"}}" >"$ps/settings"'
+mkdir -p "$tmp/caller home" "$tmp/caller tmp"
+(cd "$wt" && exec env MENTAT_REVIEW_MODEL=from-caller MENTAT_REVIEW_TIMEOUT_SECONDS=1 MENTAT_CLAUDE_PATH="$base/other tools/claude" \
+  HOME="$tmp/caller home" TMPDIR="$tmp/caller tmp" XDG_CACHE_HOME="$tmp/caller home/.cache" "$base/entry/bin/mentat-git" review 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "12 review: through the entry, the caller's environment and the worktree's and repository's settings are ignored, the account's file read" '[ "$rc" = 0 ] && [ "$(arg --model)" = from-account ] && [ "$(cat "$ps/claude.which")" = path ] && grep -qxF "HOME=$home" "$ps/claude.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && no_token && no_temp'
+
 # Through the entry file, and with a hostile caller's environment.
 gstart :
 (cd "$wt" && exec "$base/entry/bin/mentat-git" ci 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"

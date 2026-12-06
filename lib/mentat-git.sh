@@ -169,7 +169,9 @@
 #     directory; the reviewer's runs recorded in <git directory>/mentat-git-cache; and Claude,
 #     read-only and offline as mentat review runs it, started with no environment but the fixed
 #     PATH, the account's own home (for its sign-in) and user name, and a temporary folder in
-#     the git directory.
+#     the git directory. Its model, time limit and claude program come from the account's
+#     ~/.config/mentat/reviewer-settings alone (mg_reviewer_settings), read before anything
+#     else is read, never from the caller's environment or the repository's files.
 
 mg_message_max=65536
 mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
@@ -2265,13 +2267,71 @@ review_checkout() {
   fi
 }
 
+# mg_reviewer_settings <account home>: reads the reviewer settings from
+# ~/.config/mentat/reviewer-settings in the account's own home alone, as data, never sourced:
+# one KEY=value a line, blank lines and lines starting with # skipped, a trailing CR dropped,
+# each key one of mentat's own settings, which it sets here (an empty value as unset), then
+# review's from them (review_settings). No file leaves every default. Refuses (exits) a file
+# that is a symlink, in a folder that resolves anywhere but the account home's own
+# .config/mentat (as mg_list_has checks it), unreadable, over 65536 bytes or holding a NUL
+# byte, a line with no = or another key, a key twice, and a value its key does not take: a
+# time limit that is not a whole number of 1 or more, a model that starts with - or holds
+# other than letters, digits and ._:/@[]-, a path that is not absolute.
+mg_reviewer_settings() {
+  # shellcheck disable=SC2088 # The path as the user writes it, for messages.
+  local f=$1/.config/mentat/reviewer-settings label='~/.config/mentat/reviewer-settings' size line key value seen=" " home dir cr=$'\r'
+  { [ -e "$f" ] || [ -L "$f" ]; } || return 0
+  [ ! -L "$f" ] || mg_die "$label is a symlink; $mg_nothing"
+  home=$(mg_resolve / "$1") && dir=$(mg_resolve / "$1/.config/mentat") && [ "$dir" = "${home%/}/.config/mentat" ] ||
+    mg_die "$label is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered; $mg_nothing"
+  [ -f "$f" ] && [ -r "$f" ] || mg_die "$label is unreadable; $mg_nothing"
+  size=$(wc -c <"$f") && [ "$size" -le "$mg_body_max" ] && [ "$(LC_ALL=C tr -d '\000' <"$f" | wc -c)" = "$size" ] ||
+    mg_die "$label is unreadable, longer than $mg_body_max bytes or holds a NUL byte; $mg_nothing"
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%"$cr"}
+    case "$line" in '' | '#'*) continue ;; *=*) ;; *) mg_die "$label holds a line that is not KEY=value; $mg_nothing" ;; esac
+    key=${line%%=*} value=${line#*=}
+    case "$key" in
+      MENTAT_REVIEW_MODEL | MENTAT_CODEX_MODEL)
+        [ -z "$value" ] || [[ $value =~ ^[][A-Za-z0-9._:/@][][A-Za-z0-9._:/@-]*$ ]] ||
+          mg_die "$key in $label is not a model name (letters, digits and ._:/@[]-, not starting with -); $mg_nothing" ;;
+      MENTAT_REVIEW_TIMEOUT_SECONDS)
+        case "$value" in '' | *[!0-9]*) value=0 ;; esac
+        [ "${#value}" -le 9 ] && [ $((10#$value)) -ge 1 ] ||
+          mg_die "$key in $label must be a whole number of 1 or more; $mg_nothing"
+        value=${line#*=} ;;
+      MENTAT_CLAUDE_PATH | MENTAT_ANTIGRAVITY_RUNNER)
+        case "$value" in '' | /*) ;; *) mg_die "$key in $label is not an absolute path (~ is not expanded); $mg_nothing" ;; esac ;;
+      *[!A-Z_]* | '') mg_die "$label holds a line whose key is not a reviewer setting; $mg_nothing" ;;
+      *) mg_die "$label holds $key, which is not a reviewer setting; $mg_nothing" ;;
+    esac
+    case "$seen" in *" $key "*) mg_die "$label sets $key twice; $mg_nothing" ;; esac
+    seen="$seen$key "
+    # shellcheck disable=SC2034 # The outside reviewers' keys, which the review here does not read.
+    case "$key" in
+      MENTAT_REVIEW_MODEL) MENTAT_REVIEW_MODEL=$value ;;
+      MENTAT_REVIEW_TIMEOUT_SECONDS) MENTAT_REVIEW_TIMEOUT_SECONDS=$value ;;
+      MENTAT_CODEX_MODEL) MENTAT_CODEX_MODEL=$value ;;
+      MENTAT_ANTIGRAVITY_RUNNER) MENTAT_ANTIGRAVITY_RUNNER=$value ;;
+      MENTAT_CLAUDE_PATH) MENTAT_CLAUDE_PATH=$value ;;
+    esac
+  done <"$f"
+  review_settings
+}
+
 # mg_review <account home> <agent> <number> <spec given> <require ci>: after mg_gh_steps write and
 # any spec read, ties pull request <number> as pr comment does, then runs the local review
 # with its output and exits.
 mg_review() {
   local home=$1 agent=$2 n=$3 claude user
-  claude=$(command -v claude) ||
-    mg_die "claude is not on mentat-git's fixed PATH ($PATH); nothing reviewed"
+  claude=${MENTAT_CLAUDE_PATH:-claude}
+  case "$claude" in
+    /*) [ -f "$claude" ] && [ -x "$claude" ] ||
+      mg_die "MENTAT_CLAUDE_PATH in ~/.config/mentat/reviewer-settings ($claude) is not a runnable file; nothing reviewed" ;;
+    *) claude=$(command -v claude) ||
+      mg_die "claude is not on mentat-git's fixed PATH ($PATH): set MENTAT_CLAUDE_PATH in ~/.config/mentat/reviewer-settings to its absolute path; nothing reviewed" ;;
+  esac
+  review_model_where="MENTAT_REVIEW_MODEL in ~/.config/mentat/reviewer-settings"
   mg_no_http_credential
   mg_pr_tie "$n" "$agent"
   mg_fetch_helper "$agent"
@@ -2475,6 +2535,7 @@ mentat_git() {
       done
       [ -n "${n:-}" ] && [ -n "$agent" ] || mg_die "$mg_usage" 64
       mg_gh_steps "$home" "$agent" write
+      mg_reviewer_settings "$home"
       [ -z "$req" ] || mg_spec "$mg_tmp/spec"
       mg_review "$home" "$agent" "$n" "$req" "$ci" ;;
     pr)
