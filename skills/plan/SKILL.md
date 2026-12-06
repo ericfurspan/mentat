@@ -40,7 +40,7 @@ A small, clear request (one line, nothing for the maintainer to decide, no assum
 
 ## Starting implementation
 
-A chat request's `Agree` loads `mentat:build` with its id once agreement is recorded, in a turn with no "Ending a session" line; a planning session's, as `session.md` step 7 says. Other starts follow `mentat:build` on the maintainer's own message in any conversation here. Items held by blocked-by links or kept out of Todo get no call, named with why. After a compaction or resume between an Agree answer and its run, nothing starts: name its items, implemented when the maintainer asks, with no command, line or example wording to say, type or paste. Without the backlog, `Agree` fast tracks follow `mentat:backlog` "Reaching the backlog". A Mentat plugin update stops no start (`mentat:build` "Held items").
+A chat request's `Agree`, unless left waiting, loads `mentat:build` with its id once agreement is recorded, in a turn with no "Ending a session" line; a planning session's, as `session.md` step 7 says. Other starts follow `mentat:build` on the maintainer's own message in any conversation here. Items held by blocked-by links or kept out of Todo get no call, named with why. After a compaction or resume between an Agree answer and its run, nothing starts: name its items, implemented when the maintainer asks, with no command, line or example wording to say, type or paste. Without the backlog, `Agree` fast tracks follow `mentat:backlog` "Reaching the backlog". A Mentat plugin update stops no start (`mentat:build` "Held items").
 
 ## Decisions
 
