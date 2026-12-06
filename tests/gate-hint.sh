@@ -81,8 +81,9 @@ step "mentat-git pr edit 5 $a --title 'Invented title'" pr edit 5 --title "Inven
 step "mentat-git pr ready 5 $a" pr ready 5
 step "mentat-git pr close 5 $a" pr close 5
 step "mentat-git pr comment 5 $a < '$body'" pr comment 5 --body-file "$body"
+step "mentat-git review 5 $a" review 5
+step "mentat-git review 5 $a --require-ci --request < '$body'" review --request "$body" --require-ci 5
 
-none "mentat review" review 5
 none "mentat api" api repos/invented-owner/invented-repo
 none "mentat pr list" pr list
 none "mentat issue comment" issue comment 9 --body-file "$body"
@@ -95,10 +96,12 @@ lrepo="$root/local repo"
 mkdir -p "$lrepo"
 git -C "$lrepo" init -q -b main && git -C "$lrepo" -c user.name=Invented -c user.email=invented@example.invalid commit -q --allow-empty -m init || exit 1
 git -C "$lrepo" remote add origin "$root/no such origin.git" || exit 1
+R="$lrepo" run review --outside 5
+check "mentat review --outside with no gh sign-in says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here, and mentat-git has no step for mentat review --outside yet" ]'
+R="$lrepo" run review 5
+check "mentat review with no gh sign-in names \`mentat-git review\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here; run \`mentat-git review 5 $a\` instead" ]'
 for what in "mentat review" "mentat review --outside"; do
   eval "set -- ${what#mentat } 5"
-  R="$lrepo" run "$@"
-  check "$what with no gh sign-in says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here, and mentat-git has no step for $what yet" ]'
   R="$lrepo" GHCFG="$root/signed-in/gh" run "$@"
   check "$what signed in, failing, prints no mentat-git line" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && ! grep -q mentat-git "$root/err"'
 done
@@ -192,6 +195,8 @@ R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion "$body"
 check "mentat second-opinion where the git directory is read-only says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir, and mentat-git has no step for mentat second-opinion yet" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run review --outside 5
 check "mentat review --outside where the git directory is read-only says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir, and mentat-git has no step for mentat review --outside yet" ]'
+R="$lrepo" GHCFG="$root/signed-in/gh" run review 5 --require-ci
+check "mentat review where the git directory is read-only names \`mentat-git review\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git review 5 $a --require-ci\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion
 check "a mentat second-opinion usage error where the git directory is read-only names no step" '[ "$rc" = 64 ] && ! grep -q mentat-git "$root/err"'
 chmod -R u+w "$lrepo/.git"

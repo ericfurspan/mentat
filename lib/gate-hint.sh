@@ -38,7 +38,7 @@ gate_words() {
 # neither, so no step is named), and gate_cmd (the mentat-git step with the same arguments and
 # --agent, empty when mentat-git has none yet) and gate_what (the command, for the message).
 gate_step() {
-  local agent='--agent <your name>' group=${1:-} verb=${2:-} title="" head="" file="" draft="" n=""
+  local agent='--agent <your name>' group=${1:-} verb=${2:-} title="" head="" file="" draft="" ci="" n=""
   gate_kind=github gate_cmd="" gate_what="mentat $(gate_words "${@:1:2}")"
   case "$group" in
     ci | build-record | wait-merge)
@@ -51,8 +51,19 @@ gate_step() {
       if [ $# -eq 1 ]; then gate_cmd="mentat-git status $(gate_words "$1") $agent"
       elif [ $# -eq 3 ] && [ "$2" = --request ]; then gate_cmd="mentat-git status $(gate_words "$1") $agent --request < $(gate_quote "$3")"; fi ;;
     review)
+      # mentat review's arguments, which review_args checked: --outside has no step yet.
       gate_what="mentat review"
-      for n in "$@"; do [ "$n" != --outside ] || gate_what="mentat review --outside"; done ;;
+      shift
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --outside) gate_what="mentat review --outside"; return 0 ;;
+          --request) file=$2; shift 2 ;;
+          --require-ci) ci=" --require-ci"; shift ;;
+          *) n=$1; shift ;;
+        esac
+      done
+      gate_cmd="mentat-git review $(gate_words "$n") $agent$ci"
+      [ -z "$file" ] || gate_cmd="$gate_cmd --request < $(gate_quote "$file")" ;;
     takeover | publish) gate_what="mentat $group" ;;
     # It reads no GitHub through gh, but checks a commit out in a worktree of its own.
     second-opinion) gate_kind=git gate_what="mentat second-opinion" ;;
