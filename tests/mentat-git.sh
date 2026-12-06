@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for mentat-git commit, worktree, fetch, merge and combine (bin/mentat-git and lib/mentat-git.sh), on real git
+# Behavior tests for mentat-git commit, worktree, fetch, merge, combine and remove (bin/mentat-git and lib/mentat-git.sh), on real git
 # repositories at paths with spaces. The caller's environment is tested through the entry
 # file alone, which reads the real account's list and so refuses every invented
 # repository: a hostile environment must still end in that refusal, with no marker file
@@ -1631,6 +1631,135 @@ for how in fail term; do
 done
 rm -rf "$tmp/term"
 
+# mentat-git remove <worktree> --agent <name>: a clean worktree the gate made, removed with its
+# record; its branch and the branch's owner kept.
+# rmrun [arguments after remove]...: mentat_git remove (by default $wt --agent codex), with the
+# invented account home, under env -i and run_path, from outside the repository.
+rmrun() {
+  [ $# -gt 0 ] || set -- "$wt" --agent codex
+  (cd "$tmp" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+    '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" remove "$@"' _ "$root" "$home" "$@") \
+    </dev/null >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+# rfresh: fresh, then $wt the worktree mentat-git worktree feat/r --agent codex made, with one
+# commit, and $gitdir its record.
+rfresh() {
+  fresh
+  warun feat/r --agent codex
+  [ "$rc" = 0 ] || exit 1
+  wt=$repo/.claude/worktrees/feat-r
+  gitdir=$(git -C "$wt" rev-parse --absolute-git-dir)
+  printf 'mine\n' >"$wt/mine.txt" && git -C "$wt" add mine.txt && git -C "$wt" commit -q -m mine || exit 1
+}
+# gone_clean: nothing mentat-git made is left in the git directory (no temporary or holding
+# folder, no lock).
+gone_clean() {
+  local p
+  for p in "$common"/*mentat-git* "$common"/mentat-remove.* "$common"/*lock*; do [ ! -e "$p" ] || return 1; done
+}
+# removed <path> <record>: exit 0 saying so, the folder and its record gone, git lists no
+# worktree there, and nothing left in the git directory.
+removed() {
+  [ "$rc" = 0 ] && grep -q "^mentat-git: removed the worktree $1" "$tmp/stdout" && [ ! -e "$1" ] && [ ! -L "$1" ] &&
+    [ ! -e "$2" ] && ! git -C "$repo" worktree list --porcelain | grep -qxF "worktree $1" && gone_clean
+}
+# rkept <what>: refused (exit 1, mentat-git's message), nothing printed, nothing changed.
+rkept() { [ "$rc" = 1 ] && grep -q "^mentat-git: .*$1" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(wstate)" = "$before" ]; }
+
+# y. A clean worktree is removed; its branch and the branch's owner stay, as the item goes on.
+rfresh
+rmrun
+check "y: remove takes a clean agent worktree away with its record, exit 0" 'removed "$wt" "$gitdir"'
+check "y: remove keeps the branch, at its commit, and the branch's owner" '[ "$(git -C "$repo" log -1 --format=%s feat/r)" = mine ] && [ "$(owner_of feat/r)" = "agent codex" ]'
+warun feat/r --resume --agent codex
+check "y: once removed, the owner resumes its branch" 'made feat/r feat-r'
+# The sandbox's own .mentat-stage folder, and files the repository ignores, are no local edits.
+rfresh
+mkdir -p "$wt/.mentat-stage" && printf 'pack\n' >"$wt/.mentat-stage/stage.pack" && printf 'x\n' >"$wt/build.repoignored" || exit 1
+rmrun
+check "y: a worktree holding only .mentat-stage and ignored files is removed, as git worktree remove takes it" 'removed "$wt" "$gitdir"'
+# A combined-test worktree is removed by the agent that made it.
+cfresh
+crun
+p=$(cpath) pgd=$(git -C "$p" rev-parse --absolute-git-dir)
+rmrun "$p" --agent codex
+check "y: remove takes away a combined-test worktree its agent made, moving no branch" 'removed "$p" "$pgd" && [ "$(git -C "$repo" for-each-ref --format="%(refname) %(objectname)" refs/heads/)" = "$heads" ]'
+
+# Refused, nothing changed: the worktree, its files and its record are as they were.
+rrefuse() { # <setup, after rfresh> <what is refused> <message> [arguments after remove]...
+  local setup=$1 what=$2 why=$3
+  shift 3
+  rfresh
+  eval "$setup"
+  before=$(wstate)
+  rmrun "$@"
+  check "y: $what refuses, nothing removed" 'rkept "$why"'
+}
+rrefuse 'printf "edited\n" >"$wt/mine.txt"' "a worktree with a local edit" "worktrees/feat-r is not clean"
+rrefuse 'printf "new\n" >"$wt/new file.txt"' "a worktree with an untracked file" "worktrees/feat-r is not clean"
+rrefuse : "another agent" "was not made for the agent antigravity" "$wt" --agent antigravity
+rrefuse 'wt="$repo/.claude/worktrees/wt one"' "a worktree the gate did not make (no agent record)" "has no record of the agent it was made for"
+rrefuse 'git -C "$repo" worktree lock --reason "held by its host" "$wt"' "a worktree a host holds (git worktree lock)" "is locked"
+rrefuse 'ln -s "$wt" "$repo/.claude/worktrees/link"' "a worktree reached through a symlink" "link is a symlink or not a folder" "$repo/.claude/worktrees/link" --agent codex
+rrefuse 'mv "$repo/.claude" "$repo/real claude" && ln -s "real claude" "$repo/.claude"' "a symlinked .claude folder" ".claude is a symlink or not a folder"
+rrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed" "is not listed in ~/.config/mentat/git-repos"
+rrefuse : "an invalid agent name" "is not a valid agent name" "$wt" --agent ../codex
+rrefuse : "the main checkout" "is not in a repository.s .claude/worktrees folder" "$repo" --agent codex
+cfresh
+crun
+p=$(cpath)
+before=$(wstate)
+rmrun "$p" --agent antigravity
+check "y: a combined-test worktree another agent made refuses, nothing removed" 'rkept "was not made for the agent antigravity"'
+for a in "" "--agent" "--agent codex extra" "codex" "--other codex"; do
+  rfresh
+  before=$(wstate)
+  # shellcheck disable=SC2086 # Each case is its words.
+  rmrun "$wt" $a
+  check "y: remove <worktree> ${a:-with no options} prints its usage and exits 64, nothing removed" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git remove <worktree> --agent <name>" "$tmp/out" && [ "$(wstate)" = "$before" ]'
+done
+
+# The worktree's folder swapped after its checks, as a sandbox can swap it: a stat put first
+# on PATH runs the real one on the folder's last check, then swaps the folder for a symlink to
+# an outside folder, or for another folder. Nothing outside is moved or removed, and the
+# worktree, moved aside by the swap, is as it was.
+mkdir -p "$tmp/swap"
+rswap() { # <what it is swapped for: link | folder>
+  rfresh
+  mkdir -p "$tmp/r/outside" && printf 'kept\n' >"$tmp/r/outside/precious" || exit 1
+  local put
+  case "$1" in
+    link) put="/bin/ln -s $(printf '%q' "$tmp/r/outside") $(printf '%q' "$wt")" ;;
+    folder) put="/bin/mkdir $(printf '%q' "$wt") && /bin/cp $(printf '%q' "$tmp/r/outside/precious") $(printf '%q' "$wt")/" ;;
+  esac
+  printf '#!/bin/bash\nfor a; do\n  if [ "$a" = feat-r ] && [ ! -e %s ]; then : >%s; /usr/bin/stat "$@"; rc=$?; /bin/mv %s %s && %s; exit "$rc"; fi\ndone\nexec /usr/bin/stat "$@"\n' \
+    "$(printf '%q' "$tmp/swap/done")" "$(printf '%q' "$tmp/swap/done")" "$(printf '%q' "$wt")" "$(printf '%q' "$repo/.claude/aside")" "$put" >"$tmp/swap/stat"
+  chmod +x "$tmp/swap/stat"
+  rm -f "$tmp/swap/done"
+  run_path=$tmp/swap:$tmp/stub:$fixed
+  rmrun
+  run_path=$tmp/stub:$fixed
+}
+rswap link
+check "y: the worktree folder swapped for a symlink to an outside folder after its checks refuses, moving and removing nothing outside" '[ -e "$tmp/swap/done" ] && [ "$rc" = 1 ] && grep -q "^mentat-git: .*changed while it was checked" "$tmp/out" && [ -L "$wt" ] && [ "$(ls -A "$tmp/r/outside")" = precious ] && [ -f "$repo/.claude/aside/mine.txt" ] && [ -e "$gitdir" ] && gone_clean'
+rswap folder
+check "y: the worktree folder swapped for another folder after its checks refuses, putting that folder back" '[ -e "$tmp/swap/done" ] && [ "$rc" = 1 ] && grep -q "^mentat-git: .*changed while it was checked" "$tmp/out" && [ "$(ls -A "$wt")" = precious ] && [ -f "$repo/.claude/aside/mine.txt" ] && [ -e "$gitdir" ] && gone_clean'
+rm -rf "$tmp/swap"
+# A dirty worktree whose name something takes while it is held: it cannot go back, so it is
+# left where it was held, named, and nothing of it is removed.
+mkdir -p "$tmp/term"
+rfresh
+printf 'new\n' >"$wt/new file.txt"
+at_git status "\"\$g\" \"\$@\"; rc=\$?; /bin/mkdir $(printf '%q' "$wt") && : >$(printf '%q' "$wt/planted"); exit \"\$rc\""
+: >"$tmp/pid"
+run_path=$tmp/term:$tmp/stub:$fixed
+rmrun
+run_path=$tmp/stub:$fixed
+held=$(sed -n 's/^.*could not be put back: it is in \(.*\)$/\1/p' "$tmp/out")
+check "y: a dirty worktree whose name was taken while it was held is left where it was held, named, nothing of it removed" '[ "$rc" = 1 ] && [ -n "$held" ] && [ -f "$held/new file.txt" ] && [ -f "$held/mine.txt" ] && [ -f "$wt/planted" ] && [ -e "$gitdir" ]'
+rm -rf "$tmp/term"
+
 # f. A hostile caller's environment, through the entry file. The real account's list
 # never names this invented repository, so each run must end in the list's refusal (the
 # list missing, a symlink or in a linked folder, or the repository not listed), with no
@@ -1686,13 +1815,14 @@ entry_run() {
   check "f: $sub with a hostile $payload takes no effect: no marker, no temporary file, nothing changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$($st)" = "$before" ]'
 }
 git -C "$repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1
-for sub in commit worktree fetch merge combine; do
+for sub in commit worktree fetch merge combine remove; do
   case "$sub" in
     commit) set -- state commit "$wt" --tree "$zero" --base "$zero" ;;
     worktree) set -- wstate worktree new ;;
     fetch) set -- wstate fetch --agent codex ;;
     merge) set -- state merge "$wt" --agent codex --head "$zero" ;;
     combine) set -- wstate combine --agent codex "$zero" ;;
+    remove) set -- wstate remove "$wt" --agent codex ;;
   esac
   entry_run bash_env "BASH_ENV" "$@"
   entry_run functions "exported function" "$@"

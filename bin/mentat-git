@@ -61,6 +61,12 @@
 #     nothing is pushed. It prints the base, each head merged or left out (with its paths and
 #     whether with the base alone), the combined commit and the worktree's path. 0 made, 1
 #     refused or failed, 64 usage.
+#   mentat-git remove <worktree> --agent <name>  Removes a worktree worktree --agent <name> or
+#     combine --agent <name> made, checked as commit checks it, never forcing: a locked or dirty
+#     one (anything git status lists but its .mentat-stage folder) is kept. It moves the folder
+#     into the git directory first and reads its status there, so nothing swapped or linked
+#     meanwhile is followed. Its branch and the branch's owner stay. 0 removed, 1 refused or
+#     failed, 64 usage.
 #   mentat-git publish push <worktree> --agent <name> [--dry-run]  Pushes the worktree's
 #     branch, fast-forward only, to origin's github.com repository when the worktree (checked
 #     as commit checks it) was made by worktree --agent <name> for that branch, the repository
