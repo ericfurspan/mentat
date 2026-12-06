@@ -875,6 +875,28 @@ for a in "--agent" "codex" "--agent codex extra" "--other codex" "--resume --res
   check "p: worktree feat/new $a prints its usage and exits 64, nothing made" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch> \[--agent <name>\] \[--resume\] (from inside the repository)" "$tmp/out" && [ "$(wstate)" = "$before" ]'
 done
 
+# x. The agent that made a branch with worktree --agent owns it for the branch's life, outside
+# the worktree's record: once its worktree is removed, only that agent resumes it.
+owner_of() { cat "$common/mentat-owners/$1" 2>/dev/null; }
+fresh
+warun feat/o --agent codex
+check "x: worktree --agent making a new branch records the agent as its owner in the git directory" 'made feat/o feat-o && [ "$(owner_of feat/o)" = "agent codex" ]'
+git -C "$repo" worktree remove --force "$repo/.claude/worktrees/feat-o" || exit 1
+before=$(wstate)
+warun feat/o --resume --agent antigravity
+check "x: another agent resuming the branch after the worktree is removed refuses, nothing made" 'wrefused "feat/o belongs to the agent codex; taking it over is the maintainer.s step"'
+warun feat/o --resume
+check "x: resuming an owned branch with no --agent refuses, nothing made" 'wrefused "feat/o belongs to the agent codex"'
+warun feat/o --resume --agent codex
+check "x: the owner resumes its branch" 'made feat/o feat-o && [ "$(agent_record feat-o)" = "$(printf "agent codex\nbranch refs/heads/feat/o")" ] && [ "$(owner_of feat/o)" = "agent codex" ]'
+fresh
+git -C "$repo" branch free main || exit 1
+warun free --resume --agent antigravity
+check "x: a branch with no owner record (made outside mentat-git) resumes as before, recording no owner" 'made free free && [ -z "$(owner_of free)" ]'
+fresh
+wrun feat/n
+check "x: worktree with no --agent records no owner" 'made feat/n feat-n && [ ! -e "$common/mentat-owners" ]'
+
 # j. Refused, nothing made.
 wrefuse() { # <setup> <branch> <what is refused> <message> [current folder [--resume]]
   local why=$4
@@ -1060,6 +1082,9 @@ wbreak() { # <fail | term | hide (git lists no branch, as when one is made meanw
 fresh; before=$(wstate)
 wbreak fail new
 check "k: git worktree add failing after it made a new branch's worktree leaves nothing behind" 'wrefused "could not make the worktree"'
+fresh; before=$(wstate)
+wbreak fail new --agent codex
+check "x: a failure after an owned new branch was made leaves no branch or owner record" 'wrefused "could not make the worktree" && [ ! -e "$common/mentat-owners/new" ]'
 fresh; git -C "$repo" branch free main; before=$(wstate)
 wbreak fail free --resume
 check "k: git worktree add failing after it made an existing branch's worktree leaves the branch as it was" 'wrefused "could not make the worktree"'

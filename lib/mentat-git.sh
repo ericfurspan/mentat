@@ -30,7 +30,11 @@
 #     a plain file holding its target, the worktree's own config keeping core.symlinks false
 #     (with extensions.worktreeConfig set in the repository's config). With --agent, the worktree's own
 #     record in the git directory names the agent and the branch it was made for, which
-#     publish requires. Prints
+#     publish requires, and a new branch it makes gets that agent as its owner, in
+#     <git directory>/mentat-owners/<branch>, for the branch's life: --resume on a branch
+#     with an owner refuses any other agent (taking it over is the maintainer's step), while a
+#     branch with no owner record (made before owners were recorded, or by mentat worktree
+#     branch) resumes for any agent, as before. Prints
 #     the worktree's path: 0 made; 3 the branch exists with no --resume, or another command
 #     made it meanwhile, which is the lock (nothing made); 1 refused or failed (nothing made:
 #     no folder, record or new branch, an existing branch as it was), also on an interrupt;
@@ -144,12 +148,27 @@ mg_unmake() {
     [ -z "$mg_new_records" ] || rmdir -- "$mg_common/worktrees" 2>/dev/null
     # Only with the commit it was made at: an empty old value would delete it unchecked.
     if [ -n "$mg_new_ref" ] && [ -n "$mg_new_oid" ]; then
-      mg_git update-ref -d "$mg_new_ref" "$mg_new_oid" 2>/dev/null ||
+      if mg_git update-ref -d "$mg_new_ref" "$mg_new_oid" 2>/dev/null; then
+        mg_unown "${mg_new_ref#refs/heads/}"
+      else
         ! mg_git rev-parse -q --verify "$mg_new_ref" >/dev/null 2>&1 ||
-        printf 'mentat-git: could not delete the branch %s it made\n' "${mg_new_ref#refs/heads/}" >&2
+          printf 'mentat-git: could not delete the branch %s it made\n' "${mg_new_ref#refs/heads/}" >&2
+      fi
     fi
   fi
   mg_new_src="" mg_new_tmpwt="" mg_new_id="" mg_new_ref="" mg_new_oid="" mg_new_records="" mg_new_moving=""
+}
+
+# A branch's owner: the agent whose worktree --agent made it, in a file of its own in the git
+# directory, mentat-owners/<branch>, kept for the branch's life outside any worktree's record,
+# so a worktree removed and resumed later keeps it (mg_worktree). Removed with the branch.
+mg_owners=mentat-owners
+# mg_unown <branch>: removes the branch's owner file, and the folders above it left empty.
+mg_unown() {
+  local f=$mg_common/$mg_owners/$1 d
+  rm -f -- "$f"
+  d=${f%/*}
+  while [ "$d" != "$mg_common" ] && rmdir -- "$d" 2>/dev/null; do d=${d%/*}; done
 }
 # mg_cleanup: removes the temporary folder, with interrupts ignored. For a worktree run that
 # has not succeeded, it first removes what the run made.
@@ -785,7 +804,7 @@ mg_merge() {
 mg_lower() { tr '[:upper:]' '[:lower:]'; }
 
 mg_worktree() {
-  local home=$1 branch=$2 agent=${3:-} resume=${4:-} repo here name lower refs n oid new=no nl=$'\n'
+  local home=$1 branch=$2 agent=${3:-} resume=${4:-} repo here name lower refs n oid own line new=no nl=$'\n'
   # The repository is the listed main checkout the current folder is, or is in, by its
   # path alone: nothing in the folder (no .git file) is read to find it.
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
@@ -816,6 +835,14 @@ mg_worktree() {
     refs=$(mg_git worktree list --porcelain) || mg_die "git could not list the worktrees; nothing changed"
     ! printf '%s\n' "$refs" | mg_lower | grep -Fx "branch refs/heads/$lower" >/dev/null ||
       mg_die "$branch is checked out in a worktree of $repo already; nothing changed"
+    # Its owner, when it has one, alone resumes it; a branch with none resumes for any agent.
+    own=$mg_common/$mg_owners/$branch
+    if [ -e "$own" ] || [ -L "$own" ]; then
+      { [ -f "$own" ] && [ ! -L "$own" ] && line=$(mg_first_line "$own"); } ||
+        mg_die "the owner record of $branch in $mg_common/$mg_owners cannot be read; nothing made"
+      [ "$line" = "agent $agent" ] ||
+        mg_die "$branch belongs to the agent ${line#agent }; taking it over is the maintainer's step; nothing made"
+    fi
   else
     [ "$n" -eq 0 ] || mg_die "$branch differs only in case from an existing branch; nothing changed"
     [ -z "$resume" ] || mg_die "$branch does not exist, so there is nothing to resume; nothing made"
@@ -833,6 +860,12 @@ mg_worktree() {
       mg_die "git could not make the branch $branch; nothing made"
     fi
     mg_new_ref=refs/heads/$branch mg_new_oid=$oid
+    # The agent that made it owns it from now on (with the branch removed again on a failure).
+    if [ -n "$agent" ]; then
+      own=$mg_common/$mg_owners/$branch
+      { mkdir -p -- "${own%/*}" && printf 'agent %s\n' "$agent" >"$own"; } ||
+        mg_die "could not record the agent $agent as the owner of $branch; nothing made"
+    fi
   fi
   # The agent it is made for, and its branch, which mentat-git publish and merge require.
   mg_put "$repo" "$name" "${agent:+agent $agent${nl}branch refs/heads/$branch}" "$branch"
