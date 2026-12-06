@@ -2275,9 +2275,10 @@ review_checkout() {
 # ~/.config/mentat/reviewer-settings in the account's own home alone, as data, never sourced:
 # one KEY=value a line, blank lines and lines starting with # skipped, a trailing CR dropped,
 # each key one of the local review's own settings (MENTAT_REVIEW_MODEL,
-# MENTAT_REVIEW_TIMEOUT_SECONDS, MENTAT_CLAUDE_PATH), which it sets here (an empty value as
-# unset), then review's from them (review_settings); any other key, an outside reviewer's
-# included, is refused. No file leaves every default. Refuses (exits) a file
+# MENTAT_REVIEW_TIMEOUT_SECONDS, MENTAT_CLAUDE_PATH) or one the reviewers module beside this
+# code names for its outside reviewers (mg_module_settings), which it sets here (an empty value
+# as unset), then review's from them (review_settings); any other key is refused. No file
+# leaves every default. Refuses (exits) a file
 # that is a symlink, in a folder that resolves anywhere but the account home's own
 # .config/mentat (as mg_list_has checks it), unreadable, over 65536 bytes or holding a NUL
 # byte, a line with no = or another key, a key twice, and a value its key does not take: a
@@ -2285,8 +2286,9 @@ review_checkout() {
 # other than letters, digits and ._:/@[]-, a path that is not absolute.
 mg_reviewer_settings() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
-  local f=$1/.config/mentat/reviewer-settings label='~/.config/mentat/reviewer-settings' size line key value seen=" " home dir cr=$'\r'
+  local f=$1/.config/mentat/reviewer-settings label='~/.config/mentat/reviewer-settings' size line key value kind module seen=" " home dir cr=$'\r'
   { [ -e "$f" ] || [ -L "$f" ]; } || return 0
+  module=$(mg_module_settings)
   [ ! -L "$f" ] || mg_die "$label is a symlink; $mg_nothing"
   home=$(mg_resolve / "$1") && dir=$(mg_resolve / "$1/.config/mentat") && [ "$dir" = "${home%/}/.config/mentat" ] ||
     mg_die "$label is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered; $mg_nothing"
@@ -2298,28 +2300,52 @@ mg_reviewer_settings() {
     case "$line" in '' | '#'*) continue ;; *=*) ;; *) mg_die "$label holds a line that is not KEY=value; $mg_nothing" ;; esac
     key=${line%%=*} value=${line#*=}
     case "$key" in
-      MENTAT_REVIEW_MODEL)
+      MENTAT_REVIEW_MODEL) kind=model ;;
+      MENTAT_REVIEW_TIMEOUT_SECONDS) kind=seconds ;;
+      MENTAT_CLAUDE_PATH) kind=path ;;
+      *[!A-Z_]* | '') mg_die "$label holds a line whose key is not a reviewer setting; $mg_nothing" ;;
+      *)
+        case " $module " in
+          *" $key:model "*) kind=model ;;
+          *" $key:path "*) kind=path ;;
+          *) mg_die "$label holds $key, which is not a reviewer setting; $mg_nothing" ;;
+        esac ;;
+    esac
+    case "$kind" in
+      model)
         [ -z "$value" ] || [[ $value =~ ^[][A-Za-z0-9._:/@][][A-Za-z0-9._:/@-]*$ ]] ||
           mg_die "$key in $label is not a model name (letters, digits and ._:/@[]-, not starting with -); $mg_nothing" ;;
-      MENTAT_REVIEW_TIMEOUT_SECONDS)
+      seconds)
         case "$value" in '' | *[!0-9]*) value=0 ;; esac
         [ "${#value}" -le 9 ] && [ $((10#$value)) -ge 1 ] ||
           mg_die "$key in $label must be a whole number of 1 or more; $mg_nothing"
         value=${line#*=} ;;
-      MENTAT_CLAUDE_PATH)
+      path)
         case "$value" in '' | /*) ;; *) mg_die "$key in $label is not an absolute path (~ is not expanded); $mg_nothing" ;; esac ;;
-      *[!A-Z_]* | '') mg_die "$label holds a line whose key is not a reviewer setting; $mg_nothing" ;;
-      *) mg_die "$label holds $key, which is not a reviewer setting; $mg_nothing" ;;
     esac
     case "$seen" in *" $key "*) mg_die "$label sets $key twice; $mg_nothing" ;; esac
     seen="$seen$key "
-    case "$key" in
-      MENTAT_REVIEW_MODEL) MENTAT_REVIEW_MODEL=$value ;;
-      MENTAT_REVIEW_TIMEOUT_SECONDS) MENTAT_REVIEW_TIMEOUT_SECONDS=$value ;;
-      MENTAT_CLAUDE_PATH) MENTAT_CLAUDE_PATH=$value ;;
-    esac
+    # The key is one named above, so this sets that setting alone.
+    printf -v "$key" '%s' "$value"
   done <"$f"
   review_settings
+}
+
+# The reviewers module beside this code, which names its outside reviewers' settings and runs
+# review --outside; mentat-git never uses another copy.
+mg_module=$mg_root/plugins/mentat-reviewers
+# mg_module_settings: prints, separated by spaces, the KEY:kind words of the settings the module's
+# outside reviewers read (its adapter_settings_all), each a MENTAT_ key of kind model or path;
+# none when the module is not there.
+mg_module_settings() {
+  local w out=""
+  [ -f "$mg_module/lib/adapter.sh" ] || return 0
+  # module is the adapter library's, set in this subshell alone.
+  # shellcheck source=/dev/null
+  for w in $(module=$mg_module; . "$mg_module/lib/adapter.sh" && adapter_settings_all); do
+    [[ $w =~ ^MENTAT_[A-Z_]+:(model|path)$ ]] && out="$out $w"
+  done
+  printf '%s' "$out"
 }
 
 # mg_review <account home> <agent> <number> <spec given> <require ci>: after mg_gh_steps write and

@@ -1382,8 +1382,16 @@ scase 'printf "MENTAT_REVIEW_TIMEOUT_SECONDS=\n" >"$settings"' "an empty time li
 scase 'printf "MENTAT_REVIEW_TIMEOUT_SECONDS=0\n" >"$settings"' "a time limit of 0" "MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/reviewer-settings must be a whole number of 1 or more"
 scase 'printf "MENTAT_REVIEW_MODEL=--dangerous\n" >"$settings"' "a model that is an option" "MENTAT_REVIEW_MODEL in ~/.config/mentat/reviewer-settings is not a model name"
 scase 'printf "MENTAT_CLAUDE_PATH=claude\n" >"$settings"' "a relative claude path" "MENTAT_CLAUDE_PATH in ~/.config/mentat/reviewer-settings is not an absolute path"
-scase 'printf "MENTAT_CODEX_MODEL=invented-model\n" >"$settings"' "an outside reviewer's key" "reviewer-settings holds MENTAT_CODEX_MODEL, which is not a reviewer setting"
-scase 'printf "MENTAT_ANTIGRAVITY_RUNNER=/invented/runner\n" >"$settings"' "another outside reviewer's key" "reviewer-settings holds MENTAT_ANTIGRAVITY_RUNNER, which is not a reviewer setting"
+scase 'printf "MENTAT_CODEX_MODELS=invented-model\n" >"$settings"' "a key no shipped outside reviewer reads" "reviewer-settings holds MENTAT_CODEX_MODELS, which is not a reviewer setting"
+scase 'printf "MENTAT_REVIEWERS=codex\n" >"$settings"' "the reviewer list, read only from the repository" "reviewer-settings holds MENTAT_REVIEWERS, which is not a reviewer setting"
+scase 'printf "MENTAT_CODEX_MODEL=--dangerous\n" >"$settings"' "an outside reviewer's model that is an option" "MENTAT_CODEX_MODEL in ~/.config/mentat/reviewer-settings is not a model name"
+scase 'printf "MENTAT_ANTIGRAVITY_RUNNER=runner\n" >"$settings"' "an outside reviewer's relative path" "MENTAT_ANTIGRAVITY_RUNNER in ~/.config/mentat/reviewer-settings is not an absolute path"
+scase 'printf "MENTAT_CODEX_MODEL=a\nMENTAT_CODEX_MODEL=b\n" >"$settings"' "an outside reviewer's key set twice" "reviewer-settings sets MENTAT_CODEX_MODEL twice"
+# The outside reviewers' keys, which the reviewers module names, are taken beside the local
+# review's in the one file; the local review uses its own.
+rstart 'printf "MENTAT_CODEX_MODEL=invented-model\nMENTAT_ANTIGRAVITY_RUNNER=/invented/runner\nMENTAT_REVIEW_MODEL=sonnet\n" >"$settings"'
+nrun "" review 5 --agent codex
+check "review settings: the outside reviewers' keys the reviewers module names are taken beside the local review's" '[ "$rc" = 0 ] && [ "$(arg --model)" = sonnet ]'
 scase 'printf "MENTAT_CLAUDE_PATH=%s\n" "$base/other tools/none" >"$settings"' "a claude path that is no runnable file" "MENTAT_CLAUDE_PATH in ~/.config/mentat/reviewer-settings (.*none) is not a runnable file"
 scase 'printf "MENTAT_REVIEW_MODEL=sonnet\n" >"$base/elsewhere" && ln -s "$base/elsewhere" "$settings"' "a file that is a symlink" "reviewer-settings is a symlink"
 scase 'mkdir "$settings"' "a folder" "reviewer-settings is unreadable"

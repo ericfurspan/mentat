@@ -8,6 +8,7 @@
 adapter_display=Antigravity
 
 # An absolute path, never looked up on PATH, and ~ is not expanded.
+adapter_settings="MENTAT_ANTIGRAVITY_RUNNER:path"
 agy_runner=${MENTAT_ANTIGRAVITY_RUNNER:-}
 
 # Starts nothing: the setting names a regular executable file by its absolute path. The
