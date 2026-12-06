@@ -15,4 +15,4 @@ Run `mentat review --outside <N>` in parallel with `mentat review <N>` (or stand
 
 Rerun: on exit 1 with no summary line (nothing ran), or on exit 0 or 1 when none finished and Local Claude has not completed on that head, run `mentat review --outside <N>` once more on that head.
 
-A reviewer that is missing, signed out, refused, timed out or failed shows `<name>: did not finish (<why>)`. It never blocks and is not a pass, blocking findings it printed are sorted as `SKILL.md` step 3 says whatever the exit, and the final check names it. Beyond that rerun, a failed post or a not-finished reviewer is not run again to reach Ready.
+A reviewer that is missing, signed out, refused, timed out or failed never blocks and is not a pass, blocking findings it printed are sorted as `SKILL.md` step 3 says whatever the exit, and the final check names it. Beyond that rerun, a failed post or a not-finished reviewer is not run again to reach Ready.
