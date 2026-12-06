@@ -2215,10 +2215,10 @@ mentat_git() {
       [ $# -ge 2 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
       mg_publish "$home" "$@" ;;
     ci)
-      # <number> --agent <name> [--rerun <job id>] [--require-ci], the options in any order.
-      [ $# -ge 2 ] || mg_die "$mg_usage" 64
-      n=$2
-      shift 2
+      # <number> --agent <name> [--rerun <job id>] [--require-ci], in any order, so mentat ci's
+      # own arguments with --agent added.
+      n=""
+      shift
       while [ $# -gt 0 ]; do
         case "$1" in
           --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
@@ -2228,7 +2228,7 @@ mentat_git() {
             job=$2
             shift 2 ;;
           --require-ci) [ -z "$req" ] || mg_die "$mg_usage" 64; req=--require-ci; shift ;;
-          *) mg_die "$mg_usage" 64 ;;
+          *) [ -z "$n" ] || mg_die "$mg_usage" 64; n=$1; shift ;;
         esac
       done
       case "$n" in '' | 0* | *[!0-9]*) mg_die "$mg_usage" 64 ;; esac

@@ -956,6 +956,10 @@ nrun "" ci 5 --agent codex --rerun 200
 check "ci --rerun: reruns the failed job that passed on the default branch, then waits for it, exit 0" '[ "$rc" = 0 ] && grep -qxF "Rerunning job 200, which failed at attempt 1 and passed on trunk ($parent)" "$tmp/stdout" && [ "$(tail -n 1 "$tmp/stdout")" = "CI passed on $head" ]'
 check "ci --rerun: the rerun alone is sent with the publisher token, every read with the read-only token" 'wrote_only "publish POST $api/actions/jobs/200/rerun" && grep -q "^read GET $api/pulls/5\$" "$ps/auth-by" && grep -qxF "unset|find-generic-password -s mentat-publish-github -w" "$ps/security.log"'
 check "ci --rerun: the tokens are in no argument, environment, output or file in the git directory, nothing left there" 'no_token && no_temp'
+# mentat ci's own arguments, with --agent added: the number after the options.
+gstart "$rerun_setup"
+nrun "" ci --rerun 200 5 --agent codex
+check "ci --rerun: takes mentat ci's own order, the number after the options" '[ "$rc" = 0 ] && wrote_only "publish POST $api/actions/jobs/200/rerun" && [ "$(tail -n 1 "$tmp/stdout")" = "CI passed on $head" ]'
 # The rerun is a write on the agent's open pull request: its refusals exit 10, as mentat ci's do.
 gstart "$rerun_setup; pull5 closed false feat/x invented-owner/invented-repo invented-agent"
 nrun "" ci 5 --agent codex --rerun 200
@@ -976,7 +980,8 @@ gstart :
 nrun "" ci 5 --agent ../codex
 check "ci: an invalid agent name is refused, nothing read" 'grefused 1 "../codex is not a valid agent name" && untouched'
 for a in "" "five --agent codex" "05 --agent codex" "5" "5 --agent" "5 --agent codex --agent codex" "5 --agent codex --rerun" "5 --agent codex --rerun x" \
-  "5 --agent codex --rerun 200 --rerun 200" "5 --agent codex --require-ci --require-ci" "5 --agent codex --dry-run"; do
+  "5 --agent codex --rerun 200 --rerun 200" "5 --agent codex --require-ci --require-ci" "5 --agent codex --dry-run" "5 6 --agent codex" \
+  "--agent codex --rerun 200"; do
   # shellcheck disable=SC2086 # Each case is its words.
   nrun "" ci $a
   check "usage: ci ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git ci <number> --agent <name> \[--rerun <job id>\] \[--require-ci\] (from inside the repository)" "$tmp/out" && untouched'
