@@ -2088,6 +2088,10 @@ mg_publish() {
 # held_comment, which mentat build-record runs before posting (lib/publish.sh's, for gh): here
 # the transport's write path makes the strict public-text check on the record, refusing a hit.
 held_comment() { return 1; }
+# build_record_tmp, the file mentat build-record writes the record to before posting it: here in
+# the gate's own temporary folder in the git directory (mktemp with no template ignores TMPDIR
+# on macOS, and would make it in a folder a sandbox may write).
+build_record_tmp() { mktemp "$mg_tmp/build-record.XXXXXX"; }
 
 # ci_before_rerun, which mentat ci runs right before it sends a job's rerun: the pull request read
 # and tied again as before the wait (open, its head a branch of the repository that no other

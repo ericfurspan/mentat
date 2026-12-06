@@ -237,7 +237,13 @@ fi
 printf '%s' "\$body" >"\$out"
 printf '%s' "\$code"
 EOF
-chmod +x "$ps/bin/gitleaks" "$ps/bin/security" "$ps/bin/git" "$ps/bin/curl"
+# mktemp: the real one, each call's arguments logged in $ps/mktemp.log while $ps/log-mktemp exists.
+cat >"$ps/bin/mktemp" <<EOF
+#!/bin/bash
+[ ! -f $qps/log-mktemp ] || printf '%s\n' "\$*" >>$qps/mktemp.log
+exec /usr/bin/mktemp "\$@"
+EOF
+chmod +x "$ps/bin/gitleaks" "$ps/bin/security" "$ps/bin/git" "$ps/bin/curl" "$ps/bin/mktemp"
 # A program that only makes the marker, for config and hooks that would run one.
 printf '#!/bin/sh\n: >%s\n' "$(printf '%q' "$marker")" >"$base/mark"
 chmod +x "$base/mark"
@@ -1023,9 +1029,11 @@ done
 
 # build-record: mentat build-record on pull request 5, naming who built its commits.
 record() { printf '## Build record of %s\n\n- Built by: %s\n- Range: trunk..%s (from the base of the pull request)\n- Commits (1):\n  - %s\n' "$head" "$1" "$head" "$head"; }
-gstart :
+gstart 'rm -f "$ps/mktemp.log"; : >"$ps/log-mktemp"'
 nrun "" build-record 5 --agent codex --head "$head" codex
+rm -f "$ps/log-mktemp"
 check "build-record: posts the record naming the agent that built the commits since the base, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "posted the build record of $head on #5 (1 commits, built by codex): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && wrote POST issues/5/comments ".body == $(record codex | jq -Rs .)"'
+check "build-record: every temporary file, the record's body included, is made in the gate's own folder in the git directory" '[ -s "$ps/mktemp.log" ] && ! grep -qvF " $common/" <(sed "s/^/ /" "$ps/mktemp.log")'
 check "build-record: the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET https://api.github.com/user
 publish POST $api/issues/5/comments"'
 check "build-record: the tokens are in no argument, environment, output or file in the git directory, nothing left there" 'no_token && no_temp'
