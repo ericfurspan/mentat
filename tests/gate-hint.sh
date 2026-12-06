@@ -97,7 +97,9 @@ mkdir -p "$lrepo"
 git -C "$lrepo" init -q -b main && git -C "$lrepo" -c user.name=Invented -c user.email=invented@example.invalid commit -q --allow-empty -m init || exit 1
 git -C "$lrepo" remote add origin "$root/no such origin.git" || exit 1
 R="$lrepo" run review --outside 5
-check "mentat review --outside with no gh sign-in says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here, and mentat-git has no step for mentat review --outside yet" ]'
+check "mentat review --outside with no gh sign-in names \`mentat-git review --outside\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here; run \`mentat-git review --outside 5 $a\` instead" ]'
+R="$lrepo" run review --request "$body" 5 --outside --require-ci
+check "mentat review --outside with its options and no gh sign-in names \`mentat-git review --outside\` with them" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here; run \`mentat-git review --outside 5 $a --require-ci --request < '"'"'$body'"'"'\` instead" ]'
 R="$lrepo" run review 5
 check "mentat review with no gh sign-in names \`mentat-git review\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: gh has no github.com sign-in here; run \`mentat-git review 5 $a\` instead" ]'
 for what in "mentat review" "mentat review --outside"; do
@@ -194,7 +196,7 @@ chmod -R a-w "$lrepo/.git"
 R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion "$body"
 check "mentat second-opinion where the git directory is read-only says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir, and mentat-git has no step for mentat second-opinion yet" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run review --outside 5
-check "mentat review --outside where the git directory is read-only says mentat-git has no step for it yet" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir, and mentat-git has no step for mentat review --outside yet" ]'
+check "mentat review --outside where the git directory is read-only names \`mentat-git review --outside\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git review --outside 5 $a\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run review 5 --require-ci
 check "mentat review where the git directory is read-only names \`mentat-git review\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git review 5 $a --require-ci\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion
