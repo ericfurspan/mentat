@@ -165,7 +165,8 @@
 #     status --request takes it. Its own replacements for the caller's git and environment: the
 #     head and base fetched over https with the read-only token, as fetch takes it, into refs
 #     of the run's own; a checkout of the head with no symlink (read-tree and checkout-index,
-#     core.symlinks false) and its other temporary files in the temporary folder in the git
+#     core.symlinks false), with a git directory of its own whose HEAD is the head and that
+#     leaves no worktree record, and its other temporary files in the temporary folder in the git
 #     directory; the reviewer's runs recorded in <git directory>/mentat-git-cache; and Claude,
 #     read-only and offline as mentat review runs it, started with no environment but the fixed
 #     PATH, the account's own home (for its sign-in) and user name, and a temporary folder in
@@ -2269,13 +2270,20 @@ review_fetch_refs() {
 # no template ignores TMPDIR on macOS).
 review_tmp() { mktemp -d "$mg_tmp/review.XXXXXX"; }
 # review_checkout <folder> [<commit>]: the commit's files (the caller's head when not given) in a
-# new folder, from git objects alone through an index file of its own beside the folder, each
-# committed symlink a plain file holding its target; no worktree, record or hook.
+# new folder, from git objects alone through an index of its own, each committed symlink a
+# plain file holding its target; no worktree record or hook.
 review_checkout() {
-  local c=${2:-$head}
-  if ! { mkdir -- "$1" && GIT_INDEX_FILE=$1.index mg_git read-tree "$c" &&
-    GIT_INDEX_FILE=$1.index GIT_WORK_TREE=$1 mg_git -c core.symlinks=false checkout-index -a -q; }; then
-    not_reviewed "could not check out $c"
+  local c=${2:-$head} gd=$1.git
+  # Its own git directory beside it, as a linked worktree's is but under no worktrees folder,
+  # so git there reads the commit as HEAD in a work tree and no worktree record is made: HEAD
+  # the commit, commondir the repository's, the index the checkout's; the folder's .git file
+  # names it. All of it is in the run's temporary folder, removed with it.
+  if ! { c=$(mg_git rev-parse --verify -q "$c^{commit}") && mkdir -- "$1" "$gd" &&
+    printf '%s\n' "$c" >"$gd/HEAD" && printf '%s\n' "$mg_common" >"$gd/commondir" &&
+    GIT_INDEX_FILE=$gd/index mg_git read-tree "$c" &&
+    GIT_INDEX_FILE=$gd/index GIT_WORK_TREE=$1 mg_git -c core.symlinks=false checkout-index -a -q &&
+    printf 'gitdir: %s\n' "$gd" >"$1/.git"; }; then
+    not_reviewed "could not check out ${2:-$head}"
   fi
 }
 

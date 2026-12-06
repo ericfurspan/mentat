@@ -1229,6 +1229,8 @@ env >"\$ps/claude.env"
 pwd -P >"\$ps/claude.pwd"
 find . -type l >"\$ps/claude.links"
 cat link >"\$ps/claude.link" 2>/dev/null
+git rev-parse HEAD >"\$ps/claude.head" 2>&1
+git rev-parse --is-inside-work-tree >"\$ps/claude.inwt" 2>&1
 cat >"\$ps/claude.prompt"
 [ ! -f "\$ps/claude-sleep" ] || sleep "\$(cat "\$ps/claude-sleep")"
 m=\$(awk 'p { print; exit } \$0 == "--model" { p = 1 }' "\$ps/claude.args")
@@ -1280,6 +1282,7 @@ nrun "" review 5 --agent codex
 check "review: posts Claude's clean review of pull request 5's head, exit 0, as mentat review does" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "The local Claude review is clean on $head: https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && review_posted "## Local Claude review of $head: clean, spec fingerprint none"'
 check "review: Claude runs read-only and offline as mentat review runs it, on the default model, claude found on the fixed PATH" '[ "$(cat "$ps/claude.which")" = path ] && has_arg -p && has_arg --safe-mode && has_arg --restricted && [ "$(arg --tools)" = Read,Grep,Glob ] && [ "$(arg --allowedTools)" = Read,Grep,Glob ] && [ "$(arg --permission-mode)" = dontAsk ] && [ "$(arg --model)" = opus ]'
 check "review: Claude reads a checkout of the head with no symlink, in a temporary folder in the git directory, the link a plain file" '[ ! -s "$ps/claude.links" ] && [ "$(cat "$ps/claude.link")" = ../outside ] && grep -q "^$common/mentat-git\.[^/]*/" "$ps/claude.pwd" && grep -qF "commit $head" "$ps/claude.prompt"'
+check "review: in Claude's checkout, git reads the pull request's head as HEAD in a work tree, and no worktree record is left" '[ "$(cat "$ps/claude.head")" = "$head" ] && [ "$(cat "$ps/claude.inwt")" = true ] && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
 check "review: Claude runs with the account home for its sign-in and nothing else of the gate or the caller: its temporary folder in the git directory, no git or cache variable" 'grep -qxF "HOME=$home" "$ps/claude.env" && grep -q "^TMPDIR=$common/mentat-git\.[^/]*/" "$ps/claude.env" && ! grep -qE "^(GIT_|XDG_|GITLEAKS_|MENTAT_)" "$ps/claude.env"'
 check "review: the head and base are fetched over https with the read-only token, into refs removed after" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && [ -z "$(git -C "$repo" for-each-ref refs/mentat)" ]'
 check "review: the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET https://api.github.com/user
@@ -1425,6 +1428,8 @@ env >"\$ps/codex.env"
 pwd -P >"\$ps/codex.pwd"
 find . -type l >"\$ps/codex.links"
 cat link >"\$ps/codex.link" 2>/dev/null
+git rev-parse HEAD >"\$ps/codex.head" 2>&1
+git rev-parse --is-inside-work-tree >"\$ps/codex.inwt" 2>&1
 cat >"\$ps/codex.prompt"
 out=""
 while [ \$# -gt 0 ]; do [ "\$1" = -o ] && out=\$2; shift; done
@@ -1478,6 +1483,7 @@ check "review --outside: both outside reviewers review pull request 5's head and
 check "review --outside: Codex runs read-only as mentat review --outside runs it, on the model the account's settings file names" 'has_opt --ignore-user-config && has_opt --ignore-rules && has_opt --strict-config && has_opt --model=from-account && has_opt "approval_policy=\"never\"" && grep -qF "commit $head" "$ps/codex.prompt"'
 check "review --outside: the runner the account's settings file names runs, on a question holding the change" '[ -s "$ps/agy.env" ] && grep -qF "commit $head" "$ps/agy.question"'
 check "review --outside: each reviewer reads a checkout of the head in a temporary folder in the git directory, the link a plain file" 'grep -q "^$common/mentat-git\.[^/]*/" "$ps/codex.pwd" && grep -q "^$common/mentat-git\.[^/]*/" "$ps/agy.pwd" && [ ! -s "$ps/codex.links" ] && [ "$(cat "$ps/codex.link")" = ../outside ]'
+check "review --outside: in Codex's checkout, git reads the pull request's head as HEAD in a work tree, and no worktree record is left" '[ "$(cat "$ps/codex.head")" = "$head" ] && [ "$(cat "$ps/codex.inwt")" = true ] && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
 check "review --outside: each tool runs with the account home for its sign-in and nothing else of the gate or the caller" 'tool_env_clean "$ps/codex.env" && tool_env_clean "$ps/agy.env"'
 check "review --outside: the head and base are fetched over https with the read-only token, into refs removed after" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && [ -z "$(git -C "$repo" for-each-ref refs/mentat)" ]'
 check "review --outside: the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET https://api.github.com/user
