@@ -1394,7 +1394,7 @@ fi
 
 # mentat-git and its test pass shellcheck, its code given with its entry so the entry's source is followed.
 if command -v shellcheck >/dev/null 2>&1; then
-  mg_checked=(bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh tests/mentat-git.sh tests/mentat-git-publish.sh)
+  mg_checked=(bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh lib/review.sh tests/mentat-git.sh tests/mentat-git-publish.sh)
   if shellcheck "${mg_checked[@]}"; then pass "shellcheck ${mg_checked[*]}"; else fail "shellcheck ${mg_checked[*]}"; fi
 else
   fail "shellcheck not installed, bin/mentat-git, tests/mentat-git.sh and tests/mentat-git-publish.sh not checked"

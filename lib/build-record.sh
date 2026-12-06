@@ -140,6 +140,10 @@ review_eligible() { # $1 name, $2 own, $3 need
   return 1
 }
 
+# build_record_tmp: makes the file the record is written to before it is posted and prints its
+# path; mentat-git makes it in its own temporary folder.
+build_record_tmp() { mktemp; }
+
 # mentat build-record <PR> --head <commit> <name>...: posts the build record of the
 # pull request's head, which must be <commit>, naming who built the commits since the
 # previous record whose head is still in the pull request's commits (other than the head
@@ -196,7 +200,7 @@ build_record_command() {
   from=$(head -n 1 <<<"$range")
   range=$(tail -n +2 <<<"$range")
   count=$(grep -c . <<<"$range")
-  body=$(mktemp) || die "could not write the record; nothing posted"
+  body=$(build_record_tmp) || die "could not write the record; nothing posted"
   # shellcheck disable=SC2064 # expand now, so the path is fixed when the trap is set
   trap "rm -f $(printf %q "$body")" EXIT
   {

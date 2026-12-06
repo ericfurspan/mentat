@@ -158,6 +158,20 @@
 #     such file, unknown when a read fails), with no fetch. With --request, the spec comes on standard input
 #     alone (65536 bytes at most, not blank, no NUL byte), read as mentat status --request reads
 #     its file; mentat-git reads no file the caller names.
+#   review <N> --agent <name> [--request] [--require-ci]  As pr comment checks and ties N, runs
+#     mentat review's local Claude review (lib/review.sh) with its output and exits, the exit-8
+#     rule and the review budget included, reading and posting through the transport with the
+#     tokens build-record uses and the outside reviewers as status reads them; the spec as
+#     status --request takes it. Its own replacements for the caller's git and environment: the
+#     head and base fetched over https with the read-only token, as fetch takes it, into refs
+#     of the run's own; a checkout of the head with no symlink (read-tree and checkout-index,
+#     core.symlinks false) and its other temporary files in the temporary folder in the git
+#     directory; the reviewer's runs recorded in <git directory>/mentat-git-cache; and Claude,
+#     read-only and offline as mentat review runs it, started with no environment but the fixed
+#     PATH, the account's own home (for its sign-in) and user name, and a temporary folder in
+#     the git directory. Its model, time limit and claude program come from the account's
+#     ~/.config/mentat/reviewer-settings alone (mg_reviewer_settings), read before anything
+#     else is read, never from the caller's environment or the repository's files.
 
 mg_message_max=65536
 mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
@@ -177,10 +191,12 @@ mg_hooks=$mg_root/git-hooks/hooks
 . "$mg_root/lib/wait-merge.sh" || return 1
 # shellcheck source=lib/status.sh
 . "$mg_root/lib/status.sh" || return 1
+# shellcheck source=lib/review.sh
+. "$mg_root/lib/review.sh" || return 1
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input), or mentat-git ci <number> --agent <name> [--rerun <job id>] [--require-ci] (from inside the repository), or mentat-git build-record <number> --agent <name> --head <commit> <name>... (from inside the repository), or mentat-git wait-merge <number>... --agent <name> (from inside the repository), or mentat-git pr view|issue view <number or URL> --agent <name> --json <fields> (from inside the repository), or mentat-git pr diff <number or URL> --agent <name> (from inside the repository), or mentat-git status <number> --agent <name> [--request] (from inside the repository, the spec on standard input with --request); no form merges"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input), or mentat-git ci <number> --agent <name> [--rerun <job id>] [--require-ci] (from inside the repository), or mentat-git build-record <number> --agent <name> --head <commit> <name>... (from inside the repository), or mentat-git wait-merge <number>... --agent <name> (from inside the repository), or mentat-git pr view|issue view <number or URL> --agent <name> --json <fields> (from inside the repository), or mentat-git pr diff <number or URL> --agent <name> (from inside the repository), or mentat-git status <number> --agent <name> [--request] (from inside the repository, the spec on standard input with --request), or mentat-git review <number> --agent <name> [--request] [--require-ci] (from inside the repository, the spec on standard input with --request); no form merges"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -1488,7 +1504,7 @@ mg_fetch_failed() {
 }
 
 mg_fetch() {
-  local home=$1 agent=$2 here repo url helper advert def cur
+  local home=$1 agent=$2 here repo url advert def cur
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
   mg_list_holding "$home" "$here"
   repo=$mg_found
@@ -1500,33 +1516,7 @@ mg_fetch() {
   mg_no_http_credential
   url=https://github.com/$mg_slug.git
   mg_item="the Keychain item of service $mg_keychain_service and account $agent"
-
-  # The credential helper, git's only one: for https github.com alone, it reads the token from
-  # the Keychain, with no HOME so security finds the account's own keychains, and gives it to
-  # git through git's pipe, so the token is in no file, argument or environment variable. It
-  # notes that it was asked, and that it gave a token, for mg_fetch_failed.
-  helper=$mg_tmp/credential-helper
-  # shellcheck disable=SC2016 # The helper's own code, which its shell expands.
-  {
-    printf '#!/bin/sh\n'
-    printf '[ "$1" = get ] || exit 0\n'
-    printf 'protocol="" host=""\n'
-    printf 'while IFS= read -r line && [ -n "$line" ]; do\n'
-    printf '  case $line in protocol=*) protocol=${line#protocol=} ;; host=*) host=${line#host=} ;; esac\n'
-    printf 'done\n'
-    printf '[ "$protocol" = https ] && [ "$host" = github.com ] || exit 0\n'
-    printf ': >%s\n' "$(mg_sq "$mg_tmp/asked")"
-    printf 'token=$(unset HOME; security find-generic-password -s %s -a %s -w 2>/dev/null) || exit 0\n' \
-      "$(mg_sq "$mg_keychain_service")" "$(mg_sq "$agent")"
-    printf 'case $token in "" | *[!A-Za-z0-9_]*) exit 0 ;; esac\n'
-    printf ': >%s\n' "$(mg_sq "$mg_tmp/offered")"
-    printf 'printf '"'"'username=x-access-token\\npassword=%%s\\n'"'"' "$token"\n'
-  } >"$helper" || mg_die "could not write the credential helper in $mg_tmp; nothing fetched"
-  chmod 700 "$helper" || mg_die "could not make the credential helper in $mg_tmp runnable; nothing fetched"
-  # No other helper: none from the repository's config (mg_check_repo refuses one), and git
-  # reads neither the user's nor the system's config here.
-  mg_args=(-c credential.helper= -c "credential.helper=!$(mg_sq "$helper")"
-    -c fetch.recurseSubmodules=false -c submodule.recurse=false -c fetch.writeCommitGraph=false)
+  mg_fetch_helper "$agent"
 
   # Origin's default branch, as github.com reports it.
   advert=$(mg_git ls-remote --symref "$url" HEAD) || mg_fetch_failed "read origin's default branch"
@@ -1548,6 +1538,37 @@ mg_fetch() {
   fi
   mg_cleanup
   printf 'mentat-git: fetched %s into refs/remotes/origin/, its default branch %s\n' "$mg_slug" "$def"
+}
+
+# mg_fetch_helper <agent>: writes git's credential helper into the temporary folder and sets
+# mg_args so mg_git fetches with it alone: for https github.com alone, it reads the agent's
+# read-only token from the Keychain, with no HOME so security finds the account's own
+# keychains, and gives it to git through git's pipe, so the token is in no file, argument or
+# environment variable. It notes that it was asked, and that it gave a token, for
+# mg_fetch_failed.
+mg_fetch_helper() {
+  local agent=$1 helper=$mg_tmp/credential-helper
+  # shellcheck disable=SC2016 # The helper's own code, which its shell expands.
+  {
+    printf '#!/bin/sh\n'
+    printf '[ "$1" = get ] || exit 0\n'
+    printf 'protocol="" host=""\n'
+    printf 'while IFS= read -r line && [ -n "$line" ]; do\n'
+    printf '  case $line in protocol=*) protocol=${line#protocol=} ;; host=*) host=${line#host=} ;; esac\n'
+    printf 'done\n'
+    printf '[ "$protocol" = https ] && [ "$host" = github.com ] || exit 0\n'
+    printf ': >%s\n' "$(mg_sq "$mg_tmp/asked")"
+    printf 'token=$(unset HOME; security find-generic-password -s %s -a %s -w 2>/dev/null) || exit 0\n' \
+      "$(mg_sq "$mg_keychain_service")" "$(mg_sq "$agent")"
+    printf 'case $token in "" | *[!A-Za-z0-9_]*) exit 0 ;; esac\n'
+    printf ': >%s\n' "$(mg_sq "$mg_tmp/offered")"
+    printf 'printf '"'"'username=x-access-token\\npassword=%%s\\n'"'"' "$token"\n'
+  } >"$helper" || mg_die "could not write the credential helper in $mg_tmp; nothing fetched"
+  chmod 700 "$helper" || mg_die "could not make the credential helper in $mg_tmp runnable; nothing fetched"
+  # No other helper: none from the repository's config (mg_check_repo refuses one), and git
+  # reads neither the user's nor the system's config here.
+  mg_args=(-c credential.helper= -c "credential.helper=!$(mg_sq "$helper")"
+    -c fetch.recurseSubmodules=false -c submodule.recurse=false -c fetch.writeCommitGraph=false)
 }
 
 # --- push and pull request writes ---
@@ -2067,6 +2088,10 @@ mg_publish() {
 # held_comment, which mentat build-record runs before posting (lib/publish.sh's, for gh): here
 # the transport's write path makes the strict public-text check on the record, refusing a hit.
 held_comment() { return 1; }
+# build_record_tmp, the file mentat build-record writes the record to before posting it: here in
+# the gate's own temporary folder in the git directory (mktemp with no template ignores TMPDIR
+# on macOS, and would make it in a folder a sandbox may write).
+build_record_tmp() { mktemp "$mg_tmp/build-record.XXXXXX"; }
 
 # ci_before_rerun, which mentat ci runs right before it sends a job's rerun: the pull request read
 # and tied again as before the wait (open, its head a branch of the repository that no other
@@ -2220,8 +2245,121 @@ mg_view_cmd() {
   fi
 }
 
+# --- review ---
+# mentat review's local Claude review (lib/review.sh), with the gate's own replacements for
+# what it takes from the caller's git and environment, which mg_review sets before it runs.
+
+# review_fetch_refs <head ref> <base ref>: the pull request's head and its base branch, fetched
+# over https from origin's github.com repository with the agent's read-only token alone, as
+# fetch takes it (mg_fetch_helper), never from origin as configured.
+review_fetch_refs() {
+  mg_git check-ref-format "refs/heads/$base" >/dev/null 2>&1 || return 1
+  mg_git fetch -q --no-tags --no-recurse-submodules --no-write-fetch-head --no-auto-maintenance --refmap= \
+    "https://github.com/$mg_slug.git" "+refs/pull/$pr/head:$1" "+refs/heads/$base:$2"
+}
+# review_tmp: the run's temporary folder, in the gate's own in the git directory (mktemp -d with
+# no template ignores TMPDIR on macOS).
+review_tmp() { mktemp -d "$mg_tmp/review.XXXXXX"; }
+# review_checkout <folder> [<commit>]: the commit's files (the caller's head when not given) in a
+# new folder, from git objects alone through an index file of its own beside the folder, each
+# committed symlink a plain file holding its target; no worktree, record or hook.
+review_checkout() {
+  local c=${2:-$head}
+  if ! { mkdir -- "$1" && GIT_INDEX_FILE=$1.index mg_git read-tree "$c" &&
+    GIT_INDEX_FILE=$1.index GIT_WORK_TREE=$1 mg_git -c core.symlinks=false checkout-index -a -q; }; then
+    not_reviewed "could not check out $c"
+  fi
+}
+
+# mg_reviewer_settings <account home>: reads the reviewer settings from
+# ~/.config/mentat/reviewer-settings in the account's own home alone, as data, never sourced:
+# one KEY=value a line, blank lines and lines starting with # skipped, a trailing CR dropped,
+# each key one of the local review's own settings (MENTAT_REVIEW_MODEL,
+# MENTAT_REVIEW_TIMEOUT_SECONDS, MENTAT_CLAUDE_PATH), which it sets here (an empty value as
+# unset), then review's from them (review_settings); any other key, an outside reviewer's
+# included, is refused. No file leaves every default. Refuses (exits) a file
+# that is a symlink, in a folder that resolves anywhere but the account home's own
+# .config/mentat (as mg_list_has checks it), unreadable, over 65536 bytes or holding a NUL
+# byte, a line with no = or another key, a key twice, and a value its key does not take: a
+# time limit that is not a whole number of 1 or more, a model that starts with - or holds
+# other than letters, digits and ._:/@[]-, a path that is not absolute.
+mg_reviewer_settings() {
+  # shellcheck disable=SC2088 # The path as the user writes it, for messages.
+  local f=$1/.config/mentat/reviewer-settings label='~/.config/mentat/reviewer-settings' size line key value seen=" " home dir cr=$'\r'
+  { [ -e "$f" ] || [ -L "$f" ]; } || return 0
+  [ ! -L "$f" ] || mg_die "$label is a symlink; $mg_nothing"
+  home=$(mg_resolve / "$1") && dir=$(mg_resolve / "$1/.config/mentat") && [ "$dir" = "${home%/}/.config/mentat" ] ||
+    mg_die "$label is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered; $mg_nothing"
+  [ -f "$f" ] && [ -r "$f" ] || mg_die "$label is unreadable; $mg_nothing"
+  size=$(wc -c <"$f") && [ "$size" -le "$mg_body_max" ] && [ "$(LC_ALL=C tr -d '\000' <"$f" | wc -c)" = "$size" ] ||
+    mg_die "$label is unreadable, longer than $mg_body_max bytes or holds a NUL byte; $mg_nothing"
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%"$cr"}
+    case "$line" in '' | '#'*) continue ;; *=*) ;; *) mg_die "$label holds a line that is not KEY=value; $mg_nothing" ;; esac
+    key=${line%%=*} value=${line#*=}
+    case "$key" in
+      MENTAT_REVIEW_MODEL)
+        [ -z "$value" ] || [[ $value =~ ^[][A-Za-z0-9._:/@][][A-Za-z0-9._:/@-]*$ ]] ||
+          mg_die "$key in $label is not a model name (letters, digits and ._:/@[]-, not starting with -); $mg_nothing" ;;
+      MENTAT_REVIEW_TIMEOUT_SECONDS)
+        case "$value" in '' | *[!0-9]*) value=0 ;; esac
+        [ "${#value}" -le 9 ] && [ $((10#$value)) -ge 1 ] ||
+          mg_die "$key in $label must be a whole number of 1 or more; $mg_nothing"
+        value=${line#*=} ;;
+      MENTAT_CLAUDE_PATH)
+        case "$value" in '' | /*) ;; *) mg_die "$key in $label is not an absolute path (~ is not expanded); $mg_nothing" ;; esac ;;
+      *[!A-Z_]* | '') mg_die "$label holds a line whose key is not a reviewer setting; $mg_nothing" ;;
+      *) mg_die "$label holds $key, which is not a reviewer setting; $mg_nothing" ;;
+    esac
+    case "$seen" in *" $key "*) mg_die "$label sets $key twice; $mg_nothing" ;; esac
+    seen="$seen$key "
+    case "$key" in
+      MENTAT_REVIEW_MODEL) MENTAT_REVIEW_MODEL=$value ;;
+      MENTAT_REVIEW_TIMEOUT_SECONDS) MENTAT_REVIEW_TIMEOUT_SECONDS=$value ;;
+      MENTAT_CLAUDE_PATH) MENTAT_CLAUDE_PATH=$value ;;
+    esac
+  done <"$f"
+  review_settings
+}
+
+# mg_review <account home> <agent> <number> <spec given> <require ci>: after mg_gh_steps write and
+# any spec read, ties pull request <number> as pr comment does, then runs the local review
+# with its output and exits.
+mg_review() {
+  local home=$1 agent=$2 n=$3 claude user
+  claude=${MENTAT_CLAUDE_PATH:-claude}
+  case "$claude" in
+    /*) [ -f "$claude" ] && [ -x "$claude" ] ||
+      mg_die "MENTAT_CLAUDE_PATH in ~/.config/mentat/reviewer-settings ($claude) is not a runnable file; nothing reviewed" ;;
+    *) claude=$(command -v claude) ||
+      mg_die "claude is not on mentat-git's fixed PATH ($PATH): set MENTAT_CLAUDE_PATH in ~/.config/mentat/reviewer-settings to its absolute path; nothing reviewed" ;;
+  esac
+  review_model_where="MENTAT_REVIEW_MODEL in ~/.config/mentat/reviewer-settings"
+  mg_no_http_credential
+  mg_pr_tie "$n" "$agent"
+  mg_fetch_helper "$agent"
+  user=$(id -un) && [ -n "$user" ] || mg_die "the account's user name could not be read; nothing reviewed"
+  mkdir "$mg_tmp/claude-tmp" || mg_die "could not make a temporary folder in $mg_tmp; nothing reviewed"
+  # Claude with no environment but these: its sign-in is the account's own, never the caller's.
+  review_claude=(/usr/bin/env -i "PATH=$PATH" "HOME=$home" "USER=$user" "LOGNAME=$user" "TMPDIR=$mg_tmp/claude-tmp" "$claude")
+  # The reviewer's runs in a folder of the gate's own in the git directory, which no sandbox
+  # writes; and no signature read, so git log runs no program.
+  export XDG_CACHE_HOME=$mg_common/mentat-git-cache GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=log.showSignature GIT_CONFIG_VALUE_0=false
+  # shellcheck disable=SC2034 # read by lib/shared.sh's read_request and wait_for_ci
+  request_given=no request_file="" require_ci=no
+  # shellcheck disable=SC2034
+  [ -z "$4" ] || request_given=yes request_file=$mg_tmp/spec
+  # shellcheck disable=SC2034
+  [ -z "$5" ] || require_ci=yes
+  mg_run mg_review_local "$n"
+}
+mg_review_local() {
+  review_timeout
+  review_local claude "$1"
+}
+
 mentat_git() {
-  local home=$1 wt tree="" base="" branch agent="" resume="" n job="" req="" names=()
+  local home=$1 wt tree="" base="" branch agent="" resume="" n job="" req="" ci="" names=()
   shift
   umask 022
   unset CDPATH
@@ -2385,6 +2523,24 @@ mentat_git() {
         mg_run status "$n" --request "$mg_tmp/spec"
       fi
       mg_run status "$n" ;;
+    review)
+      # <number> --agent <name> [--request] [--require-ci], in any order; with --request, the spec
+      # on standard input. --outside is no form here.
+      shift
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
+          --request) [ -z "$req" ] || mg_die "$mg_usage" 64; req=yes; shift ;;
+          --require-ci) [ -z "$ci" ] || mg_die "$mg_usage" 64; ci=yes; shift ;;
+          '' | 0* | *[!0-9]*) mg_die "$mg_usage" 64 ;;
+          *) [ -z "${n:-}" ] || mg_die "$mg_usage" 64; n=$1; shift ;;
+        esac
+      done
+      [ -n "${n:-}" ] && [ -n "$agent" ] || mg_die "$mg_usage" 64
+      mg_gh_steps "$home" "$agent" write
+      mg_reviewer_settings "$home"
+      [ -z "$req" ] || mg_spec "$mg_tmp/spec"
+      mg_review "$home" "$agent" "$n" "$req" "$ci" ;;
     pr)
       case "${2:-}" in
         view) shift 2; mg_view_cmd "$home" pr "$@"; return ;;
