@@ -1387,8 +1387,42 @@ check "s: the merge commit holds both sides, the symlink a symlink" '[ "$(git -C
 check "s: the worktree's index is written from the merge commit, its files left as they were, nothing left in the git directory" 'git -C "$wt" diff --cached --quiet HEAD && [ ! -e "$wt/their file.txt" ] && [ "$(cat "$wt/kept.txt")" = kept ] && [ -z "$(ls -A "$common" | grep -e mentat-git -e lock)" ]'
 check "s: Mentat's pre-commit hook scanned the merge with mentat-git's own gitleaks config" 'own_config'
 check "s: merge prints what it made and the command that brings the worktree's files up" '[ "$(sed -n 1p "$tmp/stdout")" = "mentat-git: merged origin/main (${up:0:7}) into feat/m as ${new:0:7}; the worktree'"'"'s files are as they were, so bring them up inside your sandbox with:" ] && [ "$(wc -l <"$tmp/stdout")" -eq 2 ]'
+# gdir: every file of the git directory with its contents' hash, which the printed line, run
+# where only the sandbox runs it, must leave as it was.
+gdir() { (cd "$common" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$(shasum <"$f")" "$f"; done); }
+g_before=$(gdir)
 (cd "$wt" && eval "$(sed -n 2p "$tmp/stdout")") >/dev/null 2>&1
+sync_rc=$?
+check "s: the printed line succeeds and writes nothing in the git directory" '[ "$sync_rc" = 0 ] && [ "$(gdir)" = "$g_before" ]'
 check "s: the printed command brings the worktree's files up, the symlink a plain file holding its target, and git status is clean" '[ "$(cat "$wt/their file.txt")" = theirs ] && [ "$(cat "$wt/kept.txt")" = "kept, theirs" ] && [ ! -L "$wt/their link" ] && [ "$(cat "$wt/their link")" = "$tmp/r/outside/secret" ] && [ -z "$(git -C "$wt" status --porcelain)" ]'
+
+# The default branch deleting a symlink and making another a plain file: the printed line
+# removes the one and rewrites the other, which the worktree held as plain files.
+fresh
+mkdir -p "$tmp/r/outside" && printf 'outside secret\n' >"$tmp/r/outside/secret" || exit 1
+ln -s "$tmp/r/outside/secret" "$repo/gone link" && ln -s "$tmp/r/outside/secret" "$repo/typed link" &&
+  git -C "$repo" add "gone link" "typed link" && git -C "$repo" commit -q -m links &&
+  git -C "$repo" update-ref refs/remotes/origin/main main || exit 1
+warun feat/l --agent codex
+[ "$rc" = 0 ] || exit 1
+wt=$repo/.claude/worktrees/feat-l
+gitdir=$(git -C "$wt" rev-parse --absolute-git-dir)
+printf 'mine\n' >"$wt/mine.txt" && git -C "$wt" add mine.txt && git -C "$wt" commit -q -m mine || exit 1
+head=$(git -C "$wt" rev-parse HEAD)
+git -C "$repo" rm -q "gone link" && rm "$repo/typed link" && printf 'now a file\n' >"$repo/typed link" &&
+  git -C "$repo" add "typed link" && git -C "$repo" commit -q -m unlink && git -C "$repo" update-ref refs/remotes/origin/main main || exit 1
+mrun
+(cd "$wt" && eval "$(sed -n 2p "$tmp/stdout")") >/dev/null 2>&1
+sync_rc=$?
+check "s: after a merge deleting a symlink and making another a plain file, the printed line brings the files up and git status is clean" '[ "$rc" = 0 ] && [ "$sync_rc" = 0 ] && [ ! -e "$wt/gone link" ] && [ ! -L "$wt/typed link" ] && [ "$(cat "$wt/typed link")" = "now a file" ] && [ -z "$(git -C "$wt" status --porcelain)" ]'
+
+# A local edit to a file the merge changes: the printed line fails and keeps the edit.
+mfresh
+printf 'kept, local edit\n' >"$wt/kept.txt"
+mrun
+(cd "$wt" && eval "$(sed -n 2p "$tmp/stdout")") >/dev/null 2>&1
+sync_rc=$?
+check "s: with a local edit to a file the merge changes, the printed line fails, keeping the edit and writing no incoming file" '[ "$rc" = 0 ] && [ "$sync_rc" != 0 ] && [ "$(cat "$wt/kept.txt")" = "kept, local edit" ] && [ ! -e "$wt/their file.txt" ]'
 
 # Nothing to merge: origin's default branch is in the head already.
 mfresh

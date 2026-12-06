@@ -797,7 +797,13 @@ mg_merge() {
   mg_cleanup
   printf "mentat-git: merged origin/%s (%s) into %s as %s; the worktree's files are as they were, so bring them up inside your sandbox with:\n" \
     "$mg_def" "${up:0:7}" "$mg_branch" "${new:0:7}"
-  printf 'git -C %s diff-tree -p --binary %s %s | git -C %s apply\n' "$(mg_sq "$mg_wt")" "$head" "$new" "$(mg_sq "$mg_wt")"
+  # A two-tree read-tree from the head to the merge, on an index of the sandbox's own (the
+  # worktree's own is in the git directory, which the sandbox cannot write): it deletes, adds
+  # and rewrites files as the worktree's config checks them out, and refuses, writing nothing,
+  # when a file it would change has local edits or an untracked file is in the way.
+  # shellcheck disable=SC2016 # The line's own code, which the sandbox's shell expands.
+  printf '(i=$(mktemp -d) && trap '"'"'rm -rf "$i"'"'"' EXIT && export GIT_INDEX_FILE="$i/index" && cd %s && git read-tree %s && git update-index -q --refresh && git read-tree -u -m %s %s)\n' \
+    "$(mg_sq "$mg_wt")" "$head" "$head" "$new"
 }
 
 # mg_lower: prints standard input in lower case.

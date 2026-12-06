@@ -48,8 +48,9 @@
 #     as last fetched into the worktree's branch, for a worktree checked as publish checks it,
 #     from git objects alone, never reading or writing the worktree's files: the branch moves
 #     only from <commit>, after Mentat's pre-commit hook scans the merge, the worktree's index
-#     is written from it, and it prints the command that brings the files up inside the
-#     sandbox. 0 merged or nothing to merge, 3 a conflict (its paths named, nothing changed), 1
+#     is written from it, and it prints the line that brings the files up inside the sandbox
+#     (a two-tree read-tree on an index of the sandbox's own, which fails, changing nothing,
+#     on local edits to a file the merge changes). 0 merged or nothing to merge, 3 a conflict (its paths named, nothing changed), 1
 #     refused or failed, 64 usage.
 #   mentat-git combine --agent <name> <base> [<head>...]  In the same repository as worktree,
 #     makes a worktree for the combined test in .claude/worktrees, detached at <base> (a
