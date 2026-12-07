@@ -12,10 +12,10 @@ Implement the agreed work as `mentat:plan` "Starting implementation" says where 
 
 ## Handing over
 
-When the maintainer or their own instructions say to hand over, such as at a usage point:
+When the maintainer, their instructions, or a milestone boundary (end of a batch or before context/usage degrades) requires handing over:
 
-1. Start nothing new; let the step in flight finish (`rules.md`). Push each finished round only as the implementation rules allow; a failing round stays unpushed, in its record's unpushed field.
-2. For each item held (by branch, pull request or queue), write its next step (`mentat:backlog` "Item shape") as its hand-over record:
+1. Start nothing new; finish the step in flight (`rules.md`). Push finished rounds only as allowed; failing rounds stay in `unpushed`.
+2. For each held item, update its `Now:` line (`mentat:backlog` "Item shape"):
    `Now: handed over by <lead> at <date, time>; branch <name|none>; pull request <full URL, as the tracker's adapter writes it|none>; pushed head <full commit id|none>; last finished: <step>; built: <makers of unrecorded pushed commits|none>; next: <step>; waits on: <what|nothing>; unpushed or uncommitted: <each worktree with such work, and each local branch with unpushed commits and no worktree, by branch|none>.`
 3. End with one message naming each item handed over, with no command to copy.
 
