@@ -124,6 +124,11 @@
 #   mentat-git review --outside <N> --agent <name> [--request] [--require-ci]  As review, runs
 #     mentat review --outside's outside review instead, each outside reviewer's tool started as
 #     Claude is there, its settings from that file alone, the reviewer list from the default branch.
+#   mentat-git second-opinion --lead <name> --agent <name>  In the same repository, before any
+#     worktree exists too, runs mentat second-opinion with its output and exits on the idea on
+#     standard input (65536 bytes at most), the lead's own model left out: each reviewer started
+#     as review --outside starts them, on origin's default branch as github.com has it now, fetched
+#     with the read-only token. The replies are on standard output alone; nothing is posted.
 # The line above starts it with no environment but a fixed PATH, before any shell or
 # startup file runs, so nothing the caller sets takes effect: not PATH, HOME, TMPDIR,
 # BASH_ENV, exported shell functions or GIT_ variables. It reads its lists from the

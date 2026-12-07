@@ -6,15 +6,22 @@
 # with neither 0 nor 64. mentat-git sources Mentat's libraries but never this one, so nothing
 # here runs inside the gate.
 
+# The folder gh_call (lib/github.sh) makes when gh exits 4, its "authentication required", in
+# this process or a subshell ($$ is the same there); one left by an earlier process of the same
+# id is removed now.
+gate_mark=${TMPDIR:-/tmp}/mentat-gh-signed-out.$$
+rmdir -- "$gate_mark" 2>/dev/null
 # Each exit of the shell itself, not of a subshell (BASH_SUBSHELL, which bash 3.2 has), with a
 # status but 0 and 64 first runs gate_hint with gate_args; with none set, it prints nothing.
+# Then it removes gate_mark's folder.
 gate_args=()
 # shellcheck disable=SC2329 # Every exit after this file is sourced runs it.
 exit() {
   local rc=$?
   [ $# -eq 0 ] || rc=$1
-  if [ "$BASH_SUBSHELL" = 0 ] && [ "$rc" != 0 ] && [ "$rc" != 64 ]; then
-    gate_hint ${gate_args[@]+"${gate_args[@]}"}
+  if [ "$BASH_SUBSHELL" = 0 ]; then
+    if [ "$rc" != 0 ] && [ "$rc" != 64 ]; then gate_hint ${gate_args[@]+"${gate_args[@]}"}; fi
+    rmdir -- "$gate_mark" 2>/dev/null
   fi
   builtin exit "$rc"
 }
@@ -38,7 +45,7 @@ gate_words() {
 # neither, so no step is named), and gate_cmd (the mentat-git step with the same arguments and
 # --agent, empty when mentat-git has none yet) and gate_what (the command, for the message).
 gate_step() {
-  local agent='--agent <your name>' group=${1:-} verb=${2:-} title="" head="" file="" draft="" ci="" n="" outside=""
+  local agent='--agent <your name>' group=${1:-} verb=${2:-} title="" head="" file="" draft="" ci="" n="" outside="" lead=claude
   gate_kind=github gate_cmd="" gate_what="mentat $(gate_words "${@:1:2}")"
   case "$group" in
     ci | build-record | wait-merge)
@@ -65,8 +72,14 @@ gate_step() {
       gate_cmd="mentat-git review $outside$(gate_words "$n") $agent$ci"
       [ -z "$file" ] || gate_cmd="$gate_cmd --request < $(gate_quote "$file")" ;;
     takeover | publish) gate_what="mentat $group" ;;
-    # It reads no GitHub through gh, but checks a commit out in a worktree of its own.
-    second-opinion) gate_kind=git gate_what="mentat second-opinion" ;;
+    # It reads no GitHub through gh, but checks a commit out in a worktree of its own. Its
+    # arguments, which second_opinion checked: [--lead <name>] <idea file>, the lead claude
+    # when not given.
+    second-opinion)
+      gate_kind=git gate_what="mentat second-opinion"
+      shift
+      if [ "${1:-}" = --lead ]; then lead=$2; shift 2; fi
+      gate_cmd="mentat-git second-opinion --lead $(gate_quote "$lead") $agent < $(gate_quote "${1:-}")" ;;
     worktree)
       gate_what="this form of mentat worktree $(gate_quote "$verb")"
       shift 2
@@ -115,37 +128,15 @@ gate_step() {
   return 0
 }
 
-# gate_gh_why: why gh cannot reach the repository's GitHub host here (it is not installed, or
-# it has no sign-in for that host: no entry for it in its hosts.yml and none of the token
-# variables gh reads for it), else nothing. The host is origin's, as git reads its URL, in
-# lowercase; github.com where origin has none (no origin, a local path or file://). An ssh
-# URL's host may be an ssh config alias gh maps to another host, so there any entry counts.
+# gate_gh_why: why gh cannot reach GitHub here, from what gh itself did, never its config
+# files: it is not installed, or a gh call in this process exited 4, gh's "authentication
+# required" (gate_mark). Else nothing.
 gate_gh_why() {
-  local cfg=${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml url host="" ssh=no token
   if ! command -v gh >/dev/null 2>&1; then
     printf 'gh is not installed here'
-    return 0
+  elif [ -d "$gate_mark" ]; then
+    printf 'gh is not signed in here'
   fi
-  url=$(git remote get-url origin 2>/dev/null) || url=""
-  case "$url" in
-    file://*) ;;
-    *://*)
-      host=${url#*://} host=${host%%/*} host=${host##*@} host=${host%%:*}
-      case "$url" in ssh://* | git+ssh://* | ssh+git://*) ssh=yes ;; esac ;;
-    # git's scp-like form, [user@]host:path, has no slash before its first colon.
-    *:*) case "${url%%:*}" in */*) ;; *) host=${url%%:*} host=${host##*@} ssh=yes ;; esac ;;
-  esac
-  host=$(printf '%s' "${host:-github.com}" | tr '[:upper:]' '[:lower:]')
-  # gh's token variables: GH_TOKEN and GITHUB_TOKEN for github.com, a ghe.com subdomain or
-  # github.localhost; GH_ENTERPRISE_TOKEN and GITHUB_ENTERPRISE_TOKEN for any other host.
-  case "$host" in
-    github.com | *.ghe.com | github.localhost) token=${GH_TOKEN:-}${GITHUB_TOKEN:-} ;;
-    *) token=${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-} ;;
-  esac
-  [ -z "$token" ] || return 0
-  ! grep -qixF "$host:" "$cfg" 2>/dev/null || return 0
-  [ "$ssh" = no ] || ! grep -q '^[^[:space:]#][^:]*:' "$cfg" 2>/dev/null || return 0
-  printf 'gh has no %s sign-in here' "$host"
 }
 
 # gate_why <git|github>: why a command of that kind cannot run here as in a sandbox: this

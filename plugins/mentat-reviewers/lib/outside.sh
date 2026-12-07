@@ -155,7 +155,7 @@ outside_review() {
   # shellcheck disable=SC2064 # expand now, so the paths are fixed when the trap is set
   trap "git -C $(printf %q "$top") worktree remove --force $(printf %q "$tmp/tree") >/dev/null 2>&1; rm -rf $(printf %q "$tmp")" EXIT
   tree="$tmp/tree" base_data="$tmp/data" data="$tmp/data" res="$tmp/res"
-  review_checkout "$tree"
+  review_checkout "$tree" || not_reviewed "could not check out $head"
   mkdir "$base_data" "$res" || not_reviewed "could not create a temporary directory"
   git -C "$top" diff --no-ext-diff --no-textconv --no-color "$mb" "$head" >"$base_data/diff" || not_reviewed "could not diff $mb..$head"
   git -C "$top" log --no-color --format=medium "$mb..$head" >"$base_data/log" || not_reviewed "could not read the commits $mb..$head"

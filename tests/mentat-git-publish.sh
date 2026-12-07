@@ -1228,13 +1228,17 @@ printf '%s\n' "\$@" >"\$ps/claude.args"
 env >"\$ps/claude.env"
 pwd -P >"\$ps/claude.pwd"
 find . -type l >"\$ps/claude.links"
+ls -A >"\$ps/claude.files"
 cat link >"\$ps/claude.link" 2>/dev/null
 git rev-parse HEAD >"\$ps/claude.head" 2>&1
 git rev-parse --is-inside-work-tree >"\$ps/claude.inwt" 2>&1
 cat >"\$ps/claude.prompt"
 [ ! -f "\$ps/claude-sleep" ] || sleep "\$(cat "\$ps/claude-sleep")"
 m=\$(awk 'p { print; exit } \$0 == "--model" { p = 1 }' "\$ps/claude.args")
-jq -n --arg m "invented-\$m" '{type: "result", subtype: "success", is_error: false, result: "Nothing to flag.\n\nREVIEW RESULT: CLEAN", permission_denials: [], modelUsage: {(\$m): {}}}'
+# A second opinion's prompt asks for a verdict line; a review's, a result line.
+r=\$(printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN')
+! grep -q "SECOND OPINION VERDICT" "\$ps/claude.prompt" || r=\$(printf "Claude's view.\n\nSECOND OPINION VERDICT: DON'T - not worth it")
+jq -n --arg m "invented-\$m" --arg r "\$r" '{type: "result", subtype: "success", is_error: false, result: \$r, permission_denials: [], modelUsage: {(\$m): {}}}'
 EOF
   chmod +x "$1"
 }
@@ -1430,9 +1434,11 @@ find . -type l >"\$ps/codex.links"
 cat link >"\$ps/codex.link" 2>/dev/null
 git rev-parse HEAD >"\$ps/codex.head" 2>&1
 git rev-parse --is-inside-work-tree >"\$ps/codex.inwt" 2>&1
+ls -A >"\$ps/codex.files"
 cat >"\$ps/codex.prompt"
 out=""
 while [ \$# -gt 0 ]; do [ "\$1" = -o ] && out=\$2; shift; done
+if grep -q "SECOND OPINION VERDICT" "\$ps/codex.prompt"; then printf "Codex's view.\n\nSECOND OPINION VERDICT: DO IT\n" >"\$out"; exit 0; fi
 printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN\n' >"\$out"
 EOF
 runner="$base/other tools/agy runner"
@@ -1442,6 +1448,10 @@ ps=$qps
 env >"\$ps/agy.env"
 pwd -P >"\$ps/agy.pwd"
 cp "\$2" "\$ps/agy.question"
+if grep -q "SECOND OPINION VERDICT" "\$2"; then
+  printf 'agy conversation: 01234567-89ab-cdef-0123-456789abcdef\n\nAntigravity view.\n%s\n\nSECOND OPINION VERDICT: DO IT DIFFERENTLY - smaller\n' "\$(tail -n 1 "\$2")"
+  exit 0
+fi
 printf 'agy conversation: 01234567-89ab-cdef-0123-456789abcdef\n\nNothing to flag.\n%s\n\nREVIEW RESULT: CLEAN\n' "\$(tail -n 1 "\$2")"
 EOF
 chmod +x "$ps/bin/codex" "$runner"
@@ -1567,6 +1577,135 @@ rm -rf "$tmp/caller home" "$tmp/caller tmp" && mkdir -p "$tmp/caller home" "$tmp
 rc=$?
 check "12 review --outside: through the entry, the caller's environment and the worktree's settings are ignored, the account's file read" '[ "$rc" = 0 ] && ! grep -q "^--model" "$ps/codex.args" && [ -s "$ps/agy.env" ] && outside_posted "reviewers codex, antigravity" && tool_env_clean "$ps/codex.env" && ! grep -q "^CODEX_HOME=" "$ps/codex.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && no_token && no_temp'
 
+# --- second-opinion: second opinions on an idea, through the gate ---
+# ostart <setup> [settings]: gstart, then one more commit, a symlink out of the checkout and
+# .claude/settings.json holding settings (by default the outside reviewers on, listing codex and
+# antigravity; none with -), as origin's default branch trunk on github.com alone ($tip; the main
+# checkout stays on main, which lacks it), an uncommitted file in the main checkout, the contents
+# API answering the default list, the account's settings file naming the runner, no record of an
+# earlier tool run; then the setup, the state a refusal must leave and the files of both checkouts.
+o_on='{"enabledPlugins": {"mentat-reviewers@mentat": true}, "env": {"MENTAT_REVIEWERS": "codex antigravity"}}'
+ostart() {
+  gstart :
+  rm -f "$ps/claude."* "$ps/codex."* "$ps/agy."* "$ps/claude-sleep"
+  ln -s ../outside "$wt/link" && git -C "$wt" add link || exit 1
+  if [ "${2:-$o_on}" != - ]; then
+    mkdir -p "$wt/.claude" && printf '%s\n' "${2:-$o_on}" >"$wt/.claude/settings.json" &&
+      git -C "$wt" add .claude/settings.json || exit 1
+  fi
+  git -C "$wt" commit -q -m "add a link" || exit 1
+  tip=$(git -C "$wt" rev-parse HEAD)
+  git -C "$wt" push -q "$ps/remote.git" "$tip:refs/heads/trunk" || exit 1
+  printf 'not committed\n' >"$repo/caller only.txt"
+  printf '%s\n' "$o_on" >"$ps/settings"
+  printf 'MENTAT_ANTIGRAVITY_RUNNER=%s\n' "$runner" >"$settings"
+  eval "$1"
+  before=$(pstate)
+  remote_before=$(git -C "$ps/remote.git" for-each-ref)
+  files_before=$(files_now)
+}
+# files_now: every file of the main checkout and the worktree, outside the git directory.
+files_now() { find "$repo" -path "$common" -prune -o -print | LC_ALL=C sort; }
+# orun <standard input> <arguments after second-opinion>...: from the main checkout, as planning
+# runs it before any worktree exists.
+orun() { local in=$1; shift; from=$repo; prun "$in" second-opinion "$@"; from=""; }
+idea=$'Invented idea: drop the helper.\n'
+# o_clean: nothing changed in the git directory, the refs or either checkout's files, nothing
+# written on github.com, every request with the read-only token, no token anywhere, nothing
+# temporary left.
+# (The empty refs/mentat folder git leaves when it deletes the run's ref is no ref.)
+o_clean() {
+  [ "$(pstate | grep -vx './refs/mentat')" = "$before" ] && [ -z "$(ls -A "$common/refs/mentat" 2>/dev/null)" ] && [ "$(files_now)" = "$files_before" ] &&
+    no_writes && reads_only && no_token && no_temp
+}
+# verdict <shown name> <verdict>: the summary line of that reviewer.
+verdict() { grep -qE "^- $1 \([0-9]+ seconds\): $2\$" "$tmp/stdout"; }
+ran() { [ -e "$ps/$1.env" ]; }
+
+ostart :
+orun "$idea" --lead codex --agent codex
+check "second-opinion --lead codex: Claude and Antigravity judge the idea, Codex, the lead's own model, left out, exit 0" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict Antigravity "SECOND OPINION VERDICT: DO IT DIFFERENTLY - smaller" && ! grep -q "^## Codex" "$tmp/stdout" && ! ran codex'
+check "second-opinion: the replies are on standard output alone, headed as mentat second-opinion heads them, naming the idea on standard input and the commit read" '[ "$(sed -n 1p "$tmp/stdout")" = "## Second opinion on the idea on standard input" ] && grep -qxF -- "- Commit read: $tip" "$tmp/stdout" && grep -qx "## Claude" "$tmp/stdout" && grep -qx "Antigravity view." "$tmp/stdout" && ! grep -q "Uncommitted changes" "$tmp/stdout"'
+check "second-opinion: the idea on standard input reaches each reviewer as data" 'grep -qxF "Invented idea: drop the helper." "$ps/claude.prompt" && grep -qx -- "--- BEGIN IDEA DATA ---" "$ps/claude.prompt" && grep -qxF "Invented idea: drop the helper." "$ps/agy.question"'
+check "second-opinion: Claude runs read-only and offline as mentat second-opinion runs it, on the default model" 'has_arg -p && has_arg --safe-mode && has_arg --restricted && [ "$(arg --tools)" = Read,Grep,Glob ] && [ "$(arg --allowedTools)" = Read,Grep,Glob ] && [ "$(arg --permission-mode)" = dontAsk ] && [ "$(arg --model)" = opus ] && ! has_arg --add-dir'
+check "second-opinion: Claude reads origin's default branch as github.com has it, checked out with no symlink in the git directory, never the caller's checkout" '[ "$(cat "$ps/claude.head")" = "$tip" ] && [ "$(cat "$ps/claude.inwt")" = true ] && grep -q "^$common/mentat-git\.[^/]*/" "$ps/claude.pwd" && [ ! -s "$ps/claude.links" ] && [ "$(cat "$ps/claude.link")" = ../outside ] && ! grep -q "caller only" "$ps/claude.files" && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
+check "second-opinion: each tool runs with the account home for its sign-in and nothing else of the gate or the caller" 'tool_env_clean "$ps/claude.env" && tool_env_clean "$ps/agy.env" && grep -q "^$common/mentat-git\.[^/]*/" "$ps/agy.pwd"'
+check "second-opinion: origin's default branch is fetched over https with the read-only token, and nothing is changed, written or left: no ref, file or token" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && o_clean'
+ostart :
+orun "$idea" --agent codex --lead antigravity
+check "second-opinion --lead antigravity: Claude and Codex judge the idea, Antigravity left out" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! ran agy && ! grep -q "^## Antigravity" "$tmp/stdout"'
+check "second-opinion: Codex runs read-only as mentat second-opinion runs it, in a checkout of the tip in the git directory, with the account home alone" 'has_opt --ignore-user-config && has_opt --ignore-rules && has_opt --strict-config && has_opt "approval_policy=\"never\"" && has_opt "web_search=\"cached\"" && ! grep -q "^--model" "$ps/codex.args" && [ "$(cat "$ps/codex.head")" = "$tip" ] && grep -q "^$common/mentat-git\.[^/]*/" "$ps/codex.pwd" && ! grep -q "caller only" "$ps/codex.files" && tool_env_clean "$ps/codex.env" && o_clean'
+ostart :
+orun "$idea" --lead claude --agent codex
+check "second-opinion --lead claude: Codex and Antigravity judge the idea, Claude never asked" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict Antigravity "SECOND OPINION VERDICT: DO IT DIFFERENTLY - smaller" && ! ran claude && ! grep -q "^## Claude" "$tmp/stdout" && o_clean'
+# A failed Claude names the setting in the account's file; with Antigravity failing too, no
+# reviewer delivered: exit 1.
+ostart 'printf "#!/bin/sh\nexit 3\n" >"$base/other tools/failing" && chmod +x "$base/other tools/failing" && printf "MENTAT_CLAUDE_PATH=%s\n" "$base/other tools/failing" >"$settings"'
+orun "$idea" --lead codex --agent codex
+check "second-opinion: a failed Claude names the setting in the account's file, and with no reviewer delivering it exits 1" '[ "$rc" = 1 ] && grep -qF -- "- Claude (" "$tmp/stdout" && grep -qF "no second opinion (claude exited with status 3; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/reviewer-settings (now opus))" "$tmp/stdout" && grep -q "no second opinion (MENTAT_ANTIGRAVITY_RUNNER is not set)" "$tmp/stdout" && tail -n 1 "$tmp/out" | grep -q "^mentat: no second opinion from any reviewer" && o_clean'
+# The reviewer list comes from the commit the reviewers judge alone: one the main checkout's own
+# settings list, with none in that commit, sends the idea nowhere (exit 6).
+ostart 'rm -f "$ps/settings"; mkdir -p "$repo/.claude" && printf "%s\n" "{\"enabledPlugins\": {\"mentat-reviewers@mentat\": true}, \"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$repo/.claude/settings.json"' -
+orun "$idea" --lead claude --agent codex
+check "second-opinion: reviewers the checkout lists but the commit fetched does not are off, exit 6, nothing run" '[ "$rc" = 6 ] && grep -q "^mentat: .*no second opinion, nothing was sent: outside reviewers are off in this repository" "$tmp/out" && [ ! -s "$tmp/stdout" ] && ! ran codex && ! ran agy && ! ran claude && o_clean'
+# A merge that changes the list between github.com's read and the fetch: the commit judged wins,
+# so a reviewer it no longer lists gets nothing, and one the contents API no longer lists runs.
+ostart : '{"enabledPlugins": {"mentat-reviewers@mentat": true}, "env": {"MENTAT_REVIEWERS": "codex"}}'
+orun "$idea" --lead claude --agent codex
+check "second-opinion: a reviewer the contents API lists but the commit judged does not is never sent the idea" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! ran agy && ! grep -q "^## Antigravity" "$tmp/stdout" && grep -qxF -- "- Commit read: $tip" "$tmp/stdout" && o_clean'
+ostart 'rm -f "$ps/settings"'
+orun "$idea" --lead claude --agent codex
+check "second-opinion: reviewers the commit judged lists run when the contents API finds no settings file" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict Antigravity "SECOND OPINION VERDICT: DO IT DIFFERENTLY - smaller" && o_clean'
+# Refusals of the idea, before anything is read: over the cap, blank, or holding a NUL byte.
+ostart :
+orun "$(head -c 65537 /dev/zero | tr '\0' a)" --lead codex --agent codex
+check "second-opinion: an idea over 65536 bytes is refused before anything is read" 'grefused 1 "the idea on standard input is longer than 65536 bytes; nothing changed" && untouched && ! ran claude'
+ostart :
+orun $' \n\n' --lead codex --agent codex
+check "second-opinion: a blank idea is refused before anything is read" 'grefused 1 "the idea on standard input is missing or blank; nothing changed" && untouched && ! ran claude'
+ostart :
+printf 'an idea\000with a NUL\n' >"$tmp/nul idea"
+(cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$root" "$home" second-opinion --lead codex --agent codex) <"$tmp/nul idea" >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "second-opinion: an idea holding a NUL byte is refused before anything is read" 'grefused 1 "could not read the idea, or it holds a NUL byte; nothing changed" && untouched'
+# The repository allowlist: from outside every listed repository, or in one git-repos does not list.
+ostart :
+prun "$idea" second-opinion --lead codex --agent codex
+check "second-opinion: run from outside any listed repository, it is refused, nothing read or run" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched && ! ran claude'
+ostart 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"'
+orun "$idea" --lead codex --agent codex
+check "second-opinion: a repository git-repos does not list is refused, nothing read or run" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched && ! ran claude'
+ostart 'printf "MENTAT_CODEX_MODELS=invented-model\n" >"$settings"'
+orun "$idea" --lead claude --agent codex
+check "second-opinion: a settings file with a key no reviewer reads is refused before anything is read" 'grefused 1 "reviewer-settings holds MENTAT_CODEX_MODELS, which is not a reviewer setting" && untouched && ! ran codex'
+ostart :
+for a in "" "--lead codex" "--agent codex" "--lead codex --agent codex $tmp/stdin" "--lead codex --agent codex --lead claude" \
+  "--lead codex --agent codex --agent codex" "--lead Codex --agent codex" "--lead ../codex --agent codex" "--lead --agent codex" "--lead= --agent codex"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  orun "$idea" $a
+  check "usage: second-opinion ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git second-opinion --lead <name> --agent <name> (from inside the repository, the idea on standard input)" "$tmp/out" && untouched && [ "$(pstate)" = "$before" ]'
+done
+orun "$idea" --lead nobody --agent codex
+check "second-opinion: a lead that is neither claude nor a reviewer the module ships exits 64 before anything is read" 'grefused 64 "--lead nobody is neither claude nor a reviewer the mentat-reviewers module ships" && untouched'
+# With no reviewers module beside mentat-git, the step is refused before anything is read.
+ostart :
+(cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$nomod" "$home" second-opinion --lead codex --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "second-opinion: with no reviewers module beside mentat-git, it is refused before anything is read, no reviewer run" 'grefused 1 "second-opinion needs the mentat-reviewers module beside mentat-git" && untouched && ! ran claude && ! ran codex'
+# The caller's environment and the repository's files never set the reviewer settings: through
+# the entry copy with each setting in its environment and the main checkout's
+# .claude/settings.json naming them, and the account's file setting Claude's model, Claude runs
+# the account's claude on that model and Codex on its own default.
+ostart 'printf "MENTAT_REVIEW_MODEL=from-account\n" >"$settings"
+  mkdir -p "$repo/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_REVIEW_MODEL\": \"from-checkout\", \"MENTAT_CODEX_MODEL\": \"from-checkout\"}}" >"$repo/.claude/settings.json"'
+rm -rf "$tmp/caller home" "$tmp/caller tmp" && mkdir -p "$tmp/caller home" "$tmp/caller tmp"
+printf '%s' "$idea" >"$tmp/stdin"
+(cd "$repo" && exec env MENTAT_REVIEW_MODEL=from-caller MENTAT_CODEX_MODEL=from-caller MENTAT_REVIEW_TIMEOUT_SECONDS=1 MENTAT_CLAUDE_PATH="$base/other tools/claude" \
+  HOME="$tmp/caller home" TMPDIR="$tmp/caller tmp" XDG_CACHE_HOME="$tmp/caller home/.cache" CODEX_HOME="$tmp/caller home" \
+  "$base/entry/bin/mentat-git" second-opinion --lead antigravity --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "12 second-opinion: through the entry, the caller's environment and the checkout's settings are ignored, the account's file read" '[ "$rc" = 0 ] && [ "$(arg --model)" = from-account ] && [ "$(cat "$ps/claude.which")" = path ] && ! grep -q "^--model" "$ps/codex.args" && tool_env_clean "$ps/claude.env" && tool_env_clean "$ps/codex.env" && ! grep -q "^CODEX_HOME=" "$ps/codex.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && o_clean'
+
 # Through the entry file, and with a hostile caller's environment.
 gstart :
 (cd "$wt" && exec "$base/entry/bin/mentat-git" ci 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
@@ -1581,5 +1720,6 @@ hostile status 5 --agent codex
 hostile pr diff 5 --agent codex
 hostile review 5 --agent codex
 hostile review --outside 5 --agent codex
+hostile second-opinion --lead codex --agent codex
 
 [ "$failures" -eq 0 ] || exit 1

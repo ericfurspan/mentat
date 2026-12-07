@@ -64,11 +64,16 @@ gh_own_post() {
   gh_call "$@"
 }
 
-# gh_call <gh arguments>...: one gh command, through gh or the tokens.
+# gh_call <gh arguments>...: one gh command, through gh or the tokens. gh's exit 4 is its
+# "authentication required" (gh help exit-codes): with gate_mark set (lib/gate-hint.sh), a folder
+# there records it for this process, its subshells included, so a failure names the mentat-git step.
 gh_call() {
+  local rc
   if [ "$gh_backend" != tokens ]; then
     gh "$@"
-    return
+    rc=$?
+    [ "$rc" != 4 ] || [ -z "${gate_mark:-}" ] || mkdir -- "$gate_mark" 2>/dev/null
+    return "$rc"
   fi
   (gt_main "$@")
 }

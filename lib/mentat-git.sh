@@ -181,6 +181,15 @@
 #     Each reviewer's tool starts as Claude does there, with no environment but the fixed PATH,
 #     the account's own home and user name and a temporary folder in the git directory; its
 #     settings (the time limit and those the module names) come from the same file alone.
+#   second-opinion --lead <name> --agent <name>  As pr view, before any worktree exists too, runs
+#     mentat second-opinion's second opinions (the reviewers module beside this code) with its
+#     output and exits on the idea on standard input alone (65536 bytes at most, not blank, no NUL
+#     byte), never a file the caller names; the lead, claude or a reviewer the module ships, is
+#     left out. It reads with the read-only token alone, the reviewers as status reads them, and
+#     judges origin's default branch as github.com has it now, fetched as review fetches, in a
+#     checkout as review's, never the caller's checkout; each tool, Claude's included, starts as
+#     review --outside starts them, with the same settings file. The replies are on standard
+#     output alone: it writes no file for the caller and posts nothing.
 
 mg_message_max=65536
 mg_root=$(unset CDPATH; cd -P "${BASH_SOURCE[0]%/*}/.." && pwd -P) || return 1
@@ -205,7 +214,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input), or mentat-git ci <number> --agent <name> [--rerun <job id>] [--require-ci] (from inside the repository), or mentat-git build-record <number> --agent <name> --head <commit> <name>... (from inside the repository), or mentat-git wait-merge <number>... --agent <name> (from inside the repository), or mentat-git pr view|issue view <number or URL> --agent <name> --json <fields> (from inside the repository), or mentat-git pr diff <number or URL> --agent <name> (from inside the repository), or mentat-git status <number> --agent <name> [--request] (from inside the repository, the spec on standard input with --request), or mentat-git review [--outside] <number> --agent <name> [--request] [--require-ci] (from inside the repository, the spec on standard input with --request); no form merges"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input), or mentat-git ci <number> --agent <name> [--rerun <job id>] [--require-ci] (from inside the repository), or mentat-git build-record <number> --agent <name> --head <commit> <name>... (from inside the repository), or mentat-git wait-merge <number>... --agent <name> (from inside the repository), or mentat-git pr view|issue view <number or URL> --agent <name> --json <fields> (from inside the repository), or mentat-git pr diff <number or URL> --agent <name> (from inside the repository), or mentat-git status <number> --agent <name> [--request] (from inside the repository, the spec on standard input with --request), or mentat-git review [--outside] <number> --agent <name> [--request] [--require-ci] (from inside the repository, the spec on standard input with --request), or mentat-git second-opinion --lead <name> --agent <name> (from inside the repository, the idea on standard input); no form merges"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -2189,16 +2198,16 @@ mg_run() {
   exit "$rc"
 }
 
-# mg_spec <file>: the spec on standard input alone, for status --request, into <file> in the
-# temporary folder, which mentat status then reads and fingerprints as it reads its own file:
-# at most mg_body_max bytes, with no NUL byte and not blank.
+# mg_spec <file> [idea]: the spec on standard input alone, for status --request, into <file> in
+# the temporary folder, which mentat status then reads and fingerprints as it reads its own file;
+# or, named so, second-opinion's idea: at most mg_body_max bytes, with no NUL byte and not blank.
 mg_spec() {
-  local size
-  head -c $((mg_body_max + 1)) >"$1" || mg_die "could not read the spec from standard input; nothing changed"
+  local size what=${2:-spec}
+  head -c $((mg_body_max + 1)) >"$1" || mg_die "could not read the $what from standard input; nothing changed"
   size=$(wc -c <"$1") && [ "$(LC_ALL=C tr -d '\000' <"$1" | wc -c)" = "$size" ] ||
-    mg_die "could not read the spec, or it holds a NUL byte; nothing changed"
-  [ "$size" -le "$mg_body_max" ] || mg_die "the spec on standard input is longer than $mg_body_max bytes; nothing changed"
-  grep -q '[^[:space:]]' "$1" || mg_die "the spec on standard input is missing or blank; nothing changed"
+    mg_die "could not read the $what, or it holds a NUL byte; nothing changed"
+  [ "$size" -le "$mg_body_max" ] || mg_die "the $what on standard input is longer than $mg_body_max bytes; nothing changed"
+  grep -q '[^[:space:]]' "$1" || mg_die "the $what on standard input is missing or blank; nothing changed"
 }
 
 # mg_view <account home> <agent> <pr | issue> <number or URL> <fields>: prints the fields of the
@@ -2271,20 +2280,18 @@ review_fetch_refs() {
 review_tmp() { mktemp -d "$mg_tmp/review.XXXXXX"; }
 # review_checkout <folder> [<commit>]: the commit's files (the caller's head when not given) in a
 # new folder, from git objects alone through an index of its own, each committed symlink a
-# plain file holding its target; no worktree record or hook.
+# plain file holding its target; no worktree record or hook. Returns 1 when it cannot.
 review_checkout() {
   local c=${2:-$head} gd=$1.git
   # Its own git directory beside it, as a linked worktree's is but under no worktrees folder,
   # so git there reads the commit as HEAD in a work tree and no worktree record is made: HEAD
   # the commit, commondir the repository's, the index the checkout's; the folder's .git file
   # names it. All of it is in the run's temporary folder, removed with it.
-  if ! { c=$(mg_git rev-parse --verify -q "$c^{commit}") && mkdir -- "$1" "$gd" &&
+  c=$(mg_git rev-parse --verify -q "$c^{commit}") && mkdir -- "$1" "$gd" &&
     printf '%s\n' "$c" >"$gd/HEAD" && printf '%s\n' "$mg_common" >"$gd/commondir" &&
     GIT_INDEX_FILE=$gd/index mg_git read-tree "$c" &&
     GIT_INDEX_FILE=$gd/index GIT_WORK_TREE=$1 mg_git -c core.symlinks=false checkout-index -a -q &&
-    printf 'gitdir: %s\n' "$gd" >"$1/.git"; }; then
-    not_reviewed "could not check out ${2:-$head}"
-  fi
+    printf 'gitdir: %s\n' "$gd" >"$1/.git"
 }
 
 # mg_reviewer_settings <account home>: reads the reviewer settings from
@@ -2364,11 +2371,27 @@ mg_module_settings() {
   printf '%s' "$out"
 }
 
+# mg_reviewer_env <account home> <agent> <what a refusal leaves>: what a review or second opinion
+# sets after its checks, before its reviewers run: its fetches' credential helper with the
+# read-only token (mg_fetch_helper), review_env and the folders of the gate's own.
+mg_reviewer_env() {
+  local user
+  mg_fetch_helper "$2"
+  user=$(id -un) && [ -n "$user" ] || mg_die "the account's user name could not be read; $3"
+  mkdir "$mg_tmp/tool-tmp" || mg_die "could not make a temporary folder in $mg_tmp; $3"
+  # Each reviewer tool, Claude or an outside reviewer's, with no environment but these: its
+  # sign-in is the account's own, never the caller's.
+  review_env=(/usr/bin/env -i "PATH=$PATH" "HOME=$1" "USER=$user" "LOGNAME=$user" "TMPDIR=$mg_tmp/tool-tmp")
+  # The reviewer's runs in a folder of the gate's own in the git directory, which no sandbox
+  # writes; and no signature read, so git log runs no program.
+  export XDG_CACHE_HOME=$mg_common/mentat-git-cache GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=log.showSignature GIT_CONFIG_VALUE_0=false
+}
+
 # mg_review <account home> <agent> <number> <spec given> <require ci> <outside>: after mg_gh_steps
 # write and any spec read, ties pull request <number> as pr comment does, then runs the local
 # review, or with <outside> the outside review, with its output and exits.
 mg_review() {
-  local home=$1 agent=$2 n=$3 outside=$6 claude="" user args=()
+  local home=$1 agent=$2 n=$3 outside=$6 claude="" args=()
   if [ -n "$outside" ]; then
     [ -f "$mg_module/lib/adapter.sh" ] && [ -f "$mg_module/lib/outside.sh" ] ||
       mg_die "review --outside needs the mentat-reviewers module beside mentat-git, in $mg_module, which was not found; nothing reviewed"
@@ -2384,16 +2407,8 @@ mg_review() {
   fi
   mg_no_http_credential
   mg_pr_tie "$n" "$agent"
-  mg_fetch_helper "$agent"
-  user=$(id -un) && [ -n "$user" ] || mg_die "the account's user name could not be read; nothing reviewed"
-  mkdir "$mg_tmp/tool-tmp" || mg_die "could not make a temporary folder in $mg_tmp; nothing reviewed"
-  # Each reviewer tool, Claude or an outside reviewer's, with no environment but these: its
-  # sign-in is the account's own, never the caller's.
-  review_env=(/usr/bin/env -i "PATH=$PATH" "HOME=$home" "USER=$user" "LOGNAME=$user" "TMPDIR=$mg_tmp/tool-tmp")
+  mg_reviewer_env "$home" "$agent" "nothing reviewed"
   [ -n "$outside" ] || review_claude=("${review_env[@]}" "$claude")
-  # The reviewer's runs in a folder of the gate's own in the git directory, which no sandbox
-  # writes; and no signature read, so git log runs no program.
-  export XDG_CACHE_HOME=$mg_common/mentat-git-cache GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=log.showSignature GIT_CONFIG_VALUE_0=false
   if [ -n "$outside" ]; then
     # mentat review --outside's own arguments: --request <file>, --require-ci, the number.
     [ -z "$4" ] || args+=(--request "$mg_tmp/spec")
@@ -2427,8 +2442,79 @@ mg_review_outside() {
   outside_review "$@"
 }
 
+# --- second opinions ---
+# mentat second-opinion (the reviewers module's lib/second-opinion.sh), with the review's tool
+# environment, settings and folders, on origin's default branch as github.com has it now.
+
+# mg_opinion <account home> <agent> <lead>: after mg_gh_steps, the settings and the idea, runs
+# the second opinion with its output and exits. Claude, asked when the lead is another model,
+# is the program MENTAT_CLAUDE_PATH names, else claude on the fixed PATH, else none, which the
+# second opinion then reports as not installed.
+mg_opinion() {
+  local claude=${MENTAT_CLAUDE_PATH:-}
+  mg_no_http_credential
+  mg_reviewer_env "$1" "$2" "no second opinion"
+  [ -n "$claude" ] || claude=$(command -v claude) || claude=claude
+  review_claude=("${review_env[@]}" "$claude")
+  review_model_where="MENTAT_REVIEW_MODEL in ~/.config/mentat/reviewer-settings"
+  mg_run mg_opinion_run "$1" "$3"
+}
+# mg_opinion_run <account home> <lead>: the module's second opinion on the idea, with HOME,
+# unexported, the account's home, as mg_review_outside has it, and the gate's own reviewers_here
+# and opinion_head.
+mg_opinion_run() {
+  HOME=$1
+  export -n HOME
+  # shellcheck disable=SC2034 # read by the reviewers module's libraries
+  module=$mg_module
+  # shellcheck source=/dev/null
+  { . "$mg_module/lib/adapter.sh" && . "$mg_module/lib/second-opinion.sh"; } ||
+    mg_die "could not load the mentat-reviewers module in $mg_module; no second opinion"
+  # shellcheck disable=SC2329 # opinion_repo calls them
+  reviewers_here() { mg_opinion_reviewers; }
+  # shellcheck disable=SC2329,SC2034 # opinion_repo calls it and reads what it sets
+  opinion_head() { top=$mg_found head=$mg_opinion_commit dirty=""; }
+  opinion_repo "$mg_tmp/idea" "$2" "the idea on standard input"
+}
+# mg_opinion_reviewers, the gate's reviewers_here for a second opinion: origin's default branch
+# as github.com reports it now, fetched over https with the agent's read-only token into a ref of
+# the run's own, removed once read, is mg_opinion_commit, the one commit both the reviewer list
+# (its .claude/settings.json, as lib/shared.sh's reviewers_read reads it) and the reviewers read,
+# so a merge between them changes neither. The caller's checkout is never read, so there is no
+# freshness check and no uncommitted change to name.
+mg_opinion_reviewers() {
+  local ref=refs/mentat/opinion-$$ entry got f
+  reviewers=unknown reviewers_list="" reviewers_why="" reviewers_def="" mg_opinion_commit=""
+  reviewers_def=$(gh_call api "repos/$mg_slug" --jq .default_branch 2>/dev/null) && [ -n "$reviewers_def" ] ||
+    { reviewers_why="the default branch of $mg_slug could not be read from github.com"; return 0; }
+  f=".claude/settings.json on $reviewers_def"
+  mg_git check-ref-format "refs/heads/$reviewers_def" >/dev/null 2>&1 ||
+    die "no second opinion: github.com reports a default branch git takes no ref for" 1
+  # shellcheck disable=SC2064 # expand now, so the ref is fixed when the trap is set
+  trap "mg_git update-ref -d $ref >/dev/null 2>&1" EXIT
+  if ! mg_git fetch -q --no-tags --no-recurse-submodules --no-write-fetch-head --no-auto-maintenance --refmap= \
+    "https://github.com/$mg_slug.git" "+refs/heads/$reviewers_def:$ref" ||
+    ! mg_opinion_commit=$(mg_git rev-parse --verify -q "$ref^{commit}"); then
+    die "no second opinion: could not fetch origin's default branch $reviewers_def from $mg_slug with the read-only token in $mg_item" 1
+  fi
+  mg_git update-ref -d "$ref" || die "no second opinion: could not remove the ref fetched for $reviewers_def" 1
+  trap - EXIT
+  if ! entry=$(mg_git ls-tree --full-tree "$mg_opinion_commit" -- .claude/settings.json 2>/dev/null); then
+    reviewers_why="the files on $reviewers_def could not be listed"; return 0
+  fi
+  if [ -z "$entry" ]; then reviewers=off; return 0; fi
+  case "$entry" in
+    "100644 blob "* | "100755 blob "*) ;;
+    *) reviewers_why="$f is not a regular file"; return 0 ;;
+  esac
+  if ! got=$(mg_git cat-file blob "$mg_opinion_commit:.claude/settings.json" 2>/dev/null | reviewers_settings_jq); then
+    reviewers_why="$f could not be read as JSON"; return 0
+  fi
+  reviewers_settings "$got" "$f"
+}
+
 mentat_git() {
-  local home=$1 wt tree="" base="" branch agent="" resume="" n job="" req="" ci="" outside="" names=()
+  local home=$1 wt tree="" base="" branch agent="" resume="" n job="" req="" ci="" outside="" lead="" names=()
   shift
   umask 022
   unset CDPATH
@@ -2611,6 +2697,28 @@ mentat_git() {
       mg_reviewer_settings "$home"
       [ -z "$req" ] || mg_spec "$mg_tmp/spec"
       mg_review "$home" "$agent" "$n" "$req" "$ci" "$outside" ;;
+    second-opinion)
+      # --lead <name> --agent <name>, in either order; the idea on standard input. The lead is
+      # claude or a reviewer the reviewers module beside this code ships, checked before
+      # anything is read.
+      shift
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
+          --lead) [ $# -ge 2 ] && [ -z "$lead" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; lead=$2; shift 2 ;;
+          *) mg_die "$mg_usage" 64 ;;
+        esac
+      done
+      [ -n "$lead" ] && [ -n "$agent" ] || mg_die "$mg_usage" 64
+      [ -f "$mg_module/lib/adapter.sh" ] && [ -f "$mg_module/lib/second-opinion.sh" ] ||
+        mg_die "second-opinion needs the mentat-reviewers module beside mentat-git, in $mg_module, which was not found; no second opinion"
+      case "$lead" in *[!a-z0-9-]* | -*) mg_die "$mg_usage" 64 ;; esac
+      [ "$lead" = claude ] || [ -f "$mg_module/adapters/$lead.sh" ] ||
+        mg_die "--lead $lead is neither claude nor a reviewer the mentat-reviewers module ships; no second opinion" 64
+      mg_gh_steps "$home" "$agent"
+      mg_reviewer_settings "$home"
+      mg_spec "$mg_tmp/idea" idea
+      mg_opinion "$home" "$agent" "$lead" ;;
     pr)
       case "${2:-}" in
         view) shift 2; mg_view_cmd "$home" pr "$@"; return ;;

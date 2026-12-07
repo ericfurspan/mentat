@@ -64,7 +64,8 @@ opinion_claude() {
   # shellcheck disable=SC2034 # read by adapter_fail
   adapter_mode=opinion adapter_display=Claude
   printf 'Claude\n' >"$res/$name.display"
-  command -v claude >/dev/null 2>&1 || adapter_fail "claude is not installed" "" none
+  # The claude program is review_claude's last word: claude, or the one mentat-git runs.
+  command -v "${review_claude[${#review_claude[@]}-1]}" >/dev/null 2>&1 || adapter_fail "claude is not installed" "" none
   work="$res/$name.work" reply="$res/$name.work/reply"
   mkdir "$work" || adapter_fail "could not create a temporary folder" "" none
   {
@@ -72,7 +73,7 @@ opinion_claude() {
     printf 'You have file-read tools only (Read, Grep, Glob), no shell and no web; they read only this worktree, and a read anywhere else is refused and fails the whole second opinion, so attempt none.\n\n'
     cat "$res/body"
   } >"$work/prompt" || adapter_fail "could not write the prompt" "" none
-  run_claude "$tree" "$work/prompt" "$reply" opinion_claude_failed "" "$REVIEW_MODEL" "the review model is set with MENTAT_REVIEW_MODEL (now $REVIEW_MODEL)"
+  run_claude "$tree" "$work/prompt" "$reply" opinion_claude_failed "" "$REVIEW_MODEL" "the review model is set with $review_model_where (now $REVIEW_MODEL)"
 }
 # run_claude's failure: the printed reason leaves out Claude's own text ($2, when given),
 # which goes on the maintainer's local line instead.
@@ -103,15 +104,31 @@ opinion_line() { # $1 name
   fi
 }
 
-# The idea is judged as of HEAD, never the working tree, and the result is printed, not
-# posted: nothing here talks to GitHub but the fetches of origin's default branch that
-# read the switch and its list and check freshness. Unless outside reviewers are on here
-# with at least one name listed, the idea goes nowhere (exit 6); a checkout behind
-# origin's default branch gets no second opinion (exit 5). The reviewers are Claude first,
+# opinion_head: sets the caller's top, head and dirty: the commit the idea is judged at,
+# HEAD, never the working tree, of a checkout not behind origin's default branch
+# $reviewers_def (else exit 5), and whether it has uncommitted changes (yes or no).
+# mentat-git sets its own (lib/mentat-git.sh).
+opinion_head() {
+  # shellcheck disable=SC2034 # fresh_def and fresh_behind are set by fresh_check, read by fresh_stop
+  local changes fresh_def fresh_behind
+  command -v git >/dev/null 2>&1 || die "no second opinion: git is not installed" 1
+  top=$(git rev-parse --show-toplevel) || die "no second opinion: not inside a git repository" 1
+  head=$(git -C "$top" rev-parse HEAD) || die "no second opinion: could not read HEAD" 1
+  changes=$(git -C "$top" status --porcelain) || die "no second opinion: could not read git status" 1
+  dirty=no
+  [ -z "$changes" ] || dirty=yes
+  fresh_check "$top" "$reviewers_def" || die "no second opinion: could not check whether the checkout is behind origin's default branch $reviewers_def" 1
+  fresh_stop "mentat second-opinion"
+}
+
+# The idea is judged at opinion_head's commit and the result is printed, not posted:
+# nothing here talks to GitHub but the fetches of origin's default branch that read the
+# switch and its list and check freshness. Unless outside reviewers are on here with at
+# least one name listed, the idea goes nowhere (exit 6). The reviewers are Claude first,
 # unless lead $2 is claude, then the listed names but the lead's and claude, in order; with
-# none left, the idea goes nowhere (exit 6).
+# none left, the idea goes nowhere (exit 6). The heading names the idea as $3, else its file.
 opinion_repo() {
-  local idea="$1" lead="$2" names="" n
+  local idea="$1" lead="$2" shown=${3:-$1} names="" n
   [ -f "$idea" ] || die "idea file not found: $idea" 64
   review_timeout
   reviewers_gate "no second opinion, nothing was sent"
@@ -122,19 +139,14 @@ opinion_repo() {
   [ -n "$names" ] || die "no second opinion, nothing was sent: no reviewer is left once the lead's own model is left out" 6
   sweep_leftovers
   # shellcheck disable=SC2034 # run_pids is set by adapters_run and read by adapters_cancel
-  local top head tree changes dirty=no res="" run_pids="" fresh_def fresh_behind
-  command -v git >/dev/null 2>&1 || die "no second opinion: git is not installed" 1
-  top=$(git rev-parse --show-toplevel) || die "no second opinion: not inside a git repository" 1
-  head=$(git -C "$top" rev-parse HEAD) || die "no second opinion: could not read HEAD" 1
-  changes=$(git -C "$top" status --porcelain) || die "no second opinion: could not read git status" 1
-  [ -z "$changes" ] || dirty=yes
-  fresh_check "$top" "$reviewers_def" || die "no second opinion: could not check whether the checkout is behind origin's default branch $reviewers_def" 1
-  fresh_stop "mentat second-opinion"
-  res=$(mktemp -d) || die "no second opinion: could not create a temporary directory" 1
+  local top head tree dirty="" res="" run_pids=""
+  opinion_head
+  # Core's temporary folder and checkout, which mentat-git replaces with its own.
+  res=$(review_tmp) || die "no second opinion: could not create a temporary directory" 1
   tree="$res/tree"
   # shellcheck disable=SC2064 # expand now, so the paths are fixed when the trap is set
   trap "git -C $(printf %q "$top") worktree remove --force $(printf %q "$tree") >/dev/null 2>&1; rm -rf $(printf %q "$res")" EXIT
-  git -C "$top" -c core.hooksPath=/dev/null worktree add -q --detach "$tree" "$head" || die "no second opinion: could not check out $head" 1
+  review_checkout "$tree" "$head" || die "no second opinion: could not check out $head" 1
   trap adapters_cancel INT TERM HUP
   cp -- "$idea" "$res/idea" || die "no second opinion: could not read $idea" 1
   opinion_body "$res/idea" >"$res/body" || die "no second opinion: could not write the prompt" 1
@@ -142,12 +154,12 @@ opinion_repo() {
   # shellcheck disable=SC2086 # names is a list of plain names
   adapters_run opinion_runner $names
 
-  printf '## Second opinion on %s\n\n- Commit read: %s\n' "$idea" "$head"
-  if [ "$dirty" = yes ]; then
-    printf -- '- Uncommitted changes: yes. They were not read; each reviewer judged only that commit.\n\n'
-  else
-    printf -- '- Uncommitted changes: no\n\n'
-  fi
+  printf '## Second opinion on %s\n\n- Commit read: %s\n' "$shown" "$head"
+  case "$dirty" in
+    yes) printf -- '- Uncommitted changes: yes. They were not read; each reviewer judged only that commit.\n\n' ;;
+    no) printf -- '- Uncommitted changes: no\n\n' ;;
+    *) printf '\n' ;;
+  esac
   for n in $names; do opinion_report "$n"; adapter_local_lines "$n"; done
   printf '## Verdicts\n\n'
   for n in $names; do opinion_line "$n"; done
