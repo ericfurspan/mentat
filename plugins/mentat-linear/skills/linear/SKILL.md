@@ -50,7 +50,7 @@ For `mentat:backlog` "Where the spec lives": an item's spec is its one issue doc
 
 ## Agent records
 
-For `records.md` in `mentat:backlog`'s folder, "Agent records": post each record event as its own append-only comment (`save_comment` without `id`), never editing one monolithic `Agent records` comment in place; keep open maintainer decisions in the description's exempt `## Decision for the maintainer` section. Upload a replies file, a second opinion round's or the plan check's, with the connector:
+For `records.md` in `mentat:backlog`'s folder, "Agent records": post each record event as its own append-only comment (`save_comment` without `id`), never editing one monolithic `Agent records` comment in place; keep open maintainer decisions in the description's exempt `## Decision for the maintainer` section. Upload a file, such as evidence a record points to, with the connector:
 
 1. Call `prepare_attachment_upload` for the item with the file's name, content type and exact size in bytes.
 2. Within 60 seconds, send the file from disk to the upload URL it returned with `curl -X PUT --data-binary @<file>` and every signed header it returned, verbatim.

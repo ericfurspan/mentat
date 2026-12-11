@@ -45,7 +45,7 @@ gate_words() {
 # neither, so no step is named), and gate_cmd (the mentat-git step with the same arguments and
 # --agent, empty when mentat-git has none yet) and gate_what (the command, for the message).
 gate_step() {
-  local agent='--agent <your name>' group=${1:-} verb=${2:-} title="" head="" file="" draft="" ci="" n="" outside="" lead=claude
+  local agent='--agent <your name>' group=${1:-} verb=${2:-} title="" head="" file="" draft="" ci="" n="" outside="" lead=claude first=""
   gate_kind=github gate_cmd="" gate_what="mentat $(gate_words "${@:1:2}")"
   case "$group" in
     ci | build-record | wait-merge)
@@ -73,13 +73,19 @@ gate_step() {
       [ -z "$file" ] || gate_cmd="$gate_cmd --request < $(gate_quote "$file")" ;;
     takeover | publish) gate_what="mentat $group" ;;
     # It reads no GitHub through gh, but checks a commit out in a worktree of its own. Its
-    # arguments, which second_opinion checked: [--lead <name>] <idea file>, the lead claude
-    # when not given.
+    # arguments, which second_opinion checked: [--first] [--lead <name>] <idea file>, in either
+    # order, the lead claude when not given; mentat-git takes --first too.
     second-opinion)
       gate_kind=git gate_what="mentat second-opinion"
       shift
-      if [ "${1:-}" = --lead ]; then lead=$2; shift 2; fi
-      gate_cmd="mentat-git second-opinion --lead $(gate_quote "$lead") $agent < $(gate_quote "${1:-}")" ;;
+      while [ $# -gt 1 ]; do
+        case "$1" in
+          --first) first="--first "; shift ;;
+          --lead) lead=$2; shift 2 ;;
+          *) break ;;
+        esac
+      done
+      gate_cmd="mentat-git second-opinion $first--lead $(gate_quote "$lead") $agent < $(gate_quote "${1:-}")" ;;
     worktree)
       gate_what="this form of mentat worktree $(gate_quote "$verb")"
       shift 2

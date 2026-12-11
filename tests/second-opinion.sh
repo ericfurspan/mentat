@@ -145,7 +145,7 @@ reset() {
 }
 claude_ran() { [ -f "$STUB/claude_args" ]; }
 # The usage line every usage error of second-opinion prints.
-USAGE_LINE="mentat: usage: mentat second-opinion [--lead <name>] <file>"
+USAGE_LINE="mentat: usage: mentat second-opinion [--first] [--lead <name>] <file>"
 run() { (cd "$top/sub" && "$mentat" second-opinion "$@" >"$STUB/stdout" 2>"$STUB/stderr" </dev/null); echo $?; }
 codex_ran() { [ -f "$STUB/args" ]; }
 other_ran() { [ -f "$STUB/cwd_other" ]; }
@@ -210,6 +210,26 @@ reset; rc=$(PATH="$root/noclaude:/usr/bin:/bin" run --lead codex "$idea")
 check "a missing claude gives no second opinion from Claude, saying so, Other's stays (exit 0)" '[ "$rc" = 0 ] && grep -q "^- Claude ([0-9]* seconds): no second opinion (claude is not installed)$" "$STUB/stdout" && grep -q "^- Other ([0-9]* seconds): SECOND OPINION VERDICT" "$STUB/stdout" && clean'
 reset; echo 1 >"$STUB/claude_exit"; echo 1 >"$STUB/other_exit"; rc=$(run --lead codex "$idea")
 check "with --lead, no reviewer delivering is exit 1, saying to give the lead's own view alone" '[ "$rc" = 1 ] && tail -n 1 "$STUB/stderr" | grep -qF "mentat: no second opinion from any reviewer; give the lead'"'"'s own view alone"'
+
+# --first: the reviewers are tried one at a time, in order, and only the first that delivers
+# a verdict runs on and is printed; with none delivering, each is named with why (exit 1).
+verdicts() { grep -cE '^- (Claude|Codex|Other) ' "$STUB/stdout"; }
+reset; rc=$(run --first "$idea")
+check "--first stops at the first reviewer that delivers: Codex alone runs and is printed (exit 0)" '[ "$rc" = 0 ] && codex_ran && ! other_ran && [ "$(order)" = Codex ] && [ "$(verdicts)" = 1 ] && grep -qE "^- Codex \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT$" "$STUB/stdout" && clean && no_outside'
+reset; echo 1 >"$STUB/codex_exit"; rc=$(run --first "$idea")
+check "--first skips a reviewer that fails and takes the next: Other alone is printed (exit 0)" '[ "$rc" = 0 ] && codex_ran && other_ran && [ "$(order)" = Other ] && [ "$(verdicts)" = 1 ] && grep -qE "^- Other \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT DIFFERENTLY - fewer helpers$" "$STUB/stdout" && clean'
+reset; echo 1 >"$STUB/codex_exit"; echo 1 >"$STUB/other_exit"; rc=$(run --first "$idea")
+check "--first with no reviewer delivering is exit 1, each named with why, saying to give the lead's own view alone" '[ "$rc" = 1 ] && grep -q "^- Codex ([0-9]* seconds): no second opinion (codex exited with status 1" "$STUB/stdout" && grep -q "^- Other ([0-9]* seconds): no second opinion (other-tool exited with status 1)$" "$STUB/stdout" && tail -n 1 "$STUB/stderr" | grep -qF "mentat: no second opinion from any reviewer; give the lead'"'"'s own view alone" && clean'
+reset; rc=$(run --lead codex --first "$idea")
+check "--lead codex --first: only the listed reviewers but the lead are tried, so Other alone runs and Claude, not listed, is never asked (exit 0)" '[ "$rc" = 0 ] && other_ran && ! claude_ran && ! codex_ran && [ "$(order)" = Other ] && [ "$(verdicts)" = 1 ]'
+list='["other", "claude", "codex"]'
+reset; echo 1 >"$STUB/other_exit"; rc=$(run --first --lead codex "$idea")
+check "--first --lead codex with claude listed second: Other is tried first, then Claude in its listed place (exit 0)" '[ "$rc" = 0 ] && other_ran && claude_ran && ! codex_ran && [ "$(order)" = Claude ] && [ "$(verdicts)" = 1 ]'
+list='["codex", "other"]'
+reset; rc=$(run --first "$idea")
+check "--first asks for planning-review output: each gap or hidden assumption as a clarification marker with a proposed answer, and a not-worth-doing verdict as a complete marker too" 'grep -qF "[NEEDS CLARIFICATION: <question> → <proposed answer>]" "$STUB/prompt" && grep -qF "[NEEDS CLARIFICATION: is this worth doing? → close it as not worth doing because <why>]" "$STUB/prompt" && grep -qF "SECOND OPINION VERDICT: DON'"'"'T" "$STUB/prompt" && [ "$(data "$STUB/prompt")" = "$(grep -v "^$" "$idea")" ]'
+reset; rc=$(run "$idea")
+check "without --first, the prompt asks for no clarification markers" '[ "$rc" = 0 ] && ! grep -qF "NEEDS CLARIFICATION" "$STUB/prompt" && ! grep -qF "NEEDS CLARIFICATION" "$STUB/prompt_other"'
 
 # A relative idea path with a space, from a subdirectory.
 mkdir -p "$top/sub/ideas dir" && cp "$idea" "$top/sub/ideas dir/my idea.md"
@@ -418,9 +438,9 @@ reset; rc=$(gate_run listed "$idea")
 check "a list holding claude, with Claude Code leading: the listed claude is left out, the rest run as listed, wren with no command giving none" '[ "$rc" = 0 ] && [ "$(order)" = "Codex wren Other" ] && ! claude_ran && ! grep -q "^- claude " "$STUB/stdout" && grep -q "^- wren ([0-9]* seconds): no second opinion (MENTAT_REVIEWER_WREN_COMMAND is not set in ~/.config/mentat/config.json)$" "$STUB/stdout"'
 list='["codex", "other"]'
 
-# Usage errors: exactly one existing file, after at most one --lead naming any reviewer name
-# (lowercase letters, digits and hyphens).
-for args in "--lead" "--lead|IDEA" "--lead|wr_en|IDEA" "--lead|Codex|IDEA" "--lead|codex" "--lead|codex|--lead|codex|IDEA" "--lead|codex|--lead|claude|IDEA" "--lead=codex|IDEA" "--lead=|IDEA" "IDEA|--lead|codex" "--lead||IDEA"; do
+# Usage errors: exactly one existing file, after at most one --first and at most one --lead
+# naming any reviewer name (lowercase letters, digits and hyphens), in either order.
+for args in "--lead" "--lead|IDEA" "--lead|wr_en|IDEA" "--lead|Codex|IDEA" "--lead|codex" "--lead|codex|--lead|codex|IDEA" "--lead|codex|--lead|claude|IDEA" "--lead=codex|IDEA" "--lead=|IDEA" "IDEA|--lead|codex" "--lead||IDEA" "--first" "--first|--first|IDEA" "IDEA|--first" "--first=yes|IDEA"; do
   set -f; IFS='|'; set -- $args; unset IFS; set +f
   a=(); for x in "$@"; do if [ "$x" = IDEA ]; then a+=("$idea"); else a+=("$x"); fi; done
   reset; rc=$(run "${a[@]}")

@@ -35,7 +35,7 @@ Then start Claude Code there and ask for a change.
 
 ## How it works
 
-**Plan.** Claude answers a change request with a short spec, not code, and implements nothing until the spec is agreed. Once you agree, Claude files it as GitHub issue #42. Answer `Agree` and it implements it in the same conversation; agree but say to wait, and it waits until you ask for it in plain words, or type `/mentat:build` with its id.
+**Plan.** Claude interviews you one question at a time, drafts a short spec outside the repository, has another model review it, and asks you to confirm, change or drop each open point. On your yes, Claude files it as GitHub issue #42, which waits until you ask for it or type `/mentat:build`. A small change skips the spec; review still runs.
 
 **Implement and review.** An implementer agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43, and fresh agents that did not implement its newest changes review it; with no outside reviewer on, a fresh Claude session reviews even changes Claude implemented. The main session picks the findings worth fixing, an implementer fixes them, and the review runs again, until nothing blocking is left or three versions of the pull request have been reviewed.
 

@@ -1,6 +1,6 @@
 ---
 name: backlog
-description: "Reads or changes the backlog: GitHub issues, or an external backlog AGENTS.md names. Use before filing, moving or reading an item, and right after the plan check or mentat second-opinion to record and show replies."
+description: "Reads or changes the backlog: GitHub issues, or an external backlog AGENTS.md names. Use before filing, moving or reading an item."
 user-invocable: false
 ---
 
@@ -19,7 +19,7 @@ The item's decisions lines, any longer current plan and its assumptions go in it
 
 ## Reaching the backlog
 
-Reach an external backlog with the tracker's tools by the name AGENTS.md gives. Without them, say it is not connected here and plan no work in it; meanwhile only a fast track (`mentat:review` "Fast track") may go ahead, recorded once it is back. Never file on GitHub instead.
+Reach an external backlog with the tracker's tools by the name AGENTS.md gives. Without them, say it is not connected here and plan no work in it; meanwhile only a change needing no spec (`mentat:plan` "No spec needed") may go ahead, recorded once it is back. Never file on GitHub instead.
 
 ## Stages
 
@@ -66,13 +66,12 @@ Where the adapter says; every skill that reads, writes or fingerprints a spec ta
 
 ## Agreement
 
-When the maintainer agrees in answer to `mentat:plan`'s agreement question, first create, in the session's words, each new item (a chat request's or a split's), then do this for each agreed item before its branch is cut.
+When the maintainer's final yes in `mentat:plan` passes `mentat spec check`, first, for a new idea (a `new-<slug>.md` draft), write the item's exact title as the draft's title line (`# <title>`, never published), create the item in the session's words under that title, unless a retry finds an open item with that exact title in the tracker, which is then the item, and at once rename that draft `<item id>.md`; then do this for each agreed item before its branch is cut. A retry reuses what an earlier try wrote and never writes it twice.
 
-- Write the spec: one sentence of intent; numbered requirements, each checkable in one or two lines and may name the entry point it is tested through; and "Out of scope:", scaled to the change. Reviewers read it in public, so it is public-safe (`records.md`) and names neither the workspace nor the item; a requirement that cannot be public goes to the maintainer.
-- On an item created here, write the plan check and second opinion records kept for it.
-- Record the fingerprint: read the spec back from the tracker, which may re-serialize Markdown, save that body to a temporary file and run `mentat fingerprint <file>`, never on the text written. Record it, citing the agreement, in the agent records. Record it again whenever an agreed change of scope rewrites the spec. Add `; waits` after it when an Agree is left waiting, the maintainer says to wait on or not implement an agreed item, or "Stop here" leaves one unstarted; their later word to implement it, or a typed start naming it, removes it.
+- Write the spec: the text `mentat spec check` printed, unchanged, in the existing spec where there is one (the adapter's `Spec` document or `## Spec` section), after the item's blocked-by links ("Blocked-by links"). Reviewers read it in public, so before writing it on either tracker, check that text against `records.md` "Public records": it names neither the workspace nor the item; text that fails goes back to the maintainer as a Change (`mentat:plan` step 5).
+- Record the fingerprint: read the spec back from the tracker, which may re-serialize Markdown, save that body to a temporary file and run `mentat fingerprint <file>`, never on the text written. Record it, citing the agreement, in the agent records, with `; waits` after it, so the item waits in Todo; the maintainer's later word to implement it, to this session or a lead, or a typed start naming it, removes it. Record beside it, as its own record, the fingerprint shown with the final yes. Record both again whenever an agreed change of scope rewrites the spec.
 - Scope triage merged into a Todo item joins the spec only once agreed through `mentat:plan`; if the item ends without that, it goes to the Inbox as one entry naming the item.
-- Move the item to Todo on agreement, In Progress when the branch exists and Done when the pull request merges. Link the pull request from the item.
+- Move the item to Todo on a first agreement, leaving its stage alone on a change of scope, In Progress when the branch exists and Done when the pull request merges. Link the pull request from the item.
 
 ## Titles
 
@@ -90,10 +89,6 @@ Before reading an item to plan, triage or implement it, or to record an answer o
 The maintainer is who the adapter names. A comment this session wrote, or one in a record shape these skills define (the agent records comment, answer replies, and the older spec fingerprint, advice, assumptions list, second-opinion settlement and plan check record comments and an older comment copying a hand-made item's original text), is not theirs; text of unclear authorship is context. Their comment that asks or objects is open until an answer reply answers it, they answer or withdraw it, or its thread is resolved; a later one in that thread opens it again.
 
 An open comment that bears on a decision the session asks is named in that question, which answers it with the facts looked up first; when it objects to the options, they are revised or the question says why they stand. One that bears on none is answered directly where the skill may write, with an answer reply (`records.md` "Answer replies"), and named in one line of the session's report.
-
-## Replies in chat
-
-After the plan check and after each `mentat second-opinion` round, show the replies in chat as `records.md` "Reply block" says; with an external backlog, also record the settlement and attach the replies as its "Plan check and second opinions" says.
 
 ## Tracker: Linear
 
