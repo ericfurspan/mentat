@@ -2,16 +2,16 @@
 # shellcheck disable=SC2154 # reviewers_list, reviewers_def and the run's variables are set by the functions called
 # mentat second-opinion: every listed outside reviewer gives a second opinion on an idea,
 # in parallel and apart from the lead's own view, and the result is printed for the
-# maintainer. The lead is the model leading the session, named with --lead (claude, codex
-# or antigravity; claude when not given): its own model is left out, and unless it is
-# claude, Claude gives one too, through core's runner. Sourced by this module's
-# bin/mentat-second-opinion.
+# maintainer. The lead is the model leading the session, named with --lead (any reviewer
+# name, lowercase letters, digits and hyphens; claude when not given): its own model is left
+# out, and unless it is claude, Claude gives one too, through core's runner. Sourced by this
+# module's bin/mentat-second-opinion.
 
 second_opinion() {
   local lead=claude usage="usage: mentat second-opinion [--lead <name>] <file>"
   if [ "${1:-}" = --lead ]; then
     [ $# -ge 2 ] || die "$usage" 64
-    case "$2" in claude | codex | antigravity) lead=$2 ;; *) die "$usage" 64 ;; esac
+    case "$2" in '' | *[!a-z0-9-]*) die "$usage" 64 ;; *) lead=$2 ;; esac
     shift 2
   fi
   [ $# -eq 1 ] || die "$usage" 64
@@ -46,7 +46,7 @@ opinion_body() { # $1 idea file
 }
 
 # One reviewer's second opinion, in its own subshell (adapters_run): kept when its reply
-# ends with a verdict line. claude is not an adapter (the module ships none by that name).
+# ends with a verdict line. claude runs through core's runner, never an adapter.
 opinion_runner() {
   local final
   if [ "$name" = claude ]; then opinion_claude; else adapter_go opinion; fi
@@ -85,7 +85,7 @@ opinion_claude_failed() { # $1 reason, $2 the same without Claude's own text
 
 # The printers say "no second opinion" and why for a reviewer that did not deliver.
 opinion_why() { # $1 name
-  if [ -s "$res/$1.skipped" ]; then printf 'skipped: %s' "$(cat "$res/$1.skipped")"; else adapter_why_text "$1" | tr -d '\n'; fi
+  adapter_why_text "$1" | tr -d '\n'
 }
 opinion_report() { # $1 name
   printf '## %s\n\n' "$(adapter_shown "$1")"
@@ -122,8 +122,8 @@ opinion_head() {
 }
 
 # The idea is judged at opinion_head's commit and the result is printed, not posted:
-# nothing here talks to GitHub but the fetches of origin's default branch that read the
-# switch and its list and check freshness. Unless outside reviewers are on here with at
+# nothing here talks to GitHub but the fetches of origin's default branch that read its
+# committed list and check freshness. Unless outside reviewers are on here with at
 # least one name listed, the idea goes nowhere (exit 6). The reviewers are Claude first,
 # unless lead $2 is claude, then the listed names but the lead's and claude, in order; with
 # none left, the idea goes nowhere (exit 6). The heading names the idea as $3, else its file.

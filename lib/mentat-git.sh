@@ -2125,8 +2125,10 @@ mg_wait_max=21600
 # reviewers_here, which mentat status reads the outside reviewers with (lib/shared.sh's fetches
 # origin's default branch with the caller's git): here .claude/settings.json on the default
 # branch github.com reports, read now through the transport with the read-only token, so a
-# setting changed since the last fetch counts; off when github.com has no such file, unknown when
-# a read fails or the file is not a regular file.
+# setting changed since the last fetch counts, narrowing the list of the settings file in the
+# account's own home (mg_reviewer_settings) as lib/shared.sh's reviewers_settings says; the
+# file's list whole when github.com has no such file, unknown when a read fails or the file is
+# not a regular file.
 reviewers_here() {
   local def ref got f
   reviewers=unknown reviewers_list="" reviewers_why="" reviewers_def=""
@@ -2135,7 +2137,7 @@ reviewers_here() {
   reviewers_def=$def f=".claude/settings.json on $def"
   ref=$(jq -rn --arg b "$def" '$b | @uri') || { reviewers_why="$f could not be read from github.com"; return 0; }
   if ! got=$(gh_call api "repos/$mg_slug/contents/.claude/settings.json?ref=$ref" 2>"$mg_tmp/reviewers.err"); then
-    if grep -q '(HTTP 404)' "$mg_tmp/reviewers.err"; then reviewers=off; else reviewers_why="$f could not be read from github.com"; fi
+    if grep -q '(HTTP 404)' "$mg_tmp/reviewers.err"; then reviewers_settings all "$f"; else reviewers_why="$f could not be read from github.com"; fi
     return 0
   fi
   [ "$(jq -r 'if type == "object" then .type // "" else "" end' <<<"$got" 2>/dev/null)" = file ] ||
@@ -2450,7 +2452,7 @@ mg_opinion_reviewers() {
   if ! entry=$(mg_git ls-tree --full-tree "$mg_opinion_commit" -- .claude/settings.json 2>/dev/null); then
     reviewers_why="the files on $reviewers_def could not be listed"; return 0
   fi
-  if [ -z "$entry" ]; then reviewers=off; return 0; fi
+  if [ -z "$entry" ]; then reviewers_settings all "$f"; return 0; fi
   case "$entry" in
     "100644 blob "* | "100755 blob "*) ;;
     *) reviewers_why="$f is not a regular file"; return 0 ;;
@@ -2648,8 +2650,8 @@ mentat_git() {
       mg_review "$home" "$agent" "$n" "$req" "$ci" "$outside" ;;
     second-opinion)
       # --lead <name> --agent <name>, in either order; the idea on standard input. The lead is
-      # claude or a reviewer the reviewers module beside this code ships, checked before
-      # anything is read.
+      # any reviewer name (lowercase letters, digits and hyphens), checked before anything is
+      # read.
       shift
       while [ $# -gt 0 ]; do
         case "$1" in
@@ -2661,9 +2663,7 @@ mentat_git() {
       [ -n "$lead" ] && [ -n "$agent" ] || mg_die "$mg_usage" 64
       [ -f "$mg_module/lib/adapter.sh" ] && [ -f "$mg_module/lib/second-opinion.sh" ] ||
         mg_die "second-opinion needs the mentat-reviewers module beside mentat-git, in $mg_module, which was not found; no second opinion"
-      case "$lead" in *[!a-z0-9-]* | -*) mg_die "$mg_usage" 64 ;; esac
-      [ "$lead" = claude ] || [ -f "$mg_module/adapters/$lead.sh" ] ||
-        mg_die "--lead $lead is neither claude nor a reviewer the mentat-reviewers module ships; no second opinion" 64
+      case "$lead" in *[!a-z0-9-]*) mg_die "$mg_usage" 64 ;; esac
       mg_gh_steps "$home" "$agent"
       mg_reviewer_settings "$home"
       mg_spec "$mg_tmp/idea" idea

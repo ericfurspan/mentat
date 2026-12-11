@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # module, res, name, run_pids and the run's variables are the caller's
-# Outside reviewers as adapters. Each is one file, adapters/<name>.sh in this module, and
-# the module ships exactly the names that have one. An adapter is loaded only in its own
-# subshell, never in the command's own shell, and sets or defines:
+# Outside reviewers as adapters. A reviewer the module has its own adapter for runs through
+# adapters/<name>.sh; every other listed name runs through lib/command.sh, the one adapter that
+# runs the command the settings file names for it (MENTAT_REVIEWER_<N>_COMMAND). An adapter is
+# loaded only in its own subshell, never in the command's own shell, and sets or defines:
 #   adapter_display     the name people read.
 #   adapter_available   an offline check that starts no reviewer and reads no network:
 #                       returns 0, or sets adapter_why (public-safe words) and returns 1.
@@ -14,7 +15,8 @@
 #   adapter_settings    each MENTAT_* setting it reads, as KEY:kind, kind model (a model name)
 #                       or path (an absolute path), separated by spaces; mentat and
 #                       mentat-git take these from ~/.config/mentat/config.json alone
-#                       (adapter_settings_all, core's review_config).
+#                       (adapter_settings_all, core's review_config). A reviewer's command
+#                       needs no declaring: core allows it for any name.
 # The run gives the adapter: name, adapter_mode, top (the repository), head (the commit
 # read), tree (a checkout of head, made with the repository's hooks off), work (an empty
 # folder of the adapter's own) and reply; for a review also pr, repo, mb (the merge
@@ -23,28 +25,31 @@
 # the commit log) and the prompt parts (review_body); for a second opinion the prompt's body in $res/body. Each run's results
 # are files in $res named for the reviewer: display, why (did not finish, in public-safe
 # words), local (what only the maintainer reads, such as a failure's cause), raise (the
-# line that tells the maintainer now), skipped, reply, final, meta and secs.
+# line that tells the maintainer now), reply, final, meta and secs.
 
 # The command each adapter starts its tool under: core's review_env (lib/review.sh), or what
 # mentat-git set before loading this file; env, keeping this environment, with an earlier core
 # that has none, which a core shipping without this module's folder may be.
 [ "${review_env+set}" = set ] || review_env=(env)
 
-# Whether this module ships reviewer $1. The name was checked as lowercase letters, digits
-# and hyphens when the list was read, so it is never a path.
-adapter_shipped() { [ -f "$module/adapters/$1.sh" ]; }
+# Prints the adapter file of reviewer $1: its own, else the command adapter. The name was
+# checked as lowercase letters, digits and hyphens when the list was read, so it is never a
+# path.
+adapter_file() {
+  if [ -f "$module/adapters/$1.sh" ]; then printf '%s\n' "$module/adapters/$1.sh"; else printf '%s\n' "$module/lib/command.sh"; fi
+}
 
-# mentat-reviewer-list: one line per name, "available <name>", "unavailable <name> <why>"
-# or "skipped <name> <why>", from each adapter's offline check.
+# mentat-reviewer-list: one line per name, "available <name>" or "unavailable <name> <why>",
+# from each adapter's offline check.
 adapter_list() {
-  local n
+  local n name
   for n in "$@"; do
-    if ! adapter_shipped "$n"; then printf 'skipped %s the mentat-reviewers module has no such reviewer\n' "$n"; continue; fi
+    name=$n
     (
       # shellcheck disable=SC2030 # this subshell's own, as each runner's is
       adapter_why="" adapter_display=$n
       # shellcheck source=/dev/null
-      . "$module/adapters/$n.sh" >/dev/null 2>&1 || { printf 'unavailable %s the mentat-reviewers module could not load it\n' "$n"; exit 0; }
+      . "$(adapter_file "$n")" >/dev/null 2>&1 || { printf 'unavailable %s the mentat-reviewers module could not load it\n' "$n"; exit 0; }
       if adapter_available >/dev/null 2>&1; then printf 'available %s\n' "$n"
       else printf 'unavailable %s %s\n' "$n" "${adapter_why:-its check failed}"; fi
     )
@@ -117,17 +122,12 @@ adapter_wait() { # $1 pid, $2 local detail on a timeout
   adapter_rc=$?
 }
 
-# In a runner: loads adapter $name for mode $1 and runs it, leaving its whole reply in
-# $reply. A name the module does not ship is skipped; one whose offline check fails did
-# not finish.
+# In a runner: loads the adapter of $name (adapter_file) for mode $1 and runs it, leaving its
+# whole reply in $reply. One whose offline check fails did not finish.
 adapter_go() { # $1 review or opinion
   adapter_mode=$1 adapter_display=$name adapter_why=""
-  if ! adapter_shipped "$name"; then
-    printf 'the mentat-reviewers module has no such reviewer\n' >"$res/$name.skipped"
-    exit 0
-  fi
   # shellcheck source=/dev/null
-  . "$module/adapters/$name.sh" || adapter_fail "the mentat-reviewers module could not load it" "" none
+  . "$(adapter_file "$name")" || adapter_fail "the mentat-reviewers module could not load it" "" none
   printf '%s\n' "$adapter_display" >"$res/$name.display"
   adapter_available || adapter_fail "${adapter_why:-its check failed}" "" none
   work="$res/$name.work" reply="$res/$name.work/reply"

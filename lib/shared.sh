@@ -143,19 +143,20 @@ default_branch() { # $1 top level
   printf '%s' "$def"
 }
 
-# Whether outside reviewers are on in the repository at top level $1, and which ones it
-# lists. Only .claude/settings.json on origin's default branch counts: on when its
-# enabledPlugins["mentat-reviewers@mentat"] is true; off when the file, enabledPlugins or
-# that key is absent, or the value is false; unknown otherwise. While on, the list is the
-# string env.MENTAT_REVIEWERS of that file: names of lowercase letters, digits and hyphens
-# separated by commas or whitespace, each kept once, in the order given; no key, an empty
-# value or one of only separators lists none. A list that cannot be read so (env not an
-# object, a value that is not a string, a name with another character) makes the state
-# unknown, so no outside reviewer runs. The working tree, local and user settings, the
-# process environment and other branches never count. Sets the caller's reviewers (on, off
-# or unknown), reviewers_list (the names, separated by spaces; empty unless on),
-# reviewers_why (why it is unknown, else empty) and reviewers_def (the
-# default branch, or empty when none was found). The default branch is the one the remote
+# Whether outside reviewers are on in the repository at top level $1, and which ones run there.
+# The list is MENTAT_REVIEWERS in the settings file (lib/review.sh review_config), the same for
+# every repository; no file or no list lists none. A repository only narrows it, with the
+# string env.MENTAT_REVIEWERS of its .claude/settings.json on origin's default branch, read
+# whether or not that file turns any module on: off alone is off (none runs); else names of
+# lowercase letters, digits and hyphens separated by commas or whitespace keep only the file's
+# names among them, in the file's order; no such file, no key, an empty value or one of only
+# separators keeps the file's list whole. A committed list that cannot be read so (the file
+# not one object, env not an object, a value that is not a string, a name with another
+# character), or a settings file with a fault, makes the state unknown, so no outside reviewer
+# runs. The working tree, local and user settings, the process environment and other branches
+# never count. Sets the caller's reviewers (on, off or unknown), reviewers_list (the names,
+# separated by spaces; empty unless on), reviewers_why (why it is unknown, else empty) and
+# reviewers_def (the default branch, or empty when none was found). The default branch is the one the remote
 # names, else the local origin/HEAD. It is fetched into a ref of this run's own deleted once
 # read, so origin/<default> and git's record of the last fetch stay as they are; a failed fetch is unknown, never a
 # stale local origin/<default>. Call it before setting an EXIT trap: it sets and clears its own.
@@ -183,56 +184,65 @@ reviewers_read() { # $1 top level, $2 ref
   if ! entry=$(git -C "$1" ls-tree "$2" -- .claude/settings.json 2>/dev/null); then
     reviewers_why="the files on $reviewers_def could not be listed"; return 0
   fi
-  if [ -z "$entry" ]; then reviewers=off; return 0; fi
+  if [ -z "$entry" ]; then reviewers_settings all "$f"; return 0; fi
   case "$entry" in
     "100644 blob "* | "100755 blob "*) ;;
     *) reviewers_why="$f is not a regular file"; return 0 ;;
   esac
   # jq -s reads every JSON value in the file into one array, so an empty file or more
-  # than one value is not one object. has() tells an absent key from a null value. The
-  # list is read only while the switch is on, and printed after "on " once checked.
+  # than one value is not one object. has() tells an absent key from a null value.
   if ! got=$(git -C "$1" cat-file blob "$2:.claude/settings.json" 2>/dev/null | reviewers_settings_jq); then
     reviewers_why="$f could not be read as JSON"; return 0
   fi
   reviewers_settings "$got" "$f"
 }
-# The settings file on standard input as one word for reviewers_settings: on (with " " and the
-# names listed), off, or why it is unknown.
+# A repository's settings file on standard input as one word for reviewers_settings: all (the
+# settings file's list whole), off, only (with " " and the names it keeps), or why it is unknown.
 reviewers_settings_jq() {
   jq -rs '
     if length != 1 or (.[0] | type) != "object" then "not-object"
-    else .[0] as $s | ($s | if has("enabledPlugins") | not then "off"
-      elif (.enabledPlugins | type) != "object" then "plugins-not-object"
-      elif .enabledPlugins | has("mentat-reviewers@mentat") | not then "off"
-      elif .enabledPlugins["mentat-reviewers@mentat"] == true then "on"
-      elif .enabledPlugins["mentat-reviewers@mentat"] == false then "off"
-      else "not-boolean" end) as $sw
-      | if $sw != "on" then $sw
-        elif ($s | has("env")) | not then "on"
+    else .[0] as $s
+      | if ($s | has("env")) | not then "all"
         elif ($s.env | type) != "object" then "env-not-object"
-        elif ($s.env | has("MENTAT_REVIEWERS")) | not then "on"
+        elif ($s.env | has("MENTAT_REVIEWERS")) | not then "all"
         elif ($s.env.MENTAT_REVIEWERS | type) != "string" then "list-not-string"
         else [$s.env.MENTAT_REVIEWERS | splits("[,\\s]+") | select(length > 0)] as $t
-          | if any($t[]; test("^[a-z0-9-]+$") | not) then "list-bad-name"
-            else "on " + (reduce $t[] as $n ([]; if any(.[]; . == $n) then . else . + [$n] end) | join(" ")) end
+          | if $t == [] then "all"
+            elif $t == ["off"] then "off"
+            elif any($t[]; test("^[a-z0-9-]+$") | not) then "list-bad-name"
+            else "only " + ($t | join(" ")) end
         end
     end' 2>/dev/null
 }
 # reviewers_settings <reviewers_settings_jq word> <the file, as named in why>: sets reviewers,
-# reviewers_list and reviewers_why from it.
+# reviewers_list and reviewers_why from it and the settings file's list (reviewers_file).
 reviewers_settings() {
+  local n
   case "$1" in
-    on | "on ") reviewers=on ;;
-    "on "*) reviewers=on reviewers_list=${1#on } ;;
+    all) reviewers_file && reviewers=on reviewers_list=$config_reviewers ;;
+    "only "*)
+      reviewers_file || return 0
+      reviewers=on
+      for n in $config_reviewers; do
+        case " ${1#only } " in *" $n "*) reviewers_list="$reviewers_list${reviewers_list:+ }$n" ;; esac
+      done ;;
     off) reviewers=off ;;
     not-object) reviewers_why="$2 is not one JSON object" ;;
-    plugins-not-object) reviewers_why="enabledPlugins in $2 is not an object" ;;
-    not-boolean) reviewers_why="mentat-reviewers@mentat in $2 is neither true nor false" ;;
     env-not-object) reviewers_why="env in $2 is not an object" ;;
     list-not-string) reviewers_why="MENTAT_REVIEWERS in $2 is not a string" ;;
     list-bad-name) reviewers_why="MENTAT_REVIEWERS in $2 holds a name with characters other than lowercase letters, digits and hyphens" ;;
     *) reviewers_why="$2 could not be read as JSON" ;;
   esac
+}
+# reviewers_file: the settings file's list in config_reviewers, read now (lib/review.sh
+# review_config_try) unless a review or mentat-git read it already; returns 1, with reviewers_why
+# naming the fault, when the file has one.
+reviewers_file() {
+  [ -z "${review_config_read:-}" ] || return 0
+  review_config_try && return 0
+  # shellcheck disable=SC2154 # config_why is set by review_config_try
+  reviewers_why=$config_why
+  return 1
 }
 # reviewers_state for the top level of the current directory: unknown outside a git repository.
 reviewers_here() {
@@ -301,10 +311,17 @@ reviewers_command() {
 reviewers_gate() {
   reviewers_here
   case "$reviewers" in
-    off) die "$1: outside reviewers are off in this repository (the mentat-reviewers module is not on in .claude/settings.json on $reviewers_def)" 6 ;;
+    off) die "$1: outside reviewers are off in this repository (MENTAT_REVIEWERS in .claude/settings.json on $reviewers_def is off)" 6 ;;
     unknown) die "$1: outside reviewers are unknown in this repository ($reviewers_why), so none runs" 6 ;;
   esac
-  [ -n "$reviewers_list" ] || die "$1: outside reviewers are on in this repository, none listed (MENTAT_REVIEWERS in the env of .claude/settings.json on $reviewers_def names none)" 6
+  [ -n "$reviewers_list" ] || die "$1: outside reviewers are on in this repository, none listed ($(reviewers_none_why))" 6
+}
+# Why none is listed here, for a message: the settings file lists none, or the repository's
+# committed list keeps none of its names.
+reviewers_none_why() {
+  # shellcheck disable=SC2088 # The path as the user writes it.
+  if [ -z "${config_reviewers:-}" ]; then printf '%s' "MENTAT_REVIEWERS in ~/.config/mentat/config.json lists none"
+  else printf '%s' "MENTAT_REVIEWERS in .claude/settings.json on $reviewers_def keeps none of the names ~/.config/mentat/config.json lists"; fi
 }
 
 # The word a posted review's heading gives for its checked REVIEW RESULT line $1.

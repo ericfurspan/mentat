@@ -12,7 +12,8 @@
 # definition being the agents/ file its reading line names, its file name in a code span, or as
 # "The session's model." when that definition's frontmatter pins no model; any
 # other as off ("Off...").
-# The MENTAT_REVIEWERS row names the reviewers the mentat-reviewers module's adapter files ship.
+# Settings are listed in docs/settings.md, or, for a reviewer with an adapter of its own, in
+# docs/reviewers.md, which names the reviewers the mentat-reviewers module's adapter files serve.
 # Prints PASS/FAIL per check; exits 1 on any FAIL.
 # shellcheck disable=SC2016
 # (File-wide: backticks and $ in single quotes are literal on purpose.)
@@ -24,6 +25,9 @@ pass() { printf 'PASS: settings %s\n' "$1"; }
 fail() { printf 'FAIL: settings %s\n' "$1"; failures=$((failures + 1)); }
 
 doc=docs/settings.md
+# The settings of the reviewers with an adapter of their own are listed on the one page that
+# names reviewers.
+reviewers_doc=docs/reviewers.md
 
 # Names the code uses that are not settings, each with why: Mentat's code sets them for
 # itself, or only its tests set them.
@@ -41,7 +45,8 @@ MENTAT_REVIEW_INTERVAL_SECONDS only tests set it, to shorten how often a review 
 MENTAT_CI_TIMEOUT_SECONDS only tests set it, to shorten the wait for CI
 MENTAT_CI_GRACE_SECONDS only tests set it, to shorten the wait for CI to start
 MENTAT_WAIT_MERGE_INTERVAL_SECONDS only tests set it, to shorten how often mentat wait-merge reads
-MENTAT_WAIT_MERGE_LIMIT_SECONDS only tests set it, to shorten how long mentat wait-merge's reads may fail"
+MENTAT_WAIT_MERGE_LIMIT_SECONDS only tests set it, to shorten how long mentat wait-merge's reads may fail
+MENTAT_REVIEWER_ the code builds MENTAT_REVIEWER_<N>_COMMAND from it, a row of its own"
 internal_names=$(printf '%s\n' "$internal" | cut -d' ' -f1)
 
 # The code: scripts, hooks, skills, agents and rules, tracked or new, never tests or docs.
@@ -54,13 +59,19 @@ fi
 # fail it under pipefail.
 code=$(printf '%s\n' "$code_files" | tr '\n' '\0' | xargs -0 cat) || { fail "could not read the code files"; exit 1; }
 
-if [ ! -f "$doc" ]; then
-  fail "$doc must exist and list every setting"
+if [ ! -f "$doc" ] || [ ! -f "$reviewers_doc" ]; then
+  fail "$doc and $reviewers_doc must exist and list every setting"
   exit 1
 fi
 
-# The listed settings: the first cell of each table row whose key is a MENTAT_* name in backticks.
-rows=$(grep -E '^\| *`MENTAT_[A-Z0-9_]+` *\|' "$doc")
+# The listed settings: the first cell of each table row whose key is a MENTAT_* name in
+# backticks, on either page.
+rows=$(grep -hE '^\| *`MENTAT_[A-Z0-9_]+` *\|' "$doc" "$reviewers_doc")
+if grep -qE '^\| *`MENTAT_REVIEWER_<N>_COMMAND` *\|' "$doc"; then
+  pass "$doc lists MENTAT_REVIEWER_<N>_COMMAND"
+else
+  fail "$doc must list MENTAT_REVIEWER_<N>_COMMAND in a row of its own"
+fi
 listed=$(printf '%s\n' "$rows" | sed -E 's/^\| *`(MENTAT_[A-Z0-9_]+)`.*/\1/' | grep -v '^$')
 if [ -z "$listed" ]; then
   fail "$doc lists no setting"
@@ -180,32 +191,31 @@ for n in $refusing; do
   esac
 done
 
-# The MENTAT_REVIEWERS row names the reviewers the mentat-reviewers module ships, one per
-# adapter file, in one phrase: "Ships: `<name>`, `<name>`."
+# docs/reviewers.md names the reviewers the mentat-reviewers module has an adapter of its own
+# for, one per adapter file, in one phrase: "has its own adapter for: `<name>`, `<name>`."
 shipped=$(for f in plugins/mentat-reviewers/adapters/*.sh; do [ -f "$f" ] && basename "$f" .sh; done | sort)
-reviewers_row=$(printf '%s\n' "$rows" | grep -E '^\| *`MENTAT_REVIEWERS` *\|' | head -n 1)
-ships=$(printf '%s\n' "$reviewers_row" | grep -oE 'Ships: `[a-z0-9-]+`(, `[a-z0-9-]+`)*\.' | head -n 1)
+ships=$(grep -oE 'has its own adapter for: `[a-z0-9-]+`(, `[a-z0-9-]+`)*\.' "$reviewers_doc" | head -n 1)
 listed_reviewers=$(printf '%s\n' "$ships" | grep -oE '`[a-z0-9-]+`' | tr -d '`' | sort)
 if [ -z "$shipped" ]; then
-  fail "found no shipped outside reviewer under plugins/mentat-reviewers/adapters/"
+  fail "found no outside reviewer adapter under plugins/mentat-reviewers/adapters/"
 elif [ -z "$ships" ]; then
-  fail "MENTAT_REVIEWERS's row in $doc has no \"Ships: \`<name>\`, \`<name>\`.\" phrase; the module ships: $(printf '%s' "$shipped" | tr '\n' ' ')"
+  fail "$reviewers_doc has no \"has its own adapter for: \`<name>\`, \`<name>\`.\" phrase; the module has adapters for: $(printf '%s' "$shipped" | tr '\n' ' ')"
 elif [ "$listed_reviewers" = "$shipped" ]; then
-  pass "MENTAT_REVIEWERS's row names the reviewers the module ships ($(printf '%s' "$shipped" | tr '\n' ' ' | sed 's/ $//'))"
+  pass "$reviewers_doc names the reviewers the module has adapters for ($(printf '%s' "$shipped" | tr '\n' ' ' | sed 's/ $//'))"
 else
-  fail "MENTAT_REVIEWERS's row names \"$(printf '%s' "$listed_reviewers" | tr '\n' ' ' | sed 's/ $//')\", but the module ships \"$(printf '%s' "$shipped" | tr '\n' ' ' | sed 's/ $//')\""
+  fail "$reviewers_doc names \"$(printf '%s' "$listed_reviewers" | tr '\n' ' ' | sed 's/ $//')\", but the module has adapters for \"$(printf '%s' "$shipped" | tr '\n' ' ' | sed 's/ $//')\""
 fi
 
 # Each MENTAT_* setting an adapter reads is in its adapter_settings, so the settings file takes
-# it (plugins/mentat-reviewers/lib/adapter.sh). The Antigravity adapter's runner setting is no
-# longer one the file takes.
+# it (plugins/mentat-reviewers/lib/adapter.sh), or is a MENTAT_REVIEWER_<N>_COMMAND key, which
+# core's loader takes for any name.
 for f in plugins/mentat-reviewers/adapters/*.sh; do
-  [ -f "$f" ] && [ "$f" != plugins/mentat-reviewers/adapters/antigravity.sh ] || continue
+  [ -f "$f" ] || continue
   declared=$(sed -n 's/^adapter_settings="\(.*\)"$/\1/p' "$f" | head -n 1)
   for k in $(grep -oE '\$\{?MENTAT_[A-Z0-9_]+' "$f" | tr -d '${' | sort -u); do
     case " $declared " in
       *" $k:model "* | *" $k:path "*) pass "$f declares $k, which it reads, in adapter_settings" ;;
-      *) fail "$f reads $k but its adapter_settings (\"$declared\") does not declare it as $k:model or $k:path" ;;
+      *) case "$k" in MENTAT_REVIEWER_*_COMMAND) pass "$f reads $k, a command key core's loader takes" ;; *) fail "$f reads $k but its adapter_settings (\"$declared\") does not declare it as $k:model or $k:path" ;; esac ;;
     esac
   done
 done

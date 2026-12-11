@@ -1156,18 +1156,21 @@ done
 gstart 'printf "[\"invented\"]\n" >"$home/.config/mentat/config.json"'
 nrun "" status 5 --agent codex
 check "status: a settings file that is not one JSON object is refused before anything is read" 'grefused 1 "~/.config/mentat/config.json is not one JSON object" && [ ! -e "$ps/requests" ]'
-# status: the outside reviewers from the default branch's .claude/settings.json as github.com has
-# it now, read with the read-only token, not from the last fetch (whose copy has no such file, so
-# reads off): turned on since with Codex listed, Claude's own review of a head no build record
-# covers does not count.
-reviewers_on='printf "%s\n" "{\"enabledPlugins\": {\"mentat-reviewers@mentat\": true}, \"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$ps/settings"'
+# status: the outside reviewers the account's settings file lists, narrowed by the default
+# branch's .claude/settings.json as github.com has it now, read with the read-only token, not
+# from the last fetch (whose copy has no such file, so keeps the whole list): with Codex listed,
+# Claude's own review of a head no build record covers does not count.
+reviewers_on='printf "%s\n" "{\"MENTAT_REVIEWERS\": [\"codex\"]}" >"$home/.config/mentat/config.json"'
 claude_review='jq -n --arg b "## Local Claude review of $head: clean, spec fingerprint none" "[{user: {login: \"invented-publisher\"}, body: \$b}]" >"$ps/comments5"'
 gstart "$claude_review"
 nrun "" status 5 --agent codex
-check "status: with no settings file on github.com (reviewers off), Claude's own review of the head counts" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes," "$tmp/stdout" && grep -qx "read GET $api/contents/.claude/settings.json?ref=trunk" "$ps/auth-by"'
+check "status: situation c through mentat-git: with no settings file, none listed, Claude's own review of the head counts" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes," "$tmp/stdout" && grep -qx "read GET $api/contents/.claude/settings.json?ref=trunk" "$ps/auth-by"'
+gstart "$claude_review; $reviewers_on"'; printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"off\"}}" >"$ps/settings"'
+nrun "" status 5 --agent codex
+check "status: situation h through mentat-git: off committed on github.com since the last fetch: Claude's own review of the head counts" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes," "$tmp/stdout"'
 gstart "$claude_review; $reviewers_on"
 nrun "" status 5 --agent codex
-check "status: reviewers turned on on github.com since the last fetch: Claude's own review of the head does not count, read with the read-only token" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 0 of 3, head reviewed: no" "$tmp/stdout" && grep -qx "read GET $api/contents/.claude/settings.json?ref=trunk" "$ps/auth-by" && wrote_only "publish GET https://api.github.com/user" && no_writes'
+check "status: Codex listed in the account's settings file and no settings file on github.com: Claude's own review of the head does not count, read with the read-only token" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 0 of 3, head reviewed: no" "$tmp/stdout" && grep -qx "read GET $api/contents/.claude/settings.json?ref=trunk" "$ps/auth-by" && wrote_only "publish GET https://api.github.com/user" && no_writes'
 # A build record says Claude built the head: with reviewers off Claude reviews its own build and
 # counts; with the setting unknown (a file on github.com that is not JSON), it does not.
 claude_built='jq -n --arg b "## Local Claude review of $head: clean, spec fingerprint none" --arg r "## Build record of $head
@@ -1178,7 +1181,7 @@ claude_built='jq -n --arg b "## Local Claude review of $head: clean, spec finger
   - $head" "[{user: {login: \"invented-publisher\"}, body: \$r}, {user: {login: \"invented-publisher\"}, body: \$b}]" >"$ps/comments5"'
 gstart "$claude_built"
 nrun "" status 5 --agent codex
-check "status: reviewers off on github.com, Claude's review of a head it built counts" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes," "$tmp/stdout"'
+check "status: none listed, Claude's review of a head it built counts" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes," "$tmp/stdout"'
 gstart "$claude_built"'; printf "not json\n" >"$ps/settings"'
 nrun "" status 5 --agent codex
 check "status: a settings file on github.com that is not JSON reads unknown, so Claude's review of a head it built does not count" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 0 of 3, head reviewed: no" "$tmp/stdout"'
@@ -1299,9 +1302,9 @@ publish POST $api/issues/5/comments"'
 check "review: its run is recorded in the gate's own cache folder in the git directory, not a home's" 'grep -q " ok invented-owner/invented-repo#5 " "$cache/reviewer-failures-claude" && [ ! -e "$home/.cache" ]'
 check "review: the tokens are in no argument, environment, output or file in the git directory, nothing temporary left" 'no_token && no_temp && ! grep -rqF -e "$tok_ok" -e "$tok_read" "$ps/claude.env" "$ps/claude.args"'
 
-# The exit-8 rule stays: with outside reviewers listed on github.com, a build record naming
+# The exit-8 rule stays: with outside reviewers listed in the account's settings file, a build record naming
 # claude for the head's round keeps Claude from reviewing it; nothing runs or is posted.
-rstart 'printf "%s\n" "{\"enabledPlugins\": {\"mentat-reviewers@mentat\": true}, \"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$ps/settings"
+rstart 'printf "%s\n" "{\"MENTAT_REVIEWERS\": [\"codex\"]}" >"$home/.config/mentat/config.json"
   jq -n --arg r "## Build record of $head
 
 - Built by: claude
@@ -1413,7 +1416,10 @@ fcase '{"MENTAT_REVIEW_MODEL": "--invented-secret"}' "a model that is an option"
 fcase '{"MENTAT_CLAUDE_PATH": "invented-secret"}' "a relative claude path" "MENTAT_CLAUDE_PATH in ~/.config/mentat/config.json is not an absolute path"
 fcase '{"MENTAT_CLAUDE_PATH": "/invented-secret\u001b"}' "a claude path holding a control character" "MENTAT_CLAUDE_PATH in ~/.config/mentat/config.json holds a control character"
 fcase '{"MENTAT_CODEX_MODELS": "invented-secret"}' "a key no setting has" "config.json holds MENTAT_CODEX_MODELS, which is not a Mentat setting"
-fcase '{"MENTAT_REVIEWERS": "codex"}' "the reviewer list, read only from the repository" "config.json holds MENTAT_REVIEWERS, which is not a Mentat setting"
+fcase '{"MENTAT_REVIEWERS": "invented-secret"}' "a reviewer list that is a string" "MENTAT_REVIEWERS in ~/.config/mentat/config.json is not an array of names (each lowercase letters, digits and hyphens)"
+fcase '{"MENTAT_REVIEWERS": ["Invented-Secret"]}' "a reviewer list holding a name with a capital letter" "MENTAT_REVIEWERS in ~/.config/mentat/config.json is not an array of names (each lowercase letters, digits and hyphens)"
+fcase '{"MENTAT_REVIEWER_WREN_COMMAND": "invented-secret"}' "a relative reviewer command" "MENTAT_REVIEWER_WREN_COMMAND in ~/.config/mentat/config.json is not an absolute path"
+fcase '{"MENTAT_REVIEWER_wren_COMMAND": "/invented-secret"}' "a command key with lowercase letters" "config.json holds MENTAT_REVIEWER_wren_COMMAND, which is not a Mentat setting"
 fcase '{"MENTAT_CODEX_MODEL": ["invented-secret"]}' "an outside reviewer's model that is a list" "MENTAT_CODEX_MODEL in ~/.config/mentat/config.json is not a model name"
 fcase '{"MENTAT_ANTIGRAVITY_RUNNER": "/invented-secret"}' "an outside reviewer's key the reviewers module once named" "config.json holds MENTAT_ANTIGRAVITY_RUNNER, which is not a Mentat setting"
 fcase '{"MENTAT_CODEX_MODEL": "a", "MENTAT_CODEX_MODEL": "invented-secret"}' "an outside reviewer's key set twice" "config.json sets MENTAT_CODEX_MODEL twice"
@@ -1443,8 +1449,7 @@ check "12 review: through the entry, the caller's environment and the worktree's
 # codex: a stub put first on PATH as $ps/bin/codex, which the Codex adapter runs. --version and
 # exec --help answer its offline checks; else it records its arguments (one per line), its
 # environment and the folder it ran in, reads the prompt and writes a clean review to the file
-# after -o. Antigravity, also listed, never runs here: its runner's key is no setting of the
-# account's settings file, so through the gate it does not finish, saying the key is not set.
+# after -o.
 cat >"$ps/bin/codex" <<EOF
 #!/bin/bash
 ps=$qps
@@ -1465,20 +1470,33 @@ if grep -q "SECOND OPINION VERDICT" "\$ps/codex.prompt"; then printf "Codex's vi
 printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN\n' >"\$out"
 EOF
 chmod +x "$ps/bin/codex"
-agy_unset="did not finish (MENTAT_ANTIGRAVITY_RUNNER is not set)"
+# wren, an invented reviewer run through the generic command adapter: its command, in a folder
+# with a space, records its arguments and environment, then answers with a model header.
+wren_cmd="$tmp/wren tools/run-wren"
+mkdir -p "$tmp/wren tools" || exit 1
+cat >"$wren_cmd" <<EOF
+#!/bin/bash
+ps=$qps
+printf '%s\n' "\$@" >"\$ps/wren.args"
+env >"\$ps/wren.env"
+token=\$(tail -n 1 "\$2")
+if grep -q "SECOND OPINION VERDICT" "\$2"; then printf 'model: wren-stub-1\n\nWren'"'"'s view.\n%s\nSECOND OPINION VERDICT: DO IT\n' "\$token"; exit 0; fi
+printf 'model: wren-stub-1\n\nNothing to flag.\n%s\nREVIEW RESULT: CLEAN\n' "\$token"
+EOF
+chmod +x "$wren_cmd"
 # built <names>: pull request 5's comments hold a build record of its head naming them.
 built() {
   jq -n --arg r "$(printf '## Build record of %s\n\n- Built by: %s\n- Range: trunk..%s (from the base of the pull request)\n- Commits (2):\n  - %s\n  - %s' "$head" "$1" "$head" "$parent" "$head")" \
     '[{user: {login: "invented-publisher"}, body: $r}]' >"$ps/comments5"
 }
-# oset: the outside reviewers on in .claude/settings.json on github.com, listing codex and
-# antigravity; a build record naming claude, so both may review; the account's settings file
-# naming Codex's model; no record of an earlier run of Codex.
+# oset: the account's settings file listing codex and wren, naming wren's command and Codex's
+# model, and no settings file on github.com; a build record naming claude, so both may review;
+# no record of an earlier run of either.
 oset() {
-  printf '%s\n' '{"enabledPlugins": {"mentat-reviewers@mentat": true}, "env": {"MENTAT_REVIEWERS": "codex antigravity"}}' >"$ps/settings"
+  rm -f "$ps/settings"
   built claude
-  printf '{"MENTAT_CODEX_MODEL": "from-account"}\n' >"$settings"
-  rm -f "$ps/codex."*
+  jq -n --arg w "$wren_cmd" '{MENTAT_REVIEWERS: ["codex", "wren"], MENTAT_REVIEWER_WREN_COMMAND: $w, MENTAT_CODEX_MODEL: "from-account"}' >"$settings"
+  rm -f "$ps/codex."* "$ps/wren."*
 }
 # has_opt <word>: Codex got the word as one of its arguments.
 has_opt() { grep -qxF -- "$1" "$ps/codex.args"; }
@@ -1496,11 +1514,12 @@ outside_posted() {
 
 rstart oset
 nrun "" review --outside 5 --agent codex
-check "review --outside: Codex reviews pull request 5's head, Antigravity does not finish with no runner setting, and one comment records the run, exit 0, as mentat review --outside does" '[ "$rc" = 0 ] && [ "$(tail -n 1 "$tmp/stdout")" = "The outside review found no blocking findings on $head, but not every reviewer finished: https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && outside_posted "## Outside review of $head: spec fingerprint none, reviewers codex, antigravity
+check "11i review --outside: through mentat-git, the account's settings file's list runs: Codex and wren, a command reviewer, review pull request 5's head, and one comment records the run, exit 0, as mentat review --outside does" '[ "$rc" = 0 ] && [ "$(tail -n 1 "$tmp/stdout")" = "The outside review found no blocking findings on $head: https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && outside_posted "## Outside review of $head: spec fingerprint none, reviewers codex, wren
 
 - codex: clean
-- antigravity: $agy_unset
+- wren: clean
 "'
+check "11i review --outside: wren's command ran on the question and a checkout in the git directory, with the account home and nothing of the gate or the caller, and its model header is recorded" '[ "$(sed -n 1p "$ps/wren.args")" = --question ] && sed -n 3p "$ps/wren.args" | grep -q "^$common/mentat-git\.[^/]*/" && tool_env_clean "$ps/wren.env" && outside_posted "- Model: wren-stub-1"'
 check "review --outside: Codex runs read-only as mentat review --outside runs it, on the model the account's settings file names" 'has_opt --ignore-user-config && has_opt --ignore-rules && has_opt --strict-config && has_opt --model=from-account && has_opt "approval_policy=\"never\"" && grep -qF "commit $head" "$ps/codex.prompt"'
 check "review --outside: Codex reads a checkout of the head in a temporary folder in the git directory, the link a plain file" 'grep -q "^$common/mentat-git\.[^/]*/" "$ps/codex.pwd" && [ ! -s "$ps/codex.links" ] && [ "$(cat "$ps/codex.link")" = ../outside ]'
 check "review --outside: in Codex's checkout, git reads the pull request's head as HEAD in a work tree, and no worktree record is left" '[ "$(cat "$ps/codex.head")" = "$head" ] && [ "$(cat "$ps/codex.inwt")" = true ] && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
@@ -1515,22 +1534,34 @@ check "review --outside: the tokens are in no argument, environment, output or f
 # starts and its row says so; with every listed reviewer the builder, nothing runs or is posted.
 rstart 'oset; built codex'
 nrun "" review --outside 5 --agent codex
-check "review --outside: a reviewer that built the head's round never starts, its row saying so, the others' rows following" '[ "$rc" = 0 ] && [ ! -e "$ps/codex.args" ] && outside_posted "- codex: builder (built ${head:0:7})
-- antigravity: $agy_unset"'
-rstart 'oset; built "codex, antigravity"'
+check "11i review --outside: a reviewer that built the head's round never starts, its row saying so, the others' rows following" '[ "$rc" = 0 ] && [ ! -e "$ps/codex.args" ] && [ -e "$ps/wren.args" ] && outside_posted "- codex: builder (built ${head:0:7})
+- wren: clean"'
+rstart 'oset; built "codex, wren"'
 nrun "" review --outside 5 --agent codex
-check "review --outside: a head whose round every listed reviewer built exits 8, no reviewer run and nothing posted" '[ "$rc" = 8 ] && grep -q "^mentat: not run: codex built" "$tmp/out" && [ ! -e "$ps/codex.args" ] && no_writes && no_token && no_temp'
+check "11i review --outside: a head whose round every listed reviewer built exits 8, no reviewer run and nothing posted" '[ "$rc" = 8 ] && grep -q "^mentat: not run: codex built" "$tmp/out" && [ ! -e "$ps/codex.args" ] && [ ! -e "$ps/wren.args" ] && no_writes && no_token && no_temp'
+rstart 'oset; jq -n --arg w "$base/no wren here" "{MENTAT_REVIEWERS: [\"codex\", \"wren\"], MENTAT_REVIEWER_WREN_COMMAND: \$w}" >"$settings"'
+nrun "" review --outside 5 --agent codex
+check "11i review --outside: a listed command that is missing does not finish, naming the key, never the path" '[ "$rc" = 0 ] && outside_posted "- wren: did not finish (MENTAT_REVIEWER_WREN_COMMAND does not name an executable file)" && ! grep -qF "no wren here" "$tmp/stdout" "$tmp/out" "$ps/writes"'
 
-# The reviewer list comes from the default branch on github.com alone: one the worktree's own
-# .claude/settings.json lists, with none on github.com, runs no reviewer (exit 6).
-rstart 'oset; rm -f "$ps/settings"; mkdir -p "$wt/.claude" && printf "%s\n" "{\"enabledPlugins\": {\"mentat-reviewers@mentat\": true}, \"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$wt/.claude/settings.json"'
+# The reviewer list is the account's settings file's, narrowed only by the default branch on
+# github.com: the worktree's own .claude/settings.json does not count, and github.com's off or
+# list does.
+rstart 'oset; printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"off\"}}" >"$ps/settings"; mkdir -p "$wt/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$wt/.claude/settings.json"'
 nrun "" review --outside 5 --agent codex
-check "review --outside: reviewers the worktree lists but github.com does not are off, exit 6, nothing run or posted" '[ "$rc" = 6 ] && grep -q "outside reviewers are off in this repository" "$tmp/out" && [ ! -e "$ps/codex.args" ] && no_writes && no_token && no_temp'
+check "11i review --outside: off committed on github.com, a list in the worktree: off, exit 6, nothing run or posted" '[ "$rc" = 6 ] && grep -q "outside reviewers are off in this repository" "$tmp/out" && [ ! -e "$ps/codex.args" ] && [ ! -e "$ps/wren.args" ] && no_writes && no_token && no_temp'
+rstart 'oset; printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"wren\"}}" >"$ps/settings"'
+nrun "" review --outside 5 --agent codex
+check "11i review --outside: a list committed on github.com keeps only those of the file names: wren reviews, Codex never runs" '[ "$rc" = 0 ] && [ ! -e "$ps/codex.args" ] && [ -e "$ps/wren.args" ] && outside_posted "reviewers wren
+
+- wren: clean"'
+rstart 'oset; rm -f "$settings"; mkdir -p "$wt/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$wt/.claude/settings.json"'
+nrun "" review --outside 5 --agent codex
+check "11i review --outside: no settings file in the account home, a list in the worktree: none listed, exit 6, nothing run or posted" '[ "$rc" = 6 ] && grep -q "none listed" "$tmp/out" && [ ! -e "$ps/codex.args" ] && no_writes && no_token && no_temp'
 
 # --request and --require-ci, as the local step takes them.
 rstart oset
 nrun $'Invented spec.\n' review --outside 5 --agent codex --request
-check "review --outside --request: the spec on standard input is fingerprinted into the posted review and given to the reviewer" '[ "$rc" = 0 ] && outside_posted "spec fingerprint $spec_fp, reviewers codex, antigravity" && grep -qF "Invented spec." "$ps/codex.prompt"'
+check "review --outside --request: the spec on standard input is fingerprinted into the posted review and given to the reviewer" '[ "$rc" = 0 ] && outside_posted "spec fingerprint $spec_fp, reviewers codex, wren" && grep -qF "Invented spec." "$ps/codex.prompt"'
 rstart oset
 nrun "$(head -c 65537 /dev/zero | tr '\0' a)" review --outside 5 --agent codex --request
 check "review --outside --request: a spec over 65536 bytes is refused before anything is read" 'grefused 1 "the spec on standard input is longer than 65536 bytes; nothing changed" && [ ! -e "$ps/requests" ] && [ ! -e "$ps/codex.args" ]'
@@ -1573,28 +1604,31 @@ check "review --outside: with no reviewers module beside mentat-git, the step is
 
 # The caller's environment and the worktree's files never set the outside reviewers' settings:
 # through the entry copy with each in its environment and in the worktree's .claude/settings.json,
-# and the account's file setting none, Codex runs on its own default model and Antigravity has
-# no runner.
-rstart 'oset; printf "{}\n" >"$settings"
-  mkdir -p "$wt/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_CODEX_MODEL\": \"from-worktree\", \"MENTAT_ANTIGRAVITY_RUNNER\": \"/invented/worktree-runner\"}}" >"$wt/.claude/settings.json"'
+# and the account's file listing codex and wren but setting neither's other keys, Codex runs on
+# its own default model and wren has no command.
+rstart 'oset; printf "{\"MENTAT_REVIEWERS\": [\"codex\", \"wren\"]}\n" >"$settings"
+  mkdir -p "$wt/.claude" && jq -n --arg w "$wren_cmd" "{env: {MENTAT_CODEX_MODEL: \"from-worktree\", MENTAT_REVIEWER_WREN_COMMAND: \$w, MENTAT_REVIEWER_CODEX_COMMAND: \"/invented/worktree-codex\"}}" >"$wt/.claude/settings.json"'
 rm -rf "$tmp/caller home" "$tmp/caller tmp" && mkdir -p "$tmp/caller home" "$tmp/caller tmp"
-(cd "$wt" && exec env MENTAT_CODEX_MODEL=from-caller MENTAT_ANTIGRAVITY_RUNNER=/invented/caller-runner MENTAT_REVIEWERS=codex \
+(cd "$wt" && exec env MENTAT_CODEX_MODEL=from-caller MENTAT_REVIEWER_WREN_COMMAND="$wren_cmd" MENTAT_REVIEWER_CODEX_COMMAND=/invented/caller-codex MENTAT_REVIEWERS=codex \
   HOME="$tmp/caller home" TMPDIR="$tmp/caller tmp" XDG_CACHE_HOME="$tmp/caller home/.cache" CODEX_HOME="$tmp/caller home" "$base/entry/bin/mentat-git" review --outside 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
-check "12 review --outside: through the entry, the caller's environment and the worktree's settings are ignored, the account's file read" '[ "$rc" = 0 ] && ! grep -q "^--model" "$ps/codex.args" && outside_posted "reviewers codex, antigravity" && outside_posted "- antigravity: $agy_unset" && tool_env_clean "$ps/codex.env" && ! grep -q "^CODEX_HOME=" "$ps/codex.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && no_token && no_temp'
+check "12 review --outside: through the entry, the caller's environment and the worktree's settings are ignored, the account's file read" '[ "$rc" = 0 ] && ! grep -q "^--model" "$ps/codex.args" && outside_posted "reviewers codex, wren" && outside_posted "- wren: did not finish (MENTAT_REVIEWER_WREN_COMMAND is not set in ~/.config/mentat/config.json)" && [ ! -e "$ps/wren.args" ] && tool_env_clean "$ps/codex.env" && ! grep -q "^CODEX_HOME=" "$ps/codex.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && no_token && no_temp'
 
 # --- second-opinion: second opinions on an idea, through the gate ---
 # ostart <setup> [settings]: gstart, then one more commit, a symlink out of the checkout and
-# .claude/settings.json holding settings (by default the outside reviewers on, listing codex and
-# antigravity; none with -), as origin's default branch trunk on github.com alone ($tip; the main
-# checkout stays on main, which lacks it), an uncommitted file in the main checkout, the contents
-# API answering the default list, no settings file in the account home (so Antigravity has no
-# runner), no record of an earlier tool run; then the setup, the state a refusal must leave and
-# the files of both checkouts.
-o_on='{"enabledPlugins": {"mentat-reviewers@mentat": true}, "env": {"MENTAT_REVIEWERS": "codex antigravity"}}'
+# .claude/settings.json holding settings (by default none narrowing the list; none at all with
+# -), as origin's default branch trunk on github.com alone ($tip; the main checkout stays on
+# main, which lacks it), an uncommitted file in the main checkout, the contents API answering
+# the default, the account home's settings file listing codex and wren with no command for wren
+# (so wren gives no second opinion), no record of an earlier tool run; then the setup, the
+# state a refusal must leave and the files of both checkouts.
+o_on='{}'
+o_list='"MENTAT_REVIEWERS": ["codex", "wren"]'
+wren_unset="no second opinion \\(MENTAT_REVIEWER_WREN_COMMAND is not set in ~/.config/mentat/config.json\\)"
 ostart() {
   gstart :
-  rm -f "$ps/claude."* "$ps/codex."* "$ps/claude-sleep"
+  rm -f "$ps/claude."* "$ps/codex."* "$ps/wren."* "$ps/claude-sleep"
+  printf '{%s}\n' "$o_list" >"$settings"
   ln -s ../outside "$wt/link" && git -C "$wt" add link || exit 1
   if [ "${2:-$o_on}" != - ]; then
     mkdir -p "$wt/.claude" && printf '%s\n' "${2:-$o_on}" >"$wt/.claude/settings.json" &&
@@ -1630,7 +1664,7 @@ ran() { [ -e "$ps/$1.env" ]; }
 
 ostart :
 orun "$idea" --lead codex --agent codex
-check "second-opinion --lead codex: Claude judges the idea and Antigravity, with no runner setting, gives none, Codex, the lead's own model, left out, exit 0" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict Antigravity "no second opinion \\(MENTAT_ANTIGRAVITY_RUNNER is not set\\)" && ! grep -q "^## Codex" "$tmp/stdout" && ! ran codex'
+check "second-opinion --lead codex: Claude judges the idea and wren, with no command, gives none, Codex, the lead's own model, left out, exit 0" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict wren "$wren_unset" && ! grep -q "^## Codex" "$tmp/stdout" && ! ran codex'
 check "second-opinion: the replies are on standard output alone, headed as mentat second-opinion heads them, naming the idea on standard input and the commit read" '[ "$(sed -n 1p "$tmp/stdout")" = "## Second opinion on the idea on standard input" ] && grep -qxF -- "- Commit read: $tip" "$tmp/stdout" && grep -qx "## Claude" "$tmp/stdout" && ! grep -q "Uncommitted changes" "$tmp/stdout"'
 check "second-opinion: the idea on standard input reaches the reviewer as data" 'grep -qxF "Invented idea: drop the helper." "$ps/claude.prompt" && grep -qx -- "--- BEGIN IDEA DATA ---" "$ps/claude.prompt"'
 check "second-opinion: Claude runs read-only and offline as mentat second-opinion runs it, on the default model" 'has_arg -p && has_arg --safe-mode && has_arg --restricted && [ "$(arg --tools)" = Read,Grep,Glob ] && [ "$(arg --allowedTools)" = Read,Grep,Glob ] && [ "$(arg --permission-mode)" = dontAsk ] && [ "$(arg --model)" = opus ] && ! has_arg --add-dir'
@@ -1638,30 +1672,39 @@ check "second-opinion: Claude reads origin's default branch as github.com has it
 check "second-opinion: Claude runs with the account home for its sign-in and nothing else of the gate or the caller" 'tool_env_clean "$ps/claude.env"'
 check "second-opinion: origin's default branch is fetched over https with the read-only token, and nothing is changed, written or left: no ref, file or token" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && o_clean'
 ostart :
-orun "$idea" --agent codex --lead antigravity
-check "second-opinion --lead antigravity: Claude and Codex judge the idea, Antigravity left out" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! grep -q "^## Antigravity" "$tmp/stdout"'
+orun "$idea" --agent codex --lead wren
+check "second-opinion --lead wren: Claude and Codex judge the idea, wren, the lead's own model, left out" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! grep -q "^- wren " "$tmp/stdout" && ! grep -q "^## wren" "$tmp/stdout"'
 check "second-opinion: Codex runs read-only as mentat second-opinion runs it, in a checkout of the tip in the git directory, with the account home alone" 'has_opt --ignore-user-config && has_opt --ignore-rules && has_opt --strict-config && has_opt "approval_policy=\"never\"" && has_opt "web_search=\"cached\"" && ! grep -q "^--model" "$ps/codex.args" && [ "$(cat "$ps/codex.head")" = "$tip" ] && grep -q "^$common/mentat-git\.[^/]*/" "$ps/codex.pwd" && ! grep -q "caller only" "$ps/codex.files" && tool_env_clean "$ps/codex.env" && o_clean'
 ostart :
 orun "$idea" --lead claude --agent codex
-check "second-opinion --lead claude: Codex judges the idea, Antigravity gives none, Claude never asked" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict Antigravity "no second opinion \\(MENTAT_ANTIGRAVITY_RUNNER is not set\\)" && ! ran claude && ! grep -q "^## Claude" "$tmp/stdout" && o_clean'
-# A failed Claude names the setting in the account's file; with Antigravity failing too, no
+check "second-opinion --lead claude: Codex judges the idea, wren gives none, Claude never asked" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "$wren_unset" && ! ran claude && ! grep -q "^## Claude" "$tmp/stdout" && o_clean'
+# A failed Claude names the setting in the account's file; with wren failing too, no
 # reviewer delivered: exit 1.
-ostart 'printf "#!/bin/sh\nexit 3\n" >"$base/other tools/failing" && chmod +x "$base/other tools/failing" && jq -n --arg p "$base/other tools/failing" "{MENTAT_CLAUDE_PATH: \$p}" >"$settings"'
+ostart 'printf "#!/bin/sh\nexit 3\n" >"$base/other tools/failing" && chmod +x "$base/other tools/failing" && jq -n --arg p "$base/other tools/failing" "{MENTAT_CLAUDE_PATH: \$p, MENTAT_REVIEWERS: [\"codex\", \"wren\"]}" >"$settings"'
 orun "$idea" --lead codex --agent codex
-check "second-opinion: a failed Claude names the setting in the account's file, and with no reviewer delivering it exits 1" '[ "$rc" = 1 ] && grep -qF -- "- Claude (" "$tmp/stdout" && grep -qF "no second opinion (claude exited with status 3; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus))" "$tmp/stdout" && grep -q "no second opinion (MENTAT_ANTIGRAVITY_RUNNER is not set)" "$tmp/stdout" && tail -n 1 "$tmp/out" | grep -q "^mentat: no second opinion from any reviewer" && o_clean'
-# The reviewer list comes from the commit the reviewers judge alone: one the main checkout's own
-# settings list, with none in that commit, sends the idea nowhere (exit 6).
-ostart 'rm -f "$ps/settings"; mkdir -p "$repo/.claude" && printf "%s\n" "{\"enabledPlugins\": {\"mentat-reviewers@mentat\": true}, \"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$repo/.claude/settings.json"' -
+check "second-opinion: a failed Claude names the setting in the account's file, and with no reviewer delivering it exits 1" '[ "$rc" = 1 ] && grep -qF -- "- Claude (" "$tmp/stdout" && grep -qF "no second opinion (claude exited with status 3; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus))" "$tmp/stdout" && verdict wren "$wren_unset" && tail -n 1 "$tmp/out" | grep -q "^mentat: no second opinion from any reviewer" && o_clean'
+# 11i: wren's command in the account's file: wren gives its opinion through mentat-git, as
+# mentat second-opinion runs it.
+ostart 'jq -n --arg w "$wren_cmd" "{MENTAT_REVIEWERS: [\"codex\", \"wren\"], MENTAT_REVIEWER_WREN_COMMAND: \$w}" >"$settings"'
 orun "$idea" --lead claude --agent codex
-check "second-opinion: reviewers the checkout lists but the commit fetched does not are off, exit 6, nothing run" '[ "$rc" = 6 ] && grep -q "^mentat: .*no second opinion, nothing was sent: outside reviewers are off in this repository" "$tmp/out" && [ ! -s "$tmp/stdout" ] && ! ran codex && ! ran claude && o_clean'
+check "11i second-opinion: the account's file's list and command reach wren through mentat-git: Codex and wren judge the idea" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "SECOND OPINION VERDICT: DO IT" && [ "$(sed -n 1p "$ps/wren.args")" = --question ] && tool_env_clean "$ps/wren.env" && o_clean'
+# The list is narrowed by the commit the reviewers judge alone: off there sends the idea
+# nowhere (exit 6), though the main checkout's own settings narrow to codex.
+ostart 'printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"off\"}}" >"$ps/settings"; mkdir -p "$repo/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$repo/.claude/settings.json"' '{"env": {"MENTAT_REVIEWERS": "off"}}'
+orun "$idea" --lead claude --agent codex
+check "second-opinion: off in the commit fetched, a list in the checkout: off, exit 6, nothing run" '[ "$rc" = 6 ] && grep -q "^mentat: .*no second opinion, nothing was sent: outside reviewers are off in this repository" "$tmp/out" && [ ! -s "$tmp/stdout" ] && ! ran codex && ! ran claude && o_clean'
+# No settings file in the account home: none listed, the idea sent nowhere (exit 6).
+ostart 'rm -f "$settings"'
+orun "$idea" --lead claude --agent codex
+check "second-opinion: situation c through mentat-git: no settings file in the account home, none listed, exit 6, nothing run" '[ "$rc" = 6 ] && grep -q "none listed" "$tmp/out" && ! ran codex && ! ran claude && o_clean'
 # A merge that changes the list between github.com's read and the fetch: the commit judged wins,
-# so a reviewer it no longer lists gets nothing, and one the contents API no longer lists runs.
-ostart : '{"enabledPlugins": {"mentat-reviewers@mentat": true}, "env": {"MENTAT_REVIEWERS": "codex"}}'
+# so a reviewer it no longer keeps gets nothing, and one the contents API no longer keeps runs.
+ostart : '{"env": {"MENTAT_REVIEWERS": "codex"}}'
 orun "$idea" --lead claude --agent codex
-check "second-opinion: a reviewer the contents API lists but the commit judged does not is never sent the idea" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! grep -q "^## Antigravity" "$tmp/stdout" && grep -qxF -- "- Commit read: $tip" "$tmp/stdout" && o_clean'
+check "second-opinion: a reviewer the contents API keeps but the commit judged does not is never sent the idea" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! grep -q "^- wren " "$tmp/stdout" && grep -qxF -- "- Commit read: $tip" "$tmp/stdout" && o_clean'
 ostart 'rm -f "$ps/settings"'
 orun "$idea" --lead claude --agent codex
-check "second-opinion: reviewers the commit judged lists run when the contents API finds no settings file" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict Antigravity "no second opinion \\(MENTAT_ANTIGRAVITY_RUNNER is not set\\)" && o_clean'
+check "second-opinion: reviewers the commit judged keeps run when the contents API finds no settings file" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "$wren_unset" && o_clean'
 # Refusals of the idea, before anything is read: over the cap, blank, or holding a NUL byte.
 ostart :
 orun "$(head -c 65537 /dev/zero | tr '\0' a)" --lead codex --agent codex
@@ -1691,8 +1734,9 @@ for a in "" "--lead codex" "--agent codex" "--lead codex --agent codex $tmp/stdi
   orun "$idea" $a
   check "usage: second-opinion ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git second-opinion --lead <name> --agent <name> (from inside the repository, the idea on standard input)" "$tmp/out" && untouched && [ "$(pstate)" = "$before" ]'
 done
-orun "$idea" --lead nobody --agent codex
-check "second-opinion: a lead that is neither claude nor a reviewer the module ships exits 64 before anything is read" 'grefused 64 "--lead nobody is neither claude nor a reviewer the mentat-reviewers module ships" && untouched'
+ostart :
+orun "$idea" --lead other-lead-2 --agent codex
+check "second-opinion --lead other-lead-2, a name no list holds: Claude, Codex and wren are all asked" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "$wren_unset" && o_clean'
 # With no reviewers module beside mentat-git, the step is refused before anything is read.
 ostart :
 (cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$nomod" "$home" second-opinion --lead codex --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
@@ -1702,15 +1746,15 @@ check "second-opinion: with no reviewers module beside mentat-git, it is refused
 # the entry copy with each setting in its environment and the main checkout's
 # .claude/settings.json naming them, and the account's file setting Claude's model, Claude runs
 # the account's claude on that model and Codex on its own default.
-ostart 'printf "{\"MENTAT_REVIEW_MODEL\": \"from-account\"}\n" >"$settings"
-  mkdir -p "$repo/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_REVIEW_MODEL\": \"from-checkout\", \"MENTAT_CODEX_MODEL\": \"from-checkout\"}}" >"$repo/.claude/settings.json"'
+ostart 'printf "{\"MENTAT_REVIEW_MODEL\": \"from-account\", %s}\n" "$o_list" >"$settings"
+  mkdir -p "$repo/.claude" && jq -n --arg w "$wren_cmd" "{env: {MENTAT_REVIEW_MODEL: \"from-checkout\", MENTAT_CODEX_MODEL: \"from-checkout\", MENTAT_REVIEWER_WREN_COMMAND: \$w}}" >"$repo/.claude/settings.json"'
 rm -rf "$tmp/caller home" "$tmp/caller tmp" && mkdir -p "$tmp/caller home" "$tmp/caller tmp"
 printf '%s' "$idea" >"$tmp/stdin"
-(cd "$repo" && exec env MENTAT_REVIEW_MODEL=from-caller MENTAT_CODEX_MODEL=from-caller MENTAT_REVIEW_TIMEOUT_SECONDS=1 MENTAT_CLAUDE_PATH="$base/other tools/claude" \
+(cd "$repo" && exec env MENTAT_REVIEW_MODEL=from-caller MENTAT_CODEX_MODEL=from-caller MENTAT_REVIEW_TIMEOUT_SECONDS=1 MENTAT_CLAUDE_PATH="$base/other tools/claude" MENTAT_REVIEWER_WREN_COMMAND="$wren_cmd" \
   HOME="$tmp/caller home" TMPDIR="$tmp/caller tmp" XDG_CACHE_HOME="$tmp/caller home/.cache" CODEX_HOME="$tmp/caller home" \
-  "$base/entry/bin/mentat-git" second-opinion --lead antigravity --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
+  "$base/entry/bin/mentat-git" second-opinion --lead other-lead-2 --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
-check "12 second-opinion: through the entry, the caller's environment and the checkout's settings are ignored, the account's file read" '[ "$rc" = 0 ] && [ "$(arg --model)" = from-account ] && [ "$(cat "$ps/claude.which")" = path ] && ! grep -q "^--model" "$ps/codex.args" && tool_env_clean "$ps/claude.env" && tool_env_clean "$ps/codex.env" && ! grep -q "^CODEX_HOME=" "$ps/codex.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && o_clean'
+check "12 second-opinion: through the entry, the caller's environment and the checkout's settings are ignored, the account's file read" '[ "$rc" = 0 ] && [ "$(arg --model)" = from-account ] && verdict wren "$wren_unset" && ! ran wren && [ "$(cat "$ps/claude.which")" = path ] && ! grep -q "^--model" "$ps/codex.args" && tool_env_clean "$ps/claude.env" && tool_env_clean "$ps/codex.env" && ! grep -q "^CODEX_HOME=" "$ps/codex.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && o_clean'
 
 # Through the entry file, and with a hostile caller's environment.
 gstart :

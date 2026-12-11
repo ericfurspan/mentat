@@ -180,17 +180,18 @@ c_claude_version() {
   fi
 }
 # Whether outside reviewers are on here (reviewers_state in lib/shared.sh), then each listed
-# reviewer from the module's offline check (reviewers_listing): a listed one that is not
-# available or skipped is a warning, as is on with none listed. No reviewer runs.
+# reviewer from the module's offline check (reviewers_listing), which names the command key of
+# one whose command is missing or not executable: a listed one that is not available or skipped
+# is a warning, as is none listed. No reviewer runs.
 # shellcheck disable=SC2154 # reviewers, reviewers_list, reviewers_why, reviewers_def and reviewers_lines are set by the functions called
 c_reviewers() {
   local l state rest n why
   reviewers_here
   case "$reviewers" in
     on)
-      if [ -n "$reviewers_list" ]; then c_ok "outside reviewers are on here (mentat-reviewers is on in .claude/settings.json on $reviewers_def)"
-      else c_warn "outside reviewers are on here, none listed: MENTAT_REVIEWERS in the env of .claude/settings.json on $reviewers_def names none, so none will run"; fi ;;
-    off) c_ok "outside reviewers are off here (mentat-reviewers is not on in .claude/settings.json on $reviewers_def)" ;;
+      if [ -n "$reviewers_list" ]; then c_ok "outside reviewers are on here: $(printf '%s' "$reviewers_list" | sed 's/ /, /g')"
+      else c_warn "no outside reviewer is listed here: $(reviewers_none_why), so none will run and the review is weaker"; fi ;;
+    off) c_ok "outside reviewers are off here (MENTAT_REVIEWERS in .claude/settings.json on $reviewers_def is off)" ;;
     *) c_warn "outside reviewers are unknown here: $reviewers_why; none will run" ;;
   esac
   reviewers_listing
