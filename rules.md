@@ -29,7 +29,7 @@ When relying on a past decision, give its reasons that still hold. Hold a recomm
 
 After agreement, stop for the maintainer only when the goal or a required safeguard needs a scope change, a review budget, eval or cost cap is spent, or only they can clear an external, irreversible or credential block.
 
-Message the maintainer only when something waits on them, or in one line when they spoke and nothing waits.
+Beyond messages skills require, message the maintainer only when something waits on them; one line for an unrequested commitment, or when they spoke and nothing waits.
 
 ## Approval
 The maintainer merges every pull request.
