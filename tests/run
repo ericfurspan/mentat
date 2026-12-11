@@ -128,6 +128,27 @@ for f in skills/*/SKILL.md plugins/*/skills/*/SKILL.md; do
   fi
 done
 
+# Every agent path a plugin manifest, core's or a module's, lists under agents exists.
+if command -v jq >/dev/null 2>&1; then
+  for root in "" plugins/*/; do
+    m="${root}.claude-plugin/plugin.json"
+    if listed=$(jq -r '[.agents // empty] | flatten | .[] | if type == "string" then . else error("agents must list paths") end' "$m"); then
+      while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        if [ -f "$root${p#./}" ]; then
+          pass "$m lists agent $p, which exists"
+        else
+          fail "$m lists agent $p under agents, but $root${p#./} does not exist"
+        fi
+      done <<<"$listed"
+    else
+      fail "jq could not read the agents $m lists"
+    fi
+  done
+else
+  fail "jq not installed, the agents the plugin manifests list not checked"
+fi
+
 # Skills only agents call stay out of the / menu and stay callable by the agent.
 for f in skills/pr/SKILL.md skills/review/SKILL.md skills/backlog/SKILL.md plugins/mentat-lead/skills/grill/SKILL.md plugins/mentat-lead/skills/lead/SKILL.md plugins/mentat-linear/skills/linear/SKILL.md; do
   if awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit 1 } NR > 1 && $0 == "user-invocable: false" { found = 1; exit 0 } END { exit !found }' "$f"; then
