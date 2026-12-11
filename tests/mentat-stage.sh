@@ -44,8 +44,8 @@ chmod +x "$tmp/stub/gitleaks"
 fixed=$(sed -n '1s/^.* PATH=\([^ ]*\) .*$/\1/p' "$root/bin/mentat-git")
 
 # fresh: a repository at $repo (main, with origin/HEAD naming main, and a branch other with a
-# blob main lacks) and a worktree $wt on feat/x; an invented account home $home whose list
-# names $repo and whose ~/.gitconfig gives an identity.
+# blob main lacks) and a worktree $wt on feat/x; an invented account home $home whose checkouts
+# folder file names $tmp/r, the folder $repo is in, and whose ~/.gitconfig gives an identity.
 fresh() {
   rm -rf "$tmp/r"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
@@ -65,7 +65,7 @@ fresh() {
   wt="$repo/.claude/worktrees/wt one"
   git -C "$repo" worktree add -q -b feat/x "$wt" || exit 1
   gitdir=$common/worktrees/$(basename "$(git -C "$wt" rev-parse --git-dir)")
-  printf '# invented\n\n%s\n' "$repo" >"$home/.config/mentat/git-repos"
+  printf '# invented\n\n%s\n' "$tmp/r" >"$home/.config/mentat/checkouts-folder"
   printf '[user]\n\tname = Account User\n\temail = account@example.test\n' >"$home/.gitconfig"
 }
 

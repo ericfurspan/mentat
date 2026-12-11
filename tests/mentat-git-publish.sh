@@ -125,7 +125,8 @@ exec "\$real" "\${args[@]}"
 EOF
 # curl: api.github.com for invented-owner/invented-repo. Logs its arguments, environment and
 # each request; takes the token only as the Authorization header on its standard input.
-# GET of the repository: private while $ps/private exists, its default branch $ps/default;
+# GET of the repository: private while $ps/private exists, its default branch $ps/default, the
+# publisher token able to push to it unless $ps/no-push exists;
 # GET of its pulls: $ps/open-pulls; POST of a pull request: number 7, the request kept in
 # $ps/posted.json, or, while $ps/kill exists, mentat-git killed (KILL) first.
 cat >"$ps/bin/curl" <<EOF
@@ -176,7 +177,9 @@ else
       p=false; [ ! -f "\$ps/private" ] || p=true
       # Owned by a user, or by an organization while \$ps/org exists.
       o=User; [ ! -f "\$ps/org" ] || o=Organization
-      body=\$(printf '{"full_name": "invented-owner/invented-repo", "private": %s, "default_branch": "%s", "owner": {"login": "invented-owner", "type": "%s"}}' "\$p" "\$(cat "\$ps/default")" "\$o") ;;
+      # The token can push: the publisher token, unless \$ps/no-push exists; never the read-only one.
+      w=true; { [ "\$kind" = publish ] && [ ! -f "\$ps/no-push" ]; } || w=false
+      body=\$(printf '{"full_name": "invented-owner/invented-repo", "private": %s, "default_branch": "%s", "owner": {"login": "invented-owner", "type": "%s"}, "permissions": {"pull": true, "push": %s}}' "\$p" "\$(cat "\$ps/default")" "\$o" "\$w") ;;
     "GET https://api.github.com/repos/invented-owner/invented-repo/pulls?"*) body=\$(cat "\$ps/open-pulls") ;;
     "POST https://api.github.com/repos/invented-owner/invented-repo/pulls")
       if [ -f "\$ps/kill" ]; then kill -KILL "\$(cat "\$ps/pid")"; sleep 1; exit 1; fi
@@ -250,14 +253,15 @@ chmod +x "$base/mark"
 prog=$base/mark
 
 # pfresh: a repository at $repo whose origin is the github.com URL, its stand-in $ps/remote.git
-# with the default branch trunk at main's commit; an invented account home $home whose lists
-# name the repository (git-repos and publish-repos) and a private word; a worktree $wt on
+# with the default branch trunk at main's commit; an invented account home $home whose
+# checkouts folder file names $tmp/r, the folder the repository is in, and whose word list
+# names a private word; a worktree $wt on
 # feat/x made by mentat-git worktree feat/x --agent codex, with one commit; the item holding
 # the accepted token; a private repository with no open pull request.
 pfresh() {
   rm -rf "$tmp/r" "$marker" "$ps/remote.git"
   rm -f "$ps/argv" "$ps/env" "$ps/security.log" "$ps/offered-elsewhere" "$ps/github-offer" "$ps/curl.args" \
-    "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" \
+    "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" "$ps/no-push" \
     "$ps/scopes" "$ps/reject-workflow" "$ps/writes" "$ps/org" "$ps/read-item" "$ps/read-accepted" "$ps/auth-by" \
     "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5" "$ps/stall" "$ps/diff5" "$ps/pull5-later" "$ps/pull5-read" "$ps/settings"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
@@ -269,8 +273,7 @@ pfresh() {
   git -C "$repo" config remote.origin.url "$url" || exit 1
   git -C "$repo" update-ref refs/remotes/origin/main HEAD && git -C "$repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main || exit 1
   git init -q --bare -b trunk "$ps/remote.git" && git -C "$repo" push -q "$ps/remote.git" main:refs/heads/trunk || exit 1
-  printf '# invented\n%s\n' "$repo" >"$home/.config/mentat/git-repos"
-  printf '# invented\nInvented-Owner/Invented-Repo\n' >"$home/.config/mentat/publish-repos"
+  printf '# invented\n%s\n' "$tmp/r" >"$home/.config/mentat/checkouts-folder"
   printf 'StubPrivateWord\n' >"$home/.config/mentat/private-words"
   printf '[user]\n\tname = Account User\n\temail = account@example.test\n' >"$home/.gitconfig"
   (cd "$repo" && env -i PATH="$fixed" /bin/bash --noprofile --norc -c \
@@ -353,7 +356,7 @@ start() {
   remote_before=$(git -C "$ps/remote.git" for-each-ref)
 }
 
-# 11a. A clean agent branch, listed, allowlisted and recorded for the calling agent: pushed.
+# 11a. A clean agent branch, in the checkouts folder, one the publisher token can push to, and recorded for the calling agent: pushed.
 start :
 lsha=$(git -C "$wt" rev-parse HEAD)
 prun "" push "$wt" --agent codex
@@ -383,13 +386,19 @@ start 'git -C "$ps/remote.git" symbolic-ref HEAD refs/heads/none && git -C "$ps/
 prun "" push "$wt" --agent codex
 check "11d push: a repository with no branches (its first push would make the default) is refused, nothing sent" 'prefused "reports no default branch"'
 
-# 11c. Not a listed repository's agent worktree, not allowlisted, not recorded for the agent.
-start 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"'
+# 11c. Not an agent worktree of a checkout in the checkouts folder, not a repository the
+# publisher token can push to, not recorded for the agent.
+start 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/checkouts-folder"'
 prun "" push "$wt" --agent codex
-check "11c push: a repository not listed in git-repos is refused, nothing sent" 'prefused "is not listed in ~/.config/mentat/git-repos" && untouched'
-start 'printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+check "11c push (3c): a repository outside the checkouts folder is refused, nothing sent" 'prefused "is not a checkout directly in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+# no_git_write: git neither asked github.com for its refs nor pushed.
+no_git_write() { ! grep -qE '(^| )(ls-remote|push)( |$)' "$ps/argv" 2>/dev/null; }
+start ': >"$ps/no-push"'
 prun "" push "$wt" --agent codex
-check "11c push: a repository not on the publish allowlist is refused, nothing sent" 'prefused "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched'
+check "11c push: a repository github.com reports the publisher token cannot push to is refused, read with that token, nothing sent" 'prefused "can push to invented-owner/invented-repo" && grep -q "can push to invented-owner/invented-repo" "$tmp/out" && grep -qx "publish GET https://api.github.com/repos/invented-owner/invented-repo" "$ps/auth-by" && no_git_write'
+start ': >"$ps/no-push"'
+prun "" push "$wt" --agent codex --dry-run
+check "11c push: a dry run refuses it the same way" 'prefused "can push to invented-owner/invented-repo" && no_git_write'
 start 'git -C "$repo" worktree add -q -b feat/plain "$repo/.claude/worktrees/plain"'
 prun "" push "$repo/.claude/worktrees/plain" --agent codex
 check "11c push: a worktree with no agent record is refused, nothing sent" 'prefused "has no record of the agent it was made for" && untouched'
@@ -406,22 +415,18 @@ start :
 prun "" push "$repo" --agent codex
 check "11c push: the main checkout is refused, nothing sent" 'prefused "is not in a repository.s .claude/worktrees folder" && untouched'
 
-# 11g. The allowlist or word list missing from the account home: refused before anything else
-# (no git, no temporary folder, not even the git-repos list).
+# 11g. The word list missing from the account home: refused before anything else (no git, no
+# temporary folder, not even the checkouts folder file).
 gcase() { # <setup> <what> <message>
   local why=$3
   start "$1"
-  rm -f "$home/.config/mentat/git-repos"
+  rm -f "$home/.config/mentat/checkouts-folder"
   prun "" push "$wt" --agent codex
   check "11g push: $2 is refused before any other operation" 'prefused "$why" && untouched && [ ! -e "$ps/argv" ]'
 }
-gcase 'rm "$home/.config/mentat/publish-repos"' "a missing publish allowlist" "publish-repos is missing in the account's home"
 gcase 'rm "$home/.config/mentat/private-words"' "a missing private word list" "private-words is missing in the account's home"
-gcase 'rm "$home/.config/mentat/publish-repos" && mkdir "$home/.config/mentat/publish-repos"' "an allowlist that is a folder" "publish-repos is unreadable"
 gcase 'rm "$home/.config/mentat/private-words" && mkdir "$home/.config/mentat/private-words"' "a word list that is a folder" "private-words is unreadable"
 gcase 'chmod 000 "$home/.config/mentat/private-words"' "an unreadable word list" "private-words is unreadable"
-gcase 'printf "# none\n\n" >"$home/.config/mentat/publish-repos"' "an allowlist with no entry" "publish-repos lists no repository"
-gcase 'printf "invented-owner/*\n" >"$home/.config/mentat/publish-repos"' "an allowlist with a wildcard" "publish-repos holds an entry that is not owner/name"
 start ': >"$home/.config/mentat/private-words"'
 prun "" push "$wt" --agent codex
 check "11g push: an empty word list is allowed" '[ "$rc" = 0 ] && [ -n "$(remote_head feat/x)" ]'
@@ -496,9 +501,9 @@ check "13 push (i): with only an unrelated tip known, origin's last-fetched refs
 start "$wf"' && : >"$ps/reject-workflow"'
 prun "" push "$wt" --agent codex
 check "13 push (i): with no scopes header, github.com's workflow refusal is reported as the missing workflow scope" '[ "$rc" = 1 ] && grep -q "^mentat-git: .*changes a workflow file .* lacks the workflow scope" "$tmp/out" && [ -z "$(remote_head feat/x)" ] && no_token'
-start "$wf"' && printf "repo\n" >"$ps/scopes" && printf "someone-else/other-repo\n" >"$home/.config/mentat/publish-repos"'
+start "$wf"' && printf "repo\n" >"$ps/scopes" && : >"$ps/no-push"'
 prun "" push "$wt" --agent codex
-check "13 push (j): a repository outside publish-repos is refused before the scopes are read" 'prefused "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched'
+check "13 push (j): a repository the publisher token cannot push to is refused before the scopes are read" 'prefused "can push to invented-owner/invented-repo" && [ "$(cat "$ps/requests")" = "GET https://api.github.com/repos/invented-owner/invented-repo" ] && no_git_write'
 
 # 8. Today's checks stay: no URL rewrites, no HTTP header, the public-text check and the
 # pre-push hook's secret scan.
@@ -640,14 +645,14 @@ pstart :
 from=$tmp
 prun "Body." pr create feat/x --agent codex --title "Add a change"
 from=""
-check "pr create: run from outside any listed repository, it is refused, nothing sent" 'prefused "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
-pstart 'printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+check "pr create: run from outside the checkouts folder (3c), it is refused, nothing sent" 'prefused "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+pstart ': >"$ps/no-push"'
 prun "Body." pr create feat/x --agent codex --title "Add a change"
-check "11c pr: a repository not on the publish allowlist is refused, nothing sent" 'prefused "is not in ~/.config/mentat/publish-repos" && untouched'
+check "11c pr: a repository github.com reports the publisher token cannot push to is refused, nothing sent" 'prefused "can push to invented-owner/invented-repo" && nothing_sent && [ ! -e "$ps/posted.json" ]'
 pstart 'printf "feat/x\n" >"$ps/default"'
 prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11d pr: the branch github.com reports as the default is refused, nothing sent" 'prefused "feat/x is origin.s default branch"'
-pstart 'rm "$home/.config/mentat/private-words" "$home/.config/mentat/git-repos"'
+pstart 'rm "$home/.config/mentat/private-words" "$home/.config/mentat/checkouts-folder"'
 prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11g pr: a missing word list is refused before any other operation" 'prefused "private-words is missing in the account.s home" && untouched && [ ! -e "$ps/argv" ]'
 pstart 'rm "$ps/item"'
@@ -655,7 +660,7 @@ prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11h pr: no Keychain item fails naming it, nothing sent, api.github.com never reached" 'prefused "the Keychain item of service mentat-publish-github" && [ ! -e "$ps/requests" ]'
 pstart 'printf "%s\n" "$tok_bad" >"$ps/item"'
 prun "Body." pr create feat/x --agent codex --title "Add a change"
-check "11h pr: a token github.com rejects fails naming the item and the 401, nothing sent" 'prefused "with the token in the Keychain item of service mentat-publish-github" && grep -q "^mentat: Bad credentials (HTTP 401)" "$tmp/out"'
+check "11h pr: a token github.com rejects fails, at the push permission check, naming the item and the 401, nothing sent" 'prefused "the publisher token in the Keychain item of service mentat-publish-github can push to invented-owner/invented-repo" && grep -q "^mentat: Bad credentials (HTTP 401)" "$tmp/out"'
 pstart ': >"$ps/kill"'
 # The shell's own note of the kill goes nowhere.
 prun "Body." pr create feat/x --agent codex --title "Add a change" 2>/dev/null
@@ -664,7 +669,7 @@ check "11i pr: killed while the request is sent, no token is on disk" '[ "$rc" =
 # 11k. --dry-run: the same reads and checks, nothing sent.
 pstart :
 prun "Body." pr create feat/x --agent codex --title "Add a change" --dry-run
-check "11k pr: a dry run reads the repository and its open pull requests, and sends nothing" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: dry run: would open a pull request from feat/x into trunk in invented-owner/invented-repo; nothing sent" ] && [ "$(cut -d" " -f1 "$ps/requests" | sort -u)" = GET ] && [ "$(wc -l <"$ps/requests")" -eq 2 ] && nothing_sent && no_token'
+check "11k pr: a dry run reads the push permission, the repository and its open pull requests, and sends nothing" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: dry run: would open a pull request from feat/x into trunk in invented-owner/invented-repo; nothing sent" ] && [ "$(cut -d" " -f1 "$ps/requests" | sort -u)" = GET ] && [ "$(wc -l <"$ps/requests")" -eq 3 ] && nothing_sent && no_token'
 pstart 'printf "%s\n" "[{\"number\": 3, \"head\": {\"ref\": \"feat/x\", \"repo\": {\"full_name\": \"invented-owner/invented-repo\"}}}]" >"$ps/open-pulls"'
 prun "Body." pr create feat/x --agent codex --title "Add a change" --dry-run
 check "11k pr: a dry run refuses what the real run would" 'prefused "pull request #3 is already open"'
@@ -765,11 +770,11 @@ start ': >"$ps/org"'
 nrun "" pr ready 5 --agent codex
 check "pr ready: a repository an organization owns is marked ready with no review requested, as mentat status reads no single owner" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: marked pull request #5 ready; an organization owns invented-owner/invented-repo, so it has no single owner whose review to request" ] && writes_are "POST https://api.github.com/graphql"'
 
-# The number writes' refusals: the allowlist, the public-text check, the size cap, an empty
+# The number writes' refusals: the push permission, the public-text check, the size cap, an empty
 # body, a reserved heading, and a pull request that is not the agent's.
-start 'printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+start ': >"$ps/no-push"'
 nrun "Body." pr comment 5 --agent codex
-check "pr comment: a repository not on the publish allowlist is refused, nothing sent" 'prefused "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched'
+check "pr comment: a repository github.com reports the publisher token cannot push to is refused, nothing sent" 'prefused "can push to invented-owner/invented-repo" && nothing_sent'
 start 'rm "$ps/private"'
 nrun "About StubPrivateWord." pr comment 5 --agent codex
 check "pr comment: a private word in a comment, for a public repository, is refused, nothing sent" 'prefused "the comment for a public repository holds a configured private name"'
@@ -814,7 +819,7 @@ nrun "Body." pr edit 5 --agent codex --body
 check "pr edit: a pull request whose branch another agent owns is refused, nothing sent" 'prefused "feat/x belongs to the agent antigravity"'
 start :
 prun "Body." pr comment 5 --agent codex
-check "pr comment: run from outside any listed repository, it is refused, nothing sent" 'prefused "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+check "pr comment: run from outside the checkouts folder (3c), it is refused, nothing sent" 'prefused "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
 
 # Never a merge: no form merges, enables auto-merge or uses admin rights, and the code holds no
 # merge request at all.
@@ -835,10 +840,10 @@ done
 prun "" push "$wt" --agent "../codex"
 check "usage: push with an invalid agent name refuses, nothing sent" 'prefused "../codex is not a valid agent name" && untouched'
 
-# 11b. A hostile caller's environment, through the entry file. The real account's lists never
-# name this invented repository, so each run must end in a list's refusal (the publish
-# allowlist or word list, or git-repos), with no marker, nothing sent and nothing changed,
-# though the caller's HOME names lists that do name it.
+# 11b. A hostile caller's environment, through the entry file. The real account's checkouts
+# folder never holds this invented repository, so each run must end in a refusal by the word
+# list or the checkouts folder file, with no marker, nothing sent and nothing changed, though
+# the caller's HOME names files that would let it through.
 start :
 mkdir -p "$tmp/hostile bin" "$tmp/hostile tmp"
 for c in git gitleaks jq security curl bash env sh dirname readlink cat head tr cmp mktemp find id grep sed wc; do
@@ -878,7 +883,7 @@ hostile() {
     rm -f "$marker"; rm -rf "$tmp/hostile tmp"; mkdir -p "$tmp/hostile tmp"
     (cd "$repo" && exec "$tmp/launch" "$kind" "$entry" "$marker" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@") >"$tmp/out" 2>&1
     rc=$?
-    check "11b $sub: with a hostile $kind, the entry file ends in a list's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/(publish-repos|private-words) is missing|~/.config/mentat/publish-repos lists no|invented-owner/invented-repo is not in ~/.config/mentat/publish-repos|~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|~/.config/mentat/git-repos is a symlink;|~/.config/mentat/git-repos is not in the account home|repository .* is not listed|the current folder .* is in no repository listed in ~/.config/mentat/git-repos)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+    check "11b $sub: with a hostile $kind, the entry file ends in the word list's or checkouts folder's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/private-words is (missing|unreadable)|~/.config/mentat/checkouts-folder (is missing|names no folder|names more than one folder|is a symlink;|is not in the account home|is unreadable|holds an entry)|repository .* is not a checkout directly in the folder|the current folder .* (is in no checkout in the folder|is the folder ~/.config/mentat/checkouts-folder names))" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
     check "11b $sub: with a hostile $kind, no effect: no marker, no temporary file, nothing sent or changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$(pstate)" = "$before" ] && nothing_sent && untouched'
   done
 }
@@ -913,6 +918,81 @@ printf 'Invented comment.\n' >"$tmp/stdin"
 (cd "$wt" && exec "$base/entry/bin/mentat-git" pr comment 5 --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
 check "12: through the entry, from inside the repository, a comment is posted with curl clean and the token on no disk" '[ "$rc" = 0 ] && wrote POST issues/5/comments ".body == \"Invented comment.\n\"" && curl_clean && no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
+
+# 3. Which checkouts count, through the entry copy: the account home's checkouts folder file
+# names $tmp/r, and the repository is $tmp/r/main repo. fetch, with the read-only token, tells
+# a refusal by that file (exit 4, its last line telling the lead to stop) from a failed fetch.
+# estart <setup>: start, the read-only token in its item, then the setup.
+estart() {
+  start :
+  printf '%s\n' "$tok_read" >"$ps/read-item"
+  printf '%s\n' "$tok_read" >"$ps/read-accepted"
+  # fetch reads the default branch with ls-remote, which the stub checks against $ps/accepted.
+  printf '%s\n' "$tok_read" >"$ps/accepted"
+  eval "$1"
+  before=$(pstate)
+}
+# erun <folder> <arguments>...: the entry copy, run from the folder.
+erun() {
+  local d=$1
+  shift
+  (cd "$d" && exec "$base/entry/bin/mentat-git" "$@") </dev/null >"$tmp/stdout" 2>"$tmp/out"
+  rc=$?
+}
+# efetched <repository>: fetched, origin's default branch in its remote-tracking refs.
+efetched() { [ "$rc" = 0 ] && [ "$(git -C "$1" rev-parse -q --verify refs/remotes/origin/trunk)" = "$(git -C "$ps/remote.git" rev-parse trunk)" ]; }
+# eunlisted <message>: fetch refused by the checkouts folder file: exit 4, the message, the
+# line telling the lead to stop last, nothing changed or fetched.
+estop="mentat-git: fetch refused this repository, so its copy of origin is not to be used: stop the item and tell the maintainer"
+eunlisted() { [ "$rc" = 4 ] && grep -q "^mentat-git: .*$1" "$tmp/out" && [ "$(tail -n 1 "$tmp/out")" = "$estop" ] && [ "$(pstate)" = "$before" ] && ! grep -q ' fetch ' "$ps/argv" 2>/dev/null; }
+estart :
+erun "$repo" fetch --agent codex
+check "3a: through the entry, a checkout directly in the folder is fetched" 'efetched "$repo"'
+estart 'mkdir -p "$repo/sub dir/deeper"'
+erun "$repo/sub dir/deeper" fetch --agent codex
+check "3b: through the entry, a folder deep inside a checkout fetches that checkout" 'efetched "$repo"'
+estart 'git init -q -b main "$repo/nested repo"'
+erun "$repo/nested repo" fetch --agent codex
+check "3b: through the entry, a repository nested in a checkout resolves to the checkout, the nested one untouched" 'efetched "$repo" && [ -z "$(git -C "$repo/nested repo" for-each-ref)" ]'
+estart 'git init -q -b main "$repo/nested repo" && git -C "$repo/nested repo" commit -q --allow-empty -m first && git -C "$repo/nested repo" worktree add -q -b feat/n "$repo/nested repo/.claude/worktrees/n"'
+erun "$tmp" push "$repo/nested repo/.claude/worktrees/n" --agent codex --head "$(git -C "$repo/nested repo" rev-parse HEAD)"
+check "3b: through the entry, a push from a repository nested in a checkout is refused, nothing sent" '[ "$rc" = 1 ] && grep -qF "mentat-git: repository $repo/nested repo is not a checkout directly in the folder" "$tmp/out" && [ "$(pstate)" = "$before" ] && nothing_sent && untouched'
+estart 'mkdir -p "$tmp/away"'
+erun "$tmp/away" fetch --agent codex
+check "3c: through the entry, a folder outside the checkouts folder is refused with exit 4" 'eunlisted "the current folder $tmp/away is in no checkout in the folder ~/.config/mentat/checkouts-folder names"'
+estart :
+erun "$tmp/r" fetch --agent codex
+check "3d: through the entry, the checkouts folder itself is refused with exit 4" 'eunlisted "the current folder $tmp/r is the folder ~/.config/mentat/checkouts-folder names, not a checkout in it"'
+estart 'rm "$home/.config/mentat/checkouts-folder"'
+erun "$repo" fetch --agent codex
+check "3e: through the entry, a missing checkouts folder file refuses with exit 4" 'eunlisted "~/.config/mentat/checkouts-folder is missing"'
+estart 'mv "$home/.config/mentat/checkouts-folder" "$tmp/r/cf" && ln -s "$tmp/r/cf" "$home/.config/mentat/checkouts-folder"'
+erun "$repo" fetch --agent codex
+check "3e: through the entry, a checkouts folder file that is a symlink refuses with exit 4" 'eunlisted "~/.config/mentat/checkouts-folder is a symlink"'
+estart 'chmod 000 "$home/.config/mentat/checkouts-folder"'
+if [ -r "$home/.config/mentat/checkouts-folder" ]; then rc=1; else erun "$repo" fetch --agent codex; fi
+chmod 600 "$home/.config/mentat/checkouts-folder"
+check "3e: through the entry, an unreadable checkouts folder file refuses with exit 4" 'eunlisted "~/.config/mentat/checkouts-folder is unreadable"'
+estart 'printf "%s\n%s\n" "$tmp/r" "$tmp" >"$home/.config/mentat/checkouts-folder"'
+erun "$repo" fetch --agent codex
+check "3e: through the entry, a checkouts folder file naming two folders refuses with exit 4" 'eunlisted "~/.config/mentat/checkouts-folder names more than one folder"'
+estart 'printf "relative/folder\n" >"$home/.config/mentat/checkouts-folder"'
+erun "$repo" fetch --agent codex
+check "3e: through the entry, a checkouts folder file with an invalid entry refuses with exit 4" 'eunlisted "~/.config/mentat/checkouts-folder holds an entry that is not a plain absolute path"'
+estart :
+erun "$wt" fetch --agent codex
+check "3f: through the entry, from an agent worktree of a checkout, the checkout is fetched" 'efetched "$repo"'
+
+# A repository github.com reports the publisher token cannot push to, through the entry: the
+# push and the pull request are refused, nothing sent.
+estart ': >"$ps/no-push"'
+erun "$tmp" push "$wt" --agent codex --head "$(git -C "$wt" rev-parse HEAD)"
+check "1: through the entry, a push to a repository the publisher token cannot push to is refused, nothing sent" '[ "$rc" = 1 ] && grep -q "^mentat-git: .*can push to invented-owner/invented-repo" "$tmp/out" && [ "$(pstate)" = "$before" ] && nothing_sent && no_git_write && no_token'
+estart ': >"$ps/no-push"'
+printf 'What it does.\n' >"$tmp/stdin"
+(cd "$repo" && exec "$base/entry/bin/mentat-git" pr create feat/x --agent codex --title "Add a change") <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "1: through the entry, a pull request in a repository the publisher token cannot push to is refused, nothing sent" '[ "$rc" = 1 ] && grep -q "^mentat-git: .*can push to invented-owner/invented-repo" "$tmp/out" && [ ! -e "$ps/posted.json" ] && nothing_sent && no_token'
 
 # --- CI, build records, merge waits and the planning reads ---
 # They read with the agent's read-only token, which the stand-in takes for reads alone, and
@@ -955,6 +1035,9 @@ reads_only() {
 }
 # wrote_only <lines>: the requests that did not carry the read-only token, exactly.
 wrote_only() { [ "$(grep -v '^read ' "$ps/auth-by" 2>/dev/null)" = "$1" ]; }
+# push_read_only: a step that writes read nothing from github.com but whether the publisher
+# token can push to the repository, which it reads first.
+push_read_only() { [ "$(cat "$ps/requests" 2>/dev/null)" = "GET $api" ] && [ "$(cat "$ps/auth-by")" = "publish GET $api" ]; }
 no_temp() { [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]; }
 # no_writes: nothing pushed and no request but a read (a GraphQL read is a POST).
 no_writes() { [ "$(git -C "$ps/remote.git" for-each-ref)" = "$remote_before" ] && ! grep -v '^GET ' "$ps/requests" 2>/dev/null | grep -qvx 'POST https://api.github.com/graphql'; }
@@ -989,12 +1072,14 @@ rerun_setup='
 gstart "$rerun_setup"
 nrun "" ci 5 --agent codex --rerun 200
 check "ci --rerun: reruns the failed job that passed on the default branch, then waits for it, exit 0" '[ "$rc" = 0 ] && grep -qxF "Rerunning job 200, which failed at attempt 1 and passed on trunk ($parent)" "$tmp/stdout" && [ "$(tail -n 1 "$tmp/stdout")" = "CI passed on $head" ]'
-check "ci --rerun: the rerun alone is sent with the publisher token, every read with the read-only token" 'wrote_only "publish POST $api/actions/jobs/200/rerun" && grep -q "^read GET $api/pulls/5\$" "$ps/auth-by" && grep -qxF "unset|find-generic-password -s mentat-publish-github -w" "$ps/security.log"'
+check "ci --rerun: the push permission check and the rerun alone take the publisher token, every other read with the read-only token" 'wrote_only "publish GET $api
+publish POST $api/actions/jobs/200/rerun" && grep -q "^read GET $api/pulls/5\$" "$ps/auth-by" && grep -qxF "unset|find-generic-password -s mentat-publish-github -w" "$ps/security.log"'
 check "ci --rerun: the tokens are in no argument, environment, output or file in the git directory, nothing left there" 'no_token && no_temp'
 # mentat ci's own arguments, with --agent added: the number after the options.
 gstart "$rerun_setup"
 nrun "" ci --rerun 200 5 --agent codex
-check "ci --rerun: takes mentat ci's own order, the number after the options" '[ "$rc" = 0 ] && wrote_only "publish POST $api/actions/jobs/200/rerun" && [ "$(tail -n 1 "$tmp/stdout")" = "CI passed on $head" ]'
+check "ci --rerun: takes mentat ci's own order, the number after the options" '[ "$rc" = 0 ] && wrote_only "publish GET $api
+publish POST $api/actions/jobs/200/rerun" && [ "$(tail -n 1 "$tmp/stdout")" = "CI passed on $head" ]'
 # The rerun is a write on the agent's open pull request: its refusals exit 10, as mentat ci's do.
 # Read again right before the rerun is sent: a pull request closed while the rerun waited for CI,
 # its head unchanged, is refused then, nothing rerun.
@@ -1010,12 +1095,12 @@ check "ci --rerun: a pull request from another repository's branch is refused wi
 gstart "$rerun_setup"' && mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"$common/mentat-owners/feat/x"'
 nrun "" ci 5 --agent codex --rerun 200
 check "ci --rerun: a pull request whose branch another agent owns is refused with exit 10, nothing rerun" 'grefused 10 "feat/x belongs to the agent antigravity"'
-gstart "$rerun_setup"' && printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+gstart "$rerun_setup"' && : >"$ps/no-push"'
 nrun "" ci 5 --agent codex --rerun 200
-check "ci --rerun: a repository not on the publish allowlist is refused with exit 10, nothing read or sent" 'grefused 10 "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched'
+check "ci --rerun: a repository github.com reports the publisher token cannot push to is refused with exit 10, nothing sent" 'grefused 10 "can push to invented-owner/invented-repo" && nothing_sent'
 gstart :
 prun "" ci 5 --agent codex
-check "ci: run from outside any listed repository, it is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+check "ci: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
 gstart :
 nrun "" ci 5 --agent ../codex
 check "ci: an invalid agent name is refused, nothing read" 'grefused 1 "../codex is not a valid agent name" && untouched'
@@ -1034,7 +1119,8 @@ nrun "" build-record 5 --agent codex --head "$head" codex
 rm -f "$ps/log-mktemp"
 check "build-record: posts the record naming the agent that built the commits since the base, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "posted the build record of $head on #5 (1 commits, built by codex): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && wrote POST issues/5/comments ".body == $(record codex | jq -Rs .)"'
 check "build-record: every temporary file, the record's body included, is made in the gate's own folder in the git directory" '[ -s "$ps/mktemp.log" ] && ! grep -qvF " $common/" <(sed "s/^/ /" "$ps/mktemp.log")'
-check "build-record: the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET https://api.github.com/user
+check "build-record: the push permission check, the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
+publish GET https://api.github.com/user
 publish POST $api/issues/5/comments"'
 check "build-record: the tokens are in no argument, environment, output or file in the git directory, nothing left there" 'no_token && no_temp'
 gstart 'rm "$ps/private"'
@@ -1052,12 +1138,12 @@ check "build-record: a pull request from another repository's branch is refused,
 gstart 'mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"$common/mentat-owners/feat/x"'
 nrun "" build-record 5 --agent codex --head "$head" codex
 check "build-record: a pull request whose branch another agent owns is refused, nothing posted" 'grefused 1 "feat/x belongs to the agent antigravity"'
-gstart 'printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+gstart ': >"$ps/no-push"'
 nrun "" build-record 5 --agent codex --head "$head" codex
-check "build-record: a repository not on the publish allowlist is refused, nothing read or posted" 'grefused 1 "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched'
+check "build-record: a repository github.com reports the publisher token cannot push to is refused, nothing posted" 'grefused 1 "can push to invented-owner/invented-repo" && nothing_sent'
 gstart :
 prun "" build-record 5 --agent codex --head "$head" codex
-check "build-record: run from outside any listed repository, it is refused, nothing posted" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+check "build-record: run from outside the checkouts folder (3c), it is refused, nothing posted" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
 gstart :
 for a in "" "5 --agent codex codex" "5 --agent codex --head abc codex" "5 --agent codex --head $head" "5 --agent codex --head $head Codex" \
   "--agent codex --head $head codex" "5 --head $head codex" "5 --agent codex --head $head --head $head codex" "5 --agent codex --head $head codex --dry-run"; do
@@ -1086,7 +1172,7 @@ rc=$? t1=$(date +%s)
 check "wait-merge: a stalled read gives up at the transport's time limit, and the wait reaches its bound" '[ "$rc" = 3 ] && [ $((t1 - t0)) -lt 15 ] && grep -q -- "--max-time 2 " "$ps/curl.args" && grep -q "^mentat: no pull request merged or closed within 0 seconds" "$tmp/out" && no_token && no_temp'
 gstart :
 prun "" wait-merge 5 --agent codex
-check "wait-merge: run from outside any listed repository, it is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+check "wait-merge: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
 for a in "" "--agent codex" "05 --agent codex" "5" "5 --agent codex --agent codex" "5 x --agent codex" "5 --agent codex --rerun 1"; do
   # shellcheck disable=SC2086 # Each case is its words.
   nrun "" wait-merge $a
@@ -1120,10 +1206,10 @@ nrun "" pr view https://github.com/invented-owner/invented-repo/issues/9 --agent
 check "pr view: an issue's URL is refused, nothing read" 'grefused 1 "is not a pull request of invented-owner/invented-repo" && untouched'
 gstart :
 prun "" issue view 9 --agent codex --json title
-check "issue view: run from outside any listed repository, it is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
-gstart 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"'
+check "issue view: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+gstart 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/checkouts-folder"'
 nrun "" pr view 5 --agent codex --json state
-check "pr view: a repository not listed in git-repos is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+check "pr view: a repository outside the checkouts folder (3c) is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
 gstart :
 for a in "pr view 5 --agent codex" "pr view 5 --json state" "pr view 5 --agent codex --json state --jq .state" "pr view 5 --agent codex --json state;x" \
   "pr view 05 --agent codex --json state" "pr view --agent codex --json state" "pr view 5 --agent codex --json state --json state" "issue view 9 --json title" \
@@ -1145,7 +1231,7 @@ nrun "" status 5 --agent codex
 check "status: with no publisher token to tell the posting account, it is refused, nothing read" 'grefused 1 "no token could be read from the Keychain item of service mentat-publish-github" && [ ! -e "$ps/requests" ]'
 gstart :
 prun "" status 5 --agent codex
-check "status: run from outside any listed repository, it is refused, nothing read" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched'
+check "status: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
 for a in "" "5" "05 --agent codex" "5 6 --agent codex" "5 --agent codex --request $tmp/stdin" "5 --agent codex --request --request" "--agent codex"; do
   # shellcheck disable=SC2086 # Each case is its words.
   nrun "" status $a
@@ -1297,7 +1383,8 @@ check "review: Claude reads a checkout of the head with no symlink, in a tempora
 check "review: in Claude's checkout, git reads the pull request's head as HEAD in a work tree, and no worktree record is left" '[ "$(cat "$ps/claude.head")" = "$head" ] && [ "$(cat "$ps/claude.inwt")" = true ] && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
 check "review: Claude runs with the account home for its sign-in and nothing else of the gate or the caller: its temporary folder in the git directory, no git or cache variable" 'grep -qxF "HOME=$home" "$ps/claude.env" && grep -q "^TMPDIR=$common/mentat-git\.[^/]*/" "$ps/claude.env" && ! grep -qE "^(GIT_|XDG_|GITLEAKS_|MENTAT_)" "$ps/claude.env"'
 check "review: the head and base are fetched over https with the read-only token, into refs removed after" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && [ -z "$(git -C "$repo" for-each-ref refs/mentat)" ]'
-check "review: the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET https://api.github.com/user
+check "review: the push permission check, the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
+publish GET https://api.github.com/user
 publish POST $api/issues/5/comments"'
 check "review: its run is recorded in the gate's own cache folder in the git directory, not a home's" 'grep -q " ok invented-owner/invented-repo#5 " "$cache/reviewer-failures-claude" && [ ! -e "$home/.cache" ]'
 check "review: the tokens are in no argument, environment, output or file in the git directory, nothing temporary left" 'no_token && no_temp && ! grep -rqF -e "$tok_ok" -e "$tok_read" "$ps/claude.env" "$ps/claude.args"'
@@ -1321,10 +1408,10 @@ nrun $'Invented spec.\n' review 5 --agent codex --request
 check "review --request: the spec on standard input is fingerprinted into the posted review and given to Claude" '[ "$rc" = 0 ] && review_posted "## Local Claude review of $head: clean, spec fingerprint $spec_fp" && grep -qF "Invented spec." "$ps/claude.prompt"'
 rstart :
 nrun "$(head -c 65537 /dev/zero | tr '\0' a)" review 5 --agent codex --request
-check "review --request: a spec over 65536 bytes is refused before anything is read" 'grefused 1 "the spec on standard input is longer than 65536 bytes; nothing changed" && [ ! -e "$ps/requests" ] && [ ! -e "$ps/claude.args" ]'
+check "review --request: a spec over 65536 bytes is refused before anything but the push permission is read" 'grefused 1 "the spec on standard input is longer than 65536 bytes; nothing changed" && push_read_only && [ ! -e "$ps/claude.args" ]'
 rstart :
 nrun $' \n\n' review --request 5 --agent codex
-check "review --request: a blank spec is refused before anything is read" 'grefused 1 "the spec on standard input is missing or blank; nothing changed" && [ ! -e "$ps/requests" ]'
+check "review --request: a blank spec is refused before anything but the push permission is read" 'grefused 1 "the spec on standard input is missing or blank; nothing changed" && push_read_only'
 
 # --require-ci: a head where no check ran is not a pass, as with mentat review --require-ci.
 rstart 'rm -f "$ps/checks-$head"'
@@ -1351,14 +1438,14 @@ rstart 'closes someone-else other-repo'
 nrun "" review 5 --agent codex
 check "review: an issue of another repository the pull request closes is not read, the review refused, Claude never run and nothing posted" '[ "$rc" = 1 ] && grep -qxF "mentat: someone-else/other-repo is not invented-owner/invented-repo, the one repository mentat-git reaches here; nothing sent" "$tmp/out" && grep -qxF "mentat: not reviewed: could not read issue someone-else/other-repo#9, which #5 closes" "$tmp/out" && ! grep -qi someone-else "$ps/writes" "$ps/requests" && [ ! -e "$ps/claude.args" ] && no_writes && no_token && no_temp'
 
-# Refusals: the repository not on the publish allowlist, the folder in no listed repository, a
+# Refusals: the repository one the publisher token cannot push to, the folder outside the checkouts folder, a
 # pull request on a branch another agent owns, and usage errors.
-rstart 'printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+rstart ': >"$ps/no-push"'
 nrun "" review 5 --agent codex
-check "review: a repository not on the publish allowlist is refused, nothing read or run" 'grefused 1 "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched && [ ! -e "$ps/claude.args" ]'
+check "review: a repository github.com reports the publisher token cannot push to is refused, nothing run or posted" 'grefused 1 "can push to invented-owner/invented-repo" && nothing_sent && [ ! -e "$ps/claude.args" ]'
 rstart :
 prun "" review 5 --agent codex
-check "review: run from outside any listed repository, it is refused, nothing read or run" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched && [ ! -e "$ps/claude.args" ]'
+check "review: run from outside the checkouts folder (3c), it is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched && [ ! -e "$ps/claude.args" ]'
 rstart 'mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"$common/mentat-owners/feat/x"'
 nrun "" review 5 --agent codex
 check "review: a pull request whose branch another agent owns is refused, nothing fetched, run or posted" 'grefused 1 "feat/x belongs to the agent antigravity" && [ ! -e "$ps/claude.args" ] && ! grep -q " fetch " "$ps/argv"'
@@ -1389,12 +1476,12 @@ check "review settings: a failed Claude run names the setting in the account's f
 rstart 'printf "MENTAT_REVIEW_MODEL=--invented\nnot a setting\n" >"$home/.config/mentat/reviewer-settings"'
 nrun "" review 5 --agent codex
 check "review settings: an old reviewer-settings file is not read, and no settings file leaves every default" '[ "$rc" = 0 ] && [ "$(cat "$ps/claude.which")" = path ] && [ "$(arg --model)" = opus ]'
-# Refusals: before anything is read from github.com, nothing run.
+# Refusals: before anything but the push permission is read from github.com, nothing run.
 scase() { # <file setup> <what> <message>
   local why=$3
   rstart "$1"
   nrun "" review 5 --agent codex
-  check "review settings: $2 is refused before anything is read" 'grefused 1 "$why" && [ ! -e "$ps/requests" ] && [ ! -e "$ps/claude.args" ]'
+  check "review settings: $2 is refused before anything but the push permission is read" 'grefused 1 "$why" && push_read_only && [ ! -e "$ps/claude.args" ]'
 }
 # fcase <file text> <what> <message>: as scase, for a fault in the file, which mentat, reading the
 # same file as its home's, refuses with the same reason; neither names a value (each invented
@@ -1529,7 +1616,8 @@ check "review --outside: Codex reads a checkout of the head in a temporary folde
 check "review --outside: in Codex's checkout, git reads the pull request's head as HEAD in a work tree, and no worktree record is left" '[ "$(cat "$ps/codex.head")" = "$head" ] && [ "$(cat "$ps/codex.inwt")" = true ] && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
 check "review --outside: Codex runs with the account home for its sign-in and nothing else of the gate or the caller" 'tool_env_clean "$ps/codex.env"'
 check "review --outside: the head and base are fetched over https with the read-only token, into refs removed after" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && [ -z "$(git -C "$repo" for-each-ref refs/mentat)" ]'
-check "review --outside: the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET https://api.github.com/user
+check "review --outside: the push permission check, the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
+publish GET https://api.github.com/user
 publish POST $api/issues/5/comments"'
 check "review --outside: Codex's run is recorded in the gate's own cache folder in the git directory, not a home's" 'grep -q " ok invented-owner/invented-repo#5 " "$cache/reviewer-failures-codex" && [ ! -e "$home/.cache" ]'
 check "review --outside: the tokens are in no argument, environment, output or file in the git directory, nothing temporary left" 'no_token && no_temp && ! grep -rqF -e "$tok_ok" -e "$tok_read" "$ps/codex.args"'
@@ -1568,23 +1656,23 @@ nrun $'Invented spec.\n' review --outside 5 --agent codex --request
 check "review --outside --request: the spec on standard input is fingerprinted into the posted review and given to the reviewer" '[ "$rc" = 0 ] && outside_posted "spec fingerprint $spec_fp, reviewers codex, wren" && grep -qF "Invented spec." "$ps/codex.prompt"'
 rstart oset
 nrun "$(head -c 65537 /dev/zero | tr '\0' a)" review --outside 5 --agent codex --request
-check "review --outside --request: a spec over 65536 bytes is refused before anything is read" 'grefused 1 "the spec on standard input is longer than 65536 bytes; nothing changed" && [ ! -e "$ps/requests" ] && [ ! -e "$ps/codex.args" ]'
+check "review --outside --request: a spec over 65536 bytes is refused before anything but the push permission is read" 'grefused 1 "the spec on standard input is longer than 65536 bytes; nothing changed" && push_read_only && [ ! -e "$ps/codex.args" ]'
 rstart oset
 nrun $' \n\n' review --outside --request 5 --agent codex
-check "review --outside --request: a blank spec is refused before anything is read" 'grefused 1 "the spec on standard input is missing or blank; nothing changed" && [ ! -e "$ps/requests" ]'
+check "review --outside --request: a blank spec is refused before anything but the push permission is read" 'grefused 1 "the spec on standard input is missing or blank; nothing changed" && push_read_only'
 rstart 'oset; rm -f "$ps/checks-$head"'
 crun review --outside 5 --agent codex --require-ci
 check "review --outside --require-ci: with no CI check on the head, it exits 4, no reviewer run and nothing posted" '[ "$rc" = 4 ] && [ ! -e "$ps/codex.args" ] && no_writes && no_token'
 
-# Refusals, before any reviewer runs: the repository not on the publish allowlist, the folder in
-# no listed repository, a closed pull request, one from a fork, one on a branch another agent
+# Refusals, before any reviewer runs: the repository one the publisher token cannot push to, the folder
+# outside the checkouts folder, a closed pull request, one from a fork, one on a branch another agent
 # owns, and a settings file with a key no reviewer reads.
-rstart 'oset; printf "invented-owner/other-repo\n" >"$home/.config/mentat/publish-repos"'
+rstart 'oset; : >"$ps/no-push"'
 nrun "" review --outside 5 --agent codex
-check "review --outside: a repository not on the publish allowlist is refused, nothing read or run" 'grefused 1 "invented-owner/invented-repo is not in ~/.config/mentat/publish-repos" && untouched && [ ! -e "$ps/codex.args" ]'
+check "review --outside: a repository github.com reports the publisher token cannot push to is refused, nothing run or posted" 'grefused 1 "can push to invented-owner/invented-repo" && nothing_sent && [ ! -e "$ps/codex.args" ]'
 rstart oset
 prun "" review --outside 5 --agent codex
-check "review --outside: run from outside any listed repository, it is refused, nothing read or run" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched && [ ! -e "$ps/codex.args" ]'
+check "review --outside: run from outside the checkouts folder (3c), it is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched && [ ! -e "$ps/codex.args" ]'
 rstart 'oset; pull5 closed false feat/x invented-owner/invented-repo invented-agent'
 nrun "" review --outside 5 --agent codex
 check "review --outside: a closed pull request is refused, nothing fetched, run or posted" 'grefused 1 "pull request #5 is not open" && [ ! -e "$ps/codex.args" ] && ! grep -q " fetch " "$ps/argv"'
@@ -1596,7 +1684,7 @@ nrun "" review --outside 5 --agent codex
 check "review --outside: a pull request whose branch another agent owns is refused, nothing fetched, run or posted" 'grefused 1 "feat/x belongs to the agent antigravity" && [ ! -e "$ps/codex.args" ] && ! grep -q " fetch " "$ps/argv"'
 rstart 'oset; printf "{\"MENTAT_CODEX_MODELS\": \"invented-model\"}\n" >"$settings"'
 nrun "" review --outside 5 --agent codex
-check "review --outside: a settings file with a key no setting has is refused before anything is read" 'grefused 1 "config.json holds MENTAT_CODEX_MODELS, which is not a Mentat setting" && [ ! -e "$ps/requests" ] && [ ! -e "$ps/codex.args" ]'
+check "review --outside: a settings file with a key no setting has is refused before anything but the push permission is read" 'grefused 1 "config.json holds MENTAT_CODEX_MODELS, which is not a Mentat setting" && push_read_only && [ ! -e "$ps/codex.args" ]'
 # A mentat-git with no reviewers module beside it (a copy of its code alone) refuses the step
 # before reading github.com.
 nomod="$base/no module"
@@ -1604,7 +1692,7 @@ mkdir -p "$nomod" && cp -R "$root/lib" "$root/git-hooks" "$nomod/" || exit 1
 rstart 'oset; rm -f "$settings"'
 (cd "$wt" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$nomod" "$home" review --outside 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
-check "review --outside: with no reviewers module beside mentat-git, the step is refused before github.com is read, no reviewer run" 'grefused 1 "review --outside needs the mentat-reviewers module beside mentat-git" && [ ! -e "$ps/requests" ] && [ ! -e "$ps/codex.args" ]'
+check "review --outside: with no reviewers module beside mentat-git, the step is refused before github.com is read but for the push permission, no reviewer run" 'grefused 1 "review --outside needs the mentat-reviewers module beside mentat-git" && push_read_only && [ ! -e "$ps/codex.args" ]'
 
 # The caller's environment and the worktree's files never set the outside reviewers' settings:
 # through the entry copy with each in its environment and in the worktree's .claude/settings.json,
@@ -1721,13 +1809,13 @@ printf 'an idea\000with a NUL\n' >"$tmp/nul idea"
 (cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$root" "$home" second-opinion --lead codex --agent codex) <"$tmp/nul idea" >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
 check "second-opinion: an idea holding a NUL byte is refused before anything is read" 'grefused 1 "could not read the idea, or it holds a NUL byte; nothing changed" && untouched'
-# The repository allowlist: from outside every listed repository, or in one git-repos does not list.
+# The checkouts folder: from outside it, or in a repository outside it.
 ostart :
 prun "$idea" second-opinion --lead codex --agent codex
-check "second-opinion: run from outside any listed repository, it is refused, nothing read or run" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched && ! ran claude'
-ostart 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"'
+check "second-opinion: run from outside the checkouts folder (3c), it is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched && ! ran claude'
+ostart 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/checkouts-folder"'
 orun "$idea" --lead codex --agent codex
-check "second-opinion: a repository git-repos does not list is refused, nothing read or run" 'grefused 1 "is in no repository listed in ~/.config/mentat/git-repos" && untouched && ! ran claude'
+check "second-opinion: a repository outside the checkouts folder (3c) is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched && ! ran claude'
 ostart 'printf "{\"MENTAT_CODEX_MODELS\": \"invented-model\"}\n" >"$settings"'
 orun "$idea" --lead claude --agent codex
 check "second-opinion: a settings file with a key no setting has is refused before anything is read" 'grefused 1 "config.json holds MENTAT_CODEX_MODELS, which is not a Mentat setting" && untouched && ! ran codex'

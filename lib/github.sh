@@ -13,8 +13,8 @@
 # caller's github_use_tokens selects the tokens.
 #
 # The token write path takes mentat publish's checks: each write goes only to a repository
-# that <account home>/.config/mentat/publish-repos names (missing, unreadable or invalid
-# refuses every one); a title or body sent passes the strict public-text check with that
+# GitHub, read with the publish token first, reports that token can push to (gt_can_push);
+# a title or body sent passes the strict public-text check with that
 # home's private word list, a hit passing only when GitHub reports the repository private;
 # and a comment or comment edit whose first non-blank line starts with a heading Mentat's
 # reviews and build records reserve is refused, unless Mentat's own command posts it
@@ -44,7 +44,7 @@ gh_max_time=120
 gt_own_post=""
 
 # github_use_tokens <read helper> <publish helper> <account home>: selects the token
-# backend, its writes checked with the lists in the account home. 1 when either helper is
+# backend, its writes checked with the private word list in the account home. 1 when either helper is
 # not a runnable file, or the home is not an absolute path to a folder.
 github_use_tokens() {
   local h
@@ -53,7 +53,7 @@ github_use_tokens() {
     [ -f "$h" ] && [ -x "$h" ] || { printf 'mentat: the token helper %s is not a runnable file\n' "$h" >&2; return 1; }
   done
   case "${3:-}" in /*) [ -d "$3" ] ;; *) false ;; esac ||
-    { printf 'mentat: the tokens need the account home folder, by its full path, for their lists\n' >&2; return 1; }
+    { printf 'mentat: the tokens need the account home folder, by its full path, for its private word list\n' >&2; return 1; }
   gh_read_helper=$1 gh_publish_helper=$2 gh_home=$3 gh_backend=tokens
 }
 
@@ -218,12 +218,17 @@ gt_list() {
 
 # --- the token backend: each call runs in its own subshell (gh_call) ---
 
-gt_main() {
+# gt_begin: in the subshell of one call, pipefail and a temporary folder removed on exit.
+gt_begin() {
   set -o pipefail
-  local group=${1:-}
   gt_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mentat-github.XXXXXX") || { printf 'mentat: could not make a temporary folder\n' >&2; exit 1; }
   # shellcheck disable=SC2064 # The folder is fixed now.
   trap "rm -rf '$gt_tmp'" EXIT
+}
+
+gt_main() {
+  local group=${1:-}
+  gt_begin
   [ $# -gt 0 ] || gt_fail "no gh command given"
   shift
   gt_parse "$group" "$@"
@@ -328,8 +333,8 @@ gt_req() {
 }
 
 # gt_write_check <URL> [body file]: the token write path's checks, before a write with the
-# publish token is sent: the repository it writes (from the URL, or for GraphQL the one the
-# command named) is on the publish allowlist, the title and body in the JSON body pass the
+# publish token is sent: GitHub reports the publish token can push to the repository it
+# writes (from the URL, or for GraphQL the one the command named), the title and body in the JSON body pass the
 # strict public-text check, and a comment does not start with a reserved heading.
 gt_write_check() {
   local repo text first k
@@ -340,7 +345,7 @@ gt_write_check() {
   else
     gt_fail "the tokens write only to a repository's own endpoints; nothing sent"
   fi
-  gt_listed "$repo"
+  gt_can_push "$repo"
   [ -n "${2:-}" ] || return 0
   for k in title body; do
     text=$(jq -r --arg k "$k" 'if type == "object" and (.[$k] | type) == "string" then .[$k] + "x" else empty end' "$2") ||
@@ -357,32 +362,30 @@ gt_write_check() {
   esac
 }
 
-# gt_listed <owner/name>: refuses unless the account's publish allowlist names the
-# repository, in any case. The list is read as mentat-git reads it: blank lines and lines
-# starting with # skipped, every other an exact owner/name.
-gt_listed() {
-  # shellcheck disable=SC2088 # The path as the user writes it, for messages.
-  local list=$gh_home/.config/mentat/publish-repos label='~/.config/mentat/publish-repos' entry o r count=0 found=no want cr=$'\r' size
-  [ -n "$gh_home" ] || gt_fail "the tokens have no account home for $label; nothing sent"
-  { [ -e "$list" ] || [ -L "$list" ]; } || gt_fail "$label is missing in the account's home, so the tokens write to no repository; nothing sent"
-  [ -f "$list" ] && [ -r "$list" ] || gt_fail "$label is unreadable; nothing sent"
-  size=$(wc -c <"$list") && [ "$(LC_ALL=C tr -d '\000' <"$list" | wc -c)" = "$size" ] ||
-    gt_fail "$label is unreadable or holds a NUL byte; nothing sent"
+# gt_can_push <owner/name>: refuses unless GitHub, read with the publish token, reports that
+# token can push to the repository (.permissions.push of GET repos/<owner>/<name>), so the
+# tokens write only where the publishing account may, never to another's repository. Read
+# once in a process for each repository: gt_pushable, in lower case, is the one GitHub last
+# reported so (set below each time this file is sourced, so the environment cannot preset it).
+gt_pushable=""
+gt_can_push() {
+  local want
   want=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-  while IFS= read -r entry || [ -n "$entry" ]; do
-    entry=${entry%"$cr"}
-    case "$entry" in *[![:space:]]*) ;; *) continue ;; esac
-    case "$entry" in '#'*) continue ;; esac
-    o="" r=""
-    case "$entry" in */*/*) ;; */*) o=${entry%%/*} r=${entry#*/} ;; esac
-    case "$o" in -* | *- | *[!A-Za-z0-9-]*) o="" ;; esac
-    case "$r" in . | .. | *[!A-Za-z0-9._-]*) r="" ;; esac
-    [ -n "$o" ] && [ -n "$r" ] || gt_fail "$label holds an entry that is not owner/name ($entry); nothing sent"
-    count=$((count + 1))
-    [ "$(printf '%s' "$entry" | tr '[:upper:]' '[:lower:]')" != "$want" ] || found=yes
-  done <"$list"
-  [ "$count" -gt 0 ] || gt_fail "$label lists no repository, so the tokens write to no repository; nothing sent"
-  [ "$found" = yes ] || gt_fail "$1 is not in $label; nothing sent"
+  [ "$want" != "$gt_pushable" ] || return 0
+  gt_req publish GET "https://api.github.com/repos/$1"
+  [ "$(jq -r 'if type == "object" and .permissions.push == true then "yes" else "no" end' "$gt_tmp/reply" 2>/dev/null)" = yes ] ||
+    gt_fail "GitHub reports the publish token cannot push to $1, so the tokens write nothing there; nothing sent"
+  gt_pushable=$want
+}
+
+# gh_can_push <owner/name>: with the tokens selected, whether GitHub reports the publish token
+# can push to the repository, as the token write path checks before each write, which then
+# reads it no more in this process. 1, saying why, when it cannot or the read fails; sends
+# nothing.
+gh_can_push() {
+  [ "$gh_backend" = tokens ] || { printf 'mentat: the push check needs the tokens\n' >&2; return 1; }
+  (gt_begin && gt_repo "$1" && gt_can_push "$gt_owner/$gt_name") || return 1
+  gt_pushable=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
 }
 
 # gt_public <owner/name> <what> <text>: the strict public-text check, with the account
