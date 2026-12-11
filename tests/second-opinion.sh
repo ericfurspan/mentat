@@ -227,7 +227,7 @@ reset; echo 1 >"$STUB/other_exit"; rc=$(run --first --lead codex "$idea")
 check "--first --lead codex with claude listed second: Other is tried first, then Claude in its listed place (exit 0)" '[ "$rc" = 0 ] && other_ran && claude_ran && ! codex_ran && [ "$(order)" = Claude ] && [ "$(verdicts)" = 1 ]'
 list='["codex", "other"]'
 reset; rc=$(run --first "$idea")
-check "--first asks for planning-review output: each gap or hidden assumption as a clarification marker with a proposed answer, or a not-worth-doing verdict" 'grep -qF "[NEEDS CLARIFICATION: <question> → <proposed answer>]" "$STUB/prompt" && grep -qF "SECOND OPINION VERDICT: DON'"'"'T" "$STUB/prompt" && [ "$(data "$STUB/prompt")" = "$(grep -v "^$" "$idea")" ]'
+check "--first asks for planning-review output: each gap or hidden assumption as a clarification marker with a proposed answer, and a not-worth-doing verdict as a complete marker too" 'grep -qF "[NEEDS CLARIFICATION: <question> → <proposed answer>]" "$STUB/prompt" && grep -qF "[NEEDS CLARIFICATION: is this worth doing? → close it as not worth doing because <why>]" "$STUB/prompt" && grep -qF "SECOND OPINION VERDICT: DON'"'"'T" "$STUB/prompt" && [ "$(data "$STUB/prompt")" = "$(grep -v "^$" "$idea")" ]'
 reset; rc=$(run "$idea")
 check "without --first, the prompt asks for no clarification markers" '[ "$rc" = 0 ] && ! grep -qF "NEEDS CLARIFICATION" "$STUB/prompt" && ! grep -qF "NEEDS CLARIFICATION" "$STUB/prompt_other"'
 

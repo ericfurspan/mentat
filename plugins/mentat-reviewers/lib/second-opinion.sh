@@ -45,7 +45,7 @@ opinion_verdict_ok() {
 opinion_body() { # $1 idea file, $2 yes for planning-review output
   if [ "${2:-no}" = yes ]; then
     printf 'A draft spec is proposed for this repository. Review it as a teammate would before it is agreed: '
-    printf 'give each correctness gap or hidden assumption as one line [NEEDS CLARIFICATION: <question> → <proposed answer>], or, when it is not worth doing, say why in the DON'"'"'T verdict.\n\n'
+    printf 'give each correctness gap or hidden assumption as one line [NEEDS CLARIFICATION: <question> → <proposed answer>]; when it is not worth doing, give that as one too, [NEEDS CLARIFICATION: is this worth doing? → close it as not worth doing because <why>], with the DON'"'"'T verdict.\n\n'
   else
     printf 'An idea is proposed for this repository. Judge it as a teammate would: is it worth doing, with its value weighed against the cost to build and maintain; '
     printf 'is there a simpler or better way, including doing nothing; what are the risks.\n\n'
