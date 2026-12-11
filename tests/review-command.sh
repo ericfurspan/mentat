@@ -179,6 +179,10 @@ reset; printf '%s\nmodel: invented-model-2.1\nmodel: second-model\n\nrook read i
 check "g: a model: header is recorded in the reviewer's fold, the first one only" '[ "$rc" = 0 ] && fold | grep -qxF -- "- Model: invented-model-2.1" && ! grep -q "second-model" "$STUB/comment"'
 reset; printf 'model: invented-model;$(x) extra%s\n\nrook read it.\n@TOKEN@\nREVIEW RESULT: CLEAN\n' "$(printf 'z%.0s' {1..80})" >"$STUB/rook_out"; rc=$(run)
 check "g: a model: header alone, with other characters, keeps only model-name characters, at most 64" '[ "$rc" = 0 ] && [ "$(fold | sed -n "s/^- Model: //p")" = "$(printf "invented-modelxextra%s" "$(printf "z%.0s" {1..44})")" ]'
+reset; printf 'model: vendor-model-4@20250514\n\nrook read it.\n@TOKEN@\nREVIEW RESULT: CLEAN\n' >"$STUB/rook_out"; rc=$(run)
+check "g: a model id with @ in it is recorded whole" '[ "$rc" = 0 ] && fold | grep -qxF -- "- Model: vendor-model-4@20250514"'
+reset; printf '\nrook read it.\n@TOKEN@\nREVIEW RESULT: CLEAN\n' >"$STUB/rook_out"; rc=$(run)
+check "g: output with no header lines records no model, and says nothing of it" '[ "$rc" = 0 ] && row rook clean && ! fold | grep -q "^- Model:" && ! grep -q "line count" "$STUB/out"'
 reset; reply $'model: in-the-reply\n@TOKEN@\nREVIEW RESULT: CLEAN'; rc=$(run)
 check "g: a model: line after the blank line is the reply, not a header" '[ "$rc" = 0 ] && ! fold | grep -q "^- Model:" && fold | grep -qxF "model: in-the-reply"'
 

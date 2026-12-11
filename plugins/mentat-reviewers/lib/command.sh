@@ -98,7 +98,7 @@ cmd_reply() { # $1 the command's output, $2 the end token
   local n LC_ALL=C
   n=$(awk '$0 == "" { print NR; exit }' "$1")
   [ -n "$n" ] || adapter_fail "the $name command's output was not in the expected form"
-  head -n "$((n - 1))" "$1" | awk '/^model: / { sub(/^model: /, ""); print; exit }' | tr -cd 'A-Za-z0-9._:/-' | head -c 64 >"$work/model"
+  awk -v n="$n" 'NR >= n { exit } /^model: / { sub(/^model: /, ""); print; exit }' "$1" | tr -cd 'A-Za-z0-9._:/@-' | head -c 64 >"$work/model"
   tail -n +"$((n + 1))" "$1" >"$reply" || adapter_fail "could not keep the reply" "" none
   grep -q '[^[:space:]]' "$reply" || adapter_fail "$name returned no reply"
   awk -v t="$2" '$0 == t { found = 1 } END { exit !found }' "$reply" ||
