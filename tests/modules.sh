@@ -45,7 +45,7 @@ check "$settings parses" 'jq -e . "$settings" >/dev/null'
 for m in mentat-reviewers mentat-public-text; do
   check "$settings turns on $m@$mname" '[ -n "$mname" ] && jq -e --arg k "$m@$mname" ".enabledPlugins[\$k] == true" "$settings" >/dev/null'
 done
-check "$settings lists the outside reviewers codex, then antigravity" '[ "$(jq -r ".env.MENTAT_REVIEWERS // empty" "$settings")" = codex,antigravity ]'
+check "$settings lists no outside reviewers, which each user's settings file lists" '! jq -e ".env // {} | has(\"MENTAT_REVIEWERS\")" "$settings" >/dev/null'
 for m in mentat-linear mentat-lead; do
   check "$settings leaves $m@$mname to each user" '! jq -e --arg k "$m@$mname" ".enabledPlugins | has(\$k)" "$settings" >/dev/null'
 done
