@@ -189,7 +189,8 @@ worktree_sweep() {
 # .mentat-stage, and one lsof scan shows no process with its working directory inside
 # (lsof missing or failing: no worktree is removed), and just before its removal its HEAD is
 # still its branch at the tip checked. A branch no worktree has goes under the
-# branch conditions alone. Each branch delete re-reads the worktrees first and deletes only
+# branch conditions alone. Each branch delete re-reads the worktrees first (a branch a rebase
+# or bisect in any worktree names counts as checked out) and deletes only
 # the tip checked (git update-ref -d), then its branch.<name> config. Worktrees elsewhere,
 # detached ones and records whose folder is gone are never removed. run prints each removal
 # and each kept item with its reason; list prints what would go and what stays, changing
@@ -255,9 +256,18 @@ sw_run() {
   }
   # sw_delete <branch> <tip>: deletes the branch at that tip when no worktree has it now.
   sw_delete() {
-    local now names n rest found=no
+    local now names n rest l found=no
     if ! now=$(git -C "$top" worktree list --porcelain); then reason="the worktrees could not be read again"; return 1; fi
     if grep -qxF "branch refs/heads/$1" <<<"$now"; then reason="it is checked out in a worktree now"; return 1; fi
+    # A rebase or bisect in any worktree detaches its HEAD but still has the branch.
+    for n in "$common" "$common"/worktrees/*; do
+      for rest in rebase-merge/head-name rebase-apply/head-name BISECT_START; do
+        [ -e "$n/$rest" ] || continue
+        l=""
+        { IFS= read -r l <"$n/$rest"; } 2>/dev/null
+        case "$l" in "refs/heads/$1" | "$1" | "") reason="a rebase or bisect in progress has it"; return 1 ;; esac
+      done
+    done
     if [ "$mode" = list ]; then return 0; fi
     if ! git -C "$top" update-ref -d "refs/heads/$1" "$2" 2>/dev/null; then reason="it moved since it was checked, or git could not delete it"; return 1; fi
     # Its config, when it has any: keys branch.<name>.<key>, the key holding no dot.

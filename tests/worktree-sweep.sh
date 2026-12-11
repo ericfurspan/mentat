@@ -286,6 +286,18 @@ printf '%s' "$P" >"$STUB/detach_in"
 rc=$(run)
 check "k. a clean worktree detached after the read: worktree and branch kept" '[ "$rc" = 0 ] && kept && said "kept $P: "'
 reset_stub
+# A branch no worktree has checked out, but another worktree is rebasing or bisecting it
+# (its HEAD detached meanwhile): kept.
+make branch; merge
+REB_B=$B REB_P="$root/rebasing wt"
+git -C "$W" worktree add -q "$REB_P" "$REB_B" && (cd "$REB_P" && git rebase -q --exec false HEAD~1 >/dev/null 2>&1)
+[ -f "$(git -C "$REB_P" rev-parse --absolute-git-dir)/rebase-merge/head-name" ] || exit 1
+make branch; merge
+BIS_B=$B BIS_P="$root/bisecting wt"
+git -C "$W" worktree add -q "$BIS_P" "$BIS_B" && git -C "$BIS_P" bisect start >/dev/null && git -C "$BIS_P" checkout -q --detach || exit 1
+rc=$(run)
+check "k. a branch another worktree is rebasing: kept" '[ "$rc" = 0 ] && has_branch "$REB_B" && list_says "branch $REB_B" "in progress"'
+check "k. a branch another worktree is bisecting: kept" 'has_branch "$BIS_B" && list_says "branch $BIS_B" "in progress"'
 
 # l. Made by mentat-git (its agent record in the worktree's own git record): kept, never read.
 make wt; merge
