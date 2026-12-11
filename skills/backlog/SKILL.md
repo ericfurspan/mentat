@@ -66,7 +66,7 @@ Where the adapter says; every skill that reads, writes or fingerprints a spec ta
 
 ## Agreement
 
-When the maintainer's final yes in `mentat:plan` passes `mentat spec check`, first create, in the session's words, the item of a new idea (a `new-<slug>.md` draft), then do this for each agreed item before its branch is cut. A retry reuses what an earlier try wrote and never writes it twice.
+When the maintainer's final yes in `mentat:plan` passes `mentat spec check`, first create, in the session's words, the item of a new idea (a `new-<slug>.md` draft) and at once rename that draft `<item id>.md`, then do this for each agreed item before its branch is cut. A retry reuses what an earlier try wrote and never writes it twice.
 
 - Write the spec: the text `mentat spec check` printed, unchanged, in the existing spec where there is one (the adapter's `Spec` document or `## Spec` section), after the item's blocked-by links ("Blocked-by links"). Reviewers read it in public, so before writing it on either tracker, check that text against `records.md` "Public records": it names neither the workspace nor the item; text that fails goes back to the maintainer as a Change (`mentat:plan` step 5).
 - Record the fingerprint: read the spec back from the tracker, which may re-serialize Markdown, save that body to a temporary file and run `mentat fingerprint <file>`, never on the text written. Record it, citing the agreement, in the agent records, with `; waits` after it, so the item waits in Todo; the maintainer's later word to implement it, to this session or a lead, or a typed start naming it, removes it. Record beside it, as its own record, the fingerprint shown with the final yes. Record both again whenever an agreed change of scope rewrites the spec.
