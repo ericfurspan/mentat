@@ -60,7 +60,7 @@ Where the adapter says. The spec stays byte for byte as agreed; only an agreed c
 When the maintainer's final yes in `mentat:plan` passes `mentat spec check`:
 
 1. For a new idea (a `new-<slug>.md` draft), write the item's exact title as the draft's title line (`# <title>`), create the item under it unless a retry finds an open item with that exact title, and rename the draft `<item id>.md`. A retry reuses what an earlier try wrote.
-2. Check the text `mentat spec check` printed against `records.md` "Public records"; text that fails goes back to the maintainer as a Change (`mentat:plan` step 5). Write it unchanged as the spec, after the item's blocked-by links.
+2. Reviewers read the spec in public, so before writing it on either tracker, check the text `mentat spec check` printed against `records.md` "Public records": it names neither the workspace nor the item; text that fails goes back to the maintainer as a Change (`mentat:plan` step 5). Write it unchanged as the spec, after the item's blocked-by links.
 3. Read the spec back from the tracker into a temporary file and run `mentat fingerprint <file>`. Record that fingerprint in the agent records, citing the agreement, with `; waits` after it; the maintainer's later word to implement the item removes `; waits`. Record beside it, as its own record, the fingerprint shown with the final yes. Record both again when an agreed change of scope rewrites the spec.
 4. Move the item to Todo on a first agreement. It moves to In Progress when its branch exists and to Done when its pull request merges; link the pull request from the item.
 
