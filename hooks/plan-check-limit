@@ -14,7 +14,7 @@
 # cannot read, but when it cannot read or write its state it allows the call and warns
 # on standard error. PostToolUse never decides: it exits 0 with empty stdout.
 # State lives under ${XDG_STATE_HOME:-$HOME/.local/state}/mentat/plan-check/, one folder
-# per sanitized session id and key; records older than 30 days are removed on each run.
+# per sanitized session id and key, the key's folder name ending in a digest of it; records older than 30 days are removed on each run.
 # This is a net for mistakes, not a security boundary.
 # shellcheck disable=SC2329 # run_hook calls check.
 set -uo pipefail
@@ -69,13 +69,16 @@ parse_task() {
   [ -n "$key" ]
 }
 
-# key_dir <session id> <key>: prints the key's record folder, or returns 1 with no session id.
+# key_dir <session id> <key>: prints the key's record folder, its sanitized name followed
+# by the first 12 hex digits of the key's SHA-256 so distinct keys never share one, or
+# returns 1 with no session id or no digest.
 key_dir() {
-  local s k
+  local s k d
   s=$(safe "$1")
   k=$(safe "$2")
-  [ -n "$s" ] && [ -n "$k" ] || return 1
-  printf '%s/%s/%s' "$state_base" "$s" "$k"
+  d=$(printf '%s' "$2" | shasum -a 256 2>/dev/null | cut -c1-12) || return 1
+  [ -n "$s" ] && [ -n "$k" ] && [ ${#d} = 12 ] || return 1
+  printf '%s/%s/%s-%s' "$state_base" "$s" "$k" "$d"
 }
 
 if [ "${1:-}" = post ]; then
@@ -104,7 +107,7 @@ if [ "${1:-}" = post ]; then
     "PLAN CHECK VERDICT:"*) ;;
     *) exit 0 ;;
   esac
-  dir=$(key_dir "$session" "$key") || { warn "no session id"; exit 0; }
+  dir=$(key_dir "$session" "$key") || { warn "no session id or key digest"; exit 0; }
   if ! { mkdir -p "$dir" 2>/dev/null && : >"$dir/finished"; } 2>/dev/null; then
     warn "cannot write $dir/finished"
   fi
@@ -132,7 +135,7 @@ check() {
     verdict deny "a plan check runs in the foreground, so its verdict can be read; call it again without run_in_background."
   fi
   session=$(field '.session_id') || session=""
-  dir=$(key_dir "$session" "$key") || { warn "no session id"; verdict pass; }
+  dir=$(key_dir "$session" "$key") || { warn "no session id or key digest"; verdict pass; }
   if ! mkdir -p "$dir" 2>/dev/null; then
     warn "cannot make $dir"
     verdict pass
