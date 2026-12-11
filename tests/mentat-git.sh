@@ -809,11 +809,12 @@ fresh
 mkdir -p "$wt/sub dir"
 wrun new "$wt/sub dir"
 check "h (3b, 3f): run from a folder deep inside the repository's agent worktree, the worktree is made in the repository" 'made new new'
-# 3b: a folder in a repository nested in a checkout is that checkout's, never the nested one's.
+# 3b: a folder in a repository nested in a checkout is refused, both repositories untouched.
 fresh
 git init -q -b main "$repo/nested repo" && git -C "$repo/nested repo" commit -q --allow-empty -m first || exit 1
+before=$(wstate) nbefore=$(git -C "$repo/nested repo" for-each-ref)
 wrun new "$repo/nested repo"
-check "h (3b): run from a repository nested in a checkout, the worktree is made in the checkout, the nested one untouched" 'made new new && [ ! -e "$repo/nested repo/.claude" ] && ! git -C "$repo/nested repo" rev-parse -q --verify refs/heads/new >/dev/null'
+check "h (3b): run from a repository nested in a checkout, it is refused, both repositories untouched" 'wrefused "is in a repository nested in the checkout $repo" && [ ! -e "$repo/nested repo/.claude" ] && [ "$(git -C "$repo/nested repo" for-each-ref)" = "$nbefore" ]'
 
 # A branch named worktrees, like the folder its worktree goes in, is made like any other.
 fresh
@@ -1350,15 +1351,15 @@ heads=$(git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/hea
 frun
 check "q: fetch prunes origin's ref of a branch github.com no longer has, leaving the local branch of that name" 'fetched && ! git -C "$repo" rev-parse -q --verify refs/remotes/origin/gone >/dev/null'
 
-# 3b, 3f: run from the checkout's agent worktree, or from a repository nested in the checkout,
-# fetch fetches the checkout, never the nested repository.
+# 3b, 3f: run from the checkout's agent worktree, fetch fetches the checkout; from a repository
+# nested in the checkout, it is refused with exit 4, both repositories untouched.
 ffresh https://github.com/invented-owner/invented-repo.git private "$tok_ok"
 fdir=$wt; frun; fdir=""
 check "o (3f): from the checkout's agent worktree, fetch fetches the checkout" 'fetched'
 ffresh https://github.com/invented-owner/invented-repo.git private "$tok_ok"
 git init -q -b main "$repo/nested repo" || exit 1
+before=$(wstate)
 fdir="$repo/nested repo"; frun; fdir=""
-check "o (3b): from a repository nested in the checkout, fetch fetches the checkout, not the nested one" 'fetched && [ -z "$(git -C "$repo/nested repo" for-each-ref)" ]'
 
 # o. Refused before the Keychain or github.com is reached, nothing changed.
 frefuse() { # <setup> <what is refused> <message> [arguments after fetch]: exit 64 for a usage message, else 1.
