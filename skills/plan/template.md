@@ -22,6 +22,8 @@
 
 ## Clarifications
 
+- Review: <reviewer> at <commit read>, or not reviewed: <why>
+
 ### Session <YYYY-MM-DD>
 
 - Q: <question> → A: <answer>
