@@ -36,7 +36,7 @@ Before pushing, test the commit with a clean working tree yourself, not trusting
 
 ## Combined test
 
-In the session that ran the run, right before a message that would give Ready lines, test the candidates (heads `../review/ready-gate.md` marked eligible) together with the run's other open Ready pull requests, when they number two or more. A candidate gets its Ready state, merge wait and Ready line only after it passes.
+In the session that ran the run, right before a message that would give Ready lines, test the candidates (heads `../review/ready-gate.md` marked eligible) together with the run's other open Ready pull requests, when they number two or more. With fewer, nothing extra runs, and the candidate passes once step 1's read finds its pull request open at that same head. A candidate gets its Ready state, merge wait and Ready line only after it passes.
 
 1. Inputs: fetch origin and take its default branch's commit as the base, then the run's open Ready heads in Ready order, then the candidates in queue order. A candidate whose head moved (`mentat pr view <N> --json state,headRefOid`) goes back to `mentat:review`; a pull request no longer open leaves.
 2. Run `mentat worktree merge <base> <head>...` in this checkout (a host making no worktree: `mentat-git combine --agent <your name> <base> <head>...`, its worktree removed with `mentat-git remove <path> --agent <your name>`). Exit 2 or 64, or combine's 1, is a blocker: no Ready lines; tell the maintainer what it printed.
