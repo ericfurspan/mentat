@@ -148,7 +148,7 @@ skills/plan/SKILL.md|Steps|Mark each thing you filled in yourself \`[NEEDS CLARI
 skills/plan/SKILL.md|Steps|with three answers: Confirm (take the proposed answer), Change (their answer) or Drop (remove the assumption).
 skills/plan/SKILL.md|Steps|Then ask one final yes, showing the draft and the fingerprint \`mentat spec check <draft>\` prints. A yes with a condition is a Change.
 skills/plan/SKILL.md|Steps|Run \`mentat spec check <draft> <fingerprint shown with the yes>\`; on exit 0, publish the text it printed as \`mentat:backlog\` "Agreement" says
-skills/plan/SKILL.md|Steps|Exit 1 printing a \`mentat-git second-opinion --first\` command: run that instead.
+skills/plan/SKILL.md|Steps|Any other non-zero exit printing a \`mentat-git second-opinion --first\` command: run that instead.
 skills/plan/SKILL.md|Steps|or, only when no review could run, \`not reviewed: <why>\`, which the final yes says.
 skills/plan/SKILL.md|No spec needed|Review always runs, and gives a blocking "needs a spec" finding when the change alters behavior, an interface, a design or agent instructions, or needs the maintainer's decision;
 skills/review/findings.md||A "needs a spec" finding (\`mentat:plan\` "No spec needed") is never answered
