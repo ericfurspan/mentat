@@ -2,13 +2,14 @@
 # mentat worktree: the git checks a build makes on branches and worktrees, as
 # skills/build/helpers.md words them. Sourced by bin/mentat.
 
-worktree_usage="usage: mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...]"
+worktree_usage="usage: mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...]"
 
 worktree_command() {
   local sub=${1:-}
   [ $# -eq 0 ] || shift
   case "$sub" in
     branch) worktree_branch "$@" ;;
+    sweep) worktree_sweep "$@" ;;
     snapshot) worktree_snapshot "$@" ;;
     verify) worktree_verify "$@" ;;
     cleanup) worktree_cleanup "$@" ;;
@@ -122,19 +123,27 @@ worktree_verify() {
 }
 
 # mentat worktree branch <name>: makes local branch <name> from origin's default branch as
-# fetched now, with no upstream. A branch that already exists is the lock a build run skips
-# on: exit 1 before any network read. 2 when the fetch fails or the default branch cannot
-# be found; no branch is made unless it exits 0.
+# fetched now (with --prune), with no upstream, after the sweep (sw_run) of merged worktrees
+# and branches, which never fails it and prints one line when it removes or keeps anything.
+# A branch that already exists is the lock a build run skips on: exit 1 before any network
+# read. 2 when the fetch fails or the default branch cannot be found; no branch is made
+# unless it exits 0.
 worktree_branch() {
-  local name top def
+  local name top def swept
   case "${1:-}" in '' | -*) die "usage: mentat worktree branch <name>" 64 ;; esac
   if [ $# -ne 1 ] || ! git check-ref-format "refs/heads/$1"; then die "usage: mentat worktree branch <name>" 64; fi
   name=$1
   if ! top=$(git rev-parse --show-toplevel 2>/dev/null) || [ -z "$top" ]; then die "not inside a git checkout" 2; fi
   if git -C "$top" show-ref --verify --quiet "refs/heads/$name"; then die "branch $name already exists; nothing fetched or made" 1; fi
-  GIT_TERMINAL_PROMPT=0 git -C "$top" fetch -q origin || die "could not fetch origin; branch $name not made" 2
+  GIT_TERMINAL_PROMPT=0 git -C "$top" fetch -q --prune origin || die "could not fetch origin; branch $name not made" 2
   def=$(default_branch "$top")
   [ -n "$def" ] || die "origin's default branch could not be found; branch $name not made" 2
+  # In a subshell of its own, so its failure (die exits) only says so here.
+  if swept=$(sw_run "$top" "$def" quiet 2>/dev/null); then
+    [ -z "$swept" ] || printf '%s\n' "$swept"
+  else
+    printf 'worktree sweep: did not finish, so merged worktrees may be left (mentat worktree sweep says why)\n'
+  fi
   git -C "$top" branch -q --no-track "$name" "refs/remotes/origin/$def" || die "could not make branch $name from origin/$def" 2
   printf 'made branch %s from origin/%s\n' "$name" "$def"
 }
@@ -142,6 +151,244 @@ worktree_branch() {
 # The physical path of folder $1 (symbolic links resolved), or $1 as given when it cannot
 # be entered, so paths git records and paths the shell reports compare equal.
 wt_phys() { (cd -P "$1" 2>/dev/null && pwd -P) || printf '%s\n' "$1"; }
+
+# wt_phys for a path that may be gone: its folder above resolved, its own name kept.
+wt_phys_any() {
+  if [ -d "$1" ]; then wt_phys "$1"; else printf '%s/%s\n' "$(wt_phys "$(dirname "$1")")" "$(basename "$1")"; fi
+}
+
+# mentat worktree sweep [--list]: fetches origin with --prune (--list fetches nothing and
+# changes nothing), then sw_run in the current checkout. 0 done, 2 the fetch failed, no
+# default branch is known or git could not be read (nothing changed), 64 usage. With no
+# default branch known, --list first names each worktree under .claude/worktrees as kept.
+worktree_sweep() {
+  local mode=run top def
+  case "$#:${1:-}" in
+    0:) ;;
+    1:--list) mode=list ;;
+    *) die "usage: mentat worktree sweep [--list]" 64 ;;
+  esac
+  if ! top=$(git rev-parse --show-toplevel 2>/dev/null) || [ -z "$top" ]; then die "not inside a git checkout; nothing changed" 2; fi
+  if [ "$mode" = run ]; then
+    GIT_TERMINAL_PROMPT=0 git -C "$top" fetch -q --prune origin || die "could not fetch origin; nothing changed" 2
+  fi
+  def=$(default_branch "$top")
+  if [ -z "$def" ]; then
+    [ "$mode" = run ] || sw_run "$top" "" list
+    die "origin's default branch could not be found; nothing changed" 2
+  fi
+  sw_run "$top" "$def" "$mode"
+}
+
+# sw_run <checkout> <default branch> <run|list|quiet>: the sweep, from local refs alone. A
+# branch may go when its tip is the second parent of a merge commit on origin/<default>'s
+# first-parent line, refs/remotes/origin/<branch> is absent, it is not the default branch and
+# mentat-git does not own it. A worktree under the main checkout's .claude/worktrees on such a
+# branch is removed (git worktree remove, never --force), then its branch deleted, when its
+# folder exists, it is on a branch, mentat-git did not make it (its own git record holds no
+# mentat-agent file and no core.symlinks false config; read before anything in the worktree),
+# it is not locked, not the checkout this runs in and holds no other worktree, no rebase,
+# merge, cherry-pick, revert or bisect is in progress, no index entry is skip-worktree or
+# assume-unchanged, it has no initialized submodule, git status --ignored --untracked-files=all lists nothing outside
+# .mentat-stage, and one lsof scan shows no process with its working directory inside
+# (lsof missing or failing: no worktree is removed), and just before its removal its HEAD is
+# still its branch at the tip checked. A branch no worktree has goes under the
+# branch conditions alone. Each branch delete re-reads the worktrees first (a branch a rebase
+# or bisect in any worktree names counts as checked out) and deletes only
+# the tip checked (git update-ref -d), then its branch.<name> config. Worktrees elsewhere,
+# detached ones and records whose folder is gone are never removed. run prints each removal
+# and each kept item with its reason; list prints what would go and what stays, changing
+# nothing; quiet prints only one summary line, and none when nothing was removed or kept.
+# Kept items are worktrees under .claude/worktrees and branches merged as above. Exits 2
+# (through die) when git cannot be read.
+sw_run() {
+  local top=$1 def=$2 mode=$3 nl=$'\n' common main wtdir here lsof_out lsof_ok=yes cwds wl tips seconds
+  local i j c p ph br b tip rec reason l r st err removed=0 deleted=0 kept=0 out=""
+  local -a wp wb wlk rid rpath
+  common=$(git -C "$top" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ -n "$common" ] ||
+    die "could not read the repository; nothing changed" 2
+  main=$(wt_phys "$(dirname "$common")")
+  wtdir=$main/.claude/worktrees
+  here=$(wt_phys "$top")
+  # The one lsof scan: each process's working directory, as physical paths.
+  if lsof_out=$(lsof -nP -F n -d cwd 2>/dev/null); then cwds=$(printf '%s\n' "$lsof_out" | sed -n 's/^n//p'); else lsof_ok=no cwds=""; fi
+
+  # Read in this order, so a branch moved or checked out after these reads is caught by the
+  # delete's own checks: the worktrees, the branch tips, then origin's merges.
+  wl=$(git -C "$top" worktree list --porcelain) || die "could not list the worktrees; nothing changed" 2
+  c=0
+  while IFS= read -r l; do
+    case "$l" in
+      "worktree "*) c=$((c + 1)) wp[c]=${l#worktree } wb[c]="" wlk[c]=no ;;
+      "branch refs/heads/"*) wb[c]=${l#branch refs/heads/} ;;
+      locked | "locked "*) wlk[c]=yes ;;
+    esac
+  done <<<"$wl"
+  if [ -z "$def" ]; then # list with no default branch known: each worktree here, kept
+    i=1
+    while [ "$i" -lt "${#wp[@]}" ]; do
+      i=$((i + 1))
+      case "$(wt_phys_any "${wp[i]}")" in "$wtdir"/?*) printf 'kept %s: no default branch known\n' "${wp[i]}" ;; esac
+    done
+    return 0
+  fi
+  tips=$(git -C "$top" for-each-ref --format='%(objectname) %(refname:lstrip=2)' refs/heads/) ||
+    die "could not list the branches; nothing changed" 2
+  git -C "$top" rev-parse -q --verify "refs/remotes/origin/$def^{commit}" >/dev/null ||
+    die "origin/$def has not been fetched; nothing changed" 2
+  seconds=$(git -C "$top" rev-list --first-parent --merges --parents "refs/remotes/origin/$def" --) ||
+    die "could not read the merges on origin/$def; nothing changed" 2
+  seconds=$(printf '%s\n' "$seconds" | awk '{ print $3 }')
+  # Each worktree's own git record (in the common git directory, which nothing in a worktree
+  # can change), by the folder its gitdir file names, absolute or relative to the record.
+  c=0
+  for r in "$common"/worktrees/*/gitdir; do
+    [ -f "$r" ] || continue
+    IFS= read -r l <"$r" || [ -n "$l" ] || continue
+    case "$l" in /*) ;; *) l=${r%/gitdir}/$l ;; esac
+    c=$((c + 1)) rid[c]=${r%/gitdir} rpath[c]=$(wt_phys_any "$(dirname "$l")")
+  done
+
+  sw_say() { [ "$mode" = quiet ] || printf '%s\n' "$1"; }
+  sw_tip() { # $1 branch: its tip as read above
+    local o n
+    while read -r o n; do [ "$n" != "$1" ] || { printf '%s' "$o"; return 0; }; done <<<"$tips"
+    return 1
+  }
+  sw_merged() { case "$nl$seconds$nl" in *"$nl$1$nl"*) return 0 ;; esac; return 1; }
+  # sw_branch_ok <branch> <tip>: whether the branch may go; else sets reason.
+  sw_branch_ok() {
+    reason=""
+    if [ "$1" = "$def" ]; then reason="the default branch"
+    elif ! sw_merged "$2"; then reason="not merged by a merge commit on origin/$def"
+    elif git -C "$top" show-ref --verify --quiet "refs/remotes/origin/$1"; then reason="origin/$1 still exists (as last fetched)"
+    elif [ -e "$common/mentat-owners/$1" ] || [ -L "$common/mentat-owners/$1" ]; then reason="mentat-git owns it"
+    fi
+    [ -z "$reason" ]
+  }
+  # sw_delete <branch> <tip>: deletes the branch at that tip when no worktree has it now.
+  sw_delete() {
+    local now names n rest l found=no
+    if ! now=$(git -C "$top" worktree list --porcelain); then reason="the worktrees could not be read again"; return 1; fi
+    if grep -qxF "branch refs/heads/$1" <<<"$now"; then reason="it is checked out in a worktree now"; return 1; fi
+    # A rebase or bisect in any worktree detaches its HEAD but still has the branch.
+    for n in "$common" "$common"/worktrees/*; do
+      for rest in rebase-merge/head-name rebase-apply/head-name BISECT_START; do
+        [ -e "$n/$rest" ] || continue
+        l=""
+        { IFS= read -r l <"$n/$rest"; } 2>/dev/null
+        case "$l" in "refs/heads/$1" | "$1" | "") reason="a rebase or bisect in progress has it"; return 1 ;; esac
+      done
+    done
+    if [ "$mode" = list ]; then return 0; fi
+    if ! git -C "$top" update-ref -d "refs/heads/$1" "$2" 2>/dev/null; then reason="it moved since it was checked, or git could not delete it"; return 1; fi
+    # Its config, when it has any: keys branch.<name>.<key>, the key holding no dot.
+    if names=$(git -C "$top" config --name-only --get-regexp '^branch\.' 2>/dev/null); then
+      while IFS= read -r n; do
+        rest=${n#"branch.$1."}
+        if [ "$rest" != "$n" ] && [ "${rest#*.}" = "$rest" ]; then found=yes; fi
+      done <<<"$names"
+    fi
+    if [ "$found" = yes ] && ! git -C "$top" config --remove-section "branch.$1" 2>/dev/null; then
+      sw_say "deleted branch $1, but its branch.$1 config could not be removed"
+    fi
+    return 0
+  }
+  sw_keep() { kept=$((kept + 1)); sw_say "kept $1: $2"; }
+
+  # The worktrees, the main checkout (the first) aside.
+  i=1
+  while [ "$i" -lt "${#wp[@]}" ]; do
+    i=$((i + 1))
+    p=${wp[i]} br=${wb[i]}
+    ph=$(wt_phys_any "$p")
+    case "$ph" in
+      "$wtdir"/?*) ;;
+      *)
+        if [ -n "$br" ] && tip=$(sw_tip "$br") && sw_merged "$tip"; then sw_keep "branch $br" "checked out at $p, outside .claude/worktrees"; fi
+        continue ;;
+    esac
+    if [ ! -d "$p" ]; then sw_keep "$p" "its folder is gone (git's record of it stays)"; continue; fi
+    if [ -z "$br" ]; then sw_keep "$p" "detached"; continue; fi
+    rec=""
+    j=0
+    while [ "$j" -lt "${#rid[@]}" ]; do
+      j=$((j + 1))
+      [ "${rpath[j]}" != "$ph" ] || { rec=${rid[j]}; break; }
+    done
+    if [ -z "$rec" ]; then sw_keep "$p" "its git record could not be found"; continue; fi
+    if [ -e "$rec/mentat-agent" ] || [ "$(git config --file "$rec/config.worktree" --get core.symlinks 2>/dev/null)" = false ]; then
+      sw_keep "$p" "made by mentat-git"; continue
+    fi
+    if [ "${wlk[i]}" = yes ] || [ -e "$rec/locked" ]; then sw_keep "$p" "locked"; continue; fi
+    if ! tip=$(sw_tip "$br"); then sw_keep "$p" "its branch $br could not be read"; continue; fi
+    if ! sw_branch_ok "$br" "$tip"; then sw_keep "$p" "$reason"; continue; fi
+    if [ "$ph" = "$here" ]; then sw_keep "$p" "the checkout this sweep runs in"; continue; fi
+    reason=""
+    j=0
+    while [ "$j" -lt "${#wp[@]}" ]; do
+      j=$((j + 1))
+      [ "$j" != "$i" ] || continue
+      case "$(wt_phys_any "${wp[j]}")" in "$ph"/*) reason="another worktree is inside it: ${wp[j]}"; break ;; esac
+    done
+    if [ -n "$reason" ]; then sw_keep "$p" "$reason"; continue; fi
+    for r in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG sequencer; do
+      if [ -e "$rec/$r" ]; then reason="a rebase, merge, cherry-pick, revert or bisect is in progress"; break; fi
+    done
+    if [ -n "$reason" ]; then sw_keep "$p" "$reason"; continue; fi
+    if ! st=$(git -C "$p" --no-optional-locks ls-files -v 2>/dev/null); then sw_keep "$p" "its index could not be read"; continue; fi
+    if LC_ALL=C grep -qE '^([a-z]|S) ' <<<"$st"; then sw_keep "$p" "it has skip-worktree or assume-unchanged entries"; continue; fi
+    # Submodules, as git worktree remove sees them: its record has modules, or a gitlink's
+    # folder holds a .git.
+    [ ! -e "$rec/modules" ] || reason="has submodules"
+    while [ -z "$reason" ] && IFS= read -r -d '' l; do
+      case "$l" in 160000\ *) [ ! -e "$p/${l#*$'\t'}/.git" ] || reason="has submodules" ;; esac
+    done < <(git -C "$p" --no-optional-locks ls-files -s -z 2>/dev/null)
+    if [ -n "$reason" ]; then sw_keep "$p" "$reason"; continue; fi
+    if ! st=$(git -C "$p" --no-optional-locks status --porcelain --ignored --untracked-files=all -- ':(top,exclude).mentat-stage' 2>/dev/null); then
+      sw_keep "$p" "its status could not be read"; continue
+    fi
+    if [ -n "$st" ]; then
+      if grep -qv '^!! ' <<<"$st"; then sw_keep "$p" "uncommitted changes or untracked files"; else sw_keep "$p" "ignored files"; fi
+      continue
+    fi
+    if [ "$lsof_ok" = no ]; then sw_keep "$p" "lsof could not be run, so a process inside cannot be ruled out"; continue; fi
+    reason=""
+    while IFS= read -r l; do
+      case "$l" in "$ph" | "$ph"/*) reason="in use: a process has its working directory inside"; break ;; esac
+    done <<<"$cwds"
+    if [ -n "$reason" ]; then sw_keep "$p" "$reason"; continue; fi
+    if [ "$mode" = list ]; then sw_say "would remove the worktree at $p and its branch $br"; continue; fi
+    # Its HEAD and branch read again: still on the branch, at the tip checked.
+    l=""
+    { IFS= read -r l <"$rec/HEAD"; } 2>/dev/null
+    if [ "$l" != "ref: refs/heads/$br" ] || [ "$(git -C "$top" rev-parse -q --verify "refs/heads/$br" 2>/dev/null)" != "$tip" ]; then
+      sw_keep "$p" "its HEAD or branch changed since it was checked"; continue
+    fi
+    if ! err=$(git -C "$top" worktree remove "$p" 2>&1); then sw_keep "$p" "git refused to remove it: ${err//$'\n'/ }"; continue; fi
+    removed=$((removed + 1))
+    sw_say "removed the worktree at $p"
+    if sw_delete "$br" "$tip"; then deleted=$((deleted + 1)); sw_say "deleted branch $br"; else sw_keep "branch $br" "$reason"; fi
+  done
+
+  # Branches no worktree has (a record whose folder is gone still has its branch).
+  while read -r tip b; do
+    [ -n "$b" ] || continue
+    grep -qxF "branch refs/heads/$b" <<<"$wl" && continue
+    sw_merged "$tip" || continue
+    if ! sw_branch_ok "$b" "$tip"; then sw_keep "branch $b" "$reason"; continue; fi
+    if ! sw_delete "$b" "$tip"; then sw_keep "branch $b" "$reason"; continue; fi
+    if [ "$mode" = list ]; then sw_say "would delete branch $b"; continue; fi
+    deleted=$((deleted + 1))
+    sw_say "deleted branch $b"
+  done <<<"$tips"
+
+  if [ "$mode" = quiet ] && [ $((removed + deleted + kept)) -gt 0 ]; then
+    out="worktree sweep: removed $removed merged worktree(s) and deleted $deleted branch(es); kept $kept (mentat worktree sweep --list says why)"
+    printf '%s\n' "$out"
+  fi
+  return 0
+}
 
 # mentat worktree cleanup <PR> <branch>: after a merge, removes the worktree on <branch>
 # and then the local branch, as "After merge" in skills/build/helpers.md says, with every
