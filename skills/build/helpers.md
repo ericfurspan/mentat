@@ -20,7 +20,7 @@ Before a head is reviewed, `mentat build-record <N> --head <head> <name>...` rec
 
 A pull request has one implementer at a time, each round a fresh one started in the background. The main checkout is the parent of `git rev-parse --path-format=absolute --git-common-dir`. When an implementer ends, run the main-checkout check.
 
-A round is finished only when its report says the work is done and committed. A report that it needs an earlier item's change goes as "Needs an earlier item" says. Any other report, or none, leaves the round unfinished: nothing of it is tested, pushed or reviewed, and it goes on as "Unfinished" says (with no worktree, as "Recovery" says). Only a stop the session cannot resolve, such as an item too big for one pull request, goes to the maintainer, its worktree kept as it is until they answer.
+A round is finished only when its report says the work is done and committed. A report that it needs an earlier item's change goes as "Needs an earlier item" says. Any other report, or none, leaves the round unfinished: nothing of it is tested, pushed or reviewed, and it goes on as "Unfinished" says (with no worktree, as "Recovery" says). Only a stop the session cannot resolve, such as one needing a change of scope, goes to the maintainer, its worktree kept as it is until they answer.
 
 ## Needs an earlier item
 
