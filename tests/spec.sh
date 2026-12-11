@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for `mentat spec check`, run through bin/mentat on invented drafts, with HOME
+# Behavior tests for `mentat spec check` and `mentat spec dir`, run through bin/mentat on invented drafts, with HOME
 # and XDG_DATA_HOME in a temporary folder. Prints PASS/FAIL per case; exits 1 on any FAIL.
 set -uo pipefail
 
@@ -74,6 +74,7 @@ FP=$(printf '%s' "$PUBLISHABLE" | shasum -a 256 | cut -c1-12)
 
 run() { "$mentat" spec check "$@" >"$root/out" 2>"$root/err"; echo $?; }
 out() { cat "$root/out"; }
+drun() { "$mentat" spec dir >"$root/out" 2>"$root/err"; echo $?; }
 
 rc=$(run "$D/ABC-12.md")
 check "with no fingerprint, prints the publishable text's fingerprint (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$FP" ] && [ ! -s "$root/err" ]'
@@ -122,6 +123,11 @@ rc=$(run "$repo/drafts/ABC-12.md" "$FP")
 check "a drafts_dir inside a git work tree is refused (exit 1), printing no text" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "git work tree" "$root/err"'
 rc=$(run "$repo/drafts/ABC-12.md")
 check "a drafts_dir inside a git work tree is refused with no fingerprint given (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ]'
+rc=$(drun)
+check "spec dir refuses a drafts_dir inside a git work tree (exit 1), printing no folder" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "git work tree" "$root/err"'
+jq -n --arg d "$repo/new drafts/inner" '{drafts_dir: $d}' >"$HOME/.config/mentat/config.json"
+rc=$(drun)
+check "spec dir refuses a missing drafts_dir inside a git work tree (exit 1) and does not create it" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && [ ! -e "$repo/new drafts" ]'
 
 # drafts_dir outside any work tree is read from the settings file.
 mkdir -p "$root/elsewhere"
@@ -129,6 +135,8 @@ cp "$D/ABC-12.md" "$root/elsewhere/ABC-12.md"
 jq -n --arg d "$root/elsewhere" '{drafts_dir: $d}' >"$HOME/.config/mentat/config.json"
 rc=$(run "$root/elsewhere/ABC-12.md" "$FP")
 check "drafts_dir from the settings file is the drafts folder (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$PUBLISHABLE" ]'
+rc=$(drun)
+check "spec dir prints drafts_dir from the settings file (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$root/elsewhere" ] && [ ! -s "$root/err" ]'
 rc=$(run "$D/ABC-12.md" "$FP")
 check "a draft outside drafts_dir is refused (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "not in the drafts folder" "$root/err"'
 
@@ -136,14 +144,20 @@ check "a draft outside drafts_dir is refused (exit 1)" '[ "$rc" = 1 ] && [ ! -s 
 printf '{"drafts_dir": "relative/path"}\n' >"$HOME/.config/mentat/config.json"
 rc=$(run "$root/elsewhere/ABC-12.md" "$FP")
 check "a drafts_dir that is not an absolute path refuses (exit 2)" '[ "$rc" = 2 ] && [ ! -s "$root/out" ] && grep -qF "drafts_dir" "$root/err"'
+rc=$(drun)
+check "spec dir refuses a drafts_dir that is not an absolute path (exit 2)" '[ "$rc" = 2 ] && [ ! -s "$root/out" ] && grep -qF "drafts_dir" "$root/err"'
 rm -f "$HOME/.config/mentat/config.json"
+
+# With no drafts_dir, the default folder is printed, created when missing.
+rc=$(XDG_DATA_HOME="$root/fresh data" drun)
+check "spec dir prints the default drafts folder and creates it when missing (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$root/fresh data/mentat/drafts" ] && [ -d "$root/fresh data/mentat/drafts" ]'
 
 rc=$(run "$D/missing.md" "$FP")
 check "a missing draft exits 2" '[ "$rc" = 2 ] && [ ! -s "$root/out" ]'
-for args in "" "check" "check a b c" "other $D/ABC-12.md" "check $D/ABC-12.md not-a-fingerprint"; do
+for args in "" "check" "check a b c" "other $D/ABC-12.md" "check $D/ABC-12.md not-a-fingerprint" "dir extra"; do
   # shellcheck disable=SC2086 # the words are the arguments
   rc=$("$mentat" spec $args >"$root/out" 2>"$root/err"; echo $?)
-  check "usage error (exit 64) for: mentat spec $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat spec check <draft> [<approved fingerprint>]" "$root/err" && [ ! -s "$root/out" ]'
+  check "usage error (exit 64) for: mentat spec $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat spec check <draft> [<approved fingerprint>] | mentat spec dir" "$root/err" && [ ! -s "$root/out" ]'
 done
 
 [ "$failures" -eq 0 ] || exit 1

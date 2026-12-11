@@ -1,6 +1,9 @@
 # shellcheck shell=bash
 # mentat spec check <draft> [<approved fingerprint>]: the local mistake net before a planning
 # draft (skills/plan) is published as an item's spec. It writes nothing and reads no tracker.
+# mentat spec dir: prints the drafts folder, created when missing, after the same folder
+# checks, so a draft is written only there: 1 a folder inside a git work tree, 2 when the
+# settings file cannot be read or the folder cannot be made, 64 usage.
 #
 # The drafts folder is drafts_dir in ~/.config/mentat/config.json (lib/review.sh review_config),
 # else $XDG_DATA_HOME/mentat/drafts, else ~/.local/share/mentat/drafts. The publishable text is
@@ -14,12 +17,49 @@
 # fingerprint it prints that fingerprint; with one, on a pass, the publishable text. 2 when the
 # draft or the settings file cannot be read, 64 usage.
 
-spec_usage="usage: mentat spec check <draft> [<approved fingerprint>]"
+spec_usage="usage: mentat spec check <draft> [<approved fingerprint>] | mentat spec dir"
 
 spec_command() {
-  [ "${1:-}" = check ] || die "$spec_usage" 64
-  shift
-  spec_check "$@"
+  local spec_folder spec_real
+  case "${1:-}" in
+    check) shift; spec_check "$@" ;;
+    dir) [ $# -eq 1 ] || die "$spec_usage" 64; spec_dir create; printf '%s\n' "$spec_folder" ;;
+    *) die "$spec_usage" 64 ;;
+  esac
+}
+
+# spec_dir [create]: sets spec_folder to the drafts folder as configured and spec_real to its
+# real path, refusing one inside a git work tree. A missing folder is refused, or with create
+# made, private to the user, once its nearest existing parent passes the same check.
+# shellcheck disable=SC2154 # config_why and config_drafts_dir are set by review_config_try
+spec_dir() {
+  local dir probe where
+  command -v git >/dev/null 2>&1 || die "git is not installed, which the check needs" 2
+  review_config_try || die "$config_why; nothing checked" 2
+  dir=$config_drafts_dir
+  if [ -z "$dir" ]; then
+    case "${XDG_DATA_HOME:-}" in
+      /*) dir=$XDG_DATA_HOME/mentat/drafts ;;
+      *) [ -n "${HOME:-}" ] || die "HOME is not set, so the drafts folder is unknown" 2
+        dir=$HOME/.local/share/mentat/drafts ;;
+    esac
+  fi
+  probe=$dir
+  if [ "${1:-}" = create ]; then
+    while [ ! -d "$probe" ]; do probe=$(dirname -- "$probe"); done
+  fi
+  spec_real=$(unset CDPATH; cd -P -- "$probe" 2>/dev/null && pwd -P) || die "the drafts folder does not exist: $dir" 1
+  # Only the folder's own place decides, never a repository this environment points git at.
+  where=$(unset GIT_DIR GIT_WORK_TREE GIT_CEILING_DIRECTORIES; GIT_DISCOVERY_ACROSS_FILESYSTEM=1 git -C "$spec_real" rev-parse --is-inside-work-tree --is-inside-git-dir 2>/dev/null)
+  # Two lines, true or false each: a work tree, or a git folder.
+  case "$where" in
+    *true*) die "the drafts folder is inside a git work tree, where a draft could be committed: $dir (set drafts_dir in ~/.config/mentat/config.json)" 1 ;;
+  esac
+  if [ "$probe" != "$dir" ]; then
+    (umask 077 && mkdir -p -- "$dir") || die "could not create the drafts folder: $dir" 2
+    spec_real=$(unset CDPATH; cd -P -- "$dir" 2>/dev/null && pwd -P) || die "could not read the drafts folder: $dir" 2
+  fi
+  spec_folder=$dir
 }
 
 # spec_parse <mode> <file>: one pass over the draft, tracking fenced code blocks. Mode markers
@@ -60,32 +100,15 @@ spec_parse() {
     }' "$2"
 }
 
-# shellcheck disable=SC2154 # config_why and config_drafts_dir are set by review_config_try
 spec_check() {
-  local draft approved dir real where draft_dir lines text fp
+  local draft approved draft_dir lines text fp
   [ $# -eq 1 ] || [ $# -eq 2 ] || die "$spec_usage" 64
   draft=$1 approved=${2:-}
   [ $# -eq 1 ] || [[ $approved =~ ^[0-9a-f]{12}$ ]] || die "$spec_usage" 64
   [ -f "$draft" ] && [ -r "$draft" ] || die "could not read the draft: $draft" 2
-  command -v git >/dev/null 2>&1 || die "git is not installed, which the check needs" 2
-  review_config_try || die "$config_why; nothing checked" 2
-  dir=$config_drafts_dir
-  if [ -z "$dir" ]; then
-    case "${XDG_DATA_HOME:-}" in
-      /*) dir=$XDG_DATA_HOME/mentat/drafts ;;
-      *) [ -n "${HOME:-}" ] || die "HOME is not set, so the drafts folder is unknown" 2
-        dir=$HOME/.local/share/mentat/drafts ;;
-    esac
-  fi
-  real=$(unset CDPATH; cd -P -- "$dir" 2>/dev/null && pwd -P) || die "the drafts folder does not exist: $dir" 1
-  # Only the folder's own place decides, never a repository this environment points git at.
-  where=$(unset GIT_DIR GIT_WORK_TREE GIT_CEILING_DIRECTORIES; GIT_DISCOVERY_ACROSS_FILESYSTEM=1 git -C "$real" rev-parse --is-inside-work-tree --is-inside-git-dir 2>/dev/null)
-  # Two lines, true or false each: a work tree, or a git folder.
-  if [[ $where == *true* ]]; then
-    die "the drafts folder is inside a git work tree, where a draft could be committed: $dir (set drafts_dir in ~/.config/mentat/config.json)" 1
-  fi
+  spec_dir
   draft_dir=$(unset CDPATH; cd -P -- "$(dirname -- "$draft")" 2>/dev/null && pwd -P) || die "could not read the draft: $draft" 2
-  [ "$draft_dir" = "$real" ] || die "the draft is not in the drafts folder $dir: $draft" 1
+  [ "$draft_dir" = "$spec_real" ] || die "the draft is not in the drafts folder $spec_folder: $draft" 1
   lines=$(spec_parse markers "$draft") || die "could not read the draft: $draft" 2
   [ -z "$lines" ] || die "the draft still holds a [NEEDS CLARIFICATION] marker, on line $(printf '%s' "$lines" | tr '\n' ',' | sed 's/,/, /g'): settle each before the check" 1
   text=$(spec_parse text "$draft") || die "could not read the draft: $draft" 2
