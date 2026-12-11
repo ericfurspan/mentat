@@ -90,7 +90,24 @@ fi
 
 # The / menu shows descriptions as plain text: no skill's description holds <, > or a backtick. Claude Code
 # cuts a skill's description and when_to_use, together, at 1,536 characters in the skill listing, so each
-# skill keeps the two, as written on their lines, within that. Module skills too.
+# skill keeps the two parsed values within that. Module skills too.
+# fm_value <file> <key>: prints the frontmatter value of <key> as YAML reads it: a plain value with any
+# indented continuation lines joined by spaces, a quoted one without its quotes, or a folded (>) or
+# literal (|) block's lines joined by spaces or newlines.
+fm_value() {
+  awk -v k="$2" '
+    NR == 1 && $0 != "---" { exit }
+    NR > 1 && $0 == "---" { exit }
+    on { if ($0 ~ /^[ \t]/ || $0 == "") { l = $0; sub(/^[ \t]+/, "", l); val = val (n++ ? sep : "") l; next } exit }
+    NR > 1 && (index($0, k ":") == 1) {
+      v = substr($0, length(k) + 2); sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
+      if (v ~ /^[>|]/) { on = 1; sep = (v ~ /^>/) ? " " : "\n"; n = 0; next }
+      if (v ~ /^".*"$/) { v = substr(v, 2, length(v) - 2); gsub(/\\"/, "\"", v); printf "%s", v; exit }
+      if (v ~ /^\047.*\047$/) { v = substr(v, 2, length(v) - 2); gsub(/\047\047/, "\047", v); printf "%s", v; exit }
+      val = v; on = 1; sep = " "; n = (v != ""); next
+    }
+    END { if (on) { sub(/[ \n]+$/, "", val); printf "%s", val } }' "$1"
+}
 for f in skills/*/SKILL.md plugins/*/skills/*/SKILL.md; do
   d=$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } NR > 1 && /^description: / { print; exit }' "$f")
   if [ -z "$d" ]; then
@@ -101,9 +118,8 @@ for f in skills/*/SKILL.md plugins/*/skills/*/SKILL.md; do
     *'<'* | *'>'* | *'`'*) fail "$f's description must hold no <, > or backtick" ;;
     *) pass "$f's description holds no <, > or backtick" ;;
   esac
-  w=$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } NR > 1 && /^when_to_use: / { print; exit }' "$f")
-  v=${d#description: }
-  w=${w#when_to_use: }
+  v=$(fm_value "$f" description)
+  w=$(fm_value "$f" when_to_use)
   listed=$((${#v} + ${#w}))
   if [ "$listed" -le 1536 ]; then
     pass "$f's description and when_to_use are $listed characters (Claude Code's listing cap 1536)"
