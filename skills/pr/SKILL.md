@@ -4,16 +4,16 @@ description: "Writes a pull request body. Use when opening one, or when its diff
 user-invocable: false
 ---
 
-1. Read the diff and the spec, not from memory: before the pull request exists, `git diff <remote>/<base>...HEAD` after fetching; after, `mentat pr diff <pr>`. Read the spec where `mentat:backlog` "Where the spec lives" says (with GitHub issues, `mentat issue view <issue> --json title,body`). With an external backlog, never name its workspace or item in the body. A change with no spec (`mentat:plan` "No spec needed") has, right below the Status line, the line `No spec needed: <the intended effect, in one line>`, kept until a spec is published for it.
-2. Use the repository's pull request template if it has one: its summary section takes the Summary, its test section the Test plan and any See it line; the Status line goes first in the body, moved from wherever the template puts it, with any wait right below it; Decisions and Risks always goes under its own `## Decisions and Risks` heading, whatever risk or decision section the template has, since `mentat status` reads that heading; add Review details and `Closes #` only where it has no place for them. Otherwise use the template below. Where the repository has a `GLOSSARY.md`, use its terms. Titles follow Conventional Commits; the title and body follow `records.md` in `mentat:backlog`'s folder. Open a normal pull request by default. Pass the body to `mentat pr create` and `mentat pr edit` with `--body-file`, naming a file written in an earlier call. A host making no worktree: piped to `mentat-git pr create <branch> --agent <your name> --title <title>` or `mentat-git pr edit <N> --agent <your name> --body`.
-3. The Summary's opening sentence says what changes for the maintainer, in plain words, with no file path, command or flag. The second says why, the problem it fixes for the maintainer, in the same plain words. If you cannot state the change in one sentence, ask the maintainer before opening the pull request.
-4. Every claim matches the diff on the head commit, and an "agreed" or "agreed by default" mark matches the spec or the maintainer's decisions line it rests on. After every push, rewrite the Status line, the Test plan and the `Head:` line for the new head, removing every pointer ("Writing Decisions and Risks"); when the push changes what the diff does, update the rest too.
-5. Rewrite the Status line, Decisions and Risks and the Test plan's results in place whenever the body is updated and whenever the review loop stops (`mentat:review`), so they say where things stand now, keeping the pointers while the head is unchanged. A wait on the maintainer goes right below the Status line, as `mentat:backlog` "Waits on the maintainer" says.
+1. Read the diff and the spec, not from memory: before the pull request exists, `git diff <remote>/<base>...HEAD` after fetching; after, `mentat pr diff <pr>`. Read the spec where `mentat:backlog` "Where the spec lives" says (with GitHub issues, `mentat issue view <issue> --json title,body`). With an external backlog, never name its workspace or item in the body. A change with no spec (`mentat:plan` "No spec needed") has, right below the Status line, `No spec needed: <the intended effect, in one line>`, kept until a spec is published for it.
+2. Use the repository's pull request template if it has one, putting the Status line first and any wait right below it; Decisions and Risks always goes under its own `## Decisions and Risks` heading, since `mentat status` reads that heading. Otherwise use the template below. Where the repository has a `GLOSSARY.md`, use its terms. Titles follow Conventional Commits; title and body follow `records.md` in `mentat:backlog`'s folder. Open a normal pull request. Pass the body to `mentat pr create` and `mentat pr edit` with `--body-file`, naming a file written in an earlier call (a host making no worktree: piped to `mentat-git pr create <branch> --agent <your name> --title <title>` or `mentat-git pr edit <N> --agent <your name> --body`).
+3. The Summary's first sentence says, in plain words with no path, command or flag, what changes for the maintainer; the second says why. If you cannot say the change in one sentence, ask the maintainer before opening the pull request.
+4. Every claim matches the diff at the head, and an "agreed" or "agreed by default" mark matches the spec or decisions line it rests on. After every push, rewrite the Status line, the Test plan and the `Head:` line, removing every pointer ("Writing Decisions and Risks"); when the push changes what the diff does, update the rest too.
+5. Whenever the body is updated and whenever the review loop stops (`mentat:review`), rewrite the Status line, Decisions and Risks and the Test plan's results so they say where things stand now.
 
 ```markdown
 **Status:** <Ready | In review | Blocked: <why> | Not reviewed: <why>>
 
-<A wait on the maintainer, when one exists (step 5).>
+<A wait on the maintainer, when one exists.>
 
 ## Summary
 
@@ -22,7 +22,7 @@ user-invocable: false
 ## Decisions and Risks
 
 - Decision: <the choice> (agreed | agreed by default | made without the maintainer)
-- Risk: <one line per item to read before merging>
+- Risk: <one item to read before merging>
 - Look at: <what to check; only the final check writes it> ([<path>:<lines>](<link>))
 
 ## Test plan
@@ -39,12 +39,12 @@ Closes #<issue, with GitHub issues; none with an external backlog>
 
 Head: <commit>
 
-<One line per blocking finding fixed or answered: reviewer, head, the finding, and its fix commit (for instruction text, with the passage it replaced or tightened, or the case it adds text for) or its reason, such as settled by the maintainer.>
-<Each requirement checked by hand, who checked it and what was seen; the line of each review stop that asks the maintainer and each budget-spent stop, kept from when it asks and `pending` until answered (`../review/stop.md` "Durable pause").>
+<One line per blocking finding fixed or answered: reviewer, head, the finding, and its fix commit or its reason, such as settled by the maintainer.>
+<Each requirement checked by hand, who checked it and what was seen; the line of each review stop that asks the maintainer, `pending` until answered (`../review/stop.md` "Durable pause").>
 
 | Requirement | Check | Observed |
 |---|---|---|
-| <number> | <the check that covers it> | <what was observed; a check that failed before the fix and passed after gives both, from the implementer's report; one checked by hand says who checked it and what was seen> |
+| <number> | <the check that covers it> | <what was observed; a check that failed before the fix and passed after gives both> |
 
 </details>
 ```
@@ -55,25 +55,14 @@ The Status line holds only the state: `Ready`, `In review`, `Blocked: <why>` or 
 
 The section is on every pull request, saying none when empty.
 
-A decision line names one key design choice, where a plausible alternative would change behavior, data, an interface, cost or risk, at a high level and with no reasons. It is marked "agreed" when the agreed spec, or a decisions line on the item recording the maintainer's own answer (`../backlog/records.md` "Decision lines"), fixes it, "agreed by default" when the item's agent records hold the default-agreement line (`../backlog/records.md`), else "made without the maintainer". The detail behind a line stays in the implementer's report and the item's records, given when the maintainer asks.
+A decision line names one key design choice where a plausible alternative would change behavior, data, an interface, cost or risk, at a high level and without reasons. It is marked "agreed" when the spec or a decisions line recording the maintainer's answer (`../backlog/records.md` "Decision lines") fixes it, "agreed by default" when the item's agent records hold the default-agreement line, else "made without the maintainer". Each other call made without the maintainer is also one decision line with that mark.
 
-Each other call made without the maintainer is also one decision line with that mark, once, and not also as a risk or in Review details (beyond a finding's line giving it as its reason), except that a blocking finding answered instead of fixed also keeps its risk line.
+A risk line names, in plain words, one thing the maintainer must read before merging: a revert that would not fully undo the change (deleted data, a release, a migration, an interface others use); what breaks, for whom; a changed hook, CI workflow or agent instruction file whose behavior changes; anything beyond the request; a blocking finding left unfixed or answered instead of fixed; each reason the review is weaker (`mentat:review` "Final check").
 
-A risk line names one item the maintainer must read before merging, in plain words:
-
-- a revert that does not fully undo the change: what stays and why, such as deleted data, a release, a migration or an interface others use;
-- what breaks, for whom;
-- a changed hook, CI workflow or agent instruction file whose behavior changes, with the reason it deserves a look;
-- anything in the diff beyond the request;
-- a blocking finding left unfixed or answered instead of fixed;
-- each reason the review is weaker (`mentat:review` "Final check").
-
-A decision's safety effect, or another consequence listed above, still gets its own risk line.
-
-Pointers: `mentat:review`'s final check, and only it, a `mentat:build` run's included though its Ready Status line waits for the run's message, links the passages of the change needing the maintainer's judgment: a wording call in instruction text they may want changed, or an assumption the change rests on; none when no passage needs one. A passage a decision or risk line already names gets the link on that line; any other gets a line `- Look at: <what to check> ([<path>:<lines>](<link>))`. Each link is a GitHub permalink at the head commit, `https://github.com/<owner>/<repo>/blob/<head>/<path>#L<a>-L<b>`, with `?plain=1` before `#` for a Markdown file, its range read from that commit's file; removed text links at the merge base, in place of the head. A pointer whose range cannot be read from its commit is left out. Pointers stay through every rewrite while the head is unchanged; the first rewrite that changes the `Head:` line removes them, deleting each Look at line and only the link from a decision or risk line, and only the next final check writes new ones.
+Pointers: only `mentat:review`'s final check (a `mentat:build` run's included) links passages of the change that need the maintainer's judgment, such as a wording call in instruction text or an assumption the change rests on. A passage a decision or risk line names gets the link on that line; any other gets a `- Look at:` line. Each link is a GitHub permalink at the head commit, `https://github.com/<owner>/<repo>/blob/<head>/<path>#L<a>-L<b>`, with `?plain=1` before `#` for a Markdown file; removed text links at the merge base. Leave out a pointer whose range cannot be read from its commit. Pointers stay while the head is unchanged; the first rewrite for a new head removes them.
 
 ## Writing the Test plan
 
-When `../build/helpers.md` "Testing" left the test run to CI, the Test plan reports the implementer's run. After a combined test (`../build/helpers.md` "Combined test"), one line gives its result with the base and the heads tested, by commit.
+When `../build/helpers.md` "Testing" left the test run to CI, the Test plan reports the implementer's run. After a combined test (`../build/helpers.md` "Combined test"), one line gives its result with the base and heads tested.
 
-The requirement table has one row per numbered Done check of the spec, by number, and none with no spec (an older spec's numbered requirements count as Done checks; an older issue or item, agreed before the spec had that name and with no numbered list, is read as each requirement it states); one check may cover several.
+The requirement table has one row per numbered Done check of the spec, and none with no spec (an older spec's numbered requirements count as Done checks; an older item with no numbered list is read as each requirement it states).
