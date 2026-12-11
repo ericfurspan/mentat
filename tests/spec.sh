@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034
+# (File-wide: each check is a string evaluated after its case runs.)
+# Behavior tests for `mentat spec check`, run through bin/mentat on invented drafts, with HOME
+# and XDG_DATA_HOME in a temporary folder. Prints PASS/FAIL per case; exits 1 on any FAIL.
+set -uo pipefail
+
+mentat="$(cd "$(dirname "$0")/.." && pwd)/bin/mentat"
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+failures=0
+check() { if eval "$2"; then printf 'PASS: spec %s\n' "$1"; else printf 'FAIL: spec %s\n' "$1"; failures=$((failures + 1)); fi; }
+
+export HOME="$root/home dir"
+export XDG_DATA_HOME="$root/data"
+mkdir -p "$HOME"
+D="$XDG_DATA_HOME/mentat/drafts"
+mkdir -p "$D"
+unset GIT_DIR GIT_WORK_TREE
+
+# An approved draft: a title line naming the item, the spec, and a Clarifications log between
+# two sections. A marker and a Clarifications heading inside fenced code blocks count for nothing.
+cat >"$D/ABC-12.md" <<'EOF'
+# ABC-12: Make the greeting configurable
+
+## Problem
+
+The greeting is fixed.
+
+## Clarifications
+
+### Session 2026-01-02
+
+- Q: Which file holds it? → A: The settings file.
+
+## Approach
+
+Read it from the settings file, as this example shows:
+
+```text
+[NEEDS CLARIFICATION: an example marker, not a real one]
+## Clarifications
+```
+
+~~~
+[NEEDS CLARIFICATION: another example]
+~~~
+
+## Done checks
+
+1. The greeting comes from the settings file.
+EOF
+PUBLISHABLE='## Problem
+
+The greeting is fixed.
+
+## Approach
+
+Read it from the settings file, as this example shows:
+
+```text
+[NEEDS CLARIFICATION: an example marker, not a real one]
+## Clarifications
+```
+
+~~~
+[NEEDS CLARIFICATION: another example]
+~~~
+
+## Done checks
+
+1. The greeting comes from the settings file.'
+FP=$(printf '%s' "$PUBLISHABLE" | shasum -a 256 | cut -c1-12)
+
+run() { "$mentat" spec check "$@" >"$root/out" 2>"$root/err"; echo $?; }
+out() { cat "$root/out"; }
+
+rc=$(run "$D/ABC-12.md")
+check "with no fingerprint, prints the publishable text's fingerprint (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$FP" ] && [ ! -s "$root/err" ]'
+rc=$(run "$D/ABC-12.md" "$FP")
+check "an approved draft prints the publishable text, without the title line or Clarifications, fenced lines kept (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$PUBLISHABLE" ] && [ ! -s "$root/err" ]'
+check "the printed text's mentat fingerprint is the approved one" '[ "$("$mentat" fingerprint "$root/out" 2>/dev/null)" = "$FP" ]'
+
+# A changed draft: its publishable text no longer has the approved fingerprint.
+sed 's/is fixed\./is fixed in code./' "$D/ABC-12.md" >"$D/changed.md"
+rc=$(run "$D/changed.md" "$FP")
+check "a draft changed after the approval is refused (exit 1), printing no text" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "differs" "$root/err"'
+
+# A change to the Clarifications log alone keeps the approval.
+sed 's/The settings file\./The settings file, at its top./' "$D/ABC-12.md" >"$D/log-changed.md"
+rc=$(run "$D/log-changed.md" "$FP")
+check "a change only to the Clarifications log keeps the approved fingerprint (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$PUBLISHABLE" ]'
+
+# A marker outside a fence is refused, in the spec or in the log.
+awk '{ print } /^The greeting is fixed\.$/ { print "[NEEDS CLARIFICATION: Which users see it? → All users.]" }' "$D/ABC-12.md" >"$D/marker.md"
+rc=$(run "$D/marker.md")
+check "a marker left in the spec is refused (exit 1), naming its line" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "line 6" "$root/err"'
+rc=$(run "$D/marker.md" "$FP")
+check "a marker is refused with a fingerprint given too (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ]'
+awk '{ print } /^- Q: Which file/ { print "- [NEEDS CLARIFICATION: still open]" }' "$D/ABC-12.md" >"$D/log-marker.md"
+rc=$(run "$D/log-marker.md")
+check "a marker in the Clarifications log is refused too (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ]'
+
+# A Clarifications section at the end of the draft runs to its end.
+{ printf '# new-greeting: Greeting\n\n## Problem\n\nFixed.\n\n## Clarifications\n\n### Session 2026-01-02\n\n- Q: Why? → A: Because.\n'; } >"$D/new-greeting.md"
+rc=$(run "$D/new-greeting.md")
+check "a Clarifications section last in the draft runs to its end" '[ "$rc" = 0 ] && [ "$(out)" = "$(printf "## Problem\n\nFixed." | shasum -a 256 | cut -c1-12)" ]'
+
+# A drafts folder inside a git work tree is refused, the folder named in the settings file.
+repo="$root/a repo"
+git init -q "$repo"
+mkdir -p "$repo/drafts"
+cp "$D/ABC-12.md" "$repo/drafts/ABC-12.md"
+mkdir -p "$HOME/.config/mentat"
+jq -n --arg d "$repo/drafts" '{drafts_dir: $d}' >"$HOME/.config/mentat/config.json"
+rc=$(run "$repo/drafts/ABC-12.md" "$FP")
+check "a drafts_dir inside a git work tree is refused (exit 1), printing no text" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "git work tree" "$root/err"'
+rc=$(run "$repo/drafts/ABC-12.md")
+check "a drafts_dir inside a git work tree is refused with no fingerprint given (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ]'
+
+# drafts_dir outside any work tree is read from the settings file.
+mkdir -p "$root/elsewhere"
+cp "$D/ABC-12.md" "$root/elsewhere/ABC-12.md"
+jq -n --arg d "$root/elsewhere" '{drafts_dir: $d}' >"$HOME/.config/mentat/config.json"
+rc=$(run "$root/elsewhere/ABC-12.md" "$FP")
+check "drafts_dir from the settings file is the drafts folder (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$PUBLISHABLE" ]'
+rc=$(run "$D/ABC-12.md" "$FP")
+check "a draft outside drafts_dir is refused (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "not in the drafts folder" "$root/err"'
+
+# A settings file with a fault refuses, before anything is checked.
+printf '{"drafts_dir": "relative/path"}\n' >"$HOME/.config/mentat/config.json"
+rc=$(run "$root/elsewhere/ABC-12.md" "$FP")
+check "a drafts_dir that is not an absolute path refuses (exit 2)" '[ "$rc" = 2 ] && [ ! -s "$root/out" ] && grep -qF "drafts_dir" "$root/err"'
+rm -f "$HOME/.config/mentat/config.json"
+
+rc=$(run "$D/missing.md" "$FP")
+check "a missing draft exits 2" '[ "$rc" = 2 ] && [ ! -s "$root/out" ]'
+for args in "" "check" "check a b c" "other $D/ABC-12.md" "check $D/ABC-12.md not-a-fingerprint"; do
+  # shellcheck disable=SC2086 # the words are the arguments
+  rc=$("$mentat" spec $args >"$root/out" 2>"$root/err"; echo $?)
+  check "usage error (exit 64) for: mentat spec $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat spec check <draft> [<approved fingerprint>]" "$root/err" && [ ! -s "$root/out" ]'
+done
+
+[ "$failures" -eq 0 ] || exit 1

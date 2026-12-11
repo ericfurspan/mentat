@@ -1428,6 +1428,10 @@ fcase '{"MENTAT_CODEX_MODEL": "a", "MENTAT_CODEX_MODEL": "invented-secret"}' "an
 rstart 'printf "{\"MENTAT_CODEX_MODEL\": \"invented-model\", \"MENTAT_REVIEW_MODEL\": \"sonnet\"}\n" >"$settings"'
 nrun "" review 5 --agent codex
 check "review settings: the outside reviewer's key is taken beside the local review's" '[ "$rc" = 0 ] && [ "$(arg --model)" = sonnet ]'
+# The drafts folder planning uses (mentat spec check) shares the file, and the review takes it.
+rstart 'printf "{\"drafts_dir\": \"/invented/drafts\", \"MENTAT_REVIEW_MODEL\": \"sonnet\"}\n" >"$settings"'
+nrun "" review 5 --agent codex
+check "review settings: a drafts_dir beside the review's settings is taken" '[ "$rc" = 0 ] && [ "$(arg --model)" = sonnet ]'
 scase 'jq -n --arg p "$base/other tools/none" "{MENTAT_CLAUDE_PATH: \$p}" >"$settings"' "a claude path that is no runnable file" "MENTAT_CLAUDE_PATH in ~/.config/mentat/config.json is not a runnable file"
 check "review settings: a claude path that is no runnable file is named by its key, not its value" '! grep -q "other tools" "$tmp/out"'
 scase 'printf "{}\n" >"$base/elsewhere" && ln -s "$base/elsewhere" "$settings"' "a file that is a symlink" "config.json is a symlink"

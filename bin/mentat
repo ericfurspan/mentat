@@ -190,6 +190,12 @@
 #     review --request reads it (the first 12 hex characters of the SHA-256 of its text
 #     without trailing newlines). With <expected>, prints both: 0 they match, 1 they differ.
 #     2 the file is missing, unreadable or blank (no fingerprint printed), 64 usage.
+#   mentat spec check <draft> [<approved fingerprint>]  Checks a planning draft before its
+#     spec is published, as lib/spec.sh says, writing nothing and reading no tracker. With no
+#     fingerprint, prints the publishable text's fingerprint; with one, on a pass, prints the
+#     publishable text. 0 passed, 1 refused (the drafts folder missing or in a git work tree,
+#     the draft not in it, a marker left, no spec, or the fingerprint differs), 2 the draft or
+#     the settings file cannot be read, 64 usage.
 #   mentat worktree branch <name>  In the current checkout, first checks for a local branch
 #     <name>, then runs git fetch --prune origin, then the sweep below (without its fetch),
 #     then makes <name> from origin/<default> with no upstream (the default branch found as
@@ -318,7 +324,7 @@ while [ -L "$src" ]; do
   case "$src" in /*) ;; *) src="$dir/$src" ;; esac
 done
 root=$(cd -P "$(dirname "$src")/.." && pwd) || exit 1
-for lib in shared publish review git-hooks check status build-record worktree takeover wait-merge gate-hint; do
+for lib in shared publish review git-hooks check status build-record worktree takeover wait-merge gate-hint spec; do
   if [ ! -f "$root/lib/$lib.sh" ]; then
     printf 'mentat: missing %s\n' "$root/lib/$lib.sh" >&2
     exit 1
@@ -371,6 +377,7 @@ case "${1:-}" in
   second-opinion) shift; handover second-opinion "$@" ;;
   check) shift; check "$@" ;;
   fingerprint) shift; fingerprint_command "$@" ;;
+  spec) shift; spec_command "$@" ;;
   worktree) shift; worktree_command "$@" ;;
   takeover) shift; takeover_command "$@" ;;
   # Its reads retry for half an hour; once its arguments pass, where it runs as in a sandbox (the
@@ -383,6 +390,6 @@ case "${1:-}" in
     wait_merge_command "$@" ;;
   publish) shift; publish_command "$@" ;;
   pr | issue | api) github_command "$@" ;;
-  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover <branch> <head> | mentat wait-merge <pull request number>... | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run] | mentat pr|issue|api <gh arguments>" 64 ;;
+  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover <branch> <head> | mentat wait-merge <pull request number>... | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run] | mentat pr|issue|api <gh arguments>" 64 ;;
 esac
 exit
