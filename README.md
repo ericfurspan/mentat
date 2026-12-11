@@ -35,9 +35,9 @@ Then start Claude Code there and ask for a change.
 
 ## How it works
 
-**Plan.** Claude interviews you one question at a time, drafts a short spec outside the repository, when you want one or a real doubt needs it, gets a second opinion from the first listed outside reviewer, other than the model leading, that answers, and asks you to confirm, change or drop each open point. On your yes, Claude files it as GitHub issue #42, which waits until you ask for it or type `/mentat:build`. A small change skips the spec; review still runs.
+**Plan.** Claude interviews you one question at a time, drafts a short spec outside the repository, when you want one or a real doubt needs it, gets a second opinion from the first listed outside reviewer, other than the model leading, that answers, and asks you to confirm, change or drop each open point. On your yes, Claude records it in your tracker, GitHub issue #42 by default, where it waits until you ask for it or type `/mentat:build`. A small change skips the spec; review still runs.
 
-**Implement and review.** An implementer agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43, and fresh agents that did not implement its newest changes review it; with no outside reviewer on, a fresh Claude session reviews even changes Claude implemented. The main session picks the findings worth fixing, an implementer fixes them, and the review runs again, until nothing blocking is left or three versions of the pull request have been reviewed.
+**Implement and review.** An implementer agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43 (or splits the work into several, or groups small items into one, when that reviews better), and a fresh agent that did not implement its newest changes reviews it: Claude or an outside reviewer, whichever is eligible; with no outside reviewer on, a fresh Claude session reviews even changes Claude implemented, as a weaker review. The main session picks the findings worth fixing, an implementer fixes them, and the review runs again, until nothing blocking is left or three versions of the pull request have been reviewed.
 
 **Ship.** When the pull request is ready, Claude reports `🔔 Ready to merge: #43 (#42)`. Merge it on GitHub, which closes issue #42. Mentat's rules forbid agents to merge. After the merge, tell Claude, and it deletes the branch. Making each new item's branch also removes any session's merged, idle, clean worktrees in `.claude/worktrees/` and their branches; `mentat worktree sweep --list` says what stays and why.
 
@@ -45,7 +45,7 @@ Then start Claude Code there and ask for a change.
 
 Install any of these with `claude plugin install <module>@mentat`:
 
-- `mentat-reviewers`: the other models you list review each pull request too, except changes they implemented, and give planning's second opinions, the first listed reviewer other than the leading model that answers giving it. Needs [setup](docs/setup.md#outside-reviews).
+- `mentat-reviewers`: the other models you list can review pull requests they did not implement, so the review stays independent when Claude implemented the change, and give planning's second opinion, from the first listed reviewer other than the leading model that answers. Needs [setup](docs/setup.md#outside-reviews).
 - `mentat-lead`: "grill me" starts an interview on a plan, one decision at a time; `lead` hands a repository's agreed work from one agent to another, checked with `mentat takeover`.
 - `mentat-linear`: keeps planned work in Linear instead of GitHub issues ([setup](docs/settings.md#agentsmd-lines)); `/mentat-linear:triage` walks through new ideas one at a time.
 - `mentat-public-text`: blocks agent posts to GitHub that contain the home folder path or words marked private.
