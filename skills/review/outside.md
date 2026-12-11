@@ -1,6 +1,6 @@
 # Outside review
 
-Run `mentat review --outside <N>` in parallel with `mentat review <N>`, or alone when the local review already matches this head and spec or after a same-head `MENTAT_REVIEWERS` change, with the same `--request` and `--require-ci`. It runs each listed, available reviewer that did not implement the head's newest changes and posts one comment. On resume, skip it when `mentat status` shows an `outside:` comment on this head for the listed reviewers and current spec, unless every finished result in it is `(not counted)`. Its exits:
+Run `mentat review --outside <N>` alone or in parallel with `mentat review <N>`, with the same `--request` and `--require-ci`. It runs each listed, available reviewer that did not implement the head's newest changes and posts one comment. On resume, skip it when `mentat status` shows an `outside:` comment on this head for the listed reviewers and current spec, unless every finished result in it is `(not counted)`. Its exits:
 
 - 0: no blocking findings. Wait for `mentat review <N>`, rerun as below if needed, then follow `SKILL.md` step 2.
 - 2: blocking findings. Wait for `mentat review <N>`, then `SKILL.md` steps 3 and 4.

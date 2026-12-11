@@ -13,11 +13,11 @@ One decision, asked as `rules.md` "What goes to the maintainer" says: shrink or 
 
 ## Review budget
 
-When the third head finishes with nothing left to push, no failing check, the current spec covered (`spec: matches` where `mentat:review` "Spec" applies), no maintainer request left undone, and, where outside reviewers run, its outside review attempted or exited 8, go to the final check.
+When the third head has an independent review finished with nothing left to push, no failing check, the current spec covered (`spec: matches` where `mentat:review` "Spec" applies) and no maintainer request left undone, go to the final check.
 
 Otherwise, when the 3-head budget or the 2-per-head cap stops a needed review (an exit 7 included), push nothing more and never close the pull request yourself:
 
-- Set the Status line (load `mentat:pr`) to `Not reviewed: <why>` when no finished review covers the head and current spec, or a needed outside review could not run; else `Blocked: review budget spent (3 of 3 heads)`.
+- Set the Status line (load `mentat:pr`) to `Not reviewed: <why>` when no finished independent review covers the head and current spec; else `Blocked: review budget spent (3 of 3 heads)`.
 - Mark the item waiting (`mentat:backlog` "Marking a wait").
 - Tell the maintainer each remaining blocking finding, failing check or unmet request, and why the loop did not converge, with no routine raise option, ending with the line `mentat:backlog` "Ending a session" gives.
 
