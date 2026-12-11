@@ -316,7 +316,7 @@ mg_die() {
 # mg_checkouts <account home>: sets mg_folder to the one folder that
 # ~/.config/mentat/checkouts-folder in the account's own home names, whose direct children are
 # the repositories mentat-git works in
-# (docs/adr/0038-mentat-git-works-in-the-children-of-one-checkouts-folder.md), read by
+# (docs/adr/0041-mentat-git-works-in-the-children-of-one-checkouts-folder.md), read by
 # lib/checkouts-folder.sh's cf_read, as mentat check reads it. Fails closed (exits) on every
 # file cf_read cannot use.
 mg_folder=""

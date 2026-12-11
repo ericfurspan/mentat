@@ -3,7 +3,7 @@
 # The one reader of ~/.config/mentat/checkouts-folder, for mentat-git (lib/mentat-git.sh's
 # mg_checkouts, which refuses on it) and mentat check (lib/check.sh's c_checkouts_folder, which
 # warns on it), so the two never disagree about a file
-# (docs/adr/0038-mentat-git-works-in-the-children-of-one-checkouts-folder.md).
+# (docs/adr/0041-mentat-git-works-in-the-children-of-one-checkouts-folder.md).
 
 # cf_read <account home>: sets cf_folder to the one folder that <home>/.config/mentat/checkouts-folder
 # names. Returns 2, with cf_why "is missing", when there is no such file; 1, with cf_why saying
