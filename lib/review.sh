@@ -30,24 +30,48 @@ review_timeout() {
 
 # The settings file: ~/.config/mentat/config.json, one JSON object, in the home of whoever
 # reads it ($HOME for mentat, the account's own for mentat-git, never XDG_CONFIG_HOME). Each key
-# is one of these settings, with the kind of value it takes: a model (a string of letters,
-# digits and ._:/@[]-, not starting with -; empty is unset), a path (an absolute one as a
-# string; empty is unset) or seconds (a whole number from 1 to 999999999).
-review_config_kinds='{"MENTAT_REVIEW_MODEL": "model", "MENTAT_REVIEW_TIMEOUT_SECONDS": "seconds", "MENTAT_CLAUDE_PATH": "path", "MENTAT_CODEX_MODEL": "model"}'
+# is one of core's settings below or one the reviewers module declares for its outside
+# reviewers (review_config_declared), with the kind of value it takes: a model (a string of
+# letters, digits and ._:/@[]-, not starting with -; empty is unset), a path (an absolute one
+# as a string; empty is unset) or seconds (a whole number from 1 to 999999999).
+review_config_core='"MENTAT_REVIEW_MODEL": "model", "MENTAT_REVIEW_TIMEOUT_SECONDS": "seconds", "MENTAT_CLAUDE_PATH": "path"'
 review_config_read=""
-# review_config <home>: reads the settings file in <home> as data, with the jq on PATH, and sets
-# config_review_model, config_timeout, config_claude_path and config_codex_model, each empty
-# when the file does not set it or there is none. Returns 1, with config_why naming a key or
-# jq's line and column, never a value, when jq is not on PATH, or the file is a symlink, in a
-# folder that resolves anywhere but <home>'s own .config/mentat, unreadable, over 65536
-# bytes, holding a NUL byte, not valid JSON, anything but one object, or sets a key twice
-# (counted in jq's stream, which keeps each), a key not above, or a value its kind does not
-# take or holding a control character.
+# Mentat's own folder, whose plugins/mentat-reviewers is the module beside this code.
+review_core=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# review_config_declared <module folder>: prints the KEY:kind words, one a line, of the settings
+# the module's outside reviewers read (its adapter_settings_all), each a MENTAT_ key of kind
+# model or path that is not core's own; none when the module is not there or does not load.
+review_config_declared() {
+  local w
+  [ -n "$1" ] && [ -f "$1/lib/adapter.sh" ] || return 0
+  # module is the adapter library's, set in this subshell alone.
+  # shellcheck source=/dev/null disable=SC2030
+  for w in $(module=$1; . "$1/lib/adapter.sh" >/dev/null 2>&1 && adapter_settings_all 2>/dev/null); do
+    [[ $w =~ ^MENTAT_[A-Z_]+:(model|path)$ ]] || continue
+    case "$review_config_core" in *"\"${w%%:*}\""*) continue ;; esac
+    printf '%s\n' "$w"
+  done
+}
+# review_config <home> <module folder>: reads the settings file in <home> as data, with the jq
+# on PATH, and sets config_review_model, config_timeout and config_claude_path, and for each
+# setting the module in <module folder> declares (none when empty) its name in config_names
+# and its value at the same place in config_values, each value empty when the file does not
+# set it or there is none. Returns 1, with config_why naming a key or jq's line and column,
+# never a value, when jq is not on PATH, or the file is a symlink, in a folder that resolves
+# anywhere but <home>'s own .config/mentat, unreadable, over 65536 bytes, holding a NUL byte,
+# not valid JSON, anything but one object, or sets a key twice (counted in jq's stream, which
+# keeps each), a key neither core nor the module names, or a value its kind does not take or
+# holding a control character.
+# shellcheck disable=SC2034 # config_* are read by lib/mentat-git.sh's mg_reviewer_settings.
 review_config() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
-  local f=$1/.config/mentat/config.json label='~/.config/mentat/config.json' home dir size out why key lines=()
-  config_review_model="" config_timeout="" config_claude_path="" config_codex_model="" config_why=""
+  local f=$1/.config/mentat/config.json label='~/.config/mentat/config.json' kinds=$review_config_core home dir size out why key value w lines=() i
+  config_review_model="" config_timeout="" config_claude_path="" config_names=() config_values=() config_why=""
   command -v jq >/dev/null 2>&1 || { config_why="jq is not installed, which reading $label needs"; return 1; }
+  for w in $(review_config_declared "$2"); do
+    config_names+=("${w%%:*}") config_values+=("")
+    kinds="$kinds, \"${w%%:*}\": \"${w#*:}\""
+  done
   { [ -e "$f" ] || [ -L "$f" ]; } || return 0
   [ ! -L "$f" ] || { config_why="$label is a symlink"; return 1; }
   if ! home=$(unset CDPATH; cd -P -- "$1" 2>/dev/null && pwd -P) || ! dir=$(unset CDPATH; cd -P -- "$1/.config/mentat" 2>/dev/null && pwd -P) ||
@@ -60,9 +84,9 @@ review_config() {
     config_why="$label is unreadable, longer than 65536 bytes or holds a NUL byte"
     return 1
   fi
-  # Prints "ok", the four values and an end line, one a line, or a reason word and the key it
-  # names. The values hold no control character, so each is one line.
-  if ! out=$(jq -nr --stream --argjson kinds "$review_config_kinds" '
+  # Prints "ok", a KEY=value line for each key the file sets and an end line, or a reason word
+  # and the key it names. The values hold no control character, so each is one line.
+  if ! out=$(jq -nr --stream --argjson kinds "{$kinds}" '
     def named: if test("^[A-Z][A-Z0-9_]{0,63}$") then . else "" end;
     def fault($k; $v):
       ($kinds[$k]) as $kind
@@ -84,8 +108,7 @@ review_config() {
         | if $twice != null then "twice", ($twice | named)
           elif $unknown != null then "unknown", ($unknown | named)
           elif $bad != null then $bad[0], $bad[1]
-          else "ok", ($v[0] | .MENTAT_REVIEW_MODEL // "", (.MENTAT_REVIEW_TIMEOUT_SECONDS // "" | if type == "number" then floor | tostring else . end),
-            .MENTAT_CLAUDE_PATH // "", .MENTAT_CODEX_MODEL // ""), "end"
+          else "ok", ($v[0] | to_entries[] | "\(.key)=\(.value | if type == "number" then floor | tostring else . end)"), "end"
           end
       end' <"$f" 2>&1); then
     why=$(printf '%s\n' "$out" | sed -n 's/^.* at line \([0-9][0-9]*\), column \([0-9][0-9]*\).*$/ (at line \1, column \2)/p' | head -n 1)
@@ -96,9 +119,19 @@ review_config() {
   why=${lines[0]-} key=${lines[1]-}
   case "$why" in
     ok)
-      if [ "${#lines[@]}" = 6 ] && [ "${lines[5]}" = end ]; then
-        # shellcheck disable=SC2034 # read by lib/mentat-git.sh's mg_reviewer_settings
-        config_review_model=$key config_timeout=${lines[2]} config_claude_path=${lines[3]} config_codex_model=${lines[4]}
+      if [ "${#lines[@]}" -ge 2 ] && [ "${lines[${#lines[@]} - 1]}" = end ]; then
+        for w in "${lines[@]:1:${#lines[@]}-2}"; do
+          key=${w%%=*} value=${w#*=}
+          case "$key" in
+            MENTAT_REVIEW_MODEL) config_review_model=$value ;;
+            MENTAT_REVIEW_TIMEOUT_SECONDS) config_timeout=$value ;;
+            MENTAT_CLAUDE_PATH) config_claude_path=$value ;;
+            *)
+              for i in "${!config_names[@]}"; do
+                [ "${config_names[$i]}" != "$key" ] || config_values[i]=$value
+              done ;;
+          esac
+        done
         return 0
       fi
       config_why="$label could not be read" ;;
@@ -113,14 +146,23 @@ review_config() {
   esac
   return 1
 }
-# review_config_here: mentat's settings file, in $HOME (review_config); any fault refuses
-# (exit 1). MENTAT_CODEX_MODEL comes from it alone; the review model and the time limit stay
-# this environment's, and MENTAT_CLAUDE_PATH is mentat-git's alone.
+# review_config_set: sets each setting the module declares from the file alone (review_config's
+# config_names and config_values), unset when the file does not set it.
+review_config_set() {
+  local i
+  for i in "${!config_names[@]}"; do
+    if [ -n "${config_values[$i]}" ]; then printf -v "${config_names[$i]}" '%s' "${config_values[$i]}"; else unset "${config_names[$i]}"; fi
+  done
+}
+# review_config_here: mentat's settings file, in $HOME (review_config), with the settings of the
+# module running (module) or else the one beside this code; any fault refuses (exit 1). The
+# module's settings come from it alone (review_config_set); the review model and the time limit
+# stay this environment's, and MENTAT_CLAUDE_PATH is mentat-git's alone.
 review_config_here() {
-  review_config "${HOME:-}" || die "$config_why; no reviewer ran" 1
+  # shellcheck disable=SC2031 # module here is the running module's, never the subshell's above.
+  review_config "${HOME:-}" "${module:-$review_core/plugins/mentat-reviewers}" || die "$config_why; no reviewer ran" 1
   review_config_read=yes
-  # shellcheck disable=SC2034 # read by the reviewers module's Codex adapter
-  if [ -n "$config_codex_model" ]; then MENTAT_CODEX_MODEL=$config_codex_model; else unset MENTAT_CODEX_MODEL; fi
+  review_config_set
 }
 # The command that runs Claude, its arguments added after it: claude on PATH, or what
 # mentat-git sets (lib/mentat-git.sh).

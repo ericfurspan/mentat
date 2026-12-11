@@ -939,6 +939,11 @@ check "settings file: the environment's MENTAT_REVIEW_MODEL sets the local revie
 reset; rm -f "$config"; printf 'MENTAT_REVIEW_MODEL=--invented\nnot a setting\n' >"$HOME/.config/mentat/reviewer-settings"; rc=$(run)
 check "settings file: an old reviewer-settings file is not read" '[ "$rc" = 0 ] && posted && [ "$(arg --model)" = opus ]'
 rm -f "$HOME/.config/mentat/reviewer-settings"
+# A key only the reviewers module declares (adapter_settings) is unknown in a copy of mentat with
+# no module beside it.
+mkdir -p "$root/core-alone" && cp -R "$(dirname "$mentat")" "$(dirname "$mentat")/../lib" "$root/core-alone/"
+reset; cfg '{"MENTAT_CODEX_MODEL": "invented-model"}'; rc=$( (cd "$root/work" && "$root/core-alone/bin/mentat" review 7 >"$STUB/out" 2>&1); echo $?)
+check "settings file: with no reviewers module, a key only the module declares is refused as unknown (exit 1) before anything is read" '[ "$rc" = 1 ] && grep -qxF "mentat: ~/.config/mentat/config.json holds MENTAT_CODEX_MODEL, which is not a Mentat setting; no reviewer ran" "$STUB/out" && [ ! -f "$STUB/calls" ] && ! posted'
 # Refusals: before anything is read from GitHub, Claude never runs, nothing is posted, and the
 # message names the key or jq's line and column, never a value (each invented value holds
 # invented-secret).
