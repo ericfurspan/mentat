@@ -189,7 +189,7 @@ worktree_sweep() {
 # mentat-agent file and no core.symlinks false config; read before anything in the worktree),
 # it is not locked, not the checkout this runs in and holds no other worktree, no rebase,
 # merge, cherry-pick, revert or bisect is in progress, no index entry is skip-worktree or
-# assume-unchanged, git status --ignored --untracked-files=all lists nothing outside
+# assume-unchanged, it has no initialized submodule, git status --ignored --untracked-files=all lists nothing outside
 # .mentat-stage, and one lsof scan shows no process with its working directory inside
 # (lsof missing or failing: no worktree is removed), and just before its removal its HEAD is
 # still its branch at the tip checked. A branch no worktree has goes under the
@@ -338,6 +338,13 @@ sw_run() {
     if [ -n "$reason" ]; then sw_keep "$p" "$reason"; continue; fi
     if ! st=$(git -C "$p" --no-optional-locks ls-files -v 2>/dev/null); then sw_keep "$p" "its index could not be read"; continue; fi
     if LC_ALL=C grep -qE '^([a-z]|S) ' <<<"$st"; then sw_keep "$p" "it has skip-worktree or assume-unchanged entries"; continue; fi
+    # Submodules, as git worktree remove sees them: its record has modules, or a gitlink's
+    # folder holds a .git.
+    [ ! -e "$rec/modules" ] || reason="has submodules"
+    while [ -z "$reason" ] && IFS= read -r -d '' l; do
+      case "$l" in 160000\ *) [ ! -e "$p/${l#*$'\t'}/.git" ] || reason="has submodules" ;; esac
+    done < <(git -C "$p" --no-optional-locks ls-files -s -z 2>/dev/null)
+    if [ -n "$reason" ]; then sw_keep "$p" "$reason"; continue; fi
     if ! st=$(git -C "$p" --no-optional-locks status --porcelain --ignored --untracked-files=all -- ':(top,exclude).mentat-stage' 2>/dev/null); then
       sw_keep "$p" "its status could not be read"; continue
     fi

@@ -323,6 +323,18 @@ git -C "$P" checkout -q --detach
 rc=$(run)
 check "m. detached: worktree kept" '[ "$rc" = 0 ] && has_wt "$P" && list_says "$P" "detached"'
 
+# A clean worktree with a populated submodule (git worktree remove refuses it): kept, in
+# --list too.
+SUB="$root/sub repo"
+git init -q -b main "$SUB" && (cd "$SUB" && printf 's\n' >s.txt && git add s.txt && git commit -qm sub) || exit 1
+make wt; merge
+(cd "$P" && git -c protocol.file.allow=always submodule add -q "$SUB" "the sub" && git commit -qm "add sub" && git push -q origin HEAD) || exit 1
+merge
+git -C "$W" fetch -q --prune origin
+check "a clean worktree with a populated submodule: --list keeps it, says why" 'list_says "$P" "has submodules" && ! said "would remove the worktree at $P"'
+rc=$(run)
+check "a clean worktree with a populated submodule: kept, says why" '[ "$rc" = 0 ] && kept && said "kept $P: has submodules"'
+
 # --list changes nothing, fetches nothing (so it reads origin as last fetched), and
 # names what would go.
 make wt; merge
