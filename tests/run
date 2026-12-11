@@ -93,15 +93,22 @@ fi
 # skill keeps the two parsed values within that. Module skills too.
 # fm_value <file> <key>: prints the frontmatter value of <key> as YAML reads it: a plain value with any
 # indented continuation lines joined by spaces, a quoted one without its quotes, or a folded (>) or
-# literal (|) block's lines joined by spaces or newlines.
+# literal (|) block's lines joined by spaces or newlines, each line losing only the block's base
+# indentation (its first non-blank line's), so a more-indented line keeps its extra spaces.
 fm_value() {
   awk -v k="$2" '
     NR == 1 && $0 != "---" { exit }
     NR > 1 && $0 == "---" { exit }
-    on { if ($0 ~ /^[ \t]/ || $0 == "") { l = $0; sub(/^[ \t]+/, "", l); val = val (n++ ? sep : "") l; next } exit }
+    on && !block { if ($0 ~ /^[ \t]/ || $0 == "") { l = $0; sub(/^[ \t]+/, "", l); val = val (n++ ? sep : "") l; next } exit }
+    on && block {
+      if ($0 ~ /^[ ]*$/) { val = val (n++ ? sep : ""); next }
+      match($0, /^ */); if (!base) base = RLENGTH
+      if (base == 0 || RLENGTH < base) exit
+      val = val (n++ ? sep : "") substr($0, base + 1); next
+    }
     NR > 1 && (index($0, k ":") == 1) {
       v = substr($0, length(k) + 2); sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
-      if (v ~ /^[>|]/) { on = 1; sep = (v ~ /^>/) ? " " : "\n"; n = 0; next }
+      if (v ~ /^[>|]/) { on = 1; block = 1; base = 0; sep = (v ~ /^>/) ? " " : "\n"; n = 0; next }
       if (v ~ /^".*"$/) { v = substr(v, 2, length(v) - 2); gsub(/\\"/, "\"", v); printf "%s", v; exit }
       if (v ~ /^\047.*\047$/) { v = substr(v, 2, length(v) - 2); gsub(/\047\047/, "\047", v); printf "%s", v; exit }
       val = v; on = 1; sep = " "; n = (v != ""); next
