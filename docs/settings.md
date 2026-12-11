@@ -20,7 +20,7 @@ The review model setting `MENTAT_REVIEW_MODEL` takes a model `claude --model` ac
 
 ## The settings file
 
-`~/.config/mentat/config.json`, in the home folder of whoever reads it (`$HOME` for `mentat`, your account's own for `mentat-git`, never `XDG_CONFIG_HOME`), is one JSON object read as data with `jq`. Its keys are `MENTAT_REVIEW_MODEL`, `MENTAT_REVIEW_TIMEOUT_SECONDS`, `MENTAT_CLAUDE_PATH` and `MENTAT_CODEX_MODEL`, each at most once, each taking what its row above takes: a model or a path as a string (an empty string is unset), the time limit as a whole number from 1 to 999999999. For example:
+`~/.config/mentat/config.json`, in the home folder of whoever reads it (`$HOME` for `mentat`, your account's own for `mentat-git`, never `XDG_CONFIG_HOME`), is one JSON object read as data with `jq`. Its keys are `MENTAT_REVIEW_MODEL`, `MENTAT_REVIEW_TIMEOUT_SECONDS`, `MENTAT_CLAUDE_PATH` and `MENTAT_CODEX_MODEL` (which the `mentat-reviewers` module declares, so without the module beside `mentat` it is refused as unknown), each at most once, each taking what its row above takes: a model or a path as a string (an empty string is unset), the time limit as a whole number from 1 to 999999999. For example:
 
 ```json
 {"MENTAT_REVIEW_MODEL": "opus", "MENTAT_CODEX_MODEL": "gpt-5.5"}
