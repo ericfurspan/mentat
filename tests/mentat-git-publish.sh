@@ -1733,10 +1733,11 @@ orun "$idea" --lead claude --agent codex
 check "second-opinion: a settings file with a key no setting has is refused before anything is read" 'grefused 1 "config.json holds MENTAT_CODEX_MODELS, which is not a Mentat setting" && untouched && ! ran codex'
 ostart :
 for a in "" "--lead codex" "--agent codex" "--lead codex --agent codex $tmp/stdin" "--lead codex --agent codex --lead claude" \
-  "--lead codex --agent codex --agent codex" "--lead Codex --agent codex" "--lead ../codex --agent codex" "--lead --agent codex" "--lead= --agent codex"; do
+  "--lead codex --agent codex --agent codex" "--lead Codex --agent codex" "--lead ../codex --agent codex" "--lead --agent codex" "--lead= --agent codex" \
+  "--first --first --lead codex --agent codex" "--first=yes --lead codex --agent codex" "--first yes --lead codex --agent codex"; do
   # shellcheck disable=SC2086 # Each case is its words.
   orun "$idea" $a
-  check "usage: second-opinion ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git second-opinion --lead <name> --agent <name> (from inside the repository, the idea on standard input)" "$tmp/out" && untouched && [ "$(pstate)" = "$before" ]'
+  check "usage: second-opinion ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git second-opinion \\[--first\\] --lead <name> --agent <name> (from inside the repository, the idea on standard input)" "$tmp/out" && untouched && [ "$(pstate)" = "$before" ]'
 done
 # A caller's locale never widens the lead's letters: under en_US.UTF-8 a bracket range such as
 # a-z can match capitals and accented letters too.
@@ -1744,12 +1745,19 @@ prun_locale=en_US.UTF-8
 for a in "--lead Codex --agent codex" "--lead caf$(printf '\303\251') --agent codex"; do
   # shellcheck disable=SC2086 # Each case is its words.
   orun "$idea" $a
-  check "usage: second-opinion $a under LC_ALL=$prun_locale prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git second-opinion --lead <name> --agent <name> (from inside the repository, the idea on standard input)" "$tmp/out" && untouched && [ "$(pstate)" = "$before" ]'
+  check "usage: second-opinion $a under LC_ALL=$prun_locale prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git second-opinion \\[--first\\] --lead <name> --agent <name> (from inside the repository, the idea on standard input)" "$tmp/out" && untouched && [ "$(pstate)" = "$before" ]'
 done
 prun_locale=""
 ostart :
 orun "$idea" --lead other-lead-2 --agent codex
 check "second-opinion --lead other-lead-2, a name no list holds: Claude, Codex and wren are all asked" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "$wren_unset" && o_clean'
+# --first, planning's one review: the listed reviewers but the lead, in order, the first to deliver alone.
+ostart :
+orun "$idea" --first --lead other-lead-2 --agent codex
+check "second-opinion --first: Codex, first listed, alone is asked, for clarification markers, and printed; Claude, not listed, never asked" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! grep -q "^- wren " "$tmp/stdout" && ! ran claude && grep -qF "[NEEDS CLARIFICATION: <question> → <proposed answer>]" "$ps/codex.prompt" && o_clean'
+ostart :
+orun "$idea" --agent codex --lead codex --first
+check "second-opinion --first --lead codex: wren, the only listed reviewer left, gives none, Claude never asked, exit 1" '[ "$rc" = 1 ] && verdict wren "$wren_unset" && ! ran claude && ! ran codex && o_clean'
 # With no reviewers module beside mentat-git, the step is refused before anything is read.
 ostart :
 (cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$nomod" "$home" second-opinion --lead codex --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
