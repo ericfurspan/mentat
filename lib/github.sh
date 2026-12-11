@@ -222,8 +222,8 @@ gt_list() {
 gt_begin() {
   set -o pipefail
   gt_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mentat-github.XXXXXX") || { printf 'mentat: could not make a temporary folder\n' >&2; exit 1; }
-  # shellcheck disable=SC2064 # The folder is fixed now.
-  trap "rm -rf '$gt_tmp'" EXIT
+  # Expanded when it runs: the folder's path, in TMPDIR, can hold a checkout's name.
+  trap 'rm -rf "$gt_tmp"' EXIT
 }
 
 gt_main() {

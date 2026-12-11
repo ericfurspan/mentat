@@ -1223,6 +1223,21 @@ for a in "" "--agent codex" "05 --agent codex" "5" "5 --agent codex --agent code
   nrun "" wait-merge $a
   check "usage: wait-merge ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git wait-merge <number>\.\.\. --agent <name> (from inside the repository)" "$tmp/out" && untouched'
 done
+# A checkout's name is the sandbox's to choose (3g), and the paths of the temporary files are
+# in it: a name that would end a quoted string in a trap runs nothing (wait-merge's reply, the
+# token backend's folder), and the steps work there, through the entry.
+qname="$tmp/r/a'\$(:>pwned)'b"
+qmade='git init -q -b main "$qname" && git -C "$qname" config remote.origin.url "$url" && git -C "$qname" commit -q --allow-empty -m first'
+gstart 'gql_pr MERGED invented-maintainer'
+eval "$qmade" || exit 1
+erun "$qname" wait-merge 5 --agent codex
+check "3g: through the entry, wait-merge in a checkout whose name holds a quote and a command works and runs nothing from the name" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "#5 merged by invented-maintainer" ] && [ -z "$(find "$base" -name pwned)" ] && [ -z "$(cd "$qname/.git" && find . -maxdepth 1 -name "mentat-git.*")" ]'
+start :
+eval "$qmade" || exit 1
+printf 'Invented comment.\n' >"$tmp/stdin"
+(cd "$qname" && exec "$base/entry/bin/mentat-git" pr comment 5 --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "3g: through the entry, a comment from a checkout whose name holds a quote and a command is posted and runs nothing from the name" '[ "$rc" = 0 ] && wrote POST issues/5/comments ".body == \"Invented comment.\n\"" && [ -z "$(find "$base" -name pwned)" ] && [ -z "$(cd "$qname/.git" && find . -maxdepth 1 -name "mentat-git.*")" ]'
 
 # pr view and issue view: the planning reads, before any worktree exists, so from the main
 # checkout too.
