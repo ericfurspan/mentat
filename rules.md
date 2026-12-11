@@ -8,7 +8,7 @@ Read every applicable AGENTS.md first; it wins only on commit and title format, 
 
 Load `mentat:plan` before giving a view on or suggesting a change.
 
-One implementer per pull request at a time, in its own worktree; the main session edits no files. Read `mentat:build`'s `helpers.md` before each brief and push.
+One implementer per pull request at a time, in its own worktree; the main session edits no files, even when its own run implements the items. Read `mentat:build`'s `helpers.md` before each brief and push.
 
 `mentat:pr` writes the description; after pushing, load `mentat:review`.
 
