@@ -39,12 +39,7 @@ A manual step only the maintainer can do goes at the top of its item, else right
 
 ## Ending a session
 
-Before a turn ends while the session holds a Ready, held or blocked pull request of its own, start the wait `../build/helpers.md` "After merge" gives, where that applies. In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build`, `mentat:review` or `mentat-lead:lead`, the turn that resolves the handoff ends with one of these as its last line:
-
-- "Keep this session open until <event>.", naming what it waits for, while it has an open pull request of its own, a session it started with unfinished work (an open pull request, a question or a held item), an item it will start itself, a kept branch or worktree awaiting the maintainer's word, or a cleanup after a merge still pending. For example: "Keep this session open until you merge PR #N (<item id>).", adding "and say so here" only where no wait runs.
-- "You can close or archive this session." otherwise.
-
-No such line on a turn that ends with a question or a "Hold #N" line, while its implementer, review or test run is still running, or with no Mentat skill running.
+Before a turn ends while the session holds a Ready, held or blocked pull request of its own, start the wait `../build/helpers.md` "After merge" gives, where that applies. In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build`, `mentat:review` or `mentat-lead:lead`, the turn that resolves the handoff ends with a last line telling the maintainer whether to keep the session open, naming what it waits for (its own open pull request, a session it started with unfinished work, an item it will start, a kept branch or worktree, or a pending cleanup), or that they can close it. Skip the line on a turn ending with a question or a "Hold #N" line, or while its implementer, review or test run is still running.
 
 ## Blocked-by links
 
