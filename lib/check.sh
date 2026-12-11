@@ -208,6 +208,21 @@ c_reviewers() {
 c_review_tools() {
   command -v claude >/dev/null 2>&1 || c_problem "claude is not installed: mentat review needs Claude Code"
 }
+# The review settings file's reader: jq on mentat-git's fixed PATH, read from its entry's first
+# line as the gate looks jq up, a warning when missing; and a warning for an old
+# reviewer-settings file, which nothing reads now.
+c_review_settings() {
+  local fixed
+  # shellcheck disable=SC2154 # root, Mentat's folder, is set by bin/mentat.
+  fixed=$(sed -n '1s/^#!.* PATH=\([^ ]*\) .*$/\1/p' "$root/bin/mentat-git" 2>/dev/null) || fixed=""
+  if [ -z "$fixed" ]; then c_warn "could not read mentat-git's fixed PATH from $root/bin/mentat-git"
+  elif (PATH=$fixed; command -v jq >/dev/null 2>&1); then c_ok "jq is on mentat-git's fixed PATH, which reviews through mentat-git need"
+  else c_warn "jq is not on mentat-git's fixed PATH ($fixed): mentat-git refuses every step, its reviews included"; fi
+  if [ -e "$HOME/.config/mentat/reviewer-settings" ] || [ -L "$HOME/.config/mentat/reviewer-settings" ]; then
+    # shellcheck disable=SC2088 # The path as the user writes it.
+    c_warn "~/.config/mentat/reviewer-settings is no longer read: move its settings into ~/.config/mentat/config.json (docs/settings.md)"
+  fi
+}
 check() {
   local repo tool v d list_ok=""
   [ $# -eq 0 ] || die "usage: mentat check" 64
@@ -216,6 +231,7 @@ check() {
   done
   [ "$check_problems" = 0 ] || c_finish
   c_review_tools
+  c_review_settings
   # Only the git hooks need gitleaks: with them in use, c_git_hooks reports a missing one as a problem.
   if command -v gitleaks >/dev/null 2>&1; then
     v=$(gitleaks version 2>/dev/null | head -n 1)
