@@ -40,13 +40,13 @@
 #     reviewed heads per pull request. Every review and second opinion first reads
 #     ~/.config/mentat/config.json in $HOME with jq (lib/review.sh review_config), exiting 1
 #     before anything else is read when jq is missing or the file has a fault.
-#   mentat review --outside <PR>  Every outside reviewer this repository lists reviews the
+#   mentat review --outside <PR>  Every outside reviewer listed here reviews the
 #     head at once, in parallel (and may run in parallel with mentat review or standalone),
-#     each through its adapter in the mentat-reviewers module, read-only, on a checkout
-#     made with the head's git hooks off. The list is MENTAT_REVIEWERS, read only from the
-#     env of .claude/settings.json on origin's default branch, as mentat reviewers reads it;
-#     unless outside reviewers are on there with a name listed, it prints why, runs and
-#     posts nothing and exits 6. It enforces the same 3-head review budget and same-head
+#     each through the mentat-reviewers module, read-only, on a checkout made with the
+#     head's git hooks off. The list is MENTAT_REVIEWERS in ~/.config/mentat/config.json,
+#     narrowed by .claude/settings.json on origin's default branch, as mentat reviewers
+#     reads it; unless outside reviewers are on here with a name listed, it prints why, runs
+#     and posts nothing and exits 6. It enforces the same 3-head review budget and same-head
 #     duplicate cap (exit 7). Each listed reviewer picks Discovery ($mb..$head) or Scoped
 #     Verification ($prev_head..$head, or full-diff fallback with a note) independently from
 #     its own prior completed reviews on heads other than the current head for the current
@@ -55,7 +55,7 @@
 #     reviewer's reply and one summary line per reviewer, and posts one comment naming
 #     the head, the spec fingerprint and the list, with each
 #     reviewer's result (clean, non-blocking only, blocking, did not finish with a
-#     public-safe reason, skipped for a name the module does not ship, or builder (built
+#     public-safe reason, skipped for a name an older module does not ship, or builder (built
 #     <commit>) for one a build record names for the head's round, which never starts, as
 #     exit 8 of mentat review says), while the head has not moved. A reviewer that is missing, signed out,
 #     refused, timed out or failed did not finish and blocks nothing; what only the
@@ -146,17 +146,18 @@
 #     it lists: "reviewers: on", then one line per listed name ("<name>: available",
 #     "<name>: not available (<why>)" or "<name>: skipped (<why>)", from the module's
 #     offline checks, which start no reviewer), or "reviewers: on, none listed",
-#     "reviewers: off" or "reviewers: unknown - <reason>". Only .claude/settings.json on
-#     origin's default branch counts: on when it sets enabledPlugins
-#     "mentat-reviewers@mentat" to true, its env MENTAT_REVIEWERS giving the list; off when
-#     that is false or absent; unknown when it cannot be read or is anything else, or the
-#     default branch cannot be found or fetched. It fetches that branch into a private ref,
-#     deleted once read, leaving origin/<default> and FETCH_HEAD as they are. Calls no gh.
-#     0 for each state, 64 usage.
+#     "reviewers: off" or "reviewers: unknown - <reason>". The list is MENTAT_REVIEWERS in
+#     ~/.config/mentat/config.json; of the repository's files only .claude/settings.json on
+#     origin's default branch counts, and only to narrow it: its env MENTAT_REVIEWERS, off
+#     alone for off, else the names of the list to keep; absent or empty, the whole list.
+#     Unknown when the settings file has a fault, the repository's file cannot be read or
+#     is anything else, or the default branch cannot be found or fetched. It fetches that
+#     branch into a private ref, deleted once read, leaving origin/<default> and FETCH_HEAD
+#     as they are. Calls no gh. 0 for each state, 64 usage.
 #   mentat second-opinion [--lead <name>] <idea file>  Has every listed outside reviewer
 #     judge an idea, at HEAD and in parallel, and prints each reply with its verdict line.
 #     Nothing is posted. --lead names the model leading the session (claude, the default,
-#     or another the module names): its own reviewer is left out, and unless it is claude,
+#     or any name of lowercase letters, digits and hyphens): its own reviewer is left out, and unless it is claude,
 #     a Claude through the review's runner, read-only and offline, judges the idea first.
 #     0 at least one reviewer delivered a verdict, 1 none did, 5 the checkout is behind
 #     origin's default branch (not a tool failure: update it and run again), 6 outside
@@ -170,8 +171,8 @@
 #     (whenever given), --require-ci, the number, and second-opinion, with the arguments
 #     after its mode, to the module's entry mentat-review-outside or
 #     mentat-second-opinion, in this checkout's
-#     plugins/mentat-reviewers/bin or else on PATH, and exits 64 with neither. The module's
-#     settings for each reviewer it ships are in docs/settings.md.
+#     plugins/mentat-reviewers/bin or else on PATH, and exits 64 with neither. Each
+#     reviewer's settings are in docs/reviewers.md.
 #   mentat check  Checks what Mentat itself needs, changing nothing but a temporary ref
 #     (deleted after) that mentat reviewers' fetch uses: tools, whether agents' git uses
 #     Mentat's git hooks, and the copy it uses the same as this one (lib/git-hooks.sh), gh signed in, the repository readable, claude installed at a version

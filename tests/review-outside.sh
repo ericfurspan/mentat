@@ -117,7 +117,13 @@ settings() {
   printf '%s\n' "$1" >"$root/seed/.claude/settings.json"
   { git -C "$root/seed" diff --quiet || git -C "$root/seed" commit -qam settings; } && git -C "$root/seed" push -q "$root/origin.git" main
 }
-listing() { settings "{\"enabledPlugins\":{\"mentat-reviewers@mentat\":true},\"env\":{\"MENTAT_REVIEWERS\":\"$1\"}}"; }
+# listing <names, comma-separated>: the list in the home's ~/.config/mentat/config.json; main
+# commits no list.
+mkdir -p "$HOME/.config/mentat"
+listing() {
+  jq -n --arg l "$1" '{MENTAT_REVIEWERS: ($l | split(",") | map(select(length > 0)))}' >"$HOME/.config/mentat/config.json"
+  settings '{}'
+}
 
 # gh, as in tests/review-codex.sh: the pull request, CI and comments from $STUB; pr comment
 # records the body and adds it to the comments, as this account's.
@@ -193,10 +199,10 @@ no_tool_ran() { [ ! -f "$STUB/tool_calls" ]; }
 # mentat reviewers lists each name from the module's offline check, running no tool.
 listing "alpha,delta,nope"
 rc=$(cd "$root/work" && PATH="$root/tools/bin:/usr/bin:/bin:$(dirname "$(command -v jq)")" "$mentat" reviewers >"$STUB/out" 2>&1; echo $?)
-check "listing: each listed name and whether it is available, a missing tool named by its own command, an unshipped name skipped" '[ "$rc" = 0 ] && [ "$(cat "$STUB/out")" = "reviewers: on
+check "listing: each listed name and whether it is available, a name with no adapter of its own naming its missing command" '[ "$rc" = 0 ] && [ "$(cat "$STUB/out")" = "reviewers: on
 alpha: available
 delta: available
-nope: skipped (the mentat-reviewers module has no such reviewer)" ] && no_tool_ran'
+nope: not available (MENTAT_REVIEWER_NOPE_COMMAND is not set in ~/.config/mentat/config.json)" ] && no_tool_ran'
 mv "$root/tools/bin/delta-cli" "$root/delta-cli.off"
 rc=$(cd "$root/work" && "$mentat" reviewers >"$STUB/out" 2>&1; echo $?)
 check "listing: a reviewer whose tool command is missing is not available, naming that command" 'grep -qxF "delta: not available (delta-cli is not installed)" "$STUB/out"'
@@ -330,10 +336,11 @@ reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 run 7)
 mv "$root/delta-cli.off" "$root/tools/bin/delta-cli"
 check "no reviewer finishes: still posted, one line each, exit 0, and the run says no reviewer finished, not that it found no blocking findings" '[ "$rc" = 0 ] && posted && row "slow: did not finish (Slow did not finish within 1 seconds)" && row "delta: did not finish (delta-cli is not installed)" && said "The outside review posted on $H, but no reviewer finished: https://example.test/comment" && ! grep -q "found no blocking findings" "$STUB/out"'
 
-# A skipped name is named, and the rest run.
+# Situation b: a listed name with no adapter of its own and no command does not finish,
+# naming its command's key, and the rest run.
 listing "beta,nope"
 reset; rc=$(run 7)
-check "a listed name the module does not ship is skipped and named; the rest run" '[ "$rc" = 0 ] && heading "beta, nope" && row "nope: skipped (the mentat-reviewers module has no such reviewer)" && said "nope: skipped (the mentat-reviewers module has no such reviewer)" && [ "$(ran beta)" = 1 ]'
+check "b: a listed name with no command does not finish, naming the key; the rest run" '[ "$rc" = 0 ] && heading "beta, nope" && row "nope: did not finish (MENTAT_REVIEWER_NOPE_COMMAND is not set in ~/.config/mentat/config.json)" && said "nope: did not finish (MENTAT_REVIEWER_NOPE_COMMAND is not set in ~/.config/mentat/config.json)" && [ "$(ran beta)" = 1 ]'
 
 # CI runs before any outside reviewer; failing or unreadable CI or a head moving after CI starts nothing.
 listing "alpha"
@@ -505,18 +512,31 @@ check "a changed list on one head (second review on the head): a new comment wit
 out=$(cd "$root/work" && "$mentat" status 7 --request "$root/spec.md" 2>&1)
 check "status reads the latest outside comment on the head, with its spec and list" 'grep -qF "outside: posted on ${H:0:7} (alpha: blocking, beta: clean; spec fingerprint $fp2, spec matches; reviewers alpha, beta)" <<<"$out"'
 
-# Module on with no list, off, unknown: nothing runs or posts (exit 6).
-settings '{"enabledPlugins":{"mentat-reviewers@mentat":true}}'
+# Situation c: no list, no settings file, off, unknown: nothing runs or posts (exit 6).
+listing ""
 reset; rc=$(run 7)
-check "the module on with no list: none runs, nothing posted (exit 6), saying none listed" '[ "$rc" = 6 ] && ! posted && no_tool_ran && grep -q "none listed" "$STUB/err"'
+check "c: an empty list: none runs, nothing posted (exit 6), saying none listed in the settings file" '[ "$rc" = 6 ] && ! posted && no_tool_ran && grep -qF "none listed (MENTAT_REVIEWERS in ~/.config/mentat/config.json lists none)" "$STUB/err"'
 rc=$(cd "$root/work" && "$mentat" reviewers 2>&1)
-check "mentat reviewers says on, none listed" '[ "$rc" = "reviewers: on, none listed" ]'
-settings '{"enabledPlugins":{"mentat-reviewers@mentat":false},"env":{"MENTAT_REVIEWERS":"alpha"}}'
+check "c: mentat reviewers says on, none listed" '[ "$rc" = "reviewers: on, none listed" ]'
+rm -f "$HOME/.config/mentat/config.json"
 reset; rc=$(run 7)
-check "the module off: nothing runs or posts (exit 6)" '[ "$rc" = 6 ] && ! posted && no_tool_ran'
-settings '{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":"Alpha"}}'
+check "c: no settings file: none runs, nothing posted (exit 6), saying none listed" '[ "$rc" = 6 ] && ! posted && no_tool_ran && grep -qF "none listed (MENTAT_REVIEWERS in ~/.config/mentat/config.json lists none)" "$STUB/err"'
+echo '{"MENTAT_REVIEW_MODEL": "opus"}' >"$HOME/.config/mentat/config.json"
 reset; rc=$(run 7)
-check "a malformed list: unknown, naming why; nothing runs or posts (exit 6)" '[ "$rc" = 6 ] && ! posted && no_tool_ran && grep -q "MENTAT_REVIEWERS in .claude/settings.json on main holds a name" "$STUB/err"'
+check "c: a settings file with no MENTAT_REVIEWERS: none runs, nothing posted (exit 6)" '[ "$rc" = 6 ] && ! posted && no_tool_ran && grep -qF "none listed" "$STUB/err"'
+# Situation h: a repository commits off, or a list that keeps only its names.
+listing "alpha,beta"; settings '{"env":{"MENTAT_REVIEWERS":"off"}}'
+reset; rc=$(run 7)
+check "h: a committed off: nothing runs or posts (exit 6), saying it is off" '[ "$rc" = 6 ] && ! posted && no_tool_ran && grep -qF "outside reviewers are off in this repository (MENTAT_REVIEWERS in .claude/settings.json on main is off)" "$STUB/err"'
+listing "alpha,beta"; settings '{"enabledPlugins":{"mentat-reviewers@mentat":false},"env":{"MENTAT_REVIEWERS":"beta"}}'
+reset; rc=$(run 7)
+check "h: a committed list keeps only its names, whatever the module switch says: beta reviews, alpha never runs" '[ "$rc" = 0 ] && heading "beta" && row "beta: clean" && ! grep -q "^- alpha:" "$STUB/comment" && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ]'
+listing "alpha"; settings '{"env":{"MENTAT_REVIEWERS":"beta"}}'
+reset; rc=$(run 7)
+check "h: a committed list keeping none of the file's names: nothing runs or posts (exit 6)" '[ "$rc" = 6 ] && ! posted && no_tool_ran && grep -qF "none listed (MENTAT_REVIEWERS in .claude/settings.json on main keeps none of the names ~/.config/mentat/config.json lists)" "$STUB/err"'
+listing "alpha"; settings '{"env":{"MENTAT_REVIEWERS":"Alpha"}}'
+reset; rc=$(run 7)
+check "a malformed committed list: unknown, naming why; nothing runs or posts (exit 6)" '[ "$rc" = 6 ] && ! posted && no_tool_ran && grep -q "MENTAT_REVIEWERS in .claude/settings.json on main holds a name" "$STUB/err"'
 listing "alpha"
 reset; rc=$(MENTAT_REVIEWERS=beta run 7)
 check "the process environment's MENTAT_REVIEWERS is not read" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ]'
@@ -550,8 +570,8 @@ reset; touch "$STUB/no_record"; built "$H" alpha "$H"; rc=$(run 7)
 check "situation b: a listed reviewer that built the round never starts; its row and summary line say builder, and the rest run" '[ "$rc" = 0 ] && posted && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && heading "alpha, beta" && row "alpha: builder (built ${H:0:7})" && row "beta: clean" && said "alpha: builder (built ${H:0:7})" && said "The outside review found no blocking findings on $H: https://example.test/comment"'
 out=$(cd "$root/work" && "$mentat" status 7 2>&1)
 check "situation b: status shows the builder state, and the review by beta counts" 'grep -qF "head reviewed: yes, outside: posted on ${H:0:7} (alpha: builder, beta: clean;" <<<"$out"'
-reset; touch "$STUB/no_record"; built "$H" antigravity "$H"; rc=$(run 7)
-check "situation c: Antigravity built the round: both run" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && posted'
+reset; touch "$STUB/no_record"; built "$H" other-agent "$H"; rc=$(run 7)
+check "situation c: an unlisted agent built the round: both run" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && posted'
 reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; rc=$(run 7)
 check "situation e: every listed reviewer built the round: none runs, nothing posted (exit 8), each named" '[ "$rc" = 8 ] && ! posted && no_tool_ran && grep -qxF "mentat: not run: alpha built ${H:0:7}, in the whole pull request" "$STUB/err" && grep -qxF "mentat: not run: beta built ${H:0:7}, in the whole pull request" "$STUB/err" && grep -qxF "mentat: no listed reviewer may review $H; nothing was posted" "$STUB/err" && grep -q check-runs "$STUB/calls"'
 reset; touch "$STUB/no_record"; rc=$(run 7)
@@ -586,11 +606,11 @@ opinion() {
 listing "alpha,beta,nope"
 reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(opinion)
 check "second opinion: each listed reviewer gives a verdict, in parallel, in opinion mode (exit 0)" '[ "$rc" = 0 ] && grep -qF -- "- Alpha (" "$STUB/out" && grep -q "^- Beta (.*): SECOND OPINION VERDICT: DO IT$" "$STUB/out" && [ -f "$STUB/alpha.together" ] && [ "$(grep -c " opinion " "$STUB/tool_calls")" = 2 ] && grep -q "An idea." "$STUB/alpha.prompt"'
-check "second opinion: an unshipped name is skipped and named; nothing posted; no head hook ran" 'grep -q "^- nope (.*): no second opinion (skipped: the mentat-reviewers module has no such reviewer)$" "$STUB/out" && ! grep -q "^pr comment" "$STUB/calls" 2>/dev/null && [ ! -f "$STUB/hook_ran" ]'
+check "second opinion: a name with no command gives none, naming its key; nothing posted; no head hook ran" 'grep -q "^- nope (.*): no second opinion (MENTAT_REVIEWER_NOPE_COMMAND is not set in ~/.config/mentat/config.json)$" "$STUB/out" && ! grep -q "^pr comment" "$STUB/calls" 2>/dev/null && [ ! -f "$STUB/hook_ran" ]'
 listing "slow"
 reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 opinion)
 check "second opinion: none delivered (exit 1)" '[ "$rc" = 1 ] && grep -q "^- Slow (.*): no second opinion (Slow did not finish within 1 seconds)$" "$STUB/out"'
-settings '{"enabledPlugins":{"mentat-reviewers@mentat":true}}'
+listing ""
 reset; rc=$(opinion)
 check "second opinion: none listed, nothing sent (exit 6)" '[ "$rc" = 6 ] && no_tool_ran && grep -q "none listed" "$STUB/err"'
 

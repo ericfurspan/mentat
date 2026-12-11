@@ -88,10 +88,13 @@ echo stubword >"$LIST"
 # The kept-branches warning is on for every case but those that turn it off.
 KEPT="$HOME/.config/mentat/warn-kept-branches"
 touch "$KEPT"
-# Check runs in a clone of an origin whose main has outside reviewers off, so the codex
-# line is OK whether or not it is installed. origin_has sets main's settings.
-REVIEWERS_OFF='{"enabledPlugins":{"mentat-reviewers@mentat":false}}'
-REVIEWERS_ON='{"enabledPlugins":{"mentat-reviewers@mentat":true}}'
+# Check runs in a clone of an origin whose main commits outside reviewers off, so the codex
+# line is OK whether or not it is installed. origin_has sets main's settings; listed sets the
+# home's settings file to a list, which starts as codex.
+REVIEWERS_OFF='{"env":{"MENTAT_REVIEWERS":"off"}}'
+REVIEWERS_ON='{}'
+listed() { printf '{"MENTAT_REVIEWERS": %s}\n' "$1" >"$HOME/.config/mentat/config.json"; }
+listed '["codex"]'
 git init -q --bare -b main "$root/origin.git" && git init -q -b main "$root/seed" || exit 1
 origin_has() { # $1 main's .claude/settings.json
   mkdir -p "$root/seed/.claude" && printf '%s\n' "$1" >"$root/seed/.claude/settings.json" &&
@@ -104,7 +107,7 @@ run() { (cd "$root/cwd" && "$mentat" check >"$STUB/out" 2>&1); echo $?; }
 last() { tail -n 1 "$STUB/out"; }
 # The checkout's refs, working tree and top-level git files: what check leaves as it was.
 local_state() { git -C "$root/cwd" for-each-ref --format='%(refname) %(objectname)'; git -C "$root/cwd" status --porcelain --ignored; ls -A "$root/cwd/.git"; }
-REVIEWERS_OFF_LINE="OK: outside reviewers are off here (mentat-reviewers is not on in .claude/settings.json on main)"
+REVIEWERS_OFF_LINE="OK: outside reviewers are off here (MENTAT_REVIEWERS in .claude/settings.json on main is off)"
 
 before_local=$(local_state)
 reset; rc=$(run)
@@ -396,9 +399,9 @@ printf '#!/bin/sh\nif [ "$*" = "exec --help" ]; then [ -f "$STUB/no_ignore_rules
 unset MENTAT_REVIEWERS
 tools_run() { (cd "$root/cwd" && PATH="$1:/usr/bin:/bin" "$mentat" check >"$STUB/out" 2>&1); echo $?; }
 no_tools() { (PATH="$root/noreviewers:/usr/bin:/bin"; ! command -v codex >/dev/null); }
-no_reviewer_lines() { ! grep -q 'outside reviewer ' "$STUB/out" && [ ! -f "$STUB/tool_calls" ]; }
-REVIEWERS_ON_LINE="OK: outside reviewers are on here (mentat-reviewers is on in .claude/settings.json on main)"
-LISTED='{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":"codex"}}'
+no_reviewer_lines() { ! grep -q 'outside reviewer [a-z0-9-]* is listed' "$STUB/out" && [ ! -f "$STUB/tool_calls" ]; }
+REVIEWERS_ON_LINE="OK: outside reviewers are on here: codex"
+LISTED=$REVIEWERS_ON
 reset; rc=$(tools_run "$root/noreviewers")
 check "off, with codex not installed: no reviewer line and no warning" 'no_tools && [ "$rc" = 0 ] && grep -qxF "$REVIEWERS_OFF_LINE" "$STUB/out" && no_reviewer_lines && [ "$(last)" = "Check OK (0 warning(s))" ]'
 origin_has "$LISTED" || exit 1
@@ -410,15 +413,31 @@ reset; rc=$(tools_run "$root/noreviewers")
 check "on, listing codex, not installed: one warning, naming why, still exit 0" '[ "$rc" = 0 ] && grep -qxF "$REVIEWERS_ON_LINE" "$STUB/out" && grep -qx "WARN: outside reviewer codex is listed but not available: codex is not installed; it will not finish here" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 reset; touch "$STUB/signed_out"; rc=$(run)
 check "the outside reviewers line prints though check stops at the gh sign-in" '[ "$rc" = 1 ] && grep -qxF "$REVIEWERS_ON_LINE" "$STUB/out" && grep -q "^PROBLEM: gh is not signed in" "$STUB/out"'
-origin_has '{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":"codex other-9"}}' || exit 1
+listed '["codex", "other-9"]'
+OTHER_NOT_SET="WARN: outside reviewer other-9 is listed but not available: MENTAT_REVIEWER_OTHER_9_COMMAND is not set in ~/.config/mentat/config.json; it will not finish here"
 reset; rc=$(tools_run "$root/reviewers")
-check "on, listing a name the module does not ship: one warning names it as skipped and why; the rest are checked" '[ "$rc" = 0 ] && grep -qx "OK: outside reviewer codex is listed and available" "$STUB/out" && grep -qx "WARN: outside reviewer other-9 is listed but skipped: the mentat-reviewers module has no such reviewer" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+check "on, listing a name with no command: one warning names its command's key and why; the rest are checked" '[ "$rc" = 0 ] && grep -qx "OK: outside reviewer codex is listed and available" "$STUB/out" && grep -qxF "$OTHER_NOT_SET" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 reset; rc=$(tools_run "$root/noreviewers")
-check "on, listing codex not installed and a name the module does not ship: one warning each, both counted, still exit 0" '[ "$rc" = 0 ] && grep -qx "WARN: outside reviewer codex is listed but not available: codex is not installed; it will not finish here" "$STUB/out" && grep -qx "WARN: outside reviewer other-9 is listed but skipped: the mentat-reviewers module has no such reviewer" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
-origin_has "$REVIEWERS_ON" || exit 1
+check "on, listing codex not installed and a name with no command: one warning each, both counted, still exit 0" '[ "$rc" = 0 ] && grep -qx "WARN: outside reviewer codex is listed but not available: codex is not installed; it will not finish here" "$STUB/out" && grep -qxF "$OTHER_NOT_SET" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
+# Requirement 9: each listed reviewer whose command is missing or not executable is named,
+# with its key, never the path.
+printf '#!/bin/sh\nexit 0\n' >"$root/other-9-runner" && chmod -x "$root/other-9-runner"
+jq -n --arg c "$root/other-9-runner" --arg x "$root/no-codex-here" '{MENTAT_REVIEWERS: ["codex", "other-9"], MENTAT_REVIEWER_CODEX_COMMAND: $x, MENTAT_REVIEWER_OTHER_9_COMMAND: $c}' >"$HOME/.config/mentat/config.json"
 reset; rc=$(tools_run "$root/reviewers")
-check "on, none listed: one warning says so and that none will run" '[ "$rc" = 0 ] && grep -qxF "WARN: outside reviewers are on here, none listed: MENTAT_REVIEWERS in the env of .claude/settings.json on main names none, so none will run" "$STUB/out" && no_reviewer_lines && [ "$(last)" = "Check OK (1 warning(s))" ]'
-origin_has '{"enabledPlugins":' || exit 1
+check "commands missing or not executable: one warning for each listed reviewer, naming its key, never the path" '[ "$rc" = 0 ] && grep -qxF "WARN: outside reviewer codex is listed but not available: MENTAT_REVIEWER_CODEX_COMMAND does not name an executable file; it will not finish here" "$STUB/out" && grep -qxF "WARN: outside reviewer other-9 is listed but not available: MENTAT_REVIEWER_OTHER_9_COMMAND does not name an executable file; it will not finish here" "$STUB/out" && ! grep -qF "$root/other-9-runner" "$STUB/out" && ! grep -qF "no-codex-here" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
+chmod +x "$root/other-9-runner"
+reset; rc=$(tools_run "$root/reviewers")
+check "a listed reviewer whose command is executable is listed and available" 'grep -qx "OK: outside reviewer other-9 is listed and available" "$STUB/out"'
+listed '[]'
+reset; rc=$(tools_run "$root/reviewers")
+check "none listed in the settings file: one warning says so, that none will run and the review is weaker" '[ "$rc" = 0 ] && grep -qxF "WARN: no outside reviewer is listed here: MENTAT_REVIEWERS in ~/.config/mentat/config.json lists none, so none will run and the review is weaker" "$STUB/out" && no_reviewer_lines && [ "$(last)" = "Check OK (1 warning(s))" ]'
+rm -f "$HOME/.config/mentat/config.json"
+reset; rc=$(tools_run "$root/reviewers")
+check "no settings file: the same warning" '[ "$rc" = 0 ] && grep -qxF "WARN: no outside reviewer is listed here: MENTAT_REVIEWERS in ~/.config/mentat/config.json lists none, so none will run and the review is weaker" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+listed '["codex"]'; origin_has '{"env":{"MENTAT_REVIEWERS":"other-9"}}' || exit 1
+reset; rc=$(tools_run "$root/reviewers")
+check "a committed list keeping none of the file's names: one warning says so" '[ "$rc" = 0 ] && grep -qxF "WARN: no outside reviewer is listed here: MENTAT_REVIEWERS in .claude/settings.json on main keeps none of the names ~/.config/mentat/config.json lists, so none will run and the review is weaker" "$STUB/out" && no_reviewer_lines'
+origin_has '{"env":' || exit 1
 reset; rc=$(tools_run "$root/noreviewers")
 check "unknown: one warning says why and that none will run" '[ "$rc" = 0 ] && grep -qxF "WARN: outside reviewers are unknown here: .claude/settings.json on main could not be read as JSON; none will run" "$STUB/out" && no_reviewer_lines && [ "$(last)" = "Check OK (1 warning(s))" ]'
 origin_has "$REVIEWERS_OFF" || exit 1

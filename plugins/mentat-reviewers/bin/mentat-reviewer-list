@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # mentat-reviewer-list <name>...: for mentat reviewers and mentat check, one line
 # per name on whether this module ships it and its offline check passes, as adapter_list
-# in lib/adapter.sh prints them. Runs no reviewer. 0 printed, 64 usage.
+# in lib/adapter.sh prints them, with each reviewer's settings from ~/.config/mentat/config.json
+# (core's review_config_here; a fault exits 1). Runs no reviewer. 0 printed, 1 a settings
+# file fault, 64 usage.
 set -uo pipefail
 
 module=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
@@ -10,4 +12,6 @@ entry=mentat-reviewer-list via="mentat reviewers" core_libs="shared review" modu
 # shellcheck source=/dev/null
 . "$module/lib/load.sh" || exit 1
 
+# An earlier core reads no settings file.
+if declare -F review_config_here >/dev/null; then review_config_here; fi
 adapter_list "$@"

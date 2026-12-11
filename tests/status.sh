@@ -9,7 +9,9 @@ mentat="$(cd "$(dirname "$0")/.." && pwd)/bin/mentat"
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 export STUB="$root/stub"
-mkdir -p "$STUB" "$root/bin" "$root/work dir"
+# A home of the test's own, whose ~/.config/mentat/config.json lists the outside reviewers.
+export HOME="$root/home"
+mkdir -p "$STUB" "$root/bin" "$root/work dir" "$HOME/.config/mentat"
 failures=0
 check() { if eval "$2"; then printf 'PASS: status %s\n' "$1"; else printf 'FAIL: status %s\n' "$1"; failures=$((failures + 1)); fi; }
 
@@ -70,8 +72,8 @@ printf 'Something else.\n' >"$root/work dir/other request.md"
 # Outside reviewers are off on main, so every finished review by a reviewer no build
 # record names counts.
 reset() {
-  rm -f "$STUB"/*; printf '%s\n' "$H" >"$STUB/head"; echo '[]' >"$STUB/comments"; echo '{"check_runs": []}' >"$STUB/checks"
-  echo '{}' >"$STUB/settings"
+  rm -f "$STUB"/* "$HOME/.config/mentat/config.json"; printf '%s\n' "$H" >"$STUB/head"; echo '[]' >"$STUB/comments"; echo '{"check_runs": []}' >"$STUB/checks"
+  echo '{"env":{"MENTAT_REVIEWERS":"off"}}' >"$STUB/settings"
   commits "$OLD" "$H"
   echo User >"$STUB/owner_type"; echo '{"author": {"login": "mentat-bot"}, "reviews": [], "reviewRequests": []}' >"$STUB/pr"
   printf '**Status:** In review\n\n## Summary\n\nA change.\n\n## Decisions\n\n- A choice (agreed)\n' >"$STUB/body"
@@ -329,11 +331,14 @@ check "built: commits that cannot be read are unknown, and the first line is as 
 
 # Only agents that did not build the newest changes review them: a finished review counts
 # only by a reviewer no build record names for its head's round (the commits since the last
-# head an eligible reviewer finished on, else the whole pull request). listed <names> sets
-# main's settings on origin to outside reviewers on with that list; off, to off; unknown
-# leaves main with no settings to read, so they are unknown.
-listed() { printf '{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":"%s"}}\n' "$1" >"$STUB/settings"; }
-off() { echo '{}' >"$STUB/settings"; }
+# head an eligible reviewer finished on, else the whole pull request). listed <names> lists
+# them in the home's settings file, main on origin committing no list; off commits off on
+# main; unknown leaves main with no settings to read, so they are unknown.
+listed() {
+  jq -n --arg l "$1" '{MENTAT_REVIEWERS: ($l | split(", ?"; null))}' >"$HOME/.config/mentat/config.json"
+  echo '{}' >"$STUB/settings"
+}
+off() { echo '{"env":{"MENTAT_REVIEWERS":"off"}}' >"$STUB/settings"; }
 unknown() { rm -f "$STUB/settings"; }
 first() { sed -n 1p "$STUB/out"; }
 says() { grep -qF -- "$1" <<<"$(first)"; }
@@ -345,9 +350,9 @@ reset; listed codex; built_by mentat-bot "$H" codex "$OLD" "$H"; outside "$H" no
 check "situation b: Codex built the round: its review does not count, and the outside field says so" '[ "$rc" = 0 ] && says "reviewed heads 0 of 3, head reviewed: no (no review yet), outside: posted on 2222222 (codex: clean (not counted);"'
 claude_local "$H" clean; rc=$(run 7)
 check "situation b: Claude's finished review makes the head reviewed" '[ "$rc" = 0 ] && says "reviewed heads 1 of 3, head reviewed: yes"'
-reset; listed codex; built_by mentat-bot "$H" antigravity "$OLD" "$H"; outside "$H" none codex "codex: clean"; rc=$(run 7)
-check "situation c: Antigravity built the round: Codex's finished review makes the head reviewed" '[ "$rc" = 0 ] && says "head reviewed: yes"'
-reset; listed codex; built_by mentat-bot "$H" antigravity "$OLD" "$H"; claude_local "$H" clean; rc=$(run 7)
+reset; listed codex; built_by mentat-bot "$H" other-agent "$OLD" "$H"; outside "$H" none codex "codex: clean"; rc=$(run 7)
+check "situation c: an unlisted agent built the round: Codex's finished review makes the head reviewed" '[ "$rc" = 0 ] && says "head reviewed: yes"'
+reset; listed codex; built_by mentat-bot "$H" other-agent "$OLD" "$H"; claude_local "$H" clean; rc=$(run 7)
 check "situation c: so does Claude's" '[ "$rc" = 0 ] && says "head reviewed: yes"'
 reset; listed codex; built_by mentat-bot "$OLD" codex "$OLD"; claude_local "$OLD" blocking; built_by mentat-bot "$H" claude "$H"; outside "$H" none codex "codex: clean"; rc=$(run 7)
 check "situation d: Codex built the first head, Claude reviewed it and Claude's builder fixed it: Codex's review of the fix head counts" '[ "$rc" = 0 ] && says "reviewed heads 2 of 3, head reviewed: yes" && built "codex: 1, claude: 1"'
@@ -373,8 +378,8 @@ reset; listed codex; commits "$X1" "$H"; built_by mentat-bot "$X1" codex "$X1"; 
 check "situation i: that head was rewritten away: the round is the whole pull request, which Codex helped build, so its review does not count" '[ "$rc" = 0 ] && says "head reviewed: no (last reviewed 1111111)"'
 reset; listed "alpha, beta"; built_by mentat-bot "$H" alpha "$OLD" "$H"; outside "$H" none "alpha, beta" "alpha: clean" "beta: did not finish (timed out)"; rc=$(run 7)
 check "situation j: a same-head comment whose only finished reviewer is ineligible is no coverage" '[ "$rc" = 0 ] && says "head reviewed: no (no review yet), outside: posted on 2222222 (alpha: clean (not counted), beta: did not finish;"'
-reset; listed "codex, antigravity"; built_by mentat-bot "$H" claude "$OLD" "$H"; claude_local "$H" clean; outside "$H" none "codex, antigravity" "codex: did not finish (timed out)" "antigravity: did not finish (timed out)"; rc=$(run 7)
-check "outside reviewers on and none finishing: a round Claude built stays not reviewed, its own review not counted" '[ "$rc" = 0 ] && says "reviewed heads 0 of 3, head reviewed: no (no review yet), outside: posted on 2222222 (codex: did not finish, antigravity: did not finish;"'
+reset; listed "codex, wren"; built_by mentat-bot "$H" claude "$OLD" "$H"; claude_local "$H" clean; outside "$H" none "codex, wren" "codex: did not finish (timed out)" "wren: did not finish (timed out)"; rc=$(run 7)
+check "outside reviewers on and none finishing: a round Claude built stays not reviewed, its own review not counted" '[ "$rc" = 0 ] && says "reviewed heads 0 of 3, head reviewed: no (no review yet), outside: posted on 2222222 (codex: did not finish, wren: did not finish;"'
 reset; listed codex; outside "$H" none "codex, other-9" "codex: builder (built 2222222)" "other-9: skipped (the mentat-reviewers module has no such reviewer)"; rc=$(run 7)
 check "a builder row is its own state, not skipped, and is no finished review" '[ "$rc" = 0 ] && says "head reviewed: no (no review yet), outside: posted on 2222222 (codex: builder, other-9: skipped;"'
 reset; listed codex; built_by mentat-bot "$H" codex "$OLD" "$H"; claude_local "$H" clean; rc=$(run 7)

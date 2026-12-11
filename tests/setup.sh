@@ -38,9 +38,7 @@ expect_blocks() { # $1 heading, $2 the block lines
 expect_blocks "Project scope install" "claude plugin install mentat --marketplace ericfurspan/mentat --scope project"
 expect_blocks "Updates and removal" "claude plugin marketplace update mentat
 claude plugin update mentat@mentat --scope <scope>"
-expect_blocks "Outside reviews" "claude plugin install mentat-reviewers@mentat --scope project
-brew install --cask codex
-codex login"
+expect_blocks "Outside reviews" "claude plugin install mentat-reviewers@mentat --scope project"
 expect_blocks "Git hooks" "brew install gitleaks"
 
 # says <heading> <text> <what>: the section holds the text.
@@ -52,9 +50,10 @@ says "Project scope install" "each runs the same command once" "says each collab
 says "Updates and removal" "auto-update" "names auto-update"
 says "Updates and removal" "Update marketplace action" "names the Update marketplace action"
 says "Updates and removal" 'claude plugin uninstall mentat@mentat --scope <scope>' "gives the removal command"
-says "Outside reviews" '"MENTAT_REVIEWERS": "codex"' "names the reviewer list setting"
-says "Outside reviews" "commit that file on the default branch" "says the list is read from the default branch"
-says "Outside reviews" '`mentat reviewers` says whether Codex is available' "points to mentat reviewers"
+says "Outside reviews" '`~/.config/mentat/config.json`, as `"MENTAT_REVIEWERS": [...]`' "names the reviewer list and where it is set"
+says "Outside reviews" '`"env": {"MENTAT_REVIEWERS": "off"}` in its `.claude/settings.json` on the default branch' "says a repository may commit off on the default branch"
+says "Outside reviews" '`mentat reviewers` says whether each listed reviewer is available' "points to mentat reviewers"
+says "Outside reviews" '[Outside reviewers](reviewers.md)' "points to the reviewers page"
 says "Git hooks" "agents' \`git\` only" "says they apply to agents' git only"
 says "Git hooks" "run \`mentat check\` in a Claude Code session" "says where to run mentat check"
 says "Git hooks" 'in place of a global or system `core.hooksPath`' "says on replaces a global or system hooks path"

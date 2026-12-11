@@ -6,12 +6,12 @@
     {
       "name": "mentat",
       "source": "./",
-      "description": "Workflow rules, skills and hooks for coding agents on GitHub repositories: a repository's maintainer requests a change, the lead agent proposes a plan and has an implementer make it once the maintainer agrees, a fresh-context Claude reviews pull requests, joined by the outside reviewers a repository lists where the reviewers module is on, and the maintainer merges."
+      "description": "Workflow rules, skills and hooks for coding agents on GitHub repositories: a repository's maintainer requests a change, the lead agent proposes a plan and has an implementer make it once the maintainer agrees, a fresh-context Claude reviews pull requests, joined by the outside reviewers you list where the reviewers module is on, and the maintainer merges."
     },
     {
       "name": "mentat-reviewers",
       "source": "./plugins/mentat-reviewers",
-      "description": "Mentat module: turned on in a repository's committed settings, it runs the outside reviewers the repository lists (Codex and Antigravity ship), together on a pull request head (mentat review --outside), plus their second opinion on an idea (mentat second-opinion)."
+      "description": "Mentat module: it runs the outside reviewers your Mentat settings file lists, other models than the one leading, together on a pull request head (mentat review --outside), plus their second opinion on an idea (mentat second-opinion)."
     },
     {
       "name": "mentat-linear",

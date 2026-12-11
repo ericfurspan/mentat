@@ -837,8 +837,8 @@ else
 fi
 
 # Core names no shipped outside reviewer: each is an adapter of the reviewers module
-# (plugins/mentat-reviewers/adapters/<name>.sh), which core reaches only by the names a
-# repository lists in MENTAT_REVIEWERS. Read: bin/, lib/, hooks/, rules.md, agents/ and
+# (plugins/mentat-reviewers/adapters/<name>.sh), which core reaches only by the names the
+# settings file lists in MENTAT_REVIEWERS. Read: bin/, lib/, hooks/, rules.md, agents/ and
 # skills/ (tracked or new) but a skill's CREDITS.md, and the core plugin's
 # descriptions, matched in any case anywhere, joined to other letters or digits too (so
 # MENTAT_<NAME>_MODEL, CodexReview and argus2 count).
@@ -875,6 +875,54 @@ else
   else
     fail "core names a shipped outside reviewer; name it only in the reviewers module or the docs:$named"
   fi
+fi
+
+# Reviewer-specific text lives on one page, docs/reviewers.md: the README, every module's
+# descriptions (its manifests and its marketplace entry) and the module skills (but a skill's
+# CREDITS.md) name no outside reviewer, in any case and with no letter or digit directly before
+# or after it, so an underscore, as in a setting key, is a boundary: none the reviewers module
+# has an adapter for, and none it once shipped or a runner served (antigravity, agy, gemini). A
+# host's own setup, such as a .antigravity-plugin manifest's $schema, is not a description.
+# module_names <checkout> <names>: prints " <name> (in <files>)" for each name found there.
+module_names() {
+  local n at m re
+  for n in $2; do
+    # A name is lowercase letters, digits and hyphens, none special in a regular expression.
+    re="(^|[^A-Za-z0-9])$n([^A-Za-z0-9]|\$)"
+    at=$( { (cd "$1" && LC_ALL=C grep -l -i -E -- "$re" README.md)
+      git -C "$1" ls-files -z --cached --others --exclude-standard -- 'plugins/*/skills/*' ':!plugins/*/skills/*CREDITS.md' | (cd "$1" && LC_ALL=C xargs -0 grep -l -i -E -- "$re")
+      for m in "$1"/plugins/*/.claude-plugin/plugin.json "$1"/plugins/*/.codex-plugin/plugin.json "$1"/plugins/*/.antigravity-plugin/plugin.json; do
+        [ -f "$m" ] || continue
+        jq -r '.description // empty' "$m" | LC_ALL=C grep -q -i -E -- "$re" && printf '%s\n' "${m#"$1"/}"
+      done
+      jq -r '.plugins[] | select(.source != "./") | .description // empty' "$1/.claude-plugin/marketplace.json" | LC_ALL=C grep -q -i -E -- "$re" && echo .claude-plugin/marketplace.json; } | LC_ALL=C sort -u | tr '\n' ' ')
+    [ -z "$at" ] || printf ' %s (in %s)' "$n" "${at% }"
+  done
+}
+fixture=$(mktemp -d) || exit 1
+mkdir -p "$fixture/.claude-plugin" "$fixture/plugins/m/.claude-plugin" "$fixture/plugins/m/.antigravity-plugin" "$fixture/plugins/m/skills/x"
+echo 'Codex reviews too.' >"$fixture/README.md"
+# shellcheck disable=SC2016 # A literal $schema key.
+echo '{"$schema": "https://antigravity.invalid/schema.json", "description": "A module."}' >"$fixture/plugins/m/.antigravity-plugin/plugin.json"
+echo '{"description": "Asks Gemini."}' >"$fixture/plugins/m/.claude-plugin/plugin.json"
+echo '{"plugins": [{"source": "./", "description": "Core, with agy."}, {"source": "./plugins/m", "description": "Runs AGY."}]}' >"$fixture/.claude-plugin/marketplace.json"
+echo 'Ask codex first.' >"$fixture/plugins/m/skills/x/SKILL.md"
+echo 'Gemini, credited.' >"$fixture/plugins/m/skills/x/CREDITS.md"
+echo 'Codexes and agyX do not count.' >"$fixture/plugins/m/skills/x/other.md"
+echo 'Set MENTAT_ANTIGRAVITY_MODEL first.' >"$fixture/plugins/m/skills/x/setup.md"
+git -C "$fixture" init -q
+# Under en_US.UTF-8, which sorts README.md after plugins/ as CI's locale may, the files' order holds.
+if [ "$(LC_ALL=en_US.UTF-8 module_names "$fixture" "codex antigravity agy gemini")" = " codex (in README.md plugins/m/skills/x/SKILL.md) antigravity (in plugins/m/skills/x/setup.md) agy (in .claude-plugin/marketplace.json) gemini (in plugins/m/.claude-plugin/plugin.json)" ]; then
+  pass "the reviewer-names check finds a name in the README, a module skill, a setting key in a module skill (MENTAT_ANTIGRAVITY_MODEL), a module manifest's description and a module's marketplace entry, but not in a schema, a CREDITS.md, core's entry or joined to other letters"
+else
+  fail "the reviewer-names check does not find exactly the README, module skill, module description and module marketplace entry names: $(LC_ALL=en_US.UTF-8 module_names "$fixture" "codex antigravity agy gemini")"
+fi
+rm -rf "$fixture"
+named=$(module_names . "$shipped antigravity agy gemini")
+if [ -z "$named" ]; then
+  pass "the README, module descriptions and module skills name no outside reviewer"
+else
+  fail "the README, module descriptions and module skills must name no outside reviewer; name it only in docs/reviewers.md:$named"
 fi
 
 # mentat status reads review state from the headings the review commands write. Each heading it
@@ -1154,7 +1202,7 @@ if out=$(tests/references-cases.sh 2>&1); then printf '%s\n' "$out"; else printf
 # the ones used here.
 # They run at once, each into its own file, and print whole in this order.
 if command -v jq >/dev/null 2>&1; then
-  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-sweep.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh)
+  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-command.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-sweep.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh)
   outs=$(mktemp -d) || exit 1
   # mentat-git commit, worktree, fetch, merge, combine and publish hold their boundary, and mentat-stage makes
   # the pack mentat-git commit takes.
@@ -1365,7 +1413,7 @@ fi
 
 # Shell scripts pass shellcheck.
 if command -v shellcheck >/dev/null 2>&1; then
-  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-sweep.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh bin/mentat-stage tests/mentat-stage.sh)
+  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-command.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-sweep.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh bin/mentat-stage tests/mentat-stage.sh)
   if shellcheck "${checked[@]}"; then
     pass "shellcheck ${checked[*]}"
   else

@@ -98,9 +98,10 @@ check() { if eval "$2"; then printf 'PASS: review --outside, codex %s\n' "$1"; e
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
-# An origin with main and pull request 7, whose head changes README. Outside reviewers are
-# on in main's .claude/settings.json and list codex alone, so review --outside runs Codex.
-REVIEWERS_ON='{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":"codex"}}'
+# An origin with main and pull request 7, whose head changes README. Main commits no list in
+# .claude/settings.json, and the home's settings file lists codex alone (stub_reset), so
+# review --outside runs Codex.
+REVIEWERS_ON='{"model":"opus"}'
 git init -q --bare -b main "$root/origin.git"
 git init -q -b main "$root/seed"
 (cd "$root/seed" && echo base >README && mkdir .claude && printf '%s\n' "$REVIEWERS_ON" >.claude/settings.json &&
@@ -204,7 +205,8 @@ unset MENTAT_CODEX_MODEL MENTAT_REVIEW_TIMEOUT_SECONDS MENTAT_REVIEWERS
 
 # stub_reset clears the stubs' state; reset also clears the record of failures in a row.
 stub_reset() {
-  rm -f "$STUB"/* "$HOME/.config/mentat/config.json"
+  rm -f "$STUB"/*
+  mkdir -p "$HOME/.config/mentat" && echo '{"MENTAT_REVIEWERS": ["codex"]}' >"$HOME/.config/mentat/config.json"
   echo "$H" >"$STUB/head"
   printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN\n' >"$STUB/reply"
   echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"success"}]}' >"$STUB/check_runs.json"
@@ -325,7 +327,7 @@ check "the prompt finds the hand-check report in the Review details" 'grep -q "d
 # --model=<value> as one argument; unset, empty or only in the environment, no --model, so
 # Codex runs its own default. A header naming another model is noted, not a failure.
 no_model_arg() { ! grep -q -- "^--model" "$STUB/args" && ! grep -q "^model=" "$STUB/args"; }
-codex_model_file() { printf '{"MENTAT_CODEX_MODEL": "%s"}\n' "$1" >"$HOME/.config/mentat/config.json"; }
+codex_model_file() { printf '{"MENTAT_REVIEWERS": ["codex"], "MENTAT_CODEX_MODEL": "%s"}\n' "$1" >"$HOME/.config/mentat/config.json"; }
 reset; rc=$(run)
 check "MENTAT_CODEX_MODEL unset passes no --model" '[ "$rc" = 0 ] && no_model_arg'
 reset; codex_model_file ''; rc=$(run)
@@ -336,6 +338,15 @@ reset; codex_header "model: gpt-stub-9.1"; codex_model_file gpt-stub-9.1; rc=$(M
 check "MENTAT_CODEX_MODEL set in the file passes --model=<value>, not the environment's, and a header naming it adds no note" '[ "$rc" = 0 ] && [ "$(grep -c -- "^--model" "$STUB/args")" = 1 ] && grep -qx -- "--model=gpt-stub-9.1" "$STUB/args" && codex_model gpt-stub-9.1 && ! grep -q "asked for" "$STUB/comment"'
 reset; codex_model_file 'gpt-stub[9]'; rc=$(run)
 check "MENTAT_CODEX_MODEL with brackets is passed as one argument, unexpanded" '[ "$rc" = 0 ] && grep -qxF -- "--model=gpt-stub[9]" "$STUB/args"'
+# MENTAT_REVIEWER_CODEX_COMMAND in the settings file names Codex's program, else codex on PATH;
+# Mentat's own adapter and its profile run it either way.
+mkdir -p "$root/codex elsewhere/bin" && printf '#!/usr/bin/env bash\ntouch "$STUB/named_codex"\nexec "%s" "$@"\n' "$root/tools/bin/codex" >"$root/codex elsewhere/bin/codex" && chmod +x "$root/codex elsewhere/bin/codex"
+reset; jq -n --arg c "$root/codex elsewhere/bin/codex" '{MENTAT_REVIEWERS: ["codex"], MENTAT_REVIEWER_CODEX_COMMAND: $c}' >"$HOME/.config/mentat/config.json"; rc=$(run)
+check "MENTAT_REVIEWER_CODEX_COMMAND: Codex runs the program the settings file names, under Mentat's own profile" '[ "$rc" = 0 ] && [ -f "$STUB/named_codex" ] && heading clean && grep -q "^default_permissions=\"mentat-review\"$" "$STUB/args" && grep -qx -- "--ignore-rules" "$STUB/args"'
+reset; jq -n --arg c "$root/codex elsewhere/no-codex" '{MENTAT_REVIEWERS: ["codex"], MENTAT_REVIEWER_CODEX_COMMAND: $c}' >"$HOME/.config/mentat/config.json"; rc=$(run)
+check "MENTAT_REVIEWER_CODEX_COMMAND naming no executable file: Codex does not finish, naming the key, never the path" '[ "$rc" = 0 ] && grep -qxF "codex: did not finish (MENTAT_REVIEWER_CODEX_COMMAND does not name an executable file)" "$STUB/out" && ! grep -qx codex "$STUB/calls" && ! grep -qF "codex elsewhere" "$STUB/out" && ! grep -qF "codex elsewhere" "$STUB/comment"'
+reset; rc=$(MENTAT_REVIEWER_CODEX_COMMAND="$root/codex elsewhere/bin/codex" run)
+check "MENTAT_REVIEWER_CODEX_COMMAND in the environment alone is not read: codex on PATH runs" '[ "$rc" = 0 ] && [ ! -f "$STUB/named_codex" ] && grep -qx codex "$STUB/calls"'
 reset; codex_header "model: gpt-stub-9.1"; codex_model_file 'gpt-other-2[b]@x'; rc=$(run)
 check "a header naming another model than MENTAT_CODEX_MODEL is posted with the filtered model asked for" '[ "$rc" = 0 ] && posted && codex_model "gpt-stub-9.1 (asked for gpt-other-2bx)"'
 reset; rm "$STUB/reply"; codex_model_file 'gpt-other-2@x'; rc=$(run)
@@ -787,9 +798,9 @@ gate_clone() { # $1 name, $2 main's .claude/settings.json
     (cd "$root/$1 seed" && printf '%s' "$2" >.claude/settings.json && git commit -qam settings && git push -q origin HEAD:main) &&
     git clone -q --no-local "$root/$1 origin.git" "$root/$1 work"
 }
-gate_clone off '{"enabledPlugins":{"mentat-reviewers@mentat":false},"env":{"MENTAT_REVIEWERS":"codex"}}' || exit 1
-gate_clone unknown '{"enabledPlugins":' || exit 1
-OFF_LINE="mentat: not run: outside reviewers are off in this repository (the mentat-reviewers module is not on in .claude/settings.json on main)"
+gate_clone off '{"env":{"MENTAT_REVIEWERS":"off"}}' || exit 1
+gate_clone unknown '{"env":' || exit 1
+OFF_LINE="mentat: not run: outside reviewers are off in this repository (MENTAT_REVIEWERS in .claude/settings.json on main is off)"
 UNKNOWN_LINE="mentat: not run: outside reviewers are unknown in this repository (.claude/settings.json on main could not be read as JSON), so none runs"
 gate_run() { (cd "$root/$1 work" && shift && "$mentat" review --outside "$@" >"$STUB/out" 2>&1); echo $?; }
 gate_refused() { # $1 the clone, $2 the one line printed

@@ -11,13 +11,19 @@ adapter_display=Codex
 CODEX_EFFORT="high"
 adapter_settings="MENTAT_CODEX_MODEL:model"
 codex_asked=${MENTAT_CODEX_MODEL:-}
+# The program: the one MENTAT_REVIEWER_CODEX_COMMAND names in the settings file (core allows a
+# command key for any reviewer name and checks it is an absolute path), else codex on PATH.
+codex=${MENTAT_REVIEWER_CODEX_COMMAND:-codex}
 
 # Codex is available when it is installed, neither it nor the node running it is
 # installed in or above the home folder (codex_prefixes), and its codex exec accepts
 # --ignore-rules, so mentat reviewers and mentat check report what a run would refuse.
-# The location is checked first, so a Codex refused for it is never run.
+# The location is checked first, so a Codex refused for it is never run. A reason names the
+# setting, never its value, which may be a private path.
 adapter_available() {
-  if ! command -v codex >/dev/null 2>&1; then adapter_why="codex is not installed"; return 1; fi
+  if [ "$codex" != codex ]; then
+    if [ ! -f "$codex" ] || [ ! -x "$codex" ]; then adapter_why="MENTAT_REVIEWER_CODEX_COMMAND does not name an executable file"; return 1; fi
+  elif ! command -v codex >/dev/null 2>&1; then adapter_why="codex is not installed"; return 1; fi
   codex_prefixes || return 1
   if ! codex_ignores_rules; then
     adapter_why="codex exec does not accept --ignore-rules, which every Codex run passes: upgrade Codex"
@@ -30,7 +36,7 @@ adapter_available() {
 # reads the whole help, so the pipe never breaks early.
 codex_ignores_rules() {
   local n
-  n=$("${review_env[@]}" codex exec --help</dev/null 2>/dev/null | grep -cE '^[[:space:]]*--ignore-rules([[:space:]=]|$)')
+  n=$("${review_env[@]}" "$codex" exec --help</dev/null 2>/dev/null | grep -cE '^[[:space:]]*--ignore-rules([[:space:]=]|$)')
   [ "${n:-0}" -gt 0 ]
 }
 
@@ -70,7 +76,7 @@ adapter_meta() {
     asked=$(model_chars "$codex_asked")
     if [ "$ran" = "$asked" ]; then asked=""; else asked=" (asked for $asked)"; fi
   fi
-  printf -- '- Codex CLI: %s\n- Model: %s%s, reasoning effort %s\n' "$("${review_env[@]}" codex --version 2>/dev/null)" "$ran" "$asked" "$CODEX_EFFORT"
+  printf -- '- Codex CLI: %s\n- Model: %s%s, reasoning effort %s\n' "$("${review_env[@]}" "$codex" --version 2>/dev/null)" "$ran" "$asked" "$CODEX_EFFORT"
 }
 # Prints the model Codex ran, from its log $1: the first "model: " line of the header Codex
 # writes at the start of its run, between its first two separator lines and within the
@@ -185,8 +191,8 @@ codex_prefixes() {
     return 1
   }
   # Not "name": that is the reviewer's name, which adapter_fail writes under.
-  for prog in codex node; do
-    if [ "$prog" = codex ]; then
+  for prog in "$codex" node; do
+    if [ "$prog" = "$codex" ]; then
       who="Codex is"
     else
       first=$(head -c 256 "$f" 2>/dev/null | tr -d '\000' | head -n 1)
@@ -234,7 +240,7 @@ run_codex() {
   # on by default and --ignore-user-config does not turn it off, so Codex could read
   # GitHub beyond the change.
   # MENTAT_CODEX_MODEL, when set, is passed as one --model argument, never as config text.
-  (cd "$dir" && exec "${review_env[@]}" codex exec --ephemeral --ignore-user-config --ignore-rules --strict-config ${codex_asked:+"--model=$codex_asked"} \
+  (cd "$dir" && exec "${review_env[@]}" "$codex" exec --ephemeral --ignore-user-config --ignore-rules --strict-config ${codex_asked:+"--model=$codex_asked"} \
     -c 'default_permissions="mentat-review"' -c "permissions.mentat-review.filesystem=$filesystem" \
     -c "permissions.mentat-review.filesystem.glob_scan_max_depth=$GLOB_DEPTH" \
     -c 'features.apps=false' -c 'shell_environment_policy.inherit="core"' -c 'shell_environment_policy.set={GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1"}' \

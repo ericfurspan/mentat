@@ -872,9 +872,10 @@ reset
 # only when no build record names claude for its round; with outside reviewers listed, a
 # commit no record covers leaves it no review. Otherwise it exits 8 after the CI wait and
 # the moved-head check, and a spent budget then waits for CI too and exits 8, not 7;
-# either runs and posts nothing. main_settings
-# <json> sets main's .claude/settings.json on origin; record <names> adds this account's
-# build record naming <names> for the head.
+# either runs and posts nothing. listed <list as JSON> sets the home's settings file to
+# that list; main_settings <json> sets main's .claude/settings.json on origin; record
+# <names> adds this account's build record naming <names> for the head.
+listed() { mkdir -p "$HOME/.config/mentat" && printf '{"MENTAT_REVIEWERS": %s}\n' "$1" >"$HOME/.config/mentat/config.json"; }
 main_settings() {
   (cd "$root/seed" && git checkout -q main && mkdir -p .claude && printf '%s\n' "$1" >.claude/settings.json &&
     git add .claude/settings.json && git commit -qm settings && git push -q "$root/origin.git" main && git checkout -q -) || exit 1
@@ -889,7 +890,7 @@ not_run() { # $1 the reason after "not run: "
   [ "$rc" = 8 ] && ! posted && ! grep -qx claude "$STUB/calls" && grep -q check-runs "$STUB/calls" &&
     [ "$(cat "$STUB/out")" = "mentat: not run: $1; nothing was posted" ]
 }
-main_settings '{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":"codex"}}'
+listed '["codex"]'; main_settings '{}'
 reset; record claude; rc=$(run)
 check "situation a: Claude built the round with Codex listed: not run (exit 8) after the CI wait, naming the commit it built" 'not_run "claude built ${H:0:7}, in the whole pull request"'
 reset; record codex; rc=$(run)
@@ -908,13 +909,18 @@ reset; record claude; echo "$SHA1" >"$STUB/moved_head"; rc=$(run)
 check "a moved head (exit 3) outranks Claude's builder skip" '[ "$rc" = 3 ] && ! posted && ! grep -qx claude "$STUB/calls"'
 reset; record claude; mine "## Local Claude review of $SHA1: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA2: blocking, spec fingerprint none"; mine "## Local Claude review of $SHA3: blocking, spec fingerprint none"; rc=$(run)
 check "Claude's builder skip (exit 8) outranks a spent budget (exit 7)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
-main_settings '{}'
+main_settings '{"env":{"MENTAT_REVIEWERS":"off"}}'
 reset; record claude; rc=$(run)
-check "situation f: outside reviewers off: Claude reviews its own build and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
-main_settings '{"enabledPlugins":{"mentat-reviewers@mentat":true},"env":{"MENTAT_REVIEWERS":""}}'
+check "situation f: outside reviewers committed off: Claude reviews its own build and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+main_settings '{}'; listed '[]'
 reset; rc=$(run)
-check "situation f: none listed: Claude reviews with no build record and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
-main_settings 'not json'
+check "situation c: none listed in the settings file: Claude reviews with no build record and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+reset; record claude; rc=$(run)
+check "situation c: none listed: Claude reviews its own build too and posts, the weaker review" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+rm -f "$HOME/.config/mentat/config.json"
+reset; record claude; rc=$(run)
+check "situation c: no settings file: Claude reviews its own build too and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+listed '["codex"]'; main_settings 'not json'
 reset; record claude; rc=$(run)
 check "situation g: outside reviewers unknown: Claude does not run on a round a record says it built (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
 reset; rc=$(run)
@@ -926,7 +932,7 @@ for s in "$SHA1" "$SHA2" "$SHA3"; do mine "## Outside review of $s: spec fingerp
 - codex: blocking"; done
 rc=$(run)
 check "situation g: outside reviewers unknown: finished outside reviews do not count toward the budget, so Claude runs" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
-main_settings '{}'
+main_settings '{}'; rm -f "$HOME/.config/mentat/config.json"
 reset
 
 # The settings file, ~/.config/mentat/config.json in $HOME, read with jq by the loader mentat-git

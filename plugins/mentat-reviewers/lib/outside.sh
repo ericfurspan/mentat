@@ -23,18 +23,16 @@ review_body() {
 # that did not finish the review.
 outside_runner() {
   local final prev_head="" review_mode=discovery review_from=$mb review_prev_head="" review_fallback_why=""
-  if adapter_shipped "$name"; then
-    prev_head=$(status_prev_head "$lines" outside "$name" "$head" "$request_fp")
-    review_scope "$top" "$head" "$base" "$base_sha" "$mb" "$prev_head"
-    { printf '%s\n' "$review_mode"; printf '%s\n' "$review_from"; printf '%s\n' "$review_prev_head"; printf '%s\n' "$review_fallback_why"; } >"$res/$name.scope"
-    data="$res/$name.data"
-    mkdir "$data" || adapter_fail "could not create a temporary folder" "" none
-    if [ "$review_from" = "$mb" ]; then
-      { cp "$base_data/diff" "$data/diff" && cp "$base_data/log" "$data/log"; } || adapter_fail "could not prepare the diff" "" none
-    else
-      git -C "$top" diff --no-ext-diff --no-textconv --no-color "$review_from" "$head" >"$data/diff" || adapter_fail "could not diff $review_from..$head" "" none
-      git -C "$top" log --no-color --format=medium "$review_from..$head" >"$data/log" || adapter_fail "could not read the commits $review_from..$head" "" none
-    fi
+  prev_head=$(status_prev_head "$lines" outside "$name" "$head" "$request_fp")
+  review_scope "$top" "$head" "$base" "$base_sha" "$mb" "$prev_head"
+  { printf '%s\n' "$review_mode"; printf '%s\n' "$review_from"; printf '%s\n' "$review_prev_head"; printf '%s\n' "$review_fallback_why"; } >"$res/$name.scope"
+  data="$res/$name.data"
+  mkdir "$data" || adapter_fail "could not create a temporary folder" "" none
+  if [ "$review_from" = "$mb" ]; then
+    { cp "$base_data/diff" "$data/diff" && cp "$base_data/log" "$data/log"; } || adapter_fail "could not prepare the diff" "" none
+  else
+    git -C "$top" diff --no-ext-diff --no-textconv --no-color "$review_from" "$head" >"$data/diff" || adapter_fail "could not diff $review_from..$head" "" none
+    git -C "$top" log --no-color --format=medium "$review_from..$head" >"$data/log" || adapter_fail "could not read the commits $review_from..$head" "" none
   fi
   adapter_go review
   if ! result_line "$(last_line "$reply")"; then
@@ -64,11 +62,10 @@ outside_runner() {
 }
 
 # The result word of reviewer $1, as the comment and the summary give it: clean,
-# non-blocking only, blocking, did not finish (<why>), skipped (<why>) or, for one that
-# built this head's round and so did not run, builder (built <commit>).
+# non-blocking only, blocking, did not finish (<why>) or, for one that built this head's
+# round and so did not run, builder (built <commit>).
 outside_result() {
   if [ -s "$res/$1.builder" ]; then printf 'builder (%s)' "$(cat "$res/$1.builder")"
-  elif [ -s "$res/$1.skipped" ]; then printf 'skipped (%s)' "$(cat "$res/$1.skipped")"
   elif [ -s "$res/$1.final" ]; then result_word "$(cat "$res/$1.final")"
   else printf 'did not finish (%s)' "$(adapter_why_text "$1")"; fi
 }
@@ -198,7 +195,7 @@ outside_review() {
   done
   outside_check_head
   for n in $names; do
-    [ ! -s "$res/$n.skipped" ] && [ -s "$res/$n.scope" ] || continue
+    [ -s "$res/$n.scope" ] || continue
     { IFS= read -r r_mode; IFS= read -r r_from; IFS= read -r r_prev; IFS= read -r r_why; } <"$res/$n.scope"
     if [ -z "$top_from" ]; then top_from=$r_from
     elif [ "$top_from" != "$r_from" ]; then mixed_from=yes; fi
@@ -246,7 +243,7 @@ outside_review() {
     printf 'The outside review posted blocking findings on %s: %s\n' "$head" "$url"
     exit 2
   fi
-  # "Found no blocking findings" only when every reviewer that ran finished without blockers; a skipped name never ran.
+  # "Found no blocking findings" only when every reviewer that ran finished without blockers.
   if [ "$finished" = 0 ]; then
     printf 'The outside review posted on %s, but no reviewer finished: %s\n' "$head" "$url"
   elif [ "$unfinished" != 0 ]; then
