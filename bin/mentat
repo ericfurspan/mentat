@@ -186,10 +186,29 @@
 #     without trailing newlines). With <expected>, prints both: 0 they match, 1 they differ.
 #     2 the file is missing, unreadable or blank (no fingerprint printed), 64 usage.
 #   mentat worktree branch <name>  In the current checkout, first checks for a local branch
-#     <name>, then runs git fetch origin, then makes <name> from origin/<default> with no
-#     upstream (the default branch found as mentat reviewers finds it). 0 made, 1 the branch
-#     already exists (nothing fetched), 2 the fetch failed or the default branch could not be
-#     found; no branch is made unless it exits 0. 64 usage.
+#     <name>, then runs git fetch --prune origin, then the sweep below (without its fetch),
+#     then makes <name> from origin/<default> with no upstream (the default branch found as
+#     mentat reviewers finds it). The sweep never fails it; it prints one line when the sweep
+#     removes or keeps anything, or did not finish. 0 made, 1 the branch already exists
+#     (nothing fetched), 2 the fetch failed or the default branch could not be found; no
+#     branch is made unless it exits 0. 64 usage.
+#   mentat worktree sweep [--list]  In the current repository, runs git fetch --prune origin,
+#     then removes each merged, idle, clean worktree under the main checkout's
+#     .claude/worktrees with git worktree remove (never --force) and then its branch, and
+#     deletes each merged branch no worktree has. Merged: the tip is the second parent of a
+#     merge commit on origin/<default>'s first-parent line, origin/<branch> is gone, and it
+#     is not the default branch or one mentat-git owns. Idle and clean: not made by
+#     mentat-git, not locked, not the checkout this runs in, no worktree inside, no rebase,
+#     merge, cherry-pick, revert or bisect in progress, no skip-worktree or assume-unchanged
+#     entry, git status --ignored --untracked-files=all empty outside .mentat-stage, and no
+#     process with its working directory inside in one lsof scan (lsof missing or failing:
+#     no worktree removed). A branch is deleted with git update-ref -d at the tip checked,
+#     only when no worktree has it when read again just before, with its branch.<name>
+#     config. Detached worktrees, those elsewhere and records whose folder is gone are never
+#     removed. Prints each removal and each kept worktree under .claude/worktrees or merged
+#     branch with its reason. --list fetches nothing, changes nothing and prints what would
+#     go and what stays. 0 done, 2 the fetch failed, no default branch is known or git could
+#     not be read (nothing changed), 64 usage.
 #   mentat worktree snapshot [<checkout>]  Prints one line of four space-separated tokens
 #     for the checkout, by default the main checkout (the folder above git's common
 #     directory): "<branch|detached> <HEAD> <clean|dirty> <hash>", the hash the SHA-256 of
@@ -359,6 +378,6 @@ case "${1:-}" in
     wait_merge_command "$@" ;;
   publish) shift; publish_command "$@" ;;
   pr | issue | api) github_command "$@" ;;
-  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover <branch> <head> | mentat wait-merge <pull request number>... | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run] | mentat pr|issue|api <gh arguments>" 64 ;;
+  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover <branch> <head> | mentat wait-merge <pull request number>... | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run] | mentat pr|issue|api <gh arguments>" 64 ;;
 esac
 exit
