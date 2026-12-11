@@ -877,6 +877,49 @@ else
   fi
 fi
 
+# Reviewer-specific text lives on one page, docs/reviewers.md: the README, every module's
+# descriptions (its manifests and its marketplace entry) and the module skills (but a skill's
+# CREDITS.md) name no outside reviewer, as a word in any case: none the reviewers module has an
+# adapter for, and none it once shipped or a runner served (antigravity, agy, gemini). A
+# host's own setup, such as a .antigravity-plugin manifest's $schema, is not a description.
+# module_names <checkout> <names>: prints " <name> (in <files>)" for each name found there.
+module_names() {
+  local n at m
+  for n in $2; do
+    at=$( { (cd "$1" && grep -l -i -w -F -- "$n" README.md)
+      git -C "$1" ls-files -z --cached --others --exclude-standard -- 'plugins/*/skills/*' ':!plugins/*/skills/*CREDITS.md' | (cd "$1" && xargs -0 grep -l -i -w -F -- "$n")
+      for m in "$1"/plugins/*/.claude-plugin/plugin.json "$1"/plugins/*/.codex-plugin/plugin.json "$1"/plugins/*/.antigravity-plugin/plugin.json; do
+        [ -f "$m" ] || continue
+        jq -r '.description // empty' "$m" | grep -q -i -w -F -- "$n" && printf '%s\n' "${m#"$1"/}"
+      done
+      jq -r '.plugins[] | select(.source != "./") | .description // empty' "$1/.claude-plugin/marketplace.json" | grep -q -i -w -F -- "$n" && echo .claude-plugin/marketplace.json; } | sort -u | tr '\n' ' ')
+    [ -z "$at" ] || printf ' %s (in %s)' "$n" "${at% }"
+  done
+}
+fixture=$(mktemp -d) || exit 1
+mkdir -p "$fixture/.claude-plugin" "$fixture/plugins/m/.claude-plugin" "$fixture/plugins/m/.antigravity-plugin" "$fixture/plugins/m/skills/x"
+echo 'Codex reviews too.' >"$fixture/README.md"
+# shellcheck disable=SC2016 # A literal $schema key.
+echo '{"$schema": "https://antigravity.invalid/schema.json", "description": "A module."}' >"$fixture/plugins/m/.antigravity-plugin/plugin.json"
+echo '{"description": "Asks Gemini."}' >"$fixture/plugins/m/.claude-plugin/plugin.json"
+echo '{"plugins": [{"source": "./", "description": "Core, with agy."}, {"source": "./plugins/m", "description": "Runs AGY."}]}' >"$fixture/.claude-plugin/marketplace.json"
+echo 'Ask codex first.' >"$fixture/plugins/m/skills/x/SKILL.md"
+echo 'Gemini, credited.' >"$fixture/plugins/m/skills/x/CREDITS.md"
+echo 'Codexes and agyX do not count.' >"$fixture/plugins/m/skills/x/other.md"
+git -C "$fixture" init -q
+if [ "$(module_names "$fixture" "codex antigravity agy gemini")" = " codex (in README.md plugins/m/skills/x/SKILL.md) agy (in .claude-plugin/marketplace.json) gemini (in plugins/m/.claude-plugin/plugin.json)" ]; then
+  pass "the reviewer-names check finds a name in the README, a module skill, a module manifest's description and a module's marketplace entry, but not in a schema, a CREDITS.md or core's entry"
+else
+  fail "the reviewer-names check does not find exactly the README, module skill, module description and module marketplace entry names: $(module_names "$fixture" "codex antigravity agy gemini")"
+fi
+rm -rf "$fixture"
+named=$(module_names . "$shipped antigravity agy gemini")
+if [ -z "$named" ]; then
+  pass "the README, module descriptions and module skills name no outside reviewer"
+else
+  fail "the README, module descriptions and module skills must name no outside reviewer; name it only in docs/reviewers.md:$named"
+fi
+
 # mentat status reads review state from the headings the review commands write. Each heading it
 # matches must still be written as below; a change here also changes lib/status.sh and tests/status.sh.
 status_heading() {
