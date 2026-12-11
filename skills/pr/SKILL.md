@@ -32,7 +32,7 @@ user-invocable: false
 
 **See it:** <only when there is something to try: a command, a URL or a repository-relative path; never a local machine path>
 
-Closes #<issue, with GitHub issues; none with an external backlog>
+Closes #<issue, with GitHub issues; `Refs #` instead on every part but the last of an item split over several pull requests; none with an external backlog>
 
 <details>
 <summary>Review details</summary>
