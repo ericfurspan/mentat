@@ -40,7 +40,8 @@ STUBEOF
 # git: the real one, except that when the sweep reads origin's merges (rev-list
 # --first-parent), it first moves the branch named in $STUB/move_branch to a new commit, or
 # checks out the branch named in $STUB/checkout_branch in a worktree outside .claude, or
-# fails with $STUB/fail_revlist.
+# commits (nothing changed) in, or detaches, the worktree named in $STUB/commit_in or
+# $STUB/detach_in, or fails with $STUB/fail_revlist.
 cat >"$root/bin/git" <<'STUBEOF'
 #!/usr/bin/env bash
 case " $* " in
@@ -55,6 +56,8 @@ case " $* " in
       b=$(cat "$STUB/checkout_branch")
       "$REAL_GIT" worktree add -q "$STUB/elsewhere $b" "$b" >/dev/null 2>&1 || exit 1
     fi
+    [ ! -f "$STUB/commit_in" ] || "$REAL_GIT" -C "$(cat "$STUB/commit_in")" commit -q --allow-empty -m advanced || exit 1
+    [ ! -f "$STUB/detach_in" ] || "$REAL_GIT" -C "$(cat "$STUB/detach_in")" checkout -q --detach || exit 1
     ;;
 esac
 exec "$REAL_GIT" "$@"
@@ -103,7 +106,7 @@ merge() {
   git -C "$SEED" push -q origin HEAD:main || exit 1
   case " $* " in *" keep "*) ;; *) git -C "$SEED" push -q origin --delete "$B" || exit 1 ;; esac
 }
-reset_stub() { rm -f "$STUB"/lsof_* "$STUB/move_branch" "$STUB/checkout_branch" "$STUB/fail_revlist"; }
+reset_stub() { rm -f "$STUB"/lsof_* "$STUB/move_branch" "$STUB/checkout_branch" "$STUB/fail_revlist" "$STUB/commit_in" "$STUB/detach_in"; }
 # sweep [args] from directory $CWD (W by default); stdout and stderr in $root/out.
 run() { local d=${CWD:-$W}; (cd "$d" && "$mentat" worktree sweep "$@" >"$root/out" 2>&1); echo $?; }
 said() { grep -qF -- "$1" "$root/out"; }
@@ -271,6 +274,17 @@ K2=$B
 printf '%s' "$K2" >"$STUB/checkout_branch"
 rc=$(run)
 check "k. checked out elsewhere after the check: branch not deleted" '[ "$rc" = 0 ] && has_branch "$K2" && listed_wt "$STUB/elsewhere $K2"'
+reset_stub
+# Its worktree, still clean, advances its branch or is detached after the read: kept.
+make wt; merge
+printf '%s' "$P" >"$STUB/commit_in"
+rc=$(run)
+check "k. a clean worktree whose branch advanced after the read: kept" '[ "$rc" = 0 ] && kept && said "kept $P: " && [ "$(git -C "$W" rev-parse "refs/heads/$B^")" = "$OID" ]'
+reset_stub
+make wt; merge
+printf '%s' "$P" >"$STUB/detach_in"
+rc=$(run)
+check "k. a clean worktree detached after the read: worktree and branch kept" '[ "$rc" = 0 ] && kept && said "kept $P: "'
 reset_stub
 
 # l. Made by mentat-git (its agent record in the worktree's own git record): kept, never read.

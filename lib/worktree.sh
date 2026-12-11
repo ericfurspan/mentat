@@ -187,7 +187,8 @@ worktree_sweep() {
 # merge, cherry-pick, revert or bisect is in progress, no index entry is skip-worktree or
 # assume-unchanged, git status --ignored --untracked-files=all lists nothing outside
 # .mentat-stage, and one lsof scan shows no process with its working directory inside
-# (lsof missing or failing: no worktree is removed). A branch no worktree has goes under the
+# (lsof missing or failing: no worktree is removed), and just before its removal its HEAD is
+# still its branch at the tip checked. A branch no worktree has goes under the
 # branch conditions alone. Each branch delete re-reads the worktrees first and deletes only
 # the tip checked (git update-ref -d), then its branch.<name> config. Worktrees elsewhere,
 # detached ones and records whose folder is gone are never removed. run prints each removal
@@ -329,6 +330,12 @@ sw_run() {
     done <<<"$cwds"
     if [ -n "$reason" ]; then sw_keep "$p" "$reason"; continue; fi
     if [ "$mode" = list ]; then sw_say "would remove the worktree at $p and its branch $br"; continue; fi
+    # Its HEAD and branch read again: still on the branch, at the tip checked.
+    l=""
+    { IFS= read -r l <"$rec/HEAD"; } 2>/dev/null
+    if [ "$l" != "ref: refs/heads/$br" ] || [ "$(git -C "$top" rev-parse -q --verify "refs/heads/$br" 2>/dev/null)" != "$tip" ]; then
+      sw_keep "$p" "its HEAD or branch changed since it was checked"; continue
+    fi
     if ! err=$(git -C "$top" worktree remove "$p" 2>&1); then sw_keep "$p" "git refused to remove it: ${err//$'\n'/ }"; continue; fi
     removed=$((removed + 1))
     sw_say "removed the worktree at $p"
