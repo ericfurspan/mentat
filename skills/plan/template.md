@@ -6,7 +6,7 @@
 
 ### Size
 
-<S (one area, no design choice), M (one item, one pull request) or L (more than one pull request, or unrelated subsystems), with why. An L draft lists its child items here.>
+<S (one area, no design choice), M (one agreed scope, in one or more pull requests) or L (separately agreed scopes, such as unrelated subsystems), with why. An L draft lists its child items here.>
 
 ### Approach
 
@@ -22,7 +22,7 @@
 
 ## Clarifications
 
-- Review: <reviewer> at <commit read>, or not reviewed: <why>
+- Review: <reviewer> at <commit read>, only when step 4 ran a second opinion
 
 ### Session <YYYY-MM-DD>
 

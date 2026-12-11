@@ -1,10 +1,6 @@
 # Glossary
 
-Mentat's rules, skills and agents, its README and its top-level docs pages, decision records excepted, use one word for each idea below. This file governs all of them: `tests/run` fails when one uses a word an entry's Avoid line names. A heading or label a template requires that holds such a word is cited in a code span, which the check skips.
-
-Machine-read names never change here: file names, setting keys, and subagent, skill and command names. An entry notes one where it differs from the entry's word.
-
-Each entry gives the word to use as its heading, its meaning, and an Avoid line. `Avoid:` matches the words it names in any case, with their plural, -ed, -ing and hyphenated forms. A coined term that stays says why on a `Kept:` line.
+Mentat's rules, skills, agents, README and top-level docs pages (not decision records) use the heading word for each idea below. `tests/run` fails on a word an entry's Avoid line names, in any case and with its plural, -ed, -ing and hyphenated forms, outside code spans. Machine-read names (file names, setting keys, and subagent, skill and command names) never change here; an entry notes one that differs. A coined term that stays says why on a `Kept:` line.
 
 ## agreement question
 
