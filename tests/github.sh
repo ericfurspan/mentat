@@ -136,8 +136,8 @@ cmd() {
   echo $?
 }
 requests_are() { [ "$(cat "$STUB/requests" 2>/dev/null)" = "$1" ]; }
-# The read of the repository with the publish token that comes before its first write, as GitHub
-# must report that token can push to it.
+# The read of the repository with the publish token that comes right before each write, as
+# GitHub must report that token can push to it then.
 pg="GET https://api.github.com/repos/example-org/example-repo publish"
 no_token_in_args() { ! grep -qF -e "$READ_TOKEN" -e "$PUB_TOKEN" "$STUB/curl-argv" "$root/out" "$root/err" 2>/dev/null; }
 
@@ -221,6 +221,7 @@ rc=$(tok pr edit 5 --body-file "$root/body file" --add-reviewer owner-example)
 check "pr edit updates the body and requests a review with the publish token" \
   '[ "$rc" = 0 ] && requests_are "$pg
 PATCH https://api.github.com/repos/example-org/example-repo/pulls/5 publish
+$pg
 POST https://api.github.com/repos/example-org/example-repo/pulls/5/requested_reviewers publish" && grep -q "\"reviewers\":\[\"owner-example\"\]" "$STUB/bodies"'
 rc=$(tok pr ready 5)
 check "pr ready marks the pull request ready through GraphQL with the publish token" \
@@ -238,6 +239,7 @@ check "issue edit adds a label and a blocked-by link by the blocker's id" \
   '[ "$rc" = 0 ] && requests_are "$pg
 POST https://api.github.com/repos/example-org/example-repo/issues/5/labels publish
 GET https://api.github.com/repos/example-org/example-repo/issues/7 read
+$pg
 POST https://api.github.com/repos/example-org/example-repo/issues/5/dependencies/blocked_by publish" && grep -q "\"issue_id\":7007" "$STUB/bodies"'
 # A blocker given by number is in the edited issue's repository, and one given by URL in its own.
 git -C "$root/repo" remote set-url origin https://github.com/other-org/other-repo.git

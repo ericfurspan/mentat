@@ -365,27 +365,20 @@ gt_write_check() {
 # gt_can_push <owner/name>: refuses unless GitHub, read with the publish token, reports that
 # token can push to the repository (.permissions.push of GET repos/<owner>/<name>), so the
 # tokens write only where the publishing account may, never to another's repository. Read
-# once in a process for each repository: gt_pushable, in lower case, is the one GitHub last
-# reported so (set below each time this file is sourced, so the environment cannot preset it).
-gt_pushable=""
+# again right before each write, never kept: a command may wait long (for CI, or a reviewer)
+# between its first check and its write.
 gt_can_push() {
-  local want
-  want=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-  [ "$want" != "$gt_pushable" ] || return 0
   gt_req publish GET "https://api.github.com/repos/$1"
   [ "$(jq -r 'if type == "object" and .permissions.push == true then "yes" else "no" end' "$gt_tmp/reply" 2>/dev/null)" = yes ] ||
     gt_fail "GitHub reports the publish token cannot push to $1, so the tokens write nothing there; nothing sent"
-  gt_pushable=$want
 }
 
 # gh_can_push <owner/name>: with the tokens selected, whether GitHub reports the publish token
-# can push to the repository, as the token write path checks before each write, which then
-# reads it no more in this process. 1, saying why, when it cannot or the read fails; sends
-# nothing.
+# can push to the repository, as the token write path checks again right before each write.
+# 1, saying why, when it cannot or the read fails; sends nothing.
 gh_can_push() {
   [ "$gh_backend" = tokens ] || { printf 'mentat: the push check needs the tokens\n' >&2; return 1; }
-  (gt_begin && gt_repo "$1" && gt_can_push "$gt_owner/$gt_name") || return 1
-  gt_pushable=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  (gt_begin && gt_repo "$1" && gt_can_push "$gt_owner/$gt_name")
 }
 
 # gt_public <owner/name> <what> <text>: the strict public-text check, with the account
