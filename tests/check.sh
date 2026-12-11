@@ -458,6 +458,36 @@ reset; rc=$(run)
 check "an old reviewer-settings file: one warning names it as no longer read, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/reviewer-settings is no longer read: move its settings into ~/.config/mentat/config.json (docs/settings.md)" "$STUB/out" && ! grep -q invented "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 rm -f "$HOME/.config/mentat/reviewer-settings"
 
+# mentat-git's checkouts folder file: nothing said when missing (only a sandboxed agent needs
+# it), one OK line when usable, never printing its folder, a warning when mentat-git would
+# refuse every repository; and the two old list files, no longer read, a warning each.
+CF="$HOME/.config/mentat/checkouts-folder" CF_OK="OK: ~/.config/mentat/checkouts-folder names one folder, whose checkouts mentat-git works in"
+mkdir -p "$root/checkouts with space"
+reset; rc=$(run)
+check "no checkouts folder file: no line about it and no warning" '[ "$rc" = 0 ] && ! grep -q "checkouts-folder" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
+printf '# invented\n\n%s/\n' "$root/checkouts with space" >"$CF"
+reset; rc=$(run)
+check "a usable checkouts folder file: one OK line, not naming the folder, no warning" '[ "$rc" = 0 ] && grep -qxF "$CF_OK" "$STUB/out" && ! grep -qF "checkouts with space" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
+cfwarn() { # <file contents> <why>
+  local why=$2
+  printf '%s' "$1" >"$CF"
+  reset; rc=$(run)
+  check "a checkouts folder file where $why: one warning that mentat-git refuses every repository, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/checkouts-folder cannot be used ($why), so mentat-git refuses every repository (docs/settings.md)" "$STUB/out" && ! grep -qF "$CF_OK" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+}
+cfwarn $'# none\n' "it names no folder"
+cfwarn "$root/checkouts with space"$'\n'"$root"$'\n' "it names more than one folder, and it takes one"
+cfwarn $'relative/folder\n' "it holds an entry that is not a plain absolute path"
+cfwarn "$root/no such folder"$'\n' "the folder it names is not a folder"
+rm -f "$CF" && ln -s "$root/elsewhere" "$CF"
+reset; rc=$(run)
+check "a checkouts folder file that is a symlink: one warning, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/checkouts-folder cannot be used (it is a symlink), so mentat-git refuses every repository (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+rm -f "$CF"
+printf '%s\n' "$root" >"$HOME/.config/mentat/git-repos"
+printf 'example-org/example-repo\n' >"$HOME/.config/mentat/publish-repos"
+reset; rc=$(run)
+check "old git-repos and publish-repos files: one warning each names it as no longer read, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/git-repos is no longer read: name the one folder your checkouts are in in ~/.config/mentat/checkouts-folder (docs/settings.md)" "$STUB/out" && grep -qxF "WARN: ~/.config/mentat/publish-repos is no longer read: mentat-git and mentat publish write only to a repository GitHub reports the publisher token can push to (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
+rm -f "$HOME/.config/mentat/git-repos" "$HOME/.config/mentat/publish-repos"
+
 rc=$("$mentat" check owner/repo >/dev/null 2>&1; echo $?)
 check "an argument is a usage error (exit 64)" '[ "$rc" = 64 ]'
 

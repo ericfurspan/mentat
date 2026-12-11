@@ -224,6 +224,43 @@ c_review_settings() {
     c_warn "~/.config/mentat/reviewer-settings is no longer read: move its settings into ~/.config/mentat/config.json (docs/settings.md)"
   fi
 }
+# mentat-git's checkouts folder: ~/.config/mentat/checkouts-folder read as mentat-git reads it
+# (one plain absolute folder; blank lines and # comments skipped), a warning when it would
+# refuse every repository and nothing when it is missing (only a sandboxed agent needs it);
+# its folder is not printed. And a warning for each old list file, which nothing reads now.
+c_checkouts_folder() {
+  # shellcheck disable=SC2088 # The paths as the user writes them.
+  local file=$HOME/.config/mentat/checkouts-folder label='~/.config/mentat/checkouts-folder' entry folder="" count=0 bad="" cr=$'\r' size
+  if [ -e "$file" ] || [ -L "$file" ]; then
+    if [ -L "$file" ]; then bad="it is a symlink"
+    elif ! { [ -f "$file" ] && [ -r "$file" ]; }; then bad="it is unreadable"
+    elif ! size=$(wc -c <"$file") || [ "$(LC_ALL=C tr -d '\000' <"$file" | wc -c)" != "$size" ]; then bad="it is unreadable or holds a NUL byte"
+    else
+      while IFS= read -r entry || [ -n "$entry" ]; do
+        entry=${entry%"$cr"}
+        case "$entry" in '' | '#'*) continue ;; esac
+        while :; do case "$entry" in ?*/) entry=${entry%/} ;; *) break ;; esac; done
+        case "$entry" in / | [!/]* | *//* | */./* | */../* | */. | */..) bad="it holds an entry that is not a plain absolute path"; break ;; esac
+        count=$((count + 1)) folder=$entry
+      done <"$file"
+      if [ -z "$bad" ]; then
+        if [ "$count" = 0 ]; then bad="it names no folder"
+        elif [ "$count" -gt 1 ]; then bad="it names more than one folder, and it takes one"
+        elif [ ! -d "$folder" ]; then bad="the folder it names is not a folder"; fi
+      fi
+    fi
+    if [ -n "$bad" ]; then c_warn "$label cannot be used ($bad), so mentat-git refuses every repository (docs/settings.md)"
+    else c_ok "$label names one folder, whose checkouts mentat-git works in"; fi
+  fi
+  if [ -e "$HOME/.config/mentat/git-repos" ] || [ -L "$HOME/.config/mentat/git-repos" ]; then
+    # shellcheck disable=SC2088 # The path as the user writes it.
+    c_warn "~/.config/mentat/git-repos is no longer read: name the one folder your checkouts are in in $label (docs/settings.md)"
+  fi
+  if [ -e "$HOME/.config/mentat/publish-repos" ] || [ -L "$HOME/.config/mentat/publish-repos" ]; then
+    # shellcheck disable=SC2088 # The path as the user writes it.
+    c_warn "~/.config/mentat/publish-repos is no longer read: mentat-git and mentat publish write only to a repository GitHub reports the publisher token can push to (docs/settings.md)"
+  fi
+}
 check() {
   local repo tool v d list_ok=""
   [ $# -eq 0 ] || die "usage: mentat check" 64
@@ -233,6 +270,7 @@ check() {
   [ "$check_problems" = 0 ] || c_finish
   c_review_tools
   c_review_settings
+  c_checkouts_folder
   # Only the git hooks need gitleaks: with them in use, c_git_hooks reports a missing one as a problem.
   if command -v gitleaks >/dev/null 2>&1; then
     v=$(gitleaks version 2>/dev/null | head -n 1)
