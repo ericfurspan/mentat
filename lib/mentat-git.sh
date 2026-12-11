@@ -400,9 +400,12 @@ mg_dotgit_line() {
 # mg_repo <account home> <repository>: checks the repository's main checkout is a direct child
 # of the checkouts folder (so a repository nested in a checkout, or the folder itself, is
 # refused), has no symlink from the root of the file system down to it and has a git folder of
-# its own (not a symlink), and enters it.
+# its own (not a symlink) that sends git nowhere outside it, and enters it. A sandbox may have
+# made that git folder (3g), so it refuses one with a file git follows elsewhere (commondir,
+# alternates, grafts) or a symlink anywhere in it, but in the temporary folders of mentat-git's
+# own runs (mentat-git.*), which git never reads and which may hold a worktree with symlinks.
 mg_repo() {
-  local child
+  local child f link
   mg_checkouts "$1"
   child=${2#"$mg_folder"/}
   case "$2" in "$mg_folder"/?*) ;; *) child="" ;; esac
@@ -412,6 +415,14 @@ mg_repo() {
   cd -P -- "$2" 2>/dev/null && [ "$(pwd -P)" = "$2" ] ||
     mg_die "the path to $2 has a symlink or cannot be entered; nothing changed"
   [ -d .git ] && [ ! -L .git ] || mg_die "$2/.git is not the repository's own git folder; nothing changed"
+  for f in commondir objects/info/alternates objects/info/http-alternates info/grafts; do
+    [ ! -e ".git/$f" ] && [ ! -L ".git/$f" ] ||
+      mg_die "$2/.git has $f, so git would read outside it, which mentat-git refuses; nothing changed"
+  done
+  link=$(cd .git && find -P . -path './mentat-git.*' -prune -o -type l -print -quit) ||
+    mg_die "could not list $2/.git; nothing changed"
+  [ -z "$link" ] ||
+    mg_die "$2/.git holds a symlink, ${link#./}, so git would read outside it, which mentat-git refuses; nothing changed"
 }
 
 # mg_target <account home> <worktree>: checks the worktree and enters it. Sets mg_common

@@ -1003,6 +1003,30 @@ check "3f: through the entry, from an agent worktree of a checkout, the checkout
 estart 'git init -q -b main "$tmp/r/sandbox made" && git -C "$tmp/r/sandbox made" config remote.origin.url "$url"'
 erun "$tmp/r/sandbox made" fetch --agent codex
 check "3g: through the entry, a checkout whose .git a sandbox made is fetched" 'efetched "$tmp/r/sandbox made"'
+# 3g's boundary: a git folder that sends git outside it, here to a repository outside the
+# checkouts folder whose config would run a program, is refused, nothing fetched into either.
+# redirected <setup, the sandbox-made git folder as $g> <what>
+redirected() {
+  local sm="$tmp/r/sandbox made" other="$tmp/elsewhere"
+  estart 'rm -rf "$tmp/elsewhere" && git init -q -b main "$tmp/r/sandbox made" && git -C "$tmp/r/sandbox made" config remote.origin.url "$url" &&
+    git init -q -b main "$tmp/elsewhere" && git -C "$tmp/elsewhere" commit -q --allow-empty -m other && git -C "$tmp/elsewhere" config remote.origin.url "$url" &&
+    printf "[credential]\n\thelper = !%s\n" "$prog" >>"$tmp/elsewhere/.git/config" && g="$tmp/r/sandbox made/.git" && '"$1"
+  local other_before
+  other_before=$(git -C "$other" for-each-ref)
+  erun "$sm" fetch --agent codex
+  check "3g: through the entry, a checkout whose git folder $2 is refused, nothing fetched into either repository" '[ "$rc" = 1 ] && grep -qF "mentat-git: $sm/.git " "$tmp/out" && grep -q "outside it, which mentat-git refuses; nothing changed\$" "$tmp/out" && ! grep -q " fetch " "$ps/argv" 2>/dev/null && no_marker && [ "$(pstate)" = "$before" ] && [ "$(git -C "$other" for-each-ref)" = "$other_before" ] && [ -z "$(git -C "$sm" for-each-ref 2>/dev/null)" ]'
+}
+redirected 'printf "%s\n" "$tmp/elsewhere/.git" >"$g/commondir"' "names another git folder in commondir"
+redirected 'printf "%s\n" "$tmp/elsewhere/.git/objects" >"$g/objects/info/alternates"' "borrows objects from another repository (objects/info/alternates)"
+redirected 'printf "https://example.test/objects\n" >"$g/objects/info/http-alternates"' "borrows objects over the network (objects/info/http-alternates)"
+redirected 'git -C "$tmp/elsewhere" rev-parse HEAD >"$g/info/grafts"' "rewrites history with info/grafts"
+redirected 'rm -rf "$g/objects" && ln -s "$tmp/elsewhere/.git/objects" "$g/objects"' "has its objects folder as a symlink to another repository's"
+redirected 'ln -s "$tmp/elsewhere/.git/refs/heads/main" "$g/refs/heads/borrowed"' "has a branch that is a symlink to another repository's"
+# A temporary folder of an earlier mentat-git run, which git never reads, may hold a worktree
+# with symlinks in it.
+estart 'mkdir -p "$common/mentat-git.left/w" && ln -s "$tmp/elsewhere" "$common/mentat-git.left/w/link"'
+erun "$repo" fetch --agent codex
+check "3g: through the entry, a symlink inside an earlier run's temporary folder in the git folder does not refuse the checkout" 'efetched "$repo"'
 
 # A repository github.com reports the publisher token cannot push to, through the entry: the
 # push and the pull request are refused, nothing sent.
