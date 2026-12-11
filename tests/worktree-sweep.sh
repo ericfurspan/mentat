@@ -344,7 +344,12 @@ make wt; merge
 git -C "$O" update-ref --no-deref HEAD "$(git -C "$O" rev-parse main)" && git -C "$W" remote set-head origin -d || exit 1
 git -C "$W" config remote.origin.followRemoteHEAD never || exit 1
 rc=$(run)
-check "n. no default branch known: exit 2, nothing removed, said so" '[ "$rc" = 2 ] && kept && said "default branch"'
+check "n. no default branch known: exit 2, nothing removed, said so" '[ "$rc" = 2 ] && kept && said "default branch" && ! said "kept "'
+before=$(git -C "$W" for-each-ref; git -C "$W" worktree list --porcelain)
+rc=$(run --list)
+after=$(git -C "$W" for-each-ref; git -C "$W" worktree list --porcelain)
+check "n. --list with no default branch known: exit 2, nothing changed, each worktree here named as kept, why" '[ "$rc" = 2 ] && [ "$before" = "$after" ] &&
+  said "kept $P: no default branch known" && said "kept $B_P: no default branch known" && ! grep -qF "kept $F_P:" "$root/out"'
 git -C "$O" symbolic-ref HEAD refs/heads/main
 git -C "$W" remote set-head origin main >/dev/null
 git -C "$W" config --unset remote.origin.followRemoteHEAD

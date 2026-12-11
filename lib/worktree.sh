@@ -159,7 +159,8 @@ wt_phys_any() {
 
 # mentat worktree sweep [--list]: fetches origin with --prune (--list fetches nothing and
 # changes nothing), then sw_run in the current checkout. 0 done, 2 the fetch failed, no
-# default branch is known or git could not be read (nothing changed), 64 usage.
+# default branch is known or git could not be read (nothing changed), 64 usage. With no
+# default branch known, --list first names each worktree under .claude/worktrees as kept.
 worktree_sweep() {
   local mode=run top def
   case "$#:${1:-}" in
@@ -172,7 +173,10 @@ worktree_sweep() {
     GIT_TERMINAL_PROMPT=0 git -C "$top" fetch -q --prune origin || die "could not fetch origin; nothing changed" 2
   fi
   def=$(default_branch "$top")
-  [ -n "$def" ] || die "origin's default branch could not be found; nothing changed" 2
+  if [ -z "$def" ]; then
+    [ "$mode" = run ] || sw_run "$top" "" list
+    die "origin's default branch could not be found; nothing changed" 2
+  fi
   sw_run "$top" "$def" "$mode"
 }
 
@@ -220,6 +224,14 @@ sw_run() {
       locked | "locked "*) wlk[c]=yes ;;
     esac
   done <<<"$wl"
+  if [ -z "$def" ]; then # list with no default branch known: each worktree here, kept
+    i=1
+    while [ "$i" -lt "${#wp[@]}" ]; do
+      i=$((i + 1))
+      case "$(wt_phys_any "${wp[i]}")" in "$wtdir"/?*) printf 'kept %s: no default branch known\n' "${wp[i]}" ;; esac
+    done
+    return 0
+  fi
   tips=$(git -C "$top" for-each-ref --format='%(objectname) %(refname:lstrip=2)' refs/heads/) ||
     die "could not list the branches; nothing changed" 2
   git -C "$top" rev-parse -q --verify "refs/remotes/origin/$def^{commit}" >/dev/null ||
