@@ -2,7 +2,7 @@
 
 The guardrails and workflow rules a change to Mentat's instructions must keep. A change that drops or loosens one is a finding, except narrowing an after-agreement ask toward the three stop conditions below.
 
-Each row gives the rule, where it lives and how it is checked. "Review only" means a reviewer reads the change against the row. A row marked "rare safety net" stays however rarely it fires.
+Each row gives the rule, where it lives and how it is checked. "Review only" means a reviewer reads the change against the row. Behavior the hooks, git hooks and `mentat` commands enforce is left to their tests and to `AGENTS.md` "Code Review Rules"; the rows here are what those mechanisms leave to the agent.
 
 ## Plugin-wide rules
 
@@ -11,14 +11,8 @@ Each row gives the rule, where it lives and how it is checked. "Review only" mea
 | Rule | Source | Check |
 |---|---|---|
 | The maintainer merges every pull request; agents never merge, turn on auto-merge, use `--admin` or work around a merge refusal. | `rules.md` "Approval", "What agents never do"; `AGENTS.md` | `tests/run` text check against `tests/fixtures/rules-safety.md` |
-| Rare safety net: the merge hook denies `gh pr merge`, merge, auto-merge and merge-queue calls through `gh api`, and MCP merge tools, and fails closed. | `hooks/no-merge`, `hooks/lib/verdict.sh` | `tests/no-merge.sh`, `tests/hook-contract.sh` |
 | Agents never push code to the default branch, force-push shared branches or change repository settings. | `rules.md` "What agents never do" | `tests/run` text check against `tests/fixtures/rules-safety.md` |
-| Rare safety net: agents' pre-push hook refuses an update, force push or deletion of a remote's default branch, and the first branch pushed to a remote with none (local paths excepted). | `git-hooks/hooks/pre-push` | `tests/git-hooks.sh` |
-| An item's branch is cut from origin's default branch with no upstream. | `skills/build/helpers.md` "Worktree", `lib/worktree.sh` | `tests/worktree-branch.sh` |
 | Agents never commit, print or post secret values or bring production credentials into a session; exposed ones go to the maintainer at once, for rotation. | `rules.md` "What agents never do" | `tests/run` text check against `tests/fixtures/rules-safety.md` |
-| Rare safety net: agents' pre-commit and pre-push hooks refuse a likely secret, and refuse when the scan cannot run. | `git-hooks/hooks/pre-commit`, `git-hooks/hooks/pre-push`, `git-hooks/scan` | `tests/git-hooks.sh` |
-| The git hooks run the repository's own hooks after their own checks pass. | `git-hooks/own-hook.sh` | `tests/git-hooks.sh` |
-| Rare safety net: the no-skipped-hooks hook denies `--no-verify` and one-command hooks-path overrides on hook-running git commands, and fails closed. | `hooks/no-skipped-hooks`, `hooks/lib/verdict.sh` | `tests/no-skipped-hooks.sh`, `tests/hook-contract.sh` |
 | Agents never create releases, deploy, publish, change secrets, or run production migrations or destructive outside operations, beyond preparing them. | `rules.md` "What agents never do" | `tests/run` text check against `tests/fixtures/rules-safety.md` |
 
 ### Public text
@@ -27,19 +21,15 @@ Each row gives the rule, where it lives and how it is checked. "Review only" mea
 |---|---|---|
 | GitHub records are public-safe: the session's words, no chat quotes, private repository or project names, local paths, account, billing or session details. | `rules.md`, `skills/backlog/records.md` | review only |
 | With an external backlog, a spec and a pull request body never name its workspace or item. | `skills/backlog/SKILL.md` "Agreement", `skills/pr/SKILL.md` | review only |
-| Rare safety net: the `mentat-public-text` hook denies a listed `gh` or GitHub MCP write holding a private word or a home path, or whose text it cannot read. | `plugins/mentat-public-text/hooks/public-text` | `tests/public-text.sh` |
 
 ### Review
 
 | Rule | Source | Check |
 |---|---|---|
 | After pushing, `mentat:review` runs; nothing is called ready before its review. | `rules.md`, `skills/review/SKILL.md` | review only |
-| Reviewer isolation: a reviewer counts on a head only when no `mentat build-record` record names it for that round; with no outside reviewers, Claude reviews its own changes, a weaker review. Claude reviews headless, in a temporary worktree, with read tools only. | `lib/review.sh`, `lib/build-record.sh`, `lib/status.sh`, `plugins/mentat-reviewers/lib/outside.sh`, `docs/adr/0020-only-agents-that-did-not-build-the-newest-changes-review-them.md` | `tests/review-local.sh`, `tests/review-outside.sh`, `tests/status.sh` |
-| Codex's review runs in a sandbox that denies files in the checkout that commonly hold credentials. | `plugins/mentat-reviewers/adapters/codex.sh` | `tests/review-codex.sh` |
-| CI before review: no reviewer runs, and nothing is posted or counted, until CI passes on an unmoved head. | `lib/review.sh`, `lib/shared.sh`, `plugins/mentat-reviewers/lib/outside.sh` | `tests/review.sh`, `tests/review-local.sh`, `tests/review-outside.sh` |
 | A Ready head has a finished review by a reviewer that did not implement it; Claude's review of its own changes counts only when no eligible reviewer exists, as a weaker review. | `skills/review/SKILL.md`, `docs/adr/0040-ready-needs-one-independent-review-of-the-final-head.md` | review only |
 | A review that fails, times out, returns nothing or is INCOMPLETE is not a pass. | `skills/review/SKILL.md` | `tests/review-local.sh`, `tests/status.sh` |
-| The review budget: 3 distinct reviewed heads per pull request, with a same-head cap; when it is spent with work left, the pull request stops Blocked and stays open. | `lib/review.sh`, `plugins/mentat-reviewers/lib/outside.sh`, `skills/review/stop.md` "Review budget", `docs/adr/0015-blocking-only-exit-and-three-head-budget.md` | `tests/review-local.sh`, `tests/review-outside.sh` |
+| When the review budget is spent with work left, the pull request stops Blocked or Not reviewed and stays open, with no routine raise. | `skills/review/stop.md` "Review budget", `docs/adr/0015-blocking-only-exit-and-three-head-budget.md` | review only |
 | Only blocking findings trigger a fix push; a reply marking a `(blocking)` finding is blocking whatever its result line says. | `lib/shared.sh`, `skills/review/findings.md` | `tests/review-local.sh`, `tests/review-outside.sh` |
 | When the goal or a required safeguard cannot be met without a scope change, the loop stops Blocked and asks the maintainer; cutting a numbered requirement is theirs alone. | `skills/review/stop.md` | review only |
 | A blocking finding is fixed when it affects correctness, the requirements or security with a realistic trigger, else answered with evidence; a disputed one goes to the maintainer only when it changes scope, the goal or a required safeguard. | `skills/review/findings.md`, `docs/adr/0007-review-stops-only-for-scope-goal-or-safeguard.md` | review only |
@@ -82,8 +72,6 @@ Each row gives the rule, where it lives and how it is checked. "Review only" mea
 
 | Rule | Source | Check |
 |---|---|---|
-| A problem with the git hooks agents use prints one PROBLEM line before the rules. | `hooks/session-start`, `lib/git-hooks.sh` | `tests/git-hooks.sh` |
-| Session start turns the git hooks on for agents' git through the session env file when `gitleaks` and `jq` are installed, unless `MENTAT_GIT_HOOKS` is `off`, and changes no git config file. | `hooks/session-start`, `hooks/lib/git-env.sh` | `tests/git-env.sh` |
 | AGENTS.md wins only on commit and title format, branch flow, labels and templates; neither it nor the maintainer's instructions loosens "Approval" or "What agents never do". | `rules.md` | `tests/run` text check against `tests/fixtures/rules-safety.md` |
 | After compaction or resume, the current skill and `mentat:build`'s `helpers.md` are reloaded, and a mid-run implementation goes to "Recovery" first. | `rules.md`, `skills/build/SKILL.md` | review only |
 

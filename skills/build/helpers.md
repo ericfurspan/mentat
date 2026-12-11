@@ -10,7 +10,7 @@ Fix a problem at the cause the evidence supports, checking related cases in prop
 
 ## Worktree
 
-`mentat worktree branch <branch>` cuts the item's branch from origin's default branch with no upstream (exits: `SKILL.md` step 5); the branch carries the item id as the adapter says. Each implementer runs in a worktree the host makes, switches to the branch and reports its absolute path, `<path>` below; a host making no worktree uses the path `mentat-git worktree` prints, with `--resume` for a branch this session holds.
+Make the item's branch with `mentat worktree branch <branch>` (exits: `SKILL.md` step 5); it carries the item id as the adapter says. Each implementer runs in a worktree the host makes, switches to the branch and reports its absolute path, `<path>` below; a host making no worktree uses the path `mentat-git worktree` prints, with `--resume` for a branch this session holds.
 
 The main session never changes directory into a worktree; it uses `git -C <path>`. Once the round is finished and `git -C <path> status --porcelain` prints nothing, take `<head>` from `git -C <path> rev-parse HEAD`, test it ("Testing"), and push it with `git -C <path> push origin <head>:refs/heads/<branch>` (a host making no worktree: `mentat-git push <path> --agent <your name> --head <head>`). Then remove the worktree with `git worktree remove <path>` (a host making no worktree: `mentat-git remove <path> --agent <your name>`), never `--force`; a refused removal keeps it, listed as unfinished.
 
