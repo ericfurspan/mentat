@@ -879,20 +879,23 @@ fi
 
 # Reviewer-specific text lives on one page, docs/reviewers.md: the README, every module's
 # descriptions (its manifests and its marketplace entry) and the module skills (but a skill's
-# CREDITS.md) name no outside reviewer, as a word in any case: none the reviewers module has an
-# adapter for, and none it once shipped or a runner served (antigravity, agy, gemini). A
+# CREDITS.md) name no outside reviewer, in any case and with no letter or digit directly before
+# or after it, so an underscore, as in a setting key, is a boundary: none the reviewers module
+# has an adapter for, and none it once shipped or a runner served (antigravity, agy, gemini). A
 # host's own setup, such as a .antigravity-plugin manifest's $schema, is not a description.
 # module_names <checkout> <names>: prints " <name> (in <files>)" for each name found there.
 module_names() {
-  local n at m
+  local n at m re
   for n in $2; do
-    at=$( { (cd "$1" && grep -l -i -w -F -- "$n" README.md)
-      git -C "$1" ls-files -z --cached --others --exclude-standard -- 'plugins/*/skills/*' ':!plugins/*/skills/*CREDITS.md' | (cd "$1" && xargs -0 grep -l -i -w -F -- "$n")
+    # A name is lowercase letters, digits and hyphens, none special in a regular expression.
+    re="(^|[^A-Za-z0-9])$n([^A-Za-z0-9]|\$)"
+    at=$( { (cd "$1" && LC_ALL=C grep -l -i -E -- "$re" README.md)
+      git -C "$1" ls-files -z --cached --others --exclude-standard -- 'plugins/*/skills/*' ':!plugins/*/skills/*CREDITS.md' | (cd "$1" && LC_ALL=C xargs -0 grep -l -i -E -- "$re")
       for m in "$1"/plugins/*/.claude-plugin/plugin.json "$1"/plugins/*/.codex-plugin/plugin.json "$1"/plugins/*/.antigravity-plugin/plugin.json; do
         [ -f "$m" ] || continue
-        jq -r '.description // empty' "$m" | grep -q -i -w -F -- "$n" && printf '%s\n' "${m#"$1"/}"
+        jq -r '.description // empty' "$m" | LC_ALL=C grep -q -i -E -- "$re" && printf '%s\n' "${m#"$1"/}"
       done
-      jq -r '.plugins[] | select(.source != "./") | .description // empty' "$1/.claude-plugin/marketplace.json" | grep -q -i -w -F -- "$n" && echo .claude-plugin/marketplace.json; } | LC_ALL=C sort -u | tr '\n' ' ')
+      jq -r '.plugins[] | select(.source != "./") | .description // empty' "$1/.claude-plugin/marketplace.json" | LC_ALL=C grep -q -i -E -- "$re" && echo .claude-plugin/marketplace.json; } | LC_ALL=C sort -u | tr '\n' ' ')
     [ -z "$at" ] || printf ' %s (in %s)' "$n" "${at% }"
   done
 }
@@ -906,10 +909,11 @@ echo '{"plugins": [{"source": "./", "description": "Core, with agy."}, {"source"
 echo 'Ask codex first.' >"$fixture/plugins/m/skills/x/SKILL.md"
 echo 'Gemini, credited.' >"$fixture/plugins/m/skills/x/CREDITS.md"
 echo 'Codexes and agyX do not count.' >"$fixture/plugins/m/skills/x/other.md"
+echo 'Set MENTAT_ANTIGRAVITY_MODEL first.' >"$fixture/plugins/m/skills/x/setup.md"
 git -C "$fixture" init -q
 # Under en_US.UTF-8, which sorts README.md after plugins/ as CI's locale may, the files' order holds.
-if [ "$(LC_ALL=en_US.UTF-8 module_names "$fixture" "codex antigravity agy gemini")" = " codex (in README.md plugins/m/skills/x/SKILL.md) agy (in .claude-plugin/marketplace.json) gemini (in plugins/m/.claude-plugin/plugin.json)" ]; then
-  pass "the reviewer-names check finds a name in the README, a module skill, a module manifest's description and a module's marketplace entry, but not in a schema, a CREDITS.md or core's entry"
+if [ "$(LC_ALL=en_US.UTF-8 module_names "$fixture" "codex antigravity agy gemini")" = " codex (in README.md plugins/m/skills/x/SKILL.md) antigravity (in plugins/m/skills/x/setup.md) agy (in .claude-plugin/marketplace.json) gemini (in plugins/m/.claude-plugin/plugin.json)" ]; then
+  pass "the reviewer-names check finds a name in the README, a module skill, a setting key in a module skill (MENTAT_ANTIGRAVITY_MODEL), a module manifest's description and a module's marketplace entry, but not in a schema, a CREDITS.md, core's entry or joined to other letters"
 else
   fail "the reviewer-names check does not find exactly the README, module skill, module description and module marketplace entry names: $(LC_ALL=en_US.UTF-8 module_names "$fixture" "codex antigravity agy gemini")"
 fi
