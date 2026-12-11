@@ -963,7 +963,15 @@ cfg_case '{} {"MENTAT_CODEX_MODEL": "invented-secret"}' "two objects" "$f is not
 cfg_case '{"MENTAT_CODEX_MODEL": "a", "MENTAT_CODEX_MODEL": "invented-secret"}' "a key set twice" "$f sets MENTAT_CODEX_MODEL twice"
 cfg_case '{"MENTAT_CODEX_MODEL": ["a"], "MENTAT_CODEX_MODEL": "invented-secret"}' "a key set twice, once to a list" "$f sets MENTAT_CODEX_MODEL twice"
 cfg_case '{"MENTAT_REVIEW_MODELS": "invented-secret"}' "an unknown key" "$f holds MENTAT_REVIEW_MODELS, which is not a Mentat setting"
-cfg_case '{"invented-secret key": 1}' "a key that is no setting's shape" "$f holds a key that is not a Mentat setting"
+# A key is named when it is safe to print (letters of either case, digits, _, . and -, 1 to 64 of
+# them), else by its place among the keys as written, and never printed.
+cfg_case '{"mentat_review_model": "sonnet"}' "an unknown key in lowercase" "$f holds mentat_review_model, which is not a Mentat setting"
+long=$(printf '%064d' 0 | tr 0 k)
+cfg_case "{\"$long\": 1}" "an unknown key of 64 characters" "$f holds $long, which is not a Mentat setting"
+cfg_case '{"invented-secret key": 1}' "a key that is no setting's shape" "$f holds the 1st key, which is not a Mentat setting"
+cfg_case '{"MENTAT_REVIEW_MODEL": "sonnet", "MENTAT_X\u0007invented-secret": 1}' "an unknown key holding a control character" "$f holds the 2nd key, which is not a Mentat setting"
+cfg_case "{\"MENTAT_REVIEW_MODEL\": \"sonnet\", \"MENTAT_CLAUDE_PATH\": \"/a\", \"invented-secret$long\": 1}" "an unknown key over 64 characters" "$f holds the 3rd key, which is not a Mentat setting"
+cfg_case '{"MENTAT_REVIEW_MODEL": "sonnet", "invented-secret key": 1, "invented-secret key": 2}' "a key set twice that is not safe to print" "$f sets the 2nd key twice"
 cfg_case '{"MENTAT_REVIEW_TIMEOUT_SECONDS": "30"}' "a time limit that is a string" "MENTAT_REVIEW_TIMEOUT_SECONDS in $f must be a whole number of 1 or more"
 cfg_case '{"MENTAT_REVIEW_TIMEOUT_SECONDS": 0}' "a time limit of 0" "MENTAT_REVIEW_TIMEOUT_SECONDS in $f must be a whole number of 1 or more"
 cfg_case '{"MENTAT_REVIEW_TIMEOUT_SECONDS": 1.5}' "a time limit that is not whole" "MENTAT_REVIEW_TIMEOUT_SECONDS in $f must be a whole number of 1 or more"

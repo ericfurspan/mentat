@@ -56,8 +56,8 @@ review_config_declared() {
 # on PATH, and sets config_review_model, config_timeout and config_claude_path, and for each
 # setting the module in <module folder> declares (none when empty) its name in config_names
 # and its value at the same place in config_values, each value empty when the file does not
-# set it or there is none. Returns 1, with config_why naming a key or jq's line and column,
-# never a value, when jq is not on PATH, or the file is a symlink, in a folder that resolves
+# set it or there is none. Returns 1, with config_why naming a key (by its place among the keys
+# when it is not safe to print) or jq's line and column, never a value, when jq is not on PATH, or the file is a symlink, in a folder that resolves
 # anywhere but <home>'s own .config/mentat, unreadable, over 65536 bytes, holding a NUL byte,
 # not valid JSON, anything but one object, or sets a key twice (counted in jq's stream, which
 # keeps each), a key neither core nor the module names, or a value its kind does not take or
@@ -87,7 +87,12 @@ review_config() {
   # Prints "ok", a KEY=value line for each key the file sets and an end line, or a reason word
   # and the key it names. The values hold no control character, so each is one line.
   if ! out=$(jq -nr --stream --argjson kinds "{$kinds}" '
-    def named: if test("^[A-Z][A-Z0-9_]{0,63}$") then . else "" end;
+    # A key as written when it is safe to print, else its place among the keys ($i from 0).
+    def named($i):
+      if test("^[A-Za-z0-9_.-]{1,64}$") then .
+      else ($i + 1) as $n
+        | "the \($n)\(if ($n % 100) >= 11 and ($n % 100) <= 13 then "th" else (["th", "st", "nd", "rd"][$n % 10] // "th") end) key"
+      end;
     def fault($k; $v):
       ($kinds[$k]) as $kind
       | if $kind == "seconds" then
@@ -103,10 +108,10 @@ review_config() {
         # One event per key as written: a value with no parts, or the end of one with parts.
         [$e[] | select((length == 2 and (.[0] | length) == 1) or (length == 1 and (.[0] | length) == 2)) | .[0][0]] as $k
         | ([$k | group_by(.)[] | select(length > 1) | .[0]] | first) as $twice
-        | ([$k[] | select($kinds[.] == null)] | first) as $unknown
+        | ([$k | to_entries[] | select($kinds[.value] == null)] | first) as $unknown
         | ([$k | unique[] | . as $key | fault($key; $v[0][$key]) | [., $key]] | first) as $bad
-        | if $twice != null then "twice", ($twice | named)
-          elif $unknown != null then "unknown", ($unknown | named)
+        | if $twice != null then "twice", ($twice | named([$k | to_entries[] | select(.value == $twice) | .key] | first))
+          elif $unknown != null then "unknown", ($unknown.value | named($unknown.key))
           elif $bad != null then $bad[0], $bad[1]
           else "ok", ($v[0] | to_entries[] | "\(.key)=\(.value | if type == "number" then floor | tostring else . end)"), "end"
           end
@@ -136,8 +141,8 @@ review_config() {
       fi
       config_why="$label could not be read" ;;
     object) config_why="$label is not one JSON object" ;;
-    twice) config_why="$label sets ${key:-a key} twice" ;;
-    unknown) config_why="$label holds ${key:-a key that is not a Mentat setting}${key:+, which is not a Mentat setting}" ;;
+    twice) config_why="$label sets $key twice" ;;
+    unknown) config_why="$label holds $key, which is not a Mentat setting" ;;
     control) config_why="$key in $label holds a control character" ;;
     seconds) config_why="$key in $label must be a whole number of 1 or more" ;;
     model) config_why="$key in $label is not a model name (a string of letters, digits and ._:/@[]-, not starting with -)" ;;
