@@ -2,7 +2,7 @@
 
 Run `mentat review --outside <N>` alone or in parallel with `mentat review <N>`, with the same `--request` and `--require-ci`. It runs each listed, available reviewer that did not implement the head's newest changes and posts one comment. On resume, skip it when `mentat status` shows an `outside:` comment on this head for the listed reviewers and current spec, unless every finished result in it is `(not counted)`. Its exits:
 
-- 0: no blocking findings. Wait for any running `mentat review <N>`, then follow `SKILL.md` step 2.
+- 0: no blocking findings (some reviewers may not have finished). Wait for any running `mentat review <N>`, then follow `SKILL.md` step 2; with no reviewer finished, it is a failed run, as exit 1.
 - 2: blocking findings. Wait for any running `mentat review <N>`, then `SKILL.md` steps 3 and 4.
 - 3 or 4: the head moved or CI did not pass; nothing was posted. As `SKILL.md` step 2 says.
 - 6: outside reviewers are off, unknown or none is listed. Read `mentat reviewers` and go on as it says.
