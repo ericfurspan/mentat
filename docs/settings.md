@@ -15,7 +15,7 @@ The review model setting `MENTAT_REVIEW_MODEL` takes a model `claude --model` ac
 | `MENTAT_BUILDER_MODEL` | The model of every implementer run: an implementation, a CI fix and a review fix. A model the leading host accepts, set for that host only, such as `opus` in Claude Code's settings. | The session's model. | The default. |
 | `drafts_dir` | The folder of planning drafts (`skills/plan/SKILL.md`), which `mentat spec check` reads: in the [settings file](#the-settings-file) only, an absolute path. `mentat spec check` refuses a folder inside a git work tree, so no draft is committed. | `${XDG_DATA_HOME:-~/.local/share}/mentat/drafts` | The default. |
 
-`mentat second-opinion` runs every listed, available reviewer on an idea. `--lead <name>` names the model leading the session, `claude` (the default) or any other name of lowercase letters, digits and hyphens: its own reviewer is left out, and unless it is `claude`, Claude also judges the idea, first, through the local review's runner, read-only and offline. A `claude` in `MENTAT_REVIEWERS` is left out.
+`mentat second-opinion` runs every listed, available reviewer on an idea. `--lead <name>` names the model leading the session, `claude` (the default) or any other name of lowercase letters, digits and hyphens: its own reviewer is left out, and unless it is `claude`, Claude also judges the idea, first, through the local review's runner, read-only and offline. A `claude` in `MENTAT_REVIEWERS` is left out. With `--first`, the reviewers run one at a time in that order and only the first to deliver a verdict is asked and printed, as planning's one review uses it; `mentat-git second-opinion` has no `--first`.
 
 ## The settings file
 

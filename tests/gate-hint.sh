@@ -210,6 +210,8 @@ R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion "$body"
 check "mentat second-opinion where the git directory is read-only names \`mentat-git second-opinion\`, the lead claude, the idea on standard input" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git second-opinion --lead claude $a < '"'"'$body'"'"'\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion --lead codex "$body"
 check "mentat second-opinion --lead codex where the git directory is read-only names \`mentat-git second-opinion --lead codex\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git second-opinion --lead codex $a < '"'"'$body'"'"'\` instead" ]'
+R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion --first --lead codex "$body"
+check "mentat second-opinion --first --lead codex where the git directory is read-only names \`mentat-git second-opinion --lead codex\`, which has no --first" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git second-opinion --lead codex $a < '"'"'$body'"'"'\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run review --outside 5
 check "mentat review --outside where the git directory is read-only names \`mentat-git review --outside\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git review --outside 5 $a\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run review --request "$body" 5 --outside --require-ci

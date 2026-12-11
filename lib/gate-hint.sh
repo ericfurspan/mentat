@@ -73,12 +73,18 @@ gate_step() {
       [ -z "$file" ] || gate_cmd="$gate_cmd --request < $(gate_quote "$file")" ;;
     takeover | publish) gate_what="mentat $group" ;;
     # It reads no GitHub through gh, but checks a commit out in a worktree of its own. Its
-    # arguments, which second_opinion checked: [--lead <name>] <idea file>, the lead claude
-    # when not given.
+    # arguments, which second_opinion checked: [--first] [--lead <name>] <idea file>, in either
+    # order, the lead claude when not given. mentat-git has no --first, so its step runs every reviewer.
     second-opinion)
       gate_kind=git gate_what="mentat second-opinion"
       shift
-      if [ "${1:-}" = --lead ]; then lead=$2; shift 2; fi
+      while [ $# -gt 1 ]; do
+        case "$1" in
+          --first) shift ;;
+          --lead) lead=$2; shift 2 ;;
+          *) break ;;
+        esac
+      done
       gate_cmd="mentat-git second-opinion --lead $(gate_quote "$lead") $agent < $(gate_quote "${1:-}")" ;;
     worktree)
       gate_what="this form of mentat worktree $(gate_quote "$verb")"

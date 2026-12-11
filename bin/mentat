@@ -154,9 +154,10 @@
 #     is anything else, or the default branch cannot be found or fetched. It fetches that
 #     branch into a private ref, deleted once read, leaving origin/<default> and FETCH_HEAD
 #     as they are. Calls no gh. 0 for each state, 64 usage.
-#   mentat second-opinion [--lead <name>] <idea file>  Has every listed outside reviewer
+#   mentat second-opinion [--first] [--lead <name>] <idea file>  Has every listed outside reviewer
 #     judge an idea, at HEAD and in parallel, and prints each reply with its verdict line.
-#     Nothing is posted. --lead names the model leading the session (claude, the default,
+#     With --first, they run one at a time in the same order, and only the first to deliver a
+#     verdict runs and is printed (with none, each is printed with why). Nothing is posted. --lead names the model leading the session (claude, the default,
 #     or any name of lowercase letters, digits and hyphens): its own reviewer is left out, and unless it is claude,
 #     a Claude through the review's runner, read-only and offline, judges the idea first.
 #     0 at least one reviewer delivered a verdict, 1 none did, 5 the checkout is behind
@@ -390,6 +391,6 @@ case "${1:-}" in
     wait_merge_command "$@" ;;
   publish) shift; publish_command "$@" ;;
   pr | issue | api) github_command "$@" ;;
-  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover <branch> <head> | mentat wait-merge <pull request number>... | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run] | mentat pr|issue|api <gh arguments>" 64 ;;
+  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--first] [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover <branch> <head> | mentat wait-merge <pull request number>... | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run] | mentat pr|issue|api <gh arguments>" 64 ;;
 esac
 exit

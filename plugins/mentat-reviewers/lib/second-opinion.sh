@@ -4,21 +4,27 @@
 # in parallel and apart from the lead's own view, and the result is printed for the
 # maintainer. The lead is the model leading the session, named with --lead (any reviewer
 # name, lowercase letters, digits and hyphens; claude when not given): its own model is left
-# out, and unless it is claude, Claude gives one too, through core's runner. Sourced by this
-# module's bin/mentat-second-opinion.
+# out, and unless it is claude, Claude gives one too, through core's runner. With --first, the
+# reviewers run one at a time in the same order and only the first to deliver is printed.
+# Sourced by this module's bin/mentat-second-opinion.
 
 second_opinion() {
-  local lead=claude usage="usage: mentat second-opinion [--lead <name>] <file>"
-  if [ "${1:-}" = --lead ]; then
-    [ $# -ge 2 ] || die "$usage" 64
-    # Listed letters, not a range: under some locales a-z also matches capitals.
-    case "$2" in '' | *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) die "$usage" 64 ;; *) lead=$2 ;; esac
-    shift 2
-  fi
+  local lead="" first=no usage="usage: mentat second-opinion [--first] [--lead <name>] <file>"
+  while [ $# -gt 1 ]; do
+    case "$1" in
+      --first) [ "$first" = no ] || die "$usage" 64; first=yes; shift ;;
+      --lead)
+        [ -z "$lead" ] || die "$usage" 64
+        # Listed letters, not a range: under some locales a-z also matches capitals.
+        case "$2" in '' | *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) die "$usage" 64 ;; *) lead=$2 ;; esac
+        shift 2 ;;
+      *) break ;;
+    esac
+  done
   [ $# -eq 1 ] || die "$usage" 64
-  # A lead option in another form, such as --lead=codex, is not an idea file.
-  case "$1" in --lead*) die "$usage" 64 ;; esac
-  opinion_repo "$1" "$lead"
+  # An option in another form, such as --lead=codex, is not an idea file.
+  case "$1" in --lead* | --first*) die "$usage" 64 ;; esac
+  opinion_repo "$1" "${lead:-claude}" "" "$first"
 }
 
 # The verdict line: exactly one of these, and a reason that is not only spaces.
@@ -128,8 +134,9 @@ opinion_head() {
 # least one name listed, the idea goes nowhere (exit 6). The reviewers are Claude first,
 # unless lead $2 is claude, then the listed names but the lead's and claude, in order; with
 # none left, the idea goes nowhere (exit 6). The heading names the idea as $3, else its file.
+# $4 yes runs them one at a time, keeping only the first to deliver.
 opinion_repo() {
-  local idea="$1" lead="$2" shown=${3:-$1} names="" n
+  local idea="$1" lead="$2" shown=${3:-$1} first=${4:-no} names="" n
   [ -f "$idea" ] || die "idea file not found: $idea" 64
   review_timeout
   reviewers_gate "no second opinion, nothing was sent"
@@ -152,8 +159,17 @@ opinion_repo() {
   cp -- "$idea" "$res/idea" || die "no second opinion: could not read $idea" 1
   opinion_body "$res/idea" >"$res/body" || die "no second opinion: could not write the prompt" 1
 
-  # shellcheck disable=SC2086 # names is a list of plain names
-  adapters_run opinion_runner $names
+  if [ "$first" = yes ]; then
+    # One at a time, in order: the first to deliver a verdict is the only one run on and
+    # printed; with none, every one is printed with why.
+    for n in $names; do
+      adapters_run opinion_runner "$n"
+      [ ! -s "$res/$n.final" ] || { names=$n; break; }
+    done
+  else
+    # shellcheck disable=SC2086 # names is a list of plain names
+    adapters_run opinion_runner $names
+  fi
 
   printf '## Second opinion on %s\n\n- Commit read: %s\n' "$shown" "$head"
   case "$dirty" in
