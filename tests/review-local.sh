@@ -138,6 +138,10 @@ STUBEOF
 chmod +x "$root/tools/bin/gh" "$root/tools/bin/claude"
 # CI waits are short, as in tests/review.sh; a passed check with no finish time returns at once.
 export PATH="$root/tools/bin:$PATH" MENTAT_REVIEW_INTERVAL_SECONDS=1 MENTAT_CI_TIMEOUT_SECONDS=2 MENTAT_CI_GRACE_SECONDS=1
+# nomod: this PATH without any folder holding the reviewers module's mentat-review-outside entry,
+# such as a session's own installed module, for the settings file's checks below.
+nomod=""
+while IFS= read -r -d : d; do [ -x "$d/mentat-review-outside" ] || nomod="$nomod${nomod:+:}$d"; done <<<"$PATH:"
 
 # stub_reset clears the stubs' state; reset also clears the record of failures in a row.
 stub_reset() {
@@ -939,11 +943,15 @@ check "settings file: the environment's MENTAT_REVIEW_MODEL sets the local revie
 reset; rm -f "$config"; printf 'MENTAT_REVIEW_MODEL=--invented\nnot a setting\n' >"$HOME/.config/mentat/reviewer-settings"; rc=$(run)
 check "settings file: an old reviewer-settings file is not read" '[ "$rc" = 0 ] && posted && [ "$(arg --model)" = opus ]'
 rm -f "$HOME/.config/mentat/reviewer-settings"
-# A key only the reviewers module declares (adapter_settings) is unknown in a copy of mentat with
-# no module beside it.
+# A copy of mentat with no module beside it finds the module as bin/mentat's handover does: the
+# folder of the mentat-review-outside entry on PATH, where the module puts it when it is on.
+# Without one, a key only the module declares (adapter_settings) is unknown (nomod, above).
 mkdir -p "$root/core-alone" && cp -R "$(dirname "$mentat")" "$(dirname "$mentat")/../lib" "$root/core-alone/"
-reset; cfg '{"MENTAT_CODEX_MODEL": "invented-model"}'; rc=$( (cd "$root/work" && "$root/core-alone/bin/mentat" review 7 >"$STUB/out" 2>&1); echo $?)
-check "settings file: with no reviewers module, a key only the module declares is refused as unknown (exit 1) before anything is read" '[ "$rc" = 1 ] && grep -qxF "mentat: ~/.config/mentat/config.json holds MENTAT_CODEX_MODEL, which is not a Mentat setting; no reviewer ran" "$STUB/out" && [ ! -f "$STUB/calls" ] && ! posted'
+reset; cfg '{"MENTAT_CODEX_MODEL": "invented-model"}'; rc=$( (cd "$root/work" && PATH="$nomod" "$root/core-alone/bin/mentat" review 7 >"$STUB/out" 2>&1); echo $?)
+check "settings file: with no reviewers module beside it or on PATH, a key only the module declares is refused as unknown (exit 1) before anything is read" '[ "$rc" = 1 ] && grep -qxF "mentat: ~/.config/mentat/config.json holds MENTAT_CODEX_MODEL, which is not a Mentat setting; no reviewer ran" "$STUB/out" && [ ! -f "$STUB/calls" ] && ! posted'
+mkdir -p "$root/module on path" && cp -R "$(dirname "$mentat")/../plugins/mentat-reviewers" "$root/module on path/"
+reset; cfg '{"MENTAT_CODEX_MODEL": "invented-model"}'; rc=$( (cd "$root/work" && PATH="$root/module on path/mentat-reviewers/bin:$nomod" "$root/core-alone/bin/mentat" review 7 >"$STUB/out" 2>&1); echo $?)
+check "settings file: with the reviewers module's entry on PATH and none beside it, a key the module declares is read and the review posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 # Refusals: before anything is read from GitHub, Claude never runs, nothing is posted, and the
 # message names the key or jq's line and column, never a value (each invented value holds
 # invented-secret).

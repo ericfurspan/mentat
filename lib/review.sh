@@ -160,12 +160,21 @@ review_config_set() {
   done
 }
 # review_config_here: mentat's settings file, in $HOME (review_config), with the settings of the
-# module running (module) or else the one beside this code; any fault refuses (exit 1). The
-# module's settings come from it alone (review_config_set); the review model and the time limit
-# stay this environment's, and MENTAT_CLAUDE_PATH is mentat-git's alone.
+# module running (module), else the module bin/mentat's handover would run: the one beside this
+# code, else the one whose mentat-review-outside entry is on PATH, its folder found as the entry
+# finds it; any fault refuses (exit 1). The module's settings come from it alone
+# (review_config_set); the review model and the time limit stay this environment's, and
+# MENTAT_CLAUDE_PATH is mentat-git's alone.
 review_config_here() {
   # shellcheck disable=SC2031 # module here is the running module's, never the subshell's above.
-  review_config "${HOME:-}" "${module:-$review_core/plugins/mentat-reviewers}" || die "$config_why; no reviewer ran" 1
+  local mod=${module:-} entry
+  if [ -z "$mod" ]; then
+    mod=$review_core/plugins/mentat-reviewers
+    if [ ! -x "$mod/bin/mentat-review-outside" ] && entry=$(command -v mentat-review-outside 2>/dev/null) && [ -n "$entry" ]; then
+      mod=$(unset CDPATH; cd -P -- "$(dirname -- "$entry")/.." 2>/dev/null && pwd) || mod=""
+    fi
+  fi
+  review_config "${HOME:-}" "$mod" || die "$config_why; no reviewer ran" 1
   review_config_read=yes
   review_config_set
 }
