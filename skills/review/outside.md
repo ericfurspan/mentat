@@ -1,16 +1,14 @@
 # Outside review
 
-Run `mentat review --outside <N>` in parallel with `mentat review <N>` (or standalone when local already matches this head and spec, or after a same-head `MENTAT_REVIEWERS` change), with the same `--request` and `--require-ci` as `SKILL.md` step 1. It runs each listed, available reviewer that did not implement the head's newest changes (one that did shows `builder`), as `SKILL.md` step 1 says, and posts one comment while the head has not moved. On resume, skip it when `mentat status` already shows an `outside:` comment on this head for the listed reviewers and, where `SKILL.md` "Spec" applies, the current spec, unless every finished result in it is `(not counted)` (its reviewer implemented the round); such a comment stands. Its exit codes:
+Run `mentat review --outside <N>` alone or in parallel with `mentat review <N>`, with the same `--request` and `--require-ci`. It runs each listed, available reviewer that did not implement the head's newest changes and posts one comment. On resume, skip it when `mentat status` shows an `outside:` comment on this head for the listed reviewers and current spec, unless every finished result in it is `(not counted)`. Its exits:
 
-- 0: no blocking findings (clean, non-blocking only, or none finished). Wait for `mentat review <N>` if still running, rerun as below, then follow `SKILL.md` step 2, its exit 1 bullet included.
-- 2: blocking findings. Wait for `mentat review <N>` if still running, then go on as `SKILL.md` steps 3 and 4 say.
-- 3 or 4: the head moved or CI did not pass; on either nothing was posted. Go on as `SKILL.md` step 2's exit 3 or 4 says.
-- 6: outside reviewers are off, unknown or none is listed; nothing ran. Read `mentat reviewers` and go on as it says.
+- 0: no blocking findings (some reviewers may not have finished). Wait for any running `mentat review <N>`, then follow `SKILL.md` step 2; with no reviewer finished, it is a failed run, as exit 1.
+- 2: blocking findings. Wait for any running `mentat review <N>`, then `SKILL.md` steps 3 and 4.
+- 3 or 4: the head moved or CI did not pass; nothing was posted. As `SKILL.md` step 2 says.
+- 6: outside reviewers are off, unknown or none is listed. Read `mentat reviewers` and go on as it says.
 - 7: as `SKILL.md` step 2's exit 7.
-- 8: every listed reviewer implemented this head's round, or a named commit has no `mentat build-record` record; nothing ran or was posted, and it counts as run. `SKILL.md` step 2's exit 8 applies. A reviewer's skip for implementing the round, here or as a `builder` row, is not a weaker review.
-- 9: the publish check held the comment, kept in a local file. Sort any blocking findings already printed, tell the maintainer in chat where the file is, and Ready says the result was held.
-- 1: the run failed, its reason printed. Sort any blocking findings printed and rerun as below. With no rerun, or failing again, Ready names the reason as a weaker review when another review finished; if none did, `SKILL.md` step 2's exit 1 bullet applies.
+- 8: every listed reviewer implemented this round, or a commit has no `mentat build-record` record; it counts as run, and `SKILL.md` step 2's exit 8 applies. Skipping a reviewer that implemented the round is not a weaker review.
+- 9: the publish check held the comment in a local file. Sort any blocking findings printed, tell the maintainer where the file is, and Ready says the result was held.
+- 1: the run failed, its reason printed. Sort any blocking findings printed; whether to retry is `SKILL.md` step 2's exit 1. Ready names the reason as a weaker review when another review finished.
 
-Rerun: on exit 1 with no summary line (nothing ran), or on exit 0 or 1 when none finished and Local Claude has not completed on that head, run `mentat review --outside <N>` once more on that head.
-
-A reviewer that is missing, signed out, refused, timed out or failed never blocks and is not a pass, blocking findings it printed are sorted as `SKILL.md` step 3 says whatever the exit, and the final check names it. Beyond that rerun, a failed post or a not-finished reviewer is not run again to reach Ready.
+A reviewer that is missing, signed out, refused, timed out or failed never blocks and is not a pass; sort any blocking findings it printed, and the final check names it.
