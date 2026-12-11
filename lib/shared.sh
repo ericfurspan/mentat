@@ -873,7 +873,7 @@ review_criteria() {
   esac
   printf 'A requirement the request marks as checked by hand is not unmet or uncheckable when the pull request description'"'"'s Review details report who checked it and what they saw. '
   printf 'If every item is met and checkable, say so in one line. When neither is given, do not invent criteria and skip this list.\n\n'
-  printf 'When neither is given and the description holds a line starting "No spec needed:", that line is the request. If the change alters behavior, an interface, a design or text agents follow as instructions, or needs the maintainer'"'"'s decision, flag it as one finding starting "- (blocking) needs a spec:".\n\n'
+  printf 'When no agreed request is given and the description holds a line starting "No spec needed:", that line is the request, beside any issue it closes. If the change alters behavior, an interface, a design or text agents follow as instructions, or needs the maintainer'"'"'s decision, flag it as one finding starting "- (blocking) needs a spec:".\n\n'
 }
 # Rewrites the reply in $1 so that it holds no machine-local path:
 # a path inside a temporary checkout of the reviewed commit (the roots
