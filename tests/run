@@ -361,7 +361,7 @@ skills/plan/decisions.md||Only before a lead's take-over question (the task's fi
 agents/plan-checker.md||Your task, first line \`Plan check: <key>\`, names an idea file and the commit the checkout is at.
 agents/plan-checker.md||Also check its drafted agreement question by the "Proposal check" list in this reply.
 agents/plan-checker.md|Proposal check|When your task's first line is \`Reversal check: <key>\` or \`Take-over check: <key>\`, it gives one recommendation
-skills/plan/decisions.md||Skip it for small requests, triage outcomes, grill questions,
+skills/plan/decisions.md||Skip the take-over check for small requests, triage outcomes, grill questions,
 skills/plan/decisions.md||and any recommendation against the maintainer's earlier answers, goals and recorded objections, adopted plan-check points and the plan's answers to objections; correct a conflict or ask it as revisiting, never override it silently.
 skills/plan/decisions.md||A named or numbered answer chooses it, with any condition it adds, except one deciding a later close, cancel or raise, whose question is asked when it comes due; a number no answer has, or one with words naming a different answer, is not-ready; a plain yes chooses the first; a reply the asking file defines as an answer is that answer; any other reply is not-ready.
 skills/plan/decisions.md||one still open when the item's pull request passes the ready gate (\`mentat:review\`), or raised after that, goes to a Backlog item instead
