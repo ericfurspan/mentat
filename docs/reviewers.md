@@ -11,7 +11,7 @@ Outside reviewers review each pull request beside the local Claude review, excep
 }
 ```
 
-A name is lowercase letters, digits and hyphens. `mentat reviewers` lists each one that runs here and whether it is available; `mentat check` names each listed reviewer whose command is missing or not executable. A repository may commit `"env": {"MENTAT_REVIEWERS": "off"}` in its `.claude/settings.json` on the default branch to send nothing out, or a list of names separated by commas or whitespace to keep only those of the file's names.
+A name is lowercase letters, digits and hyphens. `mentat reviewers` lists each one that runs here and whether it is available; `mentat check` names each listed reviewer whose command is missing or not executable. A repository may commit `"env": {"MENTAT_REVIEWERS": "off"}` in its `.claude/settings.json` on the default branch to send nothing out, as a committed list with no names also does, or a list of names separated by commas or whitespace to keep only those of the file's names.
 
 The reviewers module has its own adapter for: `codex`. Every other name runs through [its command](#the-command-contract).
 

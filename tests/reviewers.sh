@@ -218,11 +218,8 @@ $OTHER_NOT_SET"
 listing "a name with no adapter of its own and no command: not available, naming its command's key" '["codex", "other-9"]' "$ON" "reviewers: on
 codex: available
 $OTHER_NOT_SET"
-listing "an empty committed list keeps the home's list whole" '["codex", "other-9"]' "$(committed '""')" "reviewers: on
-codex: available
-$OTHER_NOT_SET"
-listing "a committed list of only commas and whitespace keeps the home's list whole" '["codex"]' "$(committed '" ,, \t,"')" "reviewers: on
-codex: available"
+listing "an empty committed list: off, as a committed off is" '["codex", "other-9"]' "$(committed '""')" "reviewers: off"
+listing "a committed list of only commas and whitespace: off, as a committed off is" '["codex"]' "$(committed '" ,, \t,"')" "reviewers: off"
 # Situation h: a repository commits off, or a list that keeps only its names.
 listing "h: a committed off: off, whatever the home lists" '["codex", "other-9"]' "$OFF" "reviewers: off"
 listing "h: a committed list keeps only those names, in the home's order" '["other-9", "codex", "third"]' "$(committed '"codex, other-9"')" "reviewers: on

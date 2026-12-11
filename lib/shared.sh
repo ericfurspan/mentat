@@ -197,7 +197,8 @@ reviewers_read() { # $1 top level, $2 ref
   reviewers_settings "$got" "$f"
 }
 # A repository's settings file on standard input as one word for reviewers_settings: all (the
-# settings file's list whole), off, only (with " " and the names it keeps), or why it is unknown.
+# settings file's list whole), off (also for a committed list of no names), only (with " " and
+# the names it keeps), or why it is unknown.
 reviewers_settings_jq() {
   jq -rs '
     if length != 1 or (.[0] | type) != "object" then "not-object"
@@ -207,8 +208,7 @@ reviewers_settings_jq() {
         elif ($s.env | has("MENTAT_REVIEWERS")) | not then "all"
         elif ($s.env.MENTAT_REVIEWERS | type) != "string" then "list-not-string"
         else [$s.env.MENTAT_REVIEWERS | splits("[,\\s]+") | select(length > 0)] as $t
-          | if $t == [] then "all"
-            elif $t == ["off"] then "off"
+          | if $t == [] or $t == ["off"] then "off"
             elif any($t[]; test("^[a-z0-9-]+$") | not) then "list-bad-name"
             else "only " + ($t | join(" ")) end
         end
