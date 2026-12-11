@@ -103,16 +103,15 @@ awk '{ print } /^- Q: Which file/ { print "- [NEEDS CLARIFICATION: still open]" 
 rc=$(run "$D/log-marker.md")
 check "a marker in the Clarifications log is refused too (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ]'
 
-# A heading of level one or two in the spec would end a tracker's ## Spec section early.
-{ printf '# new-greeting: Greeting\n\n## Problem\n\nFixed.\n\n## Clarifications\n\n### Session 2026-01-02\n\n- Q: Why? → A: Because.\n'; } >"$D/new-greeting.md"
+# A Clarifications section at the end of the draft runs to its end.
+{ printf '# new-greeting: Greeting\n\n### Problem\n\nFixed.\n\n## Clarifications\n\n### Session 2026-01-02\n\n- Q: Why? → A: Because.\n'; } >"$D/new-greeting.md"
 rc=$(run "$D/new-greeting.md")
-check "a ## heading in the spec is refused (exit 1), naming its line" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "line 3" "$root/err" && grep -qF "###" "$root/err"'
-sed -e 's/^## Problem$/### Problem/' -e 's/^Fixed\.$/# Another top heading/' "$D/new-greeting.md" >"$D/new-greeting-2.md"
-rc=$(run "$D/new-greeting-2.md")
-check "a # heading below the title is refused (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ]'
-sed 's/^## Problem$/### Problem/' "$D/new-greeting.md" >"$D/new-greeting-3.md"
-rc=$(run "$D/new-greeting-3.md")
-check "a spec under ### headings passes, its Clarifications section last running to the end" '[ "$rc" = 0 ] && [ "$(out)" = "$(printf "### Problem\n\nFixed." | shasum -a 256 | cut -c1-12)" ]'
+check "a Clarifications section last in the draft runs to its end" '[ "$rc" = 0 ] && [ "$(out)" = "$(printf "### Problem\n\nFixed." | shasum -a 256 | cut -c1-12)" ]'
+
+# A Clarifications log between spec sections runs to the next ## heading, which is kept with its text.
+{ printf '# new-notes: Notes\n\n### Problem\n\nFixed.\n\n## Clarifications\n\n### Session 2026-01-02\n\n- Q: Why? → A: Because.\n\n## Notes\n\nKept.\n'; } >"$D/new-notes.md"
+rc=$(run "$D/new-notes.md")
+check "a Clarifications log between spec sections runs to the next ## heading, the text after it kept (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$(printf "### Problem\n\nFixed.\n\n## Notes\n\nKept." | shasum -a 256 | cut -c1-12)" ]'
 
 # A fence indented under a numbered step is a fence: its marker and heading count for nothing.
 printf '# ABC-13: Steps\n\n### Approach\n\n1. Write the example:\n\n    ```text\n    [NEEDS CLARIFICATION: an example marker]\n    ## Clarifications\n    ```\n\n2. Ship it.\n' >"$D/ABC-13.md"
