@@ -101,10 +101,14 @@ spec_parse() {
 }
 
 spec_check() {
-  local draft approved draft_dir lines text fp
+  local draft approved draft_dir lines text fp h=0123456789abcdef
   [ $# -eq 1 ] || [ $# -eq 2 ] || die "$spec_usage" 64
   draft=$1 approved=${2:-}
-  [ $# -eq 1 ] || [[ $approved =~ ^[0-9a-f]{12}$ ]] || die "$spec_usage" 64
+  # Twelve lowercase hex digits, listed rather than a range, which some locales widen.
+  [ $# -eq 1 ] || case "$approved" in
+    [$h][$h][$h][$h][$h][$h][$h][$h][$h][$h][$h][$h]) ;;
+    *) die "$spec_usage" 64 ;;
+  esac
   [ -f "$draft" ] && [ -r "$draft" ] || die "could not read the draft: $draft" 2
   spec_dir
   draft_dir=$(unset CDPATH; cd -P -- "$(dirname -- "$draft")" 2>/dev/null && pwd -P) || die "could not read the draft: $draft" 2
