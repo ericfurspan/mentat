@@ -951,9 +951,27 @@ check "3a: through the entry, a checkout directly in the folder is fetched" 'efe
 estart 'mkdir -p "$repo/sub dir/deeper"'
 erun "$repo/sub dir/deeper" fetch --agent codex
 check "3b: through the entry, a folder deep inside a checkout fetches that checkout" 'efetched "$repo"'
-estart 'git init -q -b main "$repo/nested repo"'
+# A repository nested in a checkout, or in its agent worktree, is refused from anywhere in it,
+# with exit 4, both repositories as they were; a plain folder in an agent worktree is not.
+estart 'git init -q -b main "$repo/nested repo" && mkdir -p "$repo/nested repo/deeper"'
 erun "$repo/nested repo" fetch --agent codex
-check "3b: through the entry, a repository nested in a checkout resolves to the checkout, the nested one untouched" 'efetched "$repo" && [ -z "$(git -C "$repo/nested repo" for-each-ref)" ]'
+check "3b: through the entry, a repository nested in a checkout is refused with exit 4, both repositories unchanged" 'eunlisted "the current folder $repo/nested repo is in a repository nested in the checkout $repo" && [ -z "$(git -C "$repo/nested repo" for-each-ref)" ]'
+erun "$repo/nested repo/deeper" fetch --agent codex
+check "3b: through the entry, a folder inside a repository nested in a checkout is refused with exit 4, both repositories unchanged" 'eunlisted "the current folder $repo/nested repo/deeper is in a repository nested in the checkout $repo" && [ -z "$(git -C "$repo/nested repo" for-each-ref)" ]'
+erun "$repo/nested repo" worktree feat/nested --agent codex
+check "3b: through the entry, worktree from a repository nested in a checkout is refused, both repositories unchanged" '[ "$rc" = 1 ] && grep -q "^mentat-git: the current folder $repo/nested repo is in a repository nested in the checkout" "$tmp/out" && [ "$(pstate)" = "$before" ] && [ -z "$(git -C "$repo/nested repo" for-each-ref)" ]'
+estart 'mkdir "$repo/linked" && printf "gitdir: %s\n" "$common" >"$repo/linked/.git"'
+erun "$repo/linked" fetch --agent codex
+check "3b: through the entry, a folder in a checkout with a .git file of its own is refused with exit 4" 'eunlisted "the current folder $repo/linked is in a repository nested in the checkout $repo"'
+estart 'git init -q -b main "$wt/inner repo"'
+erun "$wt/inner repo" fetch --agent codex
+check "3b: through the entry, a repository nested in an agent worktree is refused with exit 4, both repositories unchanged" 'eunlisted "the current folder $wt/inner repo is in a repository nested in the checkout $repo" && [ -z "$(git -C "$wt/inner repo" for-each-ref)" ]'
+estart 'git init -q -b main "$repo/.claude/worktrees/a clone"'
+erun "$repo/.claude/worktrees/a clone" fetch --agent codex
+check "3b: through the entry, a repository with a .git folder in place of an agent worktree is refused with exit 4" 'eunlisted "the current folder $repo/.claude/worktrees/a clone is in a repository nested in the checkout $repo" && [ -z "$(git -C "$repo/.claude/worktrees/a clone" for-each-ref)" ]'
+estart 'mkdir -p "$wt/sub dir"'
+erun "$wt/sub dir" fetch --agent codex
+check "3f: through the entry, from a folder inside an agent worktree, the checkout is fetched" 'efetched "$repo"'
 estart 'git init -q -b main "$repo/nested repo" && git -C "$repo/nested repo" commit -q --allow-empty -m first && git -C "$repo/nested repo" worktree add -q -b feat/n "$repo/nested repo/.claude/worktrees/n"'
 erun "$tmp" push "$repo/nested repo/.claude/worktrees/n" --agent codex --head "$(git -C "$repo/nested repo" rev-parse HEAD)"
 check "3b: through the entry, a push from a repository nested in a checkout is refused, nothing sent" '[ "$rc" = 1 ] && grep -qF "mentat-git: repository $repo/nested repo is not a checkout directly in the folder" "$tmp/out" && [ "$(pstate)" = "$before" ] && nothing_sent && untouched'

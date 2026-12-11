@@ -333,12 +333,14 @@ mg_checkouts() {
 }
 
 # mg_checkout_holding <account home> <folder>: sets mg_found to the checkout that is the folder
-# or holds it: the direct child of the checkouts folder (mg_checkouts) on its path, comparing
-# paths only (nothing in the folder is read), so a folder in a repository nested in a checkout
-# is that checkout's. Refuses (exits) the checkouts folder itself and a folder outside it.
+# or holds it: the direct child of the checkouts folder (mg_checkouts) on its path. Refuses
+# (exits) the checkouts folder itself, a folder outside it, and a folder in a repository nested
+# in the checkout: one where the folder, or one above it below the checkout, has a .git of its
+# own (a folder, file or anything else), but for the .git file of the checkout's agent worktree
+# <checkout>/.claude/worktrees/<name>, a regular file (mg_target checks a worktree itself).
 mg_found=""
 mg_checkout_holding() {
-  local rest
+  local rest d
   mg_found=""
   mg_checkouts "$1"
   case "$2" in
@@ -349,6 +351,17 @@ mg_checkout_holding() {
   esac
   rest=${2#"$mg_folder"/}
   mg_found=$mg_folder/${rest%%/*}
+  d=$2
+  while [ "$d" != "$mg_found" ]; do
+    if [ -e "$d/.git" ] || [ -L "$d/.git" ]; then
+      case "$d" in
+        "$mg_found"/.claude/worktrees/*/*) ;;
+        "$mg_found"/.claude/worktrees/?*) if [ -f "$d/.git" ] && [ ! -L "$d/.git" ]; then d=${d%/*}; continue; fi ;;
+      esac
+      mg_die "the current folder $2 is in a repository nested in the checkout $mg_found ($d has a .git of its own), which mentat-git refuses; nothing changed" "$mg_unlisted"
+    fi
+    d=${d%/*}
+  done
 }
 
 # mg_resolve <base folder> <path>: prints the physical folder <path> names, relative to
@@ -932,7 +945,7 @@ mg_lower() { tr '[:upper:]' '[:lower:]'; }
 mg_worktree() {
   local home=$1 branch=$2 agent=${3:-} resume=${4:-} repo here name lower refs n oid own line new=no nl=$'\n'
   # The repository is the checkout in the checkouts folder the current folder is, or is in, by its
-  # path alone: nothing in the folder (no .git file) is read to find it.
+  # path: no .git file is read to find it, and a repository nested in it is refused.
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
   mg_checkout_holding "$home" "$here"
   repo=$mg_found
