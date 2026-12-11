@@ -8,7 +8,7 @@ The maintainer asked for this session to lead the repository, hand over, or take
 
 ## Leading
 
-Implement the agreed work as `mentat:build` "Starting sessions" says where this host runs Mentat's implementation and review skills, else as this setup's rules say. Merge nothing.
+Implement the agreed work as `mentat:build` "Starting sessions" says where this host runs Mentat's implementation and review skills, else as this setup's rules say, first re-recording without `; waits` the fingerprint of each item the maintainer's word starts (`mentat:backlog` "Agreement"). Merge nothing.
 
 ## Handing over
 
