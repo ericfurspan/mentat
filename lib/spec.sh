@@ -12,7 +12,8 @@
 # or the end. A line inside a fenced code block (``` or ~~~, at any indent) is never a marker or a heading.
 #
 # Refuses (1) when the drafts folder is missing or inside a git work tree, the draft is not in
-# it, a [NEEDS CLARIFICATION marker is left outside a fence, the publishable text is blank, or
+# it, a [NEEDS CLARIFICATION marker is left outside a fence, the publishable text holds a # or
+# ## heading outside a fence (it would end the tracker's ## Spec section), is blank, or
 # its fingerprint (mentat fingerprint's) differs from the approved one. With no approved
 # fingerprint it prints that fingerprint; with one, on a pass, the publishable text. 2 when the
 # draft or the settings file cannot be read, 64 usage.
@@ -96,7 +97,9 @@ spec_parse() {
       after_title = 0
       if (!inside && $0 ~ /^## Clarifications[ \t]*$/) { inlog = 1; next }
       if (inlog && !inside && /^## /) inlog = 0
-      if (!inlog) print
+      if (inlog) next
+      if (mode == "headings") { if (!inside && /^ ? ? ?##?([ \t]|$)/) print NR; next }
+      print
     }' "$2"
 }
 
@@ -111,6 +114,8 @@ spec_check() {
   [ "$draft_dir" = "$spec_real" ] || die "the draft is not in the drafts folder $spec_folder: $draft" 1
   lines=$(spec_parse markers "$draft") || die "could not read the draft: $draft" 2
   [ -z "$lines" ] || die "the draft still holds a [NEEDS CLARIFICATION] marker, on line $(printf '%s' "$lines" | tr '\n' ',' | sed 's/,/, /g'): settle each before the check" 1
+  lines=$(spec_parse headings "$draft") || die "could not read the draft: $draft" 2
+  [ -z "$lines" ] || die "the spec holds a # or ## heading, on line $(printf '%s' "$lines" | tr '\n' ',' | sed 's/,/, /g'), which would end the tracker's ## Spec section: use ### and below" 1
   text=$(spec_parse text "$draft") || die "could not read the draft: $draft" 2
   case "$text" in *[![:space:]]*) ;; *) die "the draft holds no spec outside its title and Clarifications" 1 ;; esac
   if ! fp=$(request_fingerprint "$text") || [ -z "$fp" ]; then die "could not fingerprint the draft: $draft" 2; fi

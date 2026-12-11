@@ -18,43 +18,44 @@ D="$XDG_DATA_HOME/mentat/drafts"
 mkdir -p "$D"
 unset GIT_DIR GIT_WORK_TREE
 
-# An approved draft: a title line naming the item, the spec, and a Clarifications log between
-# two sections. A marker and a Clarifications heading inside fenced code blocks count for nothing.
+# An approved draft: a title line naming the item, the spec under ### headings, so it nests under
+# a tracker's ## Spec section, and the Clarifications log last. A marker and a Clarifications
+# heading inside fenced code blocks count for nothing.
 cat >"$D/ABC-12.md" <<'EOF'
 # ABC-12: Make the greeting configurable
 
-## Problem
+### Problem
 
 The greeting is fixed.
+
+### Approach
+
+Read it from the settings file, as this example shows:
+
+```text
+[NEEDS CLARIFICATION: an example marker, not a real one]
+## Clarifications
+```
+
+~~~
+[NEEDS CLARIFICATION: another example]
+~~~
+
+### Done checks
+
+1. The greeting comes from the settings file.
 
 ## Clarifications
 
 ### Session 2026-01-02
 
 - Q: Which file holds it? → A: The settings file.
-
-## Approach
-
-Read it from the settings file, as this example shows:
-
-```text
-[NEEDS CLARIFICATION: an example marker, not a real one]
-## Clarifications
-```
-
-~~~
-[NEEDS CLARIFICATION: another example]
-~~~
-
-## Done checks
-
-1. The greeting comes from the settings file.
 EOF
-PUBLISHABLE='## Problem
+PUBLISHABLE='### Problem
 
 The greeting is fixed.
 
-## Approach
+### Approach
 
 Read it from the settings file, as this example shows:
 
@@ -67,7 +68,7 @@ Read it from the settings file, as this example shows:
 [NEEDS CLARIFICATION: another example]
 ~~~
 
-## Done checks
+### Done checks
 
 1. The greeting comes from the settings file.'
 FP=$(printf '%s' "$PUBLISHABLE" | shasum -a 256 | cut -c1-12)
@@ -102,10 +103,16 @@ awk '{ print } /^- Q: Which file/ { print "- [NEEDS CLARIFICATION: still open]" 
 rc=$(run "$D/log-marker.md")
 check "a marker in the Clarifications log is refused too (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ]'
 
-# A Clarifications section at the end of the draft runs to its end.
+# A heading of level one or two in the spec would end a tracker's ## Spec section early.
 { printf '# new-greeting: Greeting\n\n## Problem\n\nFixed.\n\n## Clarifications\n\n### Session 2026-01-02\n\n- Q: Why? → A: Because.\n'; } >"$D/new-greeting.md"
 rc=$(run "$D/new-greeting.md")
-check "a Clarifications section last in the draft runs to its end" '[ "$rc" = 0 ] && [ "$(out)" = "$(printf "## Problem\n\nFixed." | shasum -a 256 | cut -c1-12)" ]'
+check "a ## heading in the spec is refused (exit 1), naming its line" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "line 3" "$root/err" && grep -qF "###" "$root/err"'
+sed -e 's/^## Problem$/### Problem/' -e 's/^Fixed\.$/# Another top heading/' "$D/new-greeting.md" >"$D/new-greeting-2.md"
+rc=$(run "$D/new-greeting-2.md")
+check "a # heading below the title is refused (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ]'
+sed 's/^## Problem$/### Problem/' "$D/new-greeting.md" >"$D/new-greeting-3.md"
+rc=$(run "$D/new-greeting-3.md")
+check "a spec under ### headings passes, its Clarifications section last running to the end" '[ "$rc" = 0 ] && [ "$(out)" = "$(printf "### Problem\n\nFixed." | shasum -a 256 | cut -c1-12)" ]'
 
 # A fence indented under a numbered step is a fence: its marker and heading count for nothing.
 printf '# ABC-13: Steps\n\n### Approach\n\n1. Write the example:\n\n    ```text\n    [NEEDS CLARIFICATION: an example marker]\n    ## Clarifications\n    ```\n\n2. Ship it.\n' >"$D/ABC-13.md"

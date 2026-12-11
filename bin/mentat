@@ -195,8 +195,8 @@
 #     spec is published, as lib/spec.sh says, writing nothing and reading no tracker. With no
 #     fingerprint, prints the publishable text's fingerprint; with one, on a pass, prints the
 #     publishable text. 0 passed, 1 refused (the drafts folder missing or in a git work tree,
-#     the draft not in it, a marker left, no spec, or the fingerprint differs), 2 the draft or
-#     the settings file cannot be read, 64 usage.
+#     the draft not in it, a marker left, a # or ## heading in the spec, no spec, or the
+#     fingerprint differs), 2 the draft or the settings file cannot be read, 64 usage.
 #   mentat spec dir  Prints the drafts folder after the same folder checks, creating it when
 #     missing. 0 printed, 1 refused (in a git work tree), 2 the settings file cannot be read or
 #     the folder made, 64 usage.
