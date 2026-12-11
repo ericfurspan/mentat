@@ -204,7 +204,7 @@ unset MENTAT_CODEX_MODEL MENTAT_REVIEW_TIMEOUT_SECONDS MENTAT_REVIEWERS
 
 # stub_reset clears the stubs' state; reset also clears the record of failures in a row.
 stub_reset() {
-  rm -f "$STUB"/*
+  rm -f "$STUB"/* "$HOME/.config/mentat/config.json"
   echo "$H" >"$STUB/head"
   printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN\n' >"$STUB/reply"
   echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"success"}]}' >"$STUB/check_runs.json"
@@ -321,26 +321,30 @@ check "the prompt says the Summary second sentence gives why the change is neede
 check "the prompt finds the finding lines in the Review details" 'grep -q "description.s Review details hold one line for each finding already fixed or answered" "$STUB/prompt"'
 check "the prompt raises an answered finding again only with new evidence or a named error in the answer, and a settled one only after its text changed or with new evidence" 'grep -qF "one listed as answered, only with new evidence the answer did not address or by naming the specific error in the answer (what it got wrong, and where)" "$STUB/prompt" && grep -qF "one listed as settled by the maintainer, only when the text it was about changed since or with new evidence the settlement did not have" "$STUB/prompt"'
 check "the prompt finds the hand-check report in the Review details" 'grep -q "description.s Review details report who checked it and what they saw" "$STUB/prompt"'
-# MENTAT_CODEX_MODEL: set, Codex is passed --model=<value> as one argument; unset or empty, no
-# --model, so Codex runs its own default. A header naming another model is noted, not a failure.
+# MENTAT_CODEX_MODEL, from ~/.config/mentat/config.json alone: set, Codex is passed
+# --model=<value> as one argument; unset, empty or only in the environment, no --model, so
+# Codex runs its own default. A header naming another model is noted, not a failure.
 no_model_arg() { ! grep -q -- "^--model" "$STUB/args" && ! grep -q "^model=" "$STUB/args"; }
+codex_model_file() { printf '{"MENTAT_CODEX_MODEL": "%s"}\n' "$1" >"$HOME/.config/mentat/config.json"; }
 reset; rc=$(run)
 check "MENTAT_CODEX_MODEL unset passes no --model" '[ "$rc" = 0 ] && no_model_arg'
-reset; rc=$(MENTAT_CODEX_MODEL='' run)
+reset; codex_model_file ''; rc=$(run)
 check "MENTAT_CODEX_MODEL empty passes no --model" '[ "$rc" = 0 ] && no_model_arg'
-reset; codex_header "model: gpt-stub-9.1"; rc=$(MENTAT_CODEX_MODEL=gpt-stub-9.1 run)
-check "MENTAT_CODEX_MODEL set passes --model=<value>, and a header naming it adds no note" '[ "$rc" = 0 ] && [ "$(grep -c -- "^--model" "$STUB/args")" = 1 ] && grep -qx -- "--model=gpt-stub-9.1" "$STUB/args" && codex_model gpt-stub-9.1 && ! grep -q "asked for" "$STUB/comment"'
-reset; rc=$(MENTAT_CODEX_MODEL="gpt stub 9" run)
-check "MENTAT_CODEX_MODEL with a space is passed as one argument" '[ "$rc" = 0 ] && grep -qx -- "--model=gpt stub 9" "$STUB/args"'
-reset; codex_header "model: gpt-stub-9.1"; rc=$(MENTAT_CODEX_MODEL='gpt-other-2 <b>$(x)' run)
+reset; rc=$(MENTAT_CODEX_MODEL=gpt-stub-9.1 run)
+check "MENTAT_CODEX_MODEL in the environment alone passes no --model" '[ "$rc" = 0 ] && no_model_arg'
+reset; codex_header "model: gpt-stub-9.1"; codex_model_file gpt-stub-9.1; rc=$(MENTAT_CODEX_MODEL=gpt-from-env run)
+check "MENTAT_CODEX_MODEL set in the file passes --model=<value>, not the environment's, and a header naming it adds no note" '[ "$rc" = 0 ] && [ "$(grep -c -- "^--model" "$STUB/args")" = 1 ] && grep -qx -- "--model=gpt-stub-9.1" "$STUB/args" && codex_model gpt-stub-9.1 && ! grep -q "asked for" "$STUB/comment"'
+reset; codex_model_file 'gpt-stub[9]'; rc=$(run)
+check "MENTAT_CODEX_MODEL with brackets is passed as one argument, unexpanded" '[ "$rc" = 0 ] && grep -qxF -- "--model=gpt-stub[9]" "$STUB/args"'
+reset; codex_header "model: gpt-stub-9.1"; codex_model_file 'gpt-other-2[b]@x'; rc=$(run)
 check "a header naming another model than MENTAT_CODEX_MODEL is posted with the filtered model asked for" '[ "$rc" = 0 ] && posted && codex_model "gpt-stub-9.1 (asked for gpt-other-2bx)"'
-reset; rm "$STUB/reply"; rc=$(MENTAT_CODEX_MODEL='gpt-other-2;x' run)
+reset; rm "$STUB/reply"; codex_model_file 'gpt-other-2@x'; rc=$(run)
 check "a failed Codex run with MENTAT_CODEX_MODEL set did not finish, naming the filtered model asked for and the setting" '[ "$rc" = 0 ] && grep -qxF "codex: did not finish (Codex returned no final message; Codex was asked for model gpt-other-2x with MENTAT_CODEX_MODEL)" "$STUB/out" && heading "did not finish (Codex returned no final message; Codex was asked for model gpt-other-2x with MENTAT_CODEX_MODEL)"'
 reset; rm "$STUB/reply"; rc=$(run)
 check "a failed Codex run with MENTAT_CODEX_MODEL unset names no model asked for" '[ "$rc" = 0 ] && grep -qxF "codex: did not finish (Codex returned no final message)" "$STUB/out" && ! grep -q "MENTAT_CODEX_MODEL" "$STUB/out"'
 reset; printf 'Looks fine to me.\n' >"$STUB/reply"; rc=$(run)
 check "a Codex reply with no result line did not finish, and is not folded" '[ "$rc" = 0 ] && grep -qxF "codex: $NO_RESULT_ROW" "$STUB/out" && heading "$NO_RESULT_ROW" && ! grep -q "<details>" "$STUB/comment"'
-reset; printf 'Looks fine to me.\n' >"$STUB/reply"; rc=$(MENTAT_CODEX_MODEL='gpt-other-2;x' run)
+reset; printf 'Looks fine to me.\n' >"$STUB/reply"; codex_model_file 'gpt-other-2@x'; rc=$(run)
 check "a Codex reply with no result line and MENTAT_CODEX_MODEL set names the filtered model asked for and the setting" '[ "$rc" = 0 ] && grep -qxF "codex: did not finish (Codex'"'"'s reply has no final REVIEW RESULT line; Codex was asked for model gpt-other-2x with MENTAT_CODEX_MODEL)" "$STUB/out"'
 # The issues the pull request closes reach Codex as labeled data, ahead of the description.
 ref() { printf '{"number":%s,"repository":{"name":"%s","owner":{"login":"%s"}}}' "$3" "$2" "$1"; }

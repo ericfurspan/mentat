@@ -196,17 +196,4 @@ else
   fail "MENTAT_REVIEWERS's row names \"$(printf '%s' "$listed_reviewers" | tr '\n' ' ' | sed 's/ $//')\", but the module ships \"$(printf '%s' "$shipped" | tr '\n' ' ' | sed 's/ $//')\""
 fi
 
-# Each MENTAT_* setting an adapter reads is in its adapter_settings, so mentat-git's reviewer
-# settings file takes it (plugins/mentat-reviewers/lib/adapter.sh).
-for f in plugins/mentat-reviewers/adapters/*.sh; do
-  [ -f "$f" ] || continue
-  declared=$(sed -n 's/^adapter_settings="\(.*\)"$/\1/p' "$f" | head -n 1)
-  for k in $(grep -oE '\$\{?MENTAT_[A-Z0-9_]+' "$f" | tr -d '${' | sort -u); do
-    case " $declared " in
-      *" $k:model "* | *" $k:path "*) pass "$f declares $k, which it reads, in adapter_settings" ;;
-      *) fail "$f reads $k but its adapter_settings (\"$declared\") does not declare it as $k:model or $k:path" ;;
-    esac
-  done
-done
-
 [ "$failures" -eq 0 ] || exit 1

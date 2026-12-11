@@ -37,7 +37,9 @@
 #     MENTAT_REVIEW_MODEL (default opus). MENTAT_REVIEW_TIMEOUT_SECONDS is
 #     the one time limit of every reviewer, Claude and each outside one (a whole number of
 #     1 or more; any other value exits 64). The review budget is fixed at 3 distinct
-#     reviewed heads per pull request.
+#     reviewed heads per pull request. Every review and second opinion first reads
+#     ~/.config/mentat/config.json in $HOME with jq (lib/review.sh review_config), exiting 1
+#     before anything else is read when jq is missing or the file has a fault.
 #   mentat review --outside <PR>  Every outside reviewer this repository lists reviews the
 #     head at once, in parallel (and may run in parallel with mentat review or standalone),
 #     each through its adapter in the mentat-reviewers module, read-only, on a checkout

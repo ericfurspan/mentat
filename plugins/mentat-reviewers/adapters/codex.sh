@@ -9,7 +9,6 @@ adapter_display=Codex
 # Codex runs on the model MENTAT_CODEX_MODEL names when it is set, else its own default
 # model, so no model name lives here and a new release needs no change. Effort is pinned.
 CODEX_EFFORT="high"
-adapter_settings="MENTAT_CODEX_MODEL:model"
 codex_asked=${MENTAT_CODEX_MODEL:-}
 
 # Codex is available when it is installed, neither it nor the node running it is
