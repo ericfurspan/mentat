@@ -221,7 +221,15 @@ check "--first skips a reviewer that fails and takes the next: Other alone is pr
 reset; echo 1 >"$STUB/codex_exit"; echo 1 >"$STUB/other_exit"; rc=$(run --first "$idea")
 check "--first with no reviewer delivering is exit 1, each named with why, saying to give the lead's own view alone" '[ "$rc" = 1 ] && grep -q "^- Codex ([0-9]* seconds): no second opinion (codex exited with status 1" "$STUB/stdout" && grep -q "^- Other ([0-9]* seconds): no second opinion (other-tool exited with status 1)$" "$STUB/stdout" && tail -n 1 "$STUB/stderr" | grep -qF "mentat: no second opinion from any reviewer; give the lead'"'"'s own view alone" && clean'
 reset; rc=$(run --lead codex --first "$idea")
-check "--lead codex --first: Claude, first in order, alone runs and is printed (exit 0)" '[ "$rc" = 0 ] && claude_ran && ! codex_ran && ! other_ran && [ "$(order)" = Claude ] && [ "$(verdicts)" = 1 ]'
+check "--lead codex --first: only the listed reviewers but the lead are tried, so Other alone runs and Claude, not listed, is never asked (exit 0)" '[ "$rc" = 0 ] && other_ran && ! claude_ran && ! codex_ran && [ "$(order)" = Other ] && [ "$(verdicts)" = 1 ]'
+list='["other", "claude", "codex"]'
+reset; echo 1 >"$STUB/other_exit"; rc=$(run --first --lead codex "$idea")
+check "--first --lead codex with claude listed second: Other is tried first, then Claude in its listed place (exit 0)" '[ "$rc" = 0 ] && other_ran && claude_ran && ! codex_ran && [ "$(order)" = Claude ] && [ "$(verdicts)" = 1 ]'
+list='["codex", "other"]'
+reset; rc=$(run --first "$idea")
+check "--first asks for planning-review output: each gap or hidden assumption as a clarification marker with a proposed answer, or a not-worth-doing verdict" 'grep -qF "[NEEDS CLARIFICATION: <question> → <proposed answer>]" "$STUB/prompt" && grep -qF "SECOND OPINION VERDICT: DON'"'"'T" "$STUB/prompt" && [ "$(data "$STUB/prompt")" = "$(grep -v "^$" "$idea")" ]'
+reset; rc=$(run "$idea")
+check "without --first, the prompt asks for no clarification markers" '[ "$rc" = 0 ] && ! grep -qF "NEEDS CLARIFICATION" "$STUB/prompt" && ! grep -qF "NEEDS CLARIFICATION" "$STUB/prompt_other"'
 
 # A relative idea path with a space, from a subdirectory.
 mkdir -p "$top/sub/ideas dir" && cp "$idea" "$top/sub/ideas dir/my idea.md"
