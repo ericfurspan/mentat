@@ -11,7 +11,8 @@ second_opinion() {
   local lead=claude usage="usage: mentat second-opinion [--lead <name>] <file>"
   if [ "${1:-}" = --lead ]; then
     [ $# -ge 2 ] || die "$usage" 64
-    case "$2" in '' | *[!a-z0-9-]*) die "$usage" 64 ;; *) lead=$2 ;; esac
+    # Listed letters, not a range: under some locales a-z also matches capitals.
+    case "$2" in '' | *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) die "$usage" 64 ;; *) lead=$2 ;; esac
     shift 2
   fi
   [ $# -eq 1 ] || die "$usage" 64

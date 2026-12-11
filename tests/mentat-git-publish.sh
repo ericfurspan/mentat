@@ -297,8 +297,8 @@ pull5() {
 # under env -i and the stand-ins first on the entry's fixed PATH, from $from (a folder outside
 # the repository unless a case sets it). A push given --agent and no --head is given the
 # worktree's commit as its expected head (else an invented one). The shell that runs it writes
-# its process id to $ps/pid.
-from=""
+# its process id to $ps/pid. With $prun_locale set, it runs with LC_ALL set to it too.
+from="" prun_locale=""
 prun() {
   local a h=""
   printf '%s' "$1" >"$tmp/stdin"
@@ -313,7 +313,7 @@ prun() {
   # pr create runs from inside the repository unless a case sets $from.
   local where=${from:-$tmp}
   [ -n "$from" ] || [ "$1 ${2:-}" != "pr create" ] || where=$repo
-  (cd "$where" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c \
+  (cd "$where" && exec env -i PATH="$run_path" ${prun_locale:+"LC_ALL=$prun_locale"} /bin/bash --noprofile --norc -c \
     'printf "%s\n" "$$" >"$1"; . "$2/lib/mentat-git.sh" && h=$3 && shift 3 && mentat_git "$h" "$@"' _ "$ps/pid" "$root" "$home" "$@") \
     <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
   rc=$?
@@ -1734,6 +1734,15 @@ for a in "" "--lead codex" "--agent codex" "--lead codex --agent codex $tmp/stdi
   orun "$idea" $a
   check "usage: second-opinion ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git second-opinion --lead <name> --agent <name> (from inside the repository, the idea on standard input)" "$tmp/out" && untouched && [ "$(pstate)" = "$before" ]'
 done
+# A caller's locale never widens the lead's letters: under en_US.UTF-8 a bracket range such as
+# a-z can match capitals and accented letters too.
+prun_locale=en_US.UTF-8
+for a in "--lead Codex --agent codex" "--lead caf$(printf '\303\251') --agent codex"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  orun "$idea" $a
+  check "usage: second-opinion $a under LC_ALL=$prun_locale prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git second-opinion --lead <name> --agent <name> (from inside the repository, the idea on standard input)" "$tmp/out" && untouched && [ "$(pstate)" = "$before" ]'
+done
+prun_locale=""
 ostart :
 orun "$idea" --lead other-lead-2 --agent codex
 check "second-opinion --lead other-lead-2, a name no list holds: Claude, Codex and wren are all asked" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "$wren_unset" && o_clean'

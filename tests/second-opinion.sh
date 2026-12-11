@@ -426,6 +426,12 @@ for args in "--lead" "--lead|IDEA" "--lead|wr_en|IDEA" "--lead|Codex|IDEA" "--le
   reset; rc=$(run "${a[@]}")
   check "usage error (exit 64) before anything runs: ${args//|/ }" '[ "$rc" = 64 ] && [ "$(cat "$STUB/stderr")" = "$USAGE_LINE" ] && [ ! -s "$STUB/stdout" ] && ! claude_ran && ! codex_ran && ! other_ran && [ ! -e "$CALLS/fetch" ]'
 done
+# The locale never widens the lead's letters: under en_US.UTF-8 a bracket range such as a-z can
+# match capitals and accented letters too.
+for lead in Codex "caf$(printf '\303\251')"; do
+  reset; rc=$(LC_ALL=en_US.UTF-8 run --lead "$lead" "$idea")
+  check "usage error (exit 64) before anything runs under LC_ALL=en_US.UTF-8: --lead $lead IDEA" '[ "$rc" = 64 ] && [ "$(cat "$STUB/stderr")" = "$USAGE_LINE" ] && [ ! -s "$STUB/stdout" ] && ! claude_ran && ! codex_ran && ! other_ran && [ ! -e "$CALLS/fetch" ]'
+done
 set --
 reset; rc=$(run --lead codex "$root/missing idea.md")
 check "with --lead, a missing idea file is still a usage error (exit 64), naming it" '[ "$rc" = 64 ] && [ "$(cat "$STUB/stderr")" = "mentat: idea file not found: $root/missing idea.md" ] && ! claude_ran && [ ! -e "$CALLS/fetch" ]'

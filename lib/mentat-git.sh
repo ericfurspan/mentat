@@ -2663,7 +2663,8 @@ mentat_git() {
       [ -n "$lead" ] && [ -n "$agent" ] || mg_die "$mg_usage" 64
       [ -f "$mg_module/lib/adapter.sh" ] && [ -f "$mg_module/lib/second-opinion.sh" ] ||
         mg_die "second-opinion needs the mentat-reviewers module beside mentat-git, in $mg_module, which was not found; no second opinion"
-      case "$lead" in *[!a-z0-9-]*) mg_die "$mg_usage" 64 ;; esac
+      # Listed letters, not a range: under some locales a-z also matches capitals.
+      case "$lead" in *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) mg_die "$mg_usage" 64 ;; esac
       mg_gh_steps "$home" "$agent"
       mg_reviewer_settings "$home"
       mg_spec "$mg_tmp/idea" idea
