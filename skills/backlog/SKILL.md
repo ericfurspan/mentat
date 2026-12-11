@@ -52,7 +52,7 @@ No line on a turn ending with a question or giving a "Hold #N" line, while an im
 
 ## Blocked-by links
 
-Agreed work that cannot start until other items are done carries the tracker's blocked-by link to each, as the adapter says; any other wait, such as on a pull request, is named in the `Now:` line. Agreement writes the links with it, then reads them back; one still missing after one retry keeps the item out of Todo and is told to the maintainer. `Now:` writes and triage leave links unchanged.
+Agreed work that cannot start until other items are done carries the tracker's blocked-by link to each, as the adapter says; any other wait, such as on a pull request, is named in the `Now:` line. Agreement writes the links with it, then reads them back; one still missing keeps the item out of Todo and is told to the maintainer. `Now:` writes and triage leave links unchanged.
 
 Whether an item can start, read each blocker's status, read-only: met when every blocker ended done, and the item starts with no write; unmet while any is open ("waits on <id>"); dead when one ended canceled or duplicate (the item needs planning); unchecked when a read fails ("could not check its wait: <why>"). Any but met holds the item: not offered, implemented or named as next; a session walking the order reports it and goes on.
 
