@@ -19,7 +19,7 @@
 - Claude Code 2.1.295 or later
 - The GitHub CLI (`gh`), signed in
 - `jq`, which macOS includes from macOS 15 (`brew install jq` on earlier versions)
-- A GitHub repository with issues turned on, and permission to push branches and merge pull requests
+- A GitHub repository you can push branches to and merge pull requests in; its GitHub issues hold the backlog unless AGENTS.md names an external one, such as Linear with `mentat-linear`
 
 ## Quick start
 
@@ -35,7 +35,7 @@ Then start Claude Code there and ask for a change.
 
 ## How it works
 
-**Plan.** Claude interviews you one question at a time, drafts a short spec outside the repository, asks another model for a second opinion when you want one or a real doubt needs it, and asks you to confirm, change or drop each open point. On your yes, Claude files it as GitHub issue #42, which waits until you ask for it or type `/mentat:build`. A small change skips the spec; review still runs.
+**Plan.** Claude interviews you one question at a time, drafts a short spec outside the repository, when you want one or a real doubt needs it, gets a second opinion from the first listed outside reviewer, other than the model leading, that answers, and asks you to confirm, change or drop each open point. On your yes, Claude files it as GitHub issue #42, which waits until you ask for it or type `/mentat:build`. A small change skips the spec; review still runs.
 
 **Implement and review.** An implementer agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43, and fresh agents that did not implement its newest changes review it; with no outside reviewer on, a fresh Claude session reviews even changes Claude implemented. The main session picks the findings worth fixing, an implementer fixes them, and the review runs again, until nothing blocking is left or three versions of the pull request have been reviewed.
 
@@ -45,7 +45,7 @@ Then start Claude Code there and ask for a change.
 
 Install any of these with `claude plugin install <module>@mentat`:
 
-- `mentat-reviewers`: the other models you list review each pull request too, except changes they implemented, and give second opinions on plans; when another model leads, Claude gives one too. Needs [setup](docs/setup.md#outside-reviews).
+- `mentat-reviewers`: the other models you list review each pull request too, except changes they implemented, and give planning's second opinions, the first listed reviewer other than the leading model that answers giving it. Needs [setup](docs/setup.md#outside-reviews).
 - `mentat-lead`: "grill me" starts an interview on a plan, one decision at a time; `lead` hands a repository's agreed work from one agent to another, checked with `mentat takeover`.
 - `mentat-linear`: keeps planned work in Linear instead of GitHub issues ([setup](docs/settings.md#agentsmd-lines)); `/mentat-linear:triage` walks through new ideas one at a time.
 - `mentat-public-text`: blocks agent posts to GitHub that contain the home folder path or words marked private.
