@@ -204,6 +204,9 @@ mg_hooks=$mg_root/git-hooks/hooks
 . "$mg_root/lib/public-text-match.sh" || return 1
 # shellcheck source=lib/github.sh
 . "$mg_root/lib/github.sh" || return 1
+# The reader of ~/.config/mentat/checkouts-folder, shared with mentat check.
+# shellcheck source=lib/checkouts-folder.sh
+. "$mg_root/lib/checkouts-folder.sh" || return 1
 # Mentat's own ci, build-record and wait-merge, which those steps run through the transport.
 # shellcheck source=lib/shared.sh
 . "$mg_root/lib/shared.sh" || return 1
@@ -313,38 +316,20 @@ mg_die() {
 # mg_checkouts <account home>: sets mg_folder to the one folder that
 # ~/.config/mentat/checkouts-folder in the account's own home names, whose direct children are
 # the repositories mentat-git works in
-# (docs/adr/0038-mentat-git-works-in-the-children-of-one-checkouts-folder.md). Fails closed
-# (exits) when the file is missing, a symlink, in a folder that resolves anywhere but the
-# account home's own .config/mentat (both sides resolved, so a link at ~/.config or
-# ~/.config/mentat is refused, a home reached through one is not), unreadable, holds a NUL, no
-# entry, more than one, or an entry that is not a plain absolute path. Blank lines and lines
-# starting with # are skipped; a trailing slash is dropped.
+# (docs/adr/0041-mentat-git-works-in-the-children-of-one-checkouts-folder.md), read by
+# lib/checkouts-folder.sh's cf_read, as mentat check reads it. Fails closed (exits) on every
+# file cf_read cannot use.
 mg_folder=""
 mg_checkouts() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
-  local file=$1/.config/mentat/checkouts-folder label='~/.config/mentat/checkouts-folder' size entry count=0 cr=$'\r' home dir
+  local label='~/.config/mentat/checkouts-folder'
   mg_folder=""
-  { [ -e "$file" ] || [ -L "$file" ]; } || mg_die "$label is missing, so mentat-git refuses every repository; nothing changed" "$mg_unlisted"
-  [ ! -L "$file" ] || mg_die "$label is a symlink; nothing changed" "$mg_unlisted"
-  home=$(mg_resolve / "$1") && dir=$(mg_resolve / "$1/.config/mentat") && [ "$dir" = "${home%/}/.config/mentat" ] ||
-    mg_die "$label is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered; nothing changed" "$mg_unlisted"
-  [ -f "$file" ] && [ -r "$file" ] || mg_die "$label is unreadable; nothing changed" "$mg_unlisted"
-  size=$(wc -c <"$file") && [ "$(LC_ALL=C tr -d '\000' <"$file" | wc -c)" = "$size" ] ||
-    mg_die "$label is unreadable or holds a NUL byte; nothing changed" "$mg_unlisted"
-  # Read from the file itself: a here-string would pass through a temporary file outside
-  # the git directory.
-  while IFS= read -r entry || [ -n "$entry" ]; do
-    entry=${entry%"$cr"}
-    case "$entry" in '' | '#'*) continue ;; esac
-    while :; do case "$entry" in ?*/) entry=${entry%/} ;; *) break ;; esac; done
-    case "$entry" in
-      / | [!/]* | *//* | */./* | */../* | */. | */..) mg_die "$label holds an entry that is not a plain absolute path ($entry); nothing changed" "$mg_unlisted" ;;
-    esac
-    count=$((count + 1))
-    [ "$count" = 1 ] || mg_die "$label names more than one folder, and it takes one; nothing changed" "$mg_unlisted"
-    mg_folder=$entry
-  done <"$file"
-  [ "$count" -gt 0 ] || mg_die "$label names no folder, so mentat-git refuses every repository; nothing changed" "$mg_unlisted"
+  if cf_read "$1"; then mg_folder=$cf_folder; return 0; fi
+  case "$cf_why" in
+    "is missing" | "names no folder")
+      mg_die "$label $cf_why, so mentat-git refuses every repository; nothing changed" "$mg_unlisted" ;;
+  esac
+  mg_die "$label $cf_why${cf_entry:+ ($cf_entry)}; nothing changed" "$mg_unlisted"
 }
 
 # mg_checkout_holding <account home> <folder>: sets mg_found to the checkout that is the folder

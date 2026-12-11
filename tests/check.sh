@@ -482,6 +482,17 @@ rm -f "$CF" && ln -s "$root/elsewhere" "$CF"
 reset; rc=$(run)
 check "a checkouts folder file that is a symlink: one warning, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/checkouts-folder cannot be used (it is a symlink), so mentat-git refuses every repository (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 rm -f "$CF"
+# A usable file reached through a symlinked ~/.config or ~/.config/mentat: mentat-git refuses
+# it, and check says so as mentat-git does.
+CF_PARENT="WARN: ~/.config/mentat/checkouts-folder cannot be used (it is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered), so mentat-git refuses every repository (docs/settings.md)"
+for linked in .config .config/mentat; do
+  printf '%s\n' "$root/checkouts with space" >"$CF"
+  mv "$HOME/$linked" "$root/linked aside" && ln -s "$root/linked aside" "$HOME/$linked" || exit 1
+  reset; rc=$(run)
+  check "a usable checkouts folder file under a symlinked ~/$linked: one warning that mentat-git refuses every repository, exit 0" '[ "$rc" = 0 ] && grep -qxF "$CF_PARENT" "$STUB/out" && ! grep -qF "$CF_OK" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+  rm "$HOME/$linked" && mv "$root/linked aside" "$HOME/$linked" || exit 1
+  rm -f "$CF"
+done
 printf '%s\n' "$root" >"$HOME/.config/mentat/git-repos"
 printf 'example-org/example-repo\n' >"$HOME/.config/mentat/publish-repos"
 reset; rc=$(run)
