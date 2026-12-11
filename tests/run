@@ -300,6 +300,7 @@ skills/backlog/SKILL.md|Reading an item|A read to plan an item also reads the de
 skills/backlog/SKILL.md|Reading an item|and the older spec fingerprint, advice, assumptions list, second-opinion settlement and plan check record comments and an older comment copying a hand-made item's original text), is not theirs;
 skills/backlog/records.md|Agent records|Readers fall back to older \`Agent records\` or separate legacy comments ("Older items").
 skills/backlog/records.md|Older items|Readers accept existing \`Agent records\` and separate legacy comments (\`Spec fingerprint: ...\`, \`Material assumptions: ...\`, \`Spec document: <id>\`), taking the newest of each.
+skills/backlog/github.md||the issue body's \`## Spec\` section, last, from its heading to the end of the body, every heading below it included; nothing is written below it.
 skills/backlog/github.md||An issue agreed before the spec had that name keeps its \`## Agreed request\` heading and body, and every reader accepts either heading.
 plugins/mentat-linear/skills/linear/SKILL.md|Where the spec lives|With neither, it is a \`## Spec\` or \`## Agreed request\` section of the description,
 skills/pr/SKILL.md||an older issue or item, agreed before the spec had that name and with no numbered list, is read as each requirement it states)
