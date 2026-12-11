@@ -94,6 +94,19 @@ check "allows the retry after an error string" 'allowed "$(pre s1 mentat:plan-ch
 pre s1 mentat:plan-checker 'Plan check: WRK-5' >/dev/null
 post s1 'Plan check: WRK-5' "$(content_reply $'PLAN CHECK VERDICT: DO IT\nMore text after it.')" >/dev/null
 check "a verdict line before other text is no verdict" '[ ! -e "$(rec "$state" s1 WRK-5 WRK-5)/finished" ]'
+# Only the three verdict lines agents/plan-checker.md lists count.
+for v in 'PLAN CHECK VERDICT: REVISE' 'PLAN CHECK VERDICT:' 'PLAN CHECK VERDICT: DO IT DIFFERENTLY' 'PLAN CHECK VERDICT: DO IT NOW'; do
+  pre s1 mentat:plan-checker 'Plan check: WRK-10' >/dev/null
+  post s1 'Plan check: WRK-10' "$(content_reply "Points."$'\n'"$v")" >/dev/null
+  check "a last line '$v' is no verdict" '[ ! -e "$(rec "$state" s1 WRK-10 WRK-10)/finished" ]'
+  rm -rf "$(rec "$state" s1 WRK-10 WRK-10)"
+done
+for v in 'PLAN CHECK VERDICT: DO IT' "PLAN CHECK VERDICT: DON'T - it adds a cost" 'PLAN CHECK VERDICT: DO IT DIFFERENTLY - drop it'; do
+  pre s1 mentat:plan-checker 'Plan check: WRK-11' >/dev/null
+  post s1 'Plan check: WRK-11' "$(content_reply "Points."$'\n'"$v")" >/dev/null
+  check "a last line '$v' is a verdict" '[ -e "$(rec "$state" s1 WRK-11 WRK-11)/finished" ]'
+  rm -rf "$(rec "$state" s1 WRK-11 WRK-11)"
+done
 
 # Keys and sessions are separate: another key, and the same key in another session, start fresh.
 check "another key in the session is allowed" 'allowed "$(pre s1 mentat:plan-checker "Plan check: WRK-6")"'

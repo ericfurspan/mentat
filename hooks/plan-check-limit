@@ -7,8 +7,8 @@
 # other first line is denied. Reversal and take-over checks run with no count. A plan
 # check run in the background is denied, since its verdict cannot be read. The first
 # plan check for a key in a session is allowed, its attempt reserved with mkdir before
-# the call; one more is allowed only while no reply for the key has ended in a
-# "PLAN CHECK VERDICT:" line, which the PostToolUse run (argument "post") records;
+# the call; one more is allowed only while no reply for the key has ended in one of
+# the three "PLAN CHECK VERDICT:" lines, which the PostToolUse run (argument "post") records;
 # any other is denied.
 # PreToolUse follows the contract in hooks/lib/verdict.sh, failing closed on input it
 # cannot read, but when it cannot read or write its state it allows the call and warns
@@ -103,8 +103,9 @@ if [ "${1:-}" = post ]; then
       else "" end' 2>/dev/null) || exit 0
   last=$(printf '%s\n' "$reply" | tr -d '\r' | awk 'NF { l = $0 } END { print l }')
   last="${last#"${last%%[![:space:]]*}"}"
+  # The three verdict lines agents/plan-checker.md lists.
   case "$last" in
-    "PLAN CHECK VERDICT:"*) ;;
+    "PLAN CHECK VERDICT: DO IT" | "PLAN CHECK VERDICT: DO IT DIFFERENTLY - "* | "PLAN CHECK VERDICT: DON'T - "*) ;;
     *) exit 0 ;;
   esac
   dir=$(key_dir "$session" "$key") || { warn "no session id or key digest"; exit 0; }
