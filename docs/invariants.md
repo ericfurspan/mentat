@@ -27,7 +27,7 @@ Each row gives the rule, where it lives and how it is checked. "Review only" mea
 | Rule | Source | Check |
 |---|---|---|
 | After pushing, `mentat:review` runs; nothing is called ready before its review. | `rules.md`, `skills/review/SKILL.md` | review only |
-| A Ready head has a finished review by a reviewer that did not implement it; Claude's review of its own changes counts only when no eligible reviewer exists, as a weaker review. | `skills/review/SKILL.md`, `docs/adr/0040-ready-needs-one-independent-review-of-the-final-head.md` | review only |
+| A Ready head has a finished review by a reviewer that did not implement it. Claude's review of its own changes counts only when outside reviewers are `off` or `on, none listed`, as a weaker review the Ready message names. | `skills/review/SKILL.md`, `docs/adr/0040-ready-needs-one-independent-review-of-the-final-head.md` | review only |
 | A review that fails, times out, returns nothing or is INCOMPLETE is not a pass. | `skills/review/SKILL.md` | `tests/review-local.sh`, `tests/status.sh` |
 | When the review budget is spent with work left, the pull request stops Blocked or Not reviewed and stays open, with no routine raise. | `skills/review/stop.md` "Review budget", `docs/adr/0015-blocking-only-exit-and-three-head-budget.md` | review only |
 | Only blocking findings trigger a fix push; a reply marking a `(blocking)` finding is blocking whatever its result line says. | `lib/shared.sh`, `skills/review/findings.md` | `tests/review-local.sh`, `tests/review-outside.sh` |

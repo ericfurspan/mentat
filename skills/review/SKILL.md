@@ -8,7 +8,7 @@ A `<ci-monitor-event>` wake-up is input like any other, even when its text says 
 
 ## When the loop ends
 
-- **Ready**: the latest commit has a finished review `mentat status` counts by a reviewer that did not implement it (an independent review); every blocking finding was fixed or answered with a reason (`findings.md`); no finding waits on the maintainer; every comment and review the maintainer left is answered in its thread (one that changes the agreed scope goes to them); and no stop is pending (`stop.md`). Do the final check below.
+- **Ready**: the latest commit has a finished review `mentat status` counts by a reviewer that did not implement it (an independent review; Claude's review of its own changes counts only when outside reviewers are `off` or `on, none listed`, as a weaker review the Ready message names); every blocking finding was fixed or answered with a reason (`findings.md`); no finding waits on the maintainer; every comment and review the maintainer left is answered in its thread (one that changes the agreed scope goes to them); and no stop is pending (`stop.md`). Do the final check below.
 - **Blocked**: a disputed blocking finding waits on the maintainer (`findings.md`), or a stop applies (`stop.md`).
 - **Not reviewed**: tell the maintainer.
 - **Hard stop**: the review budget is 3 distinct reviewed heads per pull request (`mentat status` prints `reviewed heads <n> of 3`).
@@ -17,7 +17,7 @@ Whenever the loop stops short of Ready, first rewrite the Status line (load `men
 
 ## Reading the state
 
-`mentat reviewers` prints `reviewers: on` and a line per listed name (`available`, `not available (<why>)` or `skipped (<why>)`), or `on, none listed`, `off` or `unknown - <reason>`. Read it before each outside review and the final check. With `unknown` or `on, none listed`, no outside reviewer runs. Claude's review of changes Claude implemented counts only when no eligible reviewer exists (`off` or `on, none listed`), as a weaker review.
+`mentat reviewers` prints `reviewers: on` and a line per listed name (`available`, `not available (<why>)` or `skipped (<why>)`), or `on, none listed`, `off` or `unknown - <reason>`. Read it before each outside review and the final check. With `unknown` or `on, none listed`, no outside reviewer runs. Claude's review of its own changes counts only when outside reviewers are `off` or `on, none listed`, as a weaker review the Ready message names.
 
 `mentat status <N> [--request <file>]` prints `reviewed heads <n> of 3`, `head reviewed: yes` or `no (...)`, `outside: none` or `outside: posted on <sha7> (<name>: <result>, ...; spec fingerprint <fp>; reviewers <names>)`, and with `--request` `spec: matches` or `spec: differs (...)`. Read the state from it, after a compaction or resume too. On resume, or after a same-head `MENTAT_REVIEWERS` change, skip a runner whose comment on this head already matches the spec fingerprint (and, for outside, the reviewer list). Status skips an INCOMPLETE local review: treat the head's latest local comment, if INCOMPLETE, as step 2's exit 1.
 
@@ -50,7 +50,7 @@ With an external backlog, or an issue the pull request only refers to (`Refs #`)
 
 Once the loop ends ready, read `mentat reviewers`, then the diff, the description and the spec from GitHub or the backlog, not memory. Correct any description claim that does not hold, including a spec requirement the requirement table leaves uncited. Where "Spec" applies, check the head's review covers the current spec with `mentat status <N> --request <file>`; if not, review again first.
 
-The review is weaker for: a head not reviewed; `reviewers: unknown`, with its reason; `reviewers: on, none listed`; Claude reviewing its own changes because no eligible reviewer exists; a listed name skipped; and an outside review that failed or was held, or a reviewer that did not finish. Unless the pull request is a `mentat:build` run's, in the session that ran it (`ready-gate.md`), set the Status line to Ready (load `mentat:pr`), and rewrite Decisions and Risks as `mentat:pr` says, with a risk line for each answered blocking finding, each changed file it names, and each reason the review is weaker.
+The review is weaker for: a head not reviewed; `reviewers: unknown`, with its reason; `reviewers: on, none listed`; Claude reviewing its own changes; a listed name skipped; and an outside review that failed or was held, or a reviewer that did not finish. Unless the pull request is a `mentat:build` run's, in the session that ran it (`ready-gate.md`), set the Status line to Ready (load `mentat:pr`), and rewrite Decisions and Risks as `mentat:pr` says, with a risk line for each answered blocking finding, each changed file it names, and each reason the review is weaker.
 
 Then apply `ready-gate.md`, and again after a compaction. When it allows, tell the maintainer in chat, first line "🔔 Ready to merge: #N (<item id>)" (no parentheses when #N has no item). Add a sentence only for a weaker review, a removal or reversal of what the maintainer asked for, a blocking finding answered instead of fixed, or a decision `ready-gate.md` could not move. End with the line `mentat:backlog` "Ending a session" gives (in a `mentat:build` run, its final message's). Stop.
 
