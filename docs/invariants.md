@@ -54,7 +54,7 @@ Each row gives the rule, where it lives and how it is checked. "Review only" mea
 | Rule | Source | Check |
 |---|---|---|
 | `mentat:plan` is loaded before giving a view on or suggesting a change. | `rules.md` | review only |
-| Nothing is implemented before a spec is published from the maintainer's final yes, except a `No spec needed:` change, which review always checks and flags with a blocking "needs a spec" finding when it needs one. | `skills/plan/SKILL.md`, `skills/review/findings.md`, `lib/shared.sh` | `tests/run` text check (review prompt); review only |
+| Nothing is implemented before a spec is published from the maintainer's final yes, except a `No spec needed:` change, which review always checks and flags with a blocking "needs a spec" finding when it needs one. | `skills/plan/SKILL.md`, `skills/review/findings.md`, `lib/shared.sh` | review only |
 | One agreement: the final yes, shown with the draft's fingerprint; a conditional yes is a Change; `mentat spec check` refuses a draft with a marker left, in a git work tree, or changed since the yes. | `skills/plan/SKILL.md`, `lib/spec.sh` | `tests/spec.sh` |
 | The interview plays the maintainer's intent back for them to confirm, and each thing the session filled in is a marker they confirm, change or drop. | `skills/plan/SKILL.md` | review only |
 | The maintainer's objections at a hold or close are recorded on the item as decisions lines, never as agreement. | `skills/review/after-ready.md`, `skills/backlog/records.md` "Decision lines" | review only |
