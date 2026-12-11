@@ -10,7 +10,7 @@ The backlog is the external one AGENTS.md names, else the repository's GitHub is
 
 An item's description holds only these, in this order:
 
-- An opening sentence, not a heading, of at most about 25 words: what the item is (bug, proposal, follow-up or question) and, once the session creates it or the maintainer agrees it, where the work came from (asked in chat, written by the maintainer, found by an agent, or proposed by an agent and agreed). It names no status the tracker shows, only "parked", that a parked item was agreed, and what the adapter says its tracker cannot show. Triage rewrites it when the item leaves the Inbox.
+- An opening sentence, not a heading: what the item is (bug, proposal, follow-up or question) and, once the session creates it or the maintainer agrees it, where the work came from (asked in chat, written by the maintainer, found by an agent, or proposed by an agent and agreed). It names no status the tracker shows, only "parked", that a parked item was agreed, and what the adapter says its tracker cannot show. Triage rewrites it when the item leaves the Inbox.
 - The wait block, as its first heading, only while steps wait on the maintainer; then a "Decision for the maintainer" section while one is open (`mentat:plan` "Decisions").
 - One `Now:` line: where the item stands and its next step, replaced in place. A hand-over record is that next step, written as `mentat-lead:lead` says.
 - One links line.
