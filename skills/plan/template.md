@@ -22,7 +22,7 @@
 
 ## Clarifications
 
-- Review: <reviewer> at <commit read>, or not reviewed: <why>
+- Review: <reviewer> at <commit read>, only when step 4 ran a second opinion
 
 ### Session <YYYY-MM-DD>
 
