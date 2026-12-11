@@ -120,7 +120,8 @@
 #     as status takes it: the head fetched over https with the read-only token, checked out with
 #     no symlink in the git directory, and Claude, read-only and offline as mentat review runs it,
 #     started with the account's own home for its sign-in and no other environment, its model,
-#     time limit and program from ~/.config/mentat/reviewer-settings in that home alone.
+#     time limit and program from ~/.config/mentat/config.json in that home alone, which status
+#     reads too.
 #   mentat-git review --outside <N> --agent <name> [--request] [--require-ci]  As review, runs
 #     mentat review --outside's outside review instead, each outside reviewer's tool started as
 #     Claude is there, its settings from that file alone, the reviewer list from the default branch.

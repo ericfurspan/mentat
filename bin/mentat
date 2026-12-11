@@ -37,7 +37,9 @@
 #     MENTAT_REVIEW_MODEL (default opus). MENTAT_REVIEW_TIMEOUT_SECONDS is
 #     the one time limit of every reviewer, Claude and each outside one (a whole number of
 #     1 or more; any other value exits 64). The review budget is fixed at 3 distinct
-#     reviewed heads per pull request.
+#     reviewed heads per pull request. Every review and second opinion first reads
+#     ~/.config/mentat/config.json in $HOME with jq (lib/review.sh review_config), exiting 1
+#     before anything else is read when jq is missing or the file has a fault.
 #   mentat review --outside <PR>  Every outside reviewer this repository lists reviews the
 #     head at once, in parallel (and may run in parallel with mentat review or standalone),
 #     each through its adapter in the mentat-reviewers module, read-only, on a checkout
@@ -178,7 +180,9 @@
 #     and whether it is available, and warns when outside reviewers are unknown, on with
 #     none listed or on with a listed one not available or skipped, when agents' git does not use Mentat's git hooks (saying why), the private word list is unreadable, the
 #     list misses a private repository this account can reach, by count only, the Mentat
-#     plugin is installed at different versions, or, with ~/.config/mentat/warn-kept-branches
+#     plugin is installed at different versions, jq is not on mentat-git's fixed PATH (read
+#     from bin/mentat-git's first line), ~/.config/mentat/reviewer-settings, no longer read,
+#     exists, or, with ~/.config/mentat/warn-kept-branches
 #     present, the repository keeps head branches after merge.
 #     0 Mentat can work (warnings printed), 1 it cannot.
 #   mentat fingerprint <file> [<expected>]  Prints the file's spec fingerprint, read as

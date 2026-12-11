@@ -138,6 +138,10 @@ STUBEOF
 chmod +x "$root/tools/bin/gh" "$root/tools/bin/claude"
 # CI waits are short, as in tests/review.sh; a passed check with no finish time returns at once.
 export PATH="$root/tools/bin:$PATH" MENTAT_REVIEW_INTERVAL_SECONDS=1 MENTAT_CI_TIMEOUT_SECONDS=2 MENTAT_CI_GRACE_SECONDS=1
+# nomod: this PATH without any folder holding the reviewers module's mentat-review-outside entry,
+# such as a session's own installed module, for the settings file's checks below.
+nomod=""
+while IFS= read -r -d : d; do [ -x "$d/mentat-review-outside" ] || nomod="$nomod${nomod:+:}$d"; done <<<"$PATH:"
 
 # stub_reset clears the stubs' state; reset also clears the record of failures in a row.
 stub_reset() {
@@ -923,6 +927,97 @@ for s in "$SHA1" "$SHA2" "$SHA3"; do mine "## Outside review of $s: spec fingerp
 rc=$(run)
 check "situation g: outside reviewers unknown: finished outside reviews do not count toward the budget, so Claude runs" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 main_settings '{}'
+reset
+
+# The settings file, ~/.config/mentat/config.json in $HOME, read with jq by the loader mentat-git
+# shares (lib/review.sh). mentat checks the whole file, but the local review takes none of its
+# settings from it: the model and the time limit stay environment settings, and
+# MENTAT_CLAUDE_PATH is mentat-git's alone. No file leaves today's defaults (above).
+config=$HOME/.config/mentat/config.json
+cfg() { printf '%s' "$1" >"$config"; }
+reset; cfg '{"MENTAT_REVIEW_MODEL": "sonnet", "MENTAT_REVIEW_TIMEOUT_SECONDS": 1, "MENTAT_CLAUDE_PATH": "/invented/claude", "MENTAT_CODEX_MODEL": "invented-model"}'; rc=$(run)
+check "settings file: a valid file is read, but the local review keeps the default model and the claude on PATH" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls" && [ "$(arg --model)" = opus ]'
+reset; cfg '{"MENTAT_REVIEW_MODEL": "sonnet"}'; rc=$(MENTAT_REVIEW_MODEL=haiku run)
+check "settings file: the environment's MENTAT_REVIEW_MODEL sets the local review's model, not the file's" '[ "$rc" = 0 ] && [ "$(arg --model)" = haiku ]'
+# An old ~/.config/mentat/reviewer-settings is not read: one that the old loader refused changes nothing.
+reset; rm -f "$config"; printf 'MENTAT_REVIEW_MODEL=--invented\nnot a setting\n' >"$HOME/.config/mentat/reviewer-settings"; rc=$(run)
+check "settings file: an old reviewer-settings file is not read" '[ "$rc" = 0 ] && posted && [ "$(arg --model)" = opus ]'
+rm -f "$HOME/.config/mentat/reviewer-settings"
+# A copy of mentat with no module beside it finds the module as bin/mentat's handover does: the
+# folder of the mentat-review-outside entry on PATH, where the module puts it when it is on.
+# Without one, a key only the module declares (adapter_settings) is unknown (nomod, above).
+mkdir -p "$root/core-alone" && cp -R "$(dirname "$mentat")" "$(dirname "$mentat")/../lib" "$root/core-alone/"
+reset; cfg '{"MENTAT_CODEX_MODEL": "invented-model"}'; rc=$( (cd "$root/work" && PATH="$nomod" "$root/core-alone/bin/mentat" review 7 >"$STUB/out" 2>&1); echo $?)
+check "settings file: with no reviewers module beside it or on PATH, a key only the module declares is refused as unknown (exit 1) before anything is read" '[ "$rc" = 1 ] && grep -qxF "mentat: ~/.config/mentat/config.json holds MENTAT_CODEX_MODEL, which is not a Mentat setting; no reviewer ran" "$STUB/out" && [ ! -f "$STUB/calls" ] && ! posted'
+mkdir -p "$root/module on path" && cp -R "$(dirname "$mentat")/../plugins/mentat-reviewers" "$root/module on path/"
+reset; cfg '{"MENTAT_CODEX_MODEL": "invented-model"}'; rc=$( (cd "$root/work" && PATH="$root/module on path/mentat-reviewers/bin:$nomod" "$root/core-alone/bin/mentat" review 7 >"$STUB/out" 2>&1); echo $?)
+check "settings file: with the reviewers module's entry on PATH and none beside it, a key the module declares is read and the review posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+# Refusals: before anything is read from GitHub, Claude never runs, nothing is posted, and the
+# message names the key or jq's line and column, never a value (each invented value holds
+# invented-secret).
+cfg_refused() { # <what> <message>
+  local want=$2
+  check "settings file: $1 refuses the review (exit 1) before anything is read, naming no value" '[ "$rc" = 1 ] && grep -qxF "mentat: $want; no reviewer ran" "$STUB/out" && [ ! -f "$STUB/calls" ] && ! posted && ! grep -q "invented-secret" "$STUB/out"'
+}
+cfg_case() { # <file text> <what> <message>
+  reset; cfg "$1"; rc=$(run); cfg_refused "$2" "$3"
+}
+# shellcheck disable=SC2088 # The path as messages write it.
+f='~/.config/mentat/config.json'
+cfg_case $'{"MENTAT_REVIEW_MODEL": "invented-secret",\n "MENTAT_CODEX_MODEL": tru}' "text that is not JSON" "$f is not valid JSON (at line 2, column 27)"
+cfg_case '' "an empty file" "$f is not one JSON object"
+cfg_case '["invented-secret"]' "an array" "$f is not one JSON object"
+cfg_case '{} {"MENTAT_CODEX_MODEL": "invented-secret"}' "two objects" "$f is not one JSON object"
+cfg_case '{"MENTAT_CODEX_MODEL": "a", "MENTAT_CODEX_MODEL": "invented-secret"}' "a key set twice" "$f sets MENTAT_CODEX_MODEL twice"
+cfg_case '{"MENTAT_CODEX_MODEL": ["a"], "MENTAT_CODEX_MODEL": "invented-secret"}' "a key set twice, once to a list" "$f sets MENTAT_CODEX_MODEL twice"
+cfg_case '{"MENTAT_REVIEW_MODELS": "invented-secret"}' "an unknown key" "$f holds MENTAT_REVIEW_MODELS, which is not a Mentat setting"
+# A key is named when it is safe to print (letters of either case, digits, _, . and -, 1 to 64 of
+# them), else by its place among the keys as written, and never printed.
+cfg_case '{"mentat_review_model": "sonnet"}' "an unknown key in lowercase" "$f holds mentat_review_model, which is not a Mentat setting"
+long=$(printf '%064d' 0 | tr 0 k)
+cfg_case "{\"$long\": 1}" "an unknown key of 64 characters" "$f holds $long, which is not a Mentat setting"
+cfg_case '{"invented-secret key": 1}' "a key that is no setting's shape" "$f holds the 1st key, which is not a Mentat setting"
+cfg_case '{"MENTAT_REVIEW_MODEL": "sonnet", "MENTAT_X\u0007invented-secret": 1}' "an unknown key holding a control character" "$f holds the 2nd key, which is not a Mentat setting"
+cfg_case '{"MENTAT_X\n": 1}' "an unknown key ending in a newline" "$f holds the 1st key, which is not a Mentat setting"
+cfg_case "{\"MENTAT_REVIEW_MODEL\": \"sonnet\", \"MENTAT_CLAUDE_PATH\": \"/a\", \"invented-secret$long\": 1}" "an unknown key over 64 characters" "$f holds the 3rd key, which is not a Mentat setting"
+cfg_case '{"MENTAT_REVIEW_MODEL": "sonnet", "invented-secret key": 1, "invented-secret key": 2}' "a key set twice that is not safe to print" "$f sets the 2nd key twice"
+cfg_case '{"MENTAT_REVIEW_TIMEOUT_SECONDS": "30"}' "a time limit that is a string" "MENTAT_REVIEW_TIMEOUT_SECONDS in $f must be a whole number of 1 or more"
+cfg_case '{"MENTAT_REVIEW_TIMEOUT_SECONDS": 0}' "a time limit of 0" "MENTAT_REVIEW_TIMEOUT_SECONDS in $f must be a whole number of 1 or more"
+cfg_case '{"MENTAT_REVIEW_TIMEOUT_SECONDS": 1.5}' "a time limit that is not whole" "MENTAT_REVIEW_TIMEOUT_SECONDS in $f must be a whole number of 1 or more"
+cfg_case '{"MENTAT_REVIEW_TIMEOUT_SECONDS": 1000000000}' "a time limit of ten digits" "MENTAT_REVIEW_TIMEOUT_SECONDS in $f must be a whole number of 1 or more"
+cfg_case '{"MENTAT_CODEX_MODEL": 5}' "a model that is a number" "MENTAT_CODEX_MODEL in $f is not a model name (a string of letters, digits and ._:/@[]-, not starting with -)"
+cfg_case '{"MENTAT_REVIEW_MODEL": "--invented-secret"}' "a model that is an option" "MENTAT_REVIEW_MODEL in $f is not a model name (a string of letters, digits and ._:/@[]-, not starting with -)"
+cfg_case '{"MENTAT_REVIEW_MODEL": "invented secret"}' "a model with a space" "MENTAT_REVIEW_MODEL in $f is not a model name (a string of letters, digits and ._:/@[]-, not starting with -)"
+cfg_case '{"MENTAT_CLAUDE_PATH": "invented-secret/claude"}' "a relative path" "MENTAT_CLAUDE_PATH in $f is not an absolute path (a string; ~ is not expanded)"
+cfg_case '{"MENTAT_CLAUDE_PATH": null}' "a path that is null" "MENTAT_CLAUDE_PATH in $f is not an absolute path (a string; ~ is not expanded)"
+cfg_case '{"MENTAT_CLAUDE_PATH": "/invented-secret\nclaude"}' "a path holding a newline" "MENTAT_CLAUDE_PATH in $f holds a control character"
+cfg_case '{"MENTAT_CLAUDE_PATH": "/invented-secret\u0000claude"}' "a path holding an escaped NUL" "MENTAT_CLAUDE_PATH in $f holds a control character"
+reset; { printf '{"MENTAT_CODEX_MODEL": "'; head -c 65536 /dev/zero | tr '\0' a; printf '"}'; } >"$config"; rc=$(run)
+cfg_refused "a file over 65536 bytes" "$f is unreadable, longer than 65536 bytes or holds a NUL byte"
+reset; printf '{"MENTAT_CODEX_MODEL": "invented-secret\000"}' >"$config"; rc=$(run)
+cfg_refused "a file holding a NUL byte" "$f is unreadable, longer than 65536 bytes or holds a NUL byte"
+reset; rm -f "$config"; printf '{}' >"$root/elsewhere.json" && ln -s "$root/elsewhere.json" "$config"; rc=$(run)
+cfg_refused "a file that is a symlink" "$f is a symlink"
+reset; rm -f "$config"; mkdir "$config"; rc=$(run)
+cfg_refused "a folder in its place" "$f is unreadable"
+rmdir "$config"
+# A regular file its reader may not read; root reads one with mode 000, so the check is skipped there.
+if [ "$(id -u)" = 0 ]; then
+  printf 'SKIP: review-local settings file: a file with mode 000 (running as root, which can read it)\n'
+else
+  reset; cfg '{"MENTAT_REVIEW_MODEL": "invented-secret"}'; chmod 000 "$config"; rc=$(run)
+  cfg_refused "a file with mode 000" "$f is unreadable"
+  chmod 600 "$config"
+fi
+# Its folder resolving anywhere but the home's own .config/mentat, through a symlink.
+reset; mv "$HOME/.config/mentat" "$root/mentat-elsewhere" && ln -s "$root/mentat-elsewhere" "$HOME/.config/mentat" && printf '{}' >"$config"; rc=$(run)
+cfg_refused "a file whose folder is a symlink" "$f is not in the home's own .config/mentat folder: a symlink is on its path or it cannot be entered"
+rm -f "$root/mentat-elsewhere/config.json" "$HOME/.config/mentat" && mv "$root/mentat-elsewhere" "$HOME/.config/mentat"
+# jq missing: the review is refused, naming it, before anything is read. The PATH holds bash and
+# dirname alone, which mentat needs to start.
+mkdir -p "$root/nojq" && ln -s "$(command -v bash)" "$(command -v dirname)" "$root/nojq/"
+reset; rc=$( (cd "$root/work" && PATH="$root/nojq" "$mentat" review 7 >"$STUB/out" 2>&1); echo $?)
+check "jq missing refuses the review (exit 1) before anything is read, naming it" '[ "$rc" = 1 ] && grep -qxF "mentat: jq is not installed, which reading ~/.config/mentat/config.json needs; no reviewer ran" "$STUB/out" && [ ! -f "$STUB/calls" ] && ! posted'
 reset
 
 [ "$failures" -eq 0 ]

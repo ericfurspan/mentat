@@ -423,6 +423,22 @@ reset; rc=$(tools_run "$root/noreviewers")
 check "unknown: one warning says why and that none will run" '[ "$rc" = 0 ] && grep -qxF "WARN: outside reviewers are unknown here: .claude/settings.json on main could not be read as JSON; none will run" "$STUB/out" && no_reviewer_lines && [ "$(last)" = "Check OK (1 warning(s))" ]'
 origin_has "$REVIEWERS_OFF" || exit 1
 
+# The review settings: jq, which reading ~/.config/mentat/config.json needs, looked up on
+# mentat-git's own fixed PATH, from its entry's first line; and an old reviewer-settings file,
+# no longer read. A copy of Mentat whose entry's fixed PATH is one folder without jq stands in
+# for a Mac with none there (a fixed PATH holds no space: env -S splits it there).
+GATE_JQ_LINE="OK: jq is on mentat-git's fixed PATH, which reviews through mentat-git need"
+reset; rc=$(run)
+check "jq on mentat-git's fixed PATH: one OK line, exit 0" '[ "$rc" = 0 ] && [ "$(grep -cxF "$GATE_JQ_LINE" "$STUB/out")" = 1 ] && [ "$(last)" = "Check OK (0 warning(s))" ]'
+mkdir -p "$root/gate" "$root/nojq" && cp -R "$(dirname "$mentat")/../bin" "$(dirname "$mentat")/../lib" "$(dirname "$mentat")/../git-hooks" "$root/gate/" || exit 1
+sed "1s|PATH=[^ ]*|PATH=$root/nojq:/invented|" "$(dirname "$mentat")/mentat-git" >"$root/gate/bin/mentat-git" || exit 1
+reset; rc=$(cd "$root/cwd" && "$root/gate/bin/mentat" check >"$STUB/out" 2>&1; echo $?)
+check "jq not on mentat-git's fixed PATH, though on this PATH: one warning naming it and that path, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: jq is not on mentat-git'"'"'s fixed PATH ($root/nojq:/invented): mentat-git refuses every step, its reviews included" "$STUB/out" && ! grep -qF "$GATE_JQ_LINE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+printf 'MENTAT_REVIEW_MODEL=invented\n' >"$HOME/.config/mentat/reviewer-settings"
+reset; rc=$(run)
+check "an old reviewer-settings file: one warning names it as no longer read, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/reviewer-settings is no longer read: move its settings into ~/.config/mentat/config.json (docs/settings.md)" "$STUB/out" && ! grep -q invented "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+rm -f "$HOME/.config/mentat/reviewer-settings"
+
 rc=$("$mentat" check owner/repo >/dev/null 2>&1; echo $?)
 check "an argument is a usage error (exit 64)" '[ "$rc" = 64 ]'
 

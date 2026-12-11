@@ -12,8 +12,9 @@
 #                       adapter_fail, which exits.
 #   adapter_meta        optional: prints the record's lines on the tool and the model that ran.
 #   adapter_settings    each MENTAT_* setting it reads, as KEY:kind, kind model (a model name)
-#                       or path (an absolute path), separated by spaces; mentat-git takes
-#                       these from its reviewer settings file (adapter_settings_all).
+#                       or path (an absolute path), separated by spaces; mentat and
+#                       mentat-git take these from ~/.config/mentat/config.json alone
+#                       (adapter_settings_all, core's review_config).
 # The run gives the adapter: name, adapter_mode, top (the repository), head (the commit
 # read), tree (a checkout of head, made with the repository's hooks off), work (an empty
 # folder of the adapter's own) and reply; for a review also pr, repo, mb (the merge

@@ -196,10 +196,11 @@ else
   fail "MENTAT_REVIEWERS's row names \"$(printf '%s' "$listed_reviewers" | tr '\n' ' ' | sed 's/ $//')\", but the module ships \"$(printf '%s' "$shipped" | tr '\n' ' ' | sed 's/ $//')\""
 fi
 
-# Each MENTAT_* setting an adapter reads is in its adapter_settings, so mentat-git's reviewer
-# settings file takes it (plugins/mentat-reviewers/lib/adapter.sh).
+# Each MENTAT_* setting an adapter reads is in its adapter_settings, so the settings file takes
+# it (plugins/mentat-reviewers/lib/adapter.sh). The Antigravity adapter's runner setting is no
+# longer one the file takes.
 for f in plugins/mentat-reviewers/adapters/*.sh; do
-  [ -f "$f" ] || continue
+  [ -f "$f" ] && [ "$f" != plugins/mentat-reviewers/adapters/antigravity.sh ] || continue
   declared=$(sed -n 's/^adapter_settings="\(.*\)"$/\1/p' "$f" | head -n 1)
   for k in $(grep -oE '\$\{?MENTAT_[A-Z0-9_]+' "$f" | tr -d '${' | sort -u); do
     case " $declared " in
