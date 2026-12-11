@@ -106,6 +106,11 @@ check "a marker in the Clarifications log is refused too (exit 1)" '[ "$rc" = 1 
 rc=$(run "$D/new-greeting.md")
 check "a Clarifications section last in the draft runs to its end" '[ "$rc" = 0 ] && [ "$(out)" = "$(printf "## Problem\n\nFixed." | shasum -a 256 | cut -c1-12)" ]'
 
+# A fence indented under a numbered step is a fence: its marker and heading count for nothing.
+printf '# ABC-13: Steps\n\n### Approach\n\n1. Write the example:\n\n    ```text\n    [NEEDS CLARIFICATION: an example marker]\n    ## Clarifications\n    ```\n\n2. Ship it.\n' >"$D/ABC-13.md"
+rc=$(run "$D/ABC-13.md")
+check "a marker and a Clarifications heading in a fence indented under a numbered step count for nothing (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$(printf "%s" "$(sed 1,2d "$D/ABC-13.md")" | shasum -a 256 | cut -c1-12)" ]'
+
 # A drafts folder inside a git work tree is refused, the folder named in the settings file.
 repo="$root/a repo"
 git init -q "$repo"

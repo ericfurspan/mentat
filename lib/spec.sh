@@ -6,7 +6,7 @@
 # else $XDG_DATA_HOME/mentat/drafts, else ~/.local/share/mentat/drafts. The publishable text is
 # the draft without its title line (a first line starting "# ") and the blank lines right after
 # it, and without its "## Clarifications" section, from that heading to the next "## " heading
-# or the end. A line inside a fenced code block (``` or ~~~) is never a marker or a heading.
+# or the end. A line inside a fenced code block (``` or ~~~, at any indent) is never a marker or a heading.
 #
 # Refuses (1) when the drafts folder is missing or inside a git work tree, the draft is not in
 # it, a [NEEDS CLARIFICATION marker is left outside a fence, the publishable text is blank, or
@@ -27,10 +27,10 @@ spec_command() {
 # publishable text.
 spec_parse() {
   awk -v mode="$1" '
-    # The fence a line opens or closes, as "<char><count>|<rest>", else empty.
+    # The fence a line opens or closes, as "<char><count>|<rest>", else empty. Any indent
+    # counts, so a fence nested under a list item is one too.
     function fence(s,   n, c) {
-      n = 0
-      while (n < 3 && substr(s, 1, 1) == " ") { s = substr(s, 2); n++ }
+      while (substr(s, 1, 1) == " ") s = substr(s, 2)
       c = substr(s, 1, 1)
       if (c != "`" && c != "~") return ""
       n = 0
