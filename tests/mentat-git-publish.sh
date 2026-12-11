@@ -179,6 +179,8 @@ else
       o=User; [ ! -f "\$ps/org" ] || o=Organization
       # The token can push: the publisher token, unless \$ps/no-push exists; never the read-only one.
       w=true; { [ "\$kind" = publish ] && [ ! -f "\$ps/no-push" ]; } || w=false
+      # While \$ps/revoke-push exists, the publisher token loses push after this first read.
+      [ "\$kind" != publish ] || [ ! -f "\$ps/revoke-push" ] || : >"\$ps/no-push"
       body=\$(printf '{"full_name": "invented-owner/invented-repo", "private": %s, "default_branch": "%s", "owner": {"login": "invented-owner", "type": "%s"}, "permissions": {"pull": true, "push": %s}}' "\$p" "\$(cat "\$ps/default")" "\$o" "\$w") ;;
     "GET https://api.github.com/repos/invented-owner/invented-repo/pulls?"*) body=\$(cat "\$ps/open-pulls") ;;
     "POST https://api.github.com/repos/invented-owner/invented-repo/pulls")
@@ -261,7 +263,7 @@ prog=$base/mark
 pfresh() {
   rm -rf "$tmp/r" "$marker" "$ps/remote.git"
   rm -f "$ps/argv" "$ps/env" "$ps/security.log" "$ps/offered-elsewhere" "$ps/github-offer" "$ps/curl.args" \
-    "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" "$ps/no-push" \
+    "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" "$ps/no-push" "$ps/revoke-push" \
     "$ps/scopes" "$ps/reject-workflow" "$ps/writes" "$ps/org" "$ps/read-item" "$ps/read-accepted" "$ps/auth-by" \
     "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5" "$ps/stall" "$ps/diff5" "$ps/pull5-later" "$ps/pull5-read" "$ps/settings"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
@@ -1117,13 +1119,15 @@ rerun_setup='
 gstart "$rerun_setup"
 nrun "" ci 5 --agent codex --rerun 200
 check "ci --rerun: reruns the failed job that passed on the default branch, then waits for it, exit 0" '[ "$rc" = 0 ] && grep -qxF "Rerunning job 200, which failed at attempt 1 and passed on trunk ($parent)" "$tmp/stdout" && [ "$(tail -n 1 "$tmp/stdout")" = "CI passed on $head" ]'
-check "ci --rerun: the push permission check and the rerun alone take the publisher token, every other read with the read-only token" 'wrote_only "publish GET $api
+check "ci --rerun: the push permission checks (first, and again right before the rerun) and the rerun alone take the publisher token, every other read with the read-only token" 'wrote_only "publish GET $api
+publish GET $api
 publish POST $api/actions/jobs/200/rerun" && grep -q "^read GET $api/pulls/5\$" "$ps/auth-by" && grep -qxF "unset|find-generic-password -s mentat-publish-github -w" "$ps/security.log"'
 check "ci --rerun: the tokens are in no argument, environment, output or file in the git directory, nothing left there" 'no_token && no_temp'
 # mentat ci's own arguments, with --agent added: the number after the options.
 gstart "$rerun_setup"
 nrun "" ci --rerun 200 5 --agent codex
 check "ci --rerun: takes mentat ci's own order, the number after the options" '[ "$rc" = 0 ] && wrote_only "publish GET $api
+publish GET $api
 publish POST $api/actions/jobs/200/rerun" && [ "$(tail -n 1 "$tmp/stdout")" = "CI passed on $head" ]'
 # The rerun is a write on the agent's open pull request: its refusals exit 10, as mentat ci's do.
 # Read again right before the rerun is sent: a pull request closed while the rerun waited for CI,
@@ -1143,6 +1147,9 @@ check "ci --rerun: a pull request whose branch another agent owns is refused wit
 gstart "$rerun_setup"' && : >"$ps/no-push"'
 nrun "" ci 5 --agent codex --rerun 200
 check "ci --rerun: a repository github.com reports the publisher token cannot push to is refused with exit 10, nothing sent" 'grefused 10 "can push to invented-owner/invented-repo" && nothing_sent'
+gstart "$rerun_setup"' && : >"$ps/revoke-push"'
+nrun "" ci 5 --agent codex --rerun 200
+check "ci --rerun: push permission lost after the first read is read again right before the rerun, which is refused, nothing sent" '[ "$rc" != 0 ] && grep -q "GitHub reports the publish token cannot push to invented-owner/invented-repo" "$tmp/out" && [ "$(grep -c "^publish GET $api\$" "$ps/auth-by")" = 2 ] && no_writes && no_token'
 gstart :
 prun "" ci 5 --agent codex
 check "ci: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
@@ -1164,8 +1171,9 @@ nrun "" build-record 5 --agent codex --head "$head" codex
 rm -f "$ps/log-mktemp"
 check "build-record: posts the record naming the agent that built the commits since the base, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "posted the build record of $head on #5 (1 commits, built by codex): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && wrote POST issues/5/comments ".body == $(record codex | jq -Rs .)"'
 check "build-record: every temporary file, the record's body included, is made in the gate's own folder in the git directory" '[ -s "$ps/mktemp.log" ] && ! grep -qvF " $common/" <(sed "s/^/ /" "$ps/mktemp.log")'
-check "build-record: the push permission check, the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
+check "build-record: the push permission checks (first, and again right before the post), the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
 publish GET https://api.github.com/user
+publish GET $api
 publish POST $api/issues/5/comments"'
 check "build-record: the tokens are in no argument, environment, output or file in the git directory, nothing left there" 'no_token && no_temp'
 gstart 'rm "$ps/private"'
@@ -1186,6 +1194,11 @@ check "build-record: a pull request whose branch another agent owns is refused, 
 gstart ': >"$ps/no-push"'
 nrun "" build-record 5 --agent codex --head "$head" codex
 check "build-record: a repository github.com reports the publisher token cannot push to is refused, nothing posted" 'grefused 1 "can push to invented-owner/invented-repo" && nothing_sent'
+# Push permission is read again right before the post: lost after the first read, the post is
+# refused, nothing posted.
+gstart ': >"$ps/revoke-push"'
+nrun "" build-record 5 --agent codex --head "$head" codex
+check "build-record: push permission lost after the first read is read again right before the post, which is refused, nothing posted" '[ "$rc" = 1 ] && grep -q "GitHub reports the publish token cannot push to invented-owner/invented-repo" "$tmp/out" && [ "$(grep -c "^publish GET $api\$" "$ps/auth-by")" = 2 ] && no_writes && no_token'
 gstart :
 prun "" build-record 5 --agent codex --head "$head" codex
 check "build-record: run from outside the checkouts folder (3c), it is refused, nothing posted" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
@@ -1443,8 +1456,9 @@ check "review: Claude reads a checkout of the head with no symlink, in a tempora
 check "review: in Claude's checkout, git reads the pull request's head as HEAD in a work tree, and no worktree record is left" '[ "$(cat "$ps/claude.head")" = "$head" ] && [ "$(cat "$ps/claude.inwt")" = true ] && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
 check "review: Claude runs with the account home for its sign-in and nothing else of the gate or the caller: its temporary folder in the git directory, no git or cache variable" 'grep -qxF "HOME=$home" "$ps/claude.env" && grep -q "^TMPDIR=$common/mentat-git\.[^/]*/" "$ps/claude.env" && ! grep -qE "^(GIT_|XDG_|GITLEAKS_|MENTAT_)" "$ps/claude.env"'
 check "review: the head and base are fetched over https with the read-only token, into refs removed after" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && [ -z "$(git -C "$repo" for-each-ref refs/mentat)" ]'
-check "review: the push permission check, the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
+check "review: the push permission checks (first, and again right before the post), the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
 publish GET https://api.github.com/user
+publish GET $api
 publish POST $api/issues/5/comments"'
 check "review: its run is recorded in the gate's own cache folder in the git directory, not a home's" 'grep -q " ok invented-owner/invented-repo#5 " "$cache/reviewer-failures-claude" && [ ! -e "$home/.cache" ]'
 check "review: the tokens are in no argument, environment, output or file in the git directory, nothing temporary left" 'no_token && no_temp && ! grep -rqF -e "$tok_ok" -e "$tok_read" "$ps/claude.env" "$ps/claude.args"'
@@ -1676,8 +1690,9 @@ check "review --outside: Codex reads a checkout of the head in a temporary folde
 check "review --outside: in Codex's checkout, git reads the pull request's head as HEAD in a work tree, and no worktree record is left" '[ "$(cat "$ps/codex.head")" = "$head" ] && [ "$(cat "$ps/codex.inwt")" = true ] && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
 check "review --outside: Codex runs with the account home for its sign-in and nothing else of the gate or the caller" 'tool_env_clean "$ps/codex.env"'
 check "review --outside: the head and base are fetched over https with the read-only token, into refs removed after" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && [ -z "$(git -C "$repo" for-each-ref refs/mentat)" ]'
-check "review --outside: the push permission check, the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
+check "review --outside: the push permission checks (first, and again right before the post), the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
 publish GET https://api.github.com/user
+publish GET $api
 publish POST $api/issues/5/comments"'
 check "review --outside: Codex's run is recorded in the gate's own cache folder in the git directory, not a home's" 'grep -q " ok invented-owner/invented-repo#5 " "$cache/reviewer-failures-codex" && [ ! -e "$home/.cache" ]'
 check "review --outside: the tokens are in no argument, environment, output or file in the git directory, nothing temporary left" 'no_token && no_temp && ! grep -rqF -e "$tok_ok" -e "$tok_read" "$ps/codex.args"'
