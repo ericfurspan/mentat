@@ -992,6 +992,14 @@ cfg_refused "a file that is a symlink" "$f is a symlink"
 reset; rm -f "$config"; mkdir "$config"; rc=$(run)
 cfg_refused "a folder in its place" "$f is unreadable"
 rmdir "$config"
+# A regular file its reader may not read; root reads one with mode 000, so the check is skipped there.
+if [ "$(id -u)" = 0 ]; then
+  printf 'SKIP: review-local settings file: a file with mode 000 (running as root, which can read it)\n'
+else
+  reset; cfg '{"MENTAT_REVIEW_MODEL": "invented-secret"}'; chmod 000 "$config"; rc=$(run)
+  cfg_refused "a file with mode 000" "$f is unreadable"
+  chmod 600 "$config"
+fi
 # Its folder resolving anywhere but the home's own .config/mentat, through a symlink.
 reset; mv "$HOME/.config/mentat" "$root/mentat-elsewhere" && ln -s "$root/mentat-elsewhere" "$HOME/.config/mentat" && printf '{}' >"$config"; rc=$(run)
 cfg_refused "a file whose folder is a symlink" "$f is not in the home's own .config/mentat folder: a symlink is on its path or it cannot be entered"
