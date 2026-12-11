@@ -64,4 +64,4 @@ Replace `-h` with `-l` and drop the final `wc` to list a commit's files.
 
 Part of the drop is text moved into the `mentat` command ([decision record 0005](adr/0005-deterministic-checks-live-in-the-mentat-command.md)), and not all of it comes from the rewrite stages.
 
-These counts measure text size, not behavior. They are not the session-start budget `tests/run` checks (`word_budget`), which counts what loads with every module on: `rules.md` and the skill and agent descriptions that load.
+These counts measure text size, not behavior.
