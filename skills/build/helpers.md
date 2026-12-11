@@ -24,7 +24,7 @@ A round is finished only when its report says the work is done and committed. A 
 
 ## Needs an earlier item
 
-Remove the worktree as "Worktree" says. When the branch has no commit beyond origin's default branch, delete it with `git branch -D <branch>`, set the item back to Todo and hold it behind that item (`SKILL.md` "Held items"). Otherwise keep the branch and any worktree as unfinished, name them to the maintainer and hold the item; the implementer that goes on later first merges origin's default branch in, as "Blocked pull requests" says.
+Remove the worktree as "Worktree" says. When the branch has no commit beyond origin's default branch, delete it with `git branch -D <branch>`, set the item back to Todo and hold it behind that item (`SKILL.md` "Held items"). Otherwise keep the branch and any worktree as unfinished, name them to the maintainer and hold the item; once that item merges, the item goes on with this branch, and the implementer first merges origin's default branch in, as "Blocked pull requests" says.
 
 ## Main-checkout check
 
