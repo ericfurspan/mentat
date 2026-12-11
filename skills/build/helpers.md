@@ -41,7 +41,7 @@ In the session that ran the run, right before a message that would give Ready li
 1. Inputs: fetch origin and take its default branch's commit as the base, then the run's open Ready heads in Ready order, then the candidates in queue order. A candidate whose head moved (`mentat pr view <N> --json state,headRefOid`) goes back to `mentat:review`; a pull request no longer open leaves.
 2. Run `mentat worktree merge <base> <head>...` in this checkout (a host making no worktree: `mentat-git combine --agent <your name> <base> <head>...`, its worktree removed with `mentat-git remove <path> --agent <your name>`). Exit 2 or 64, or combine's 1, is a blocker: no Ready lines; tell the maintainer what it printed.
 3. Run the test command on the combined commit as "Testing" says. Where AGENTS.md says it does not run locally, skip this and say only merges were checked. On a failure that is not a flake, merge the heads onto the base one at a time to find the first that fails, and test that head on the base alone.
-4. Outcomes:
+4. Outcomes, after which any head set aside leaves the set and steps 1 to 4 run again on the rest before any Ready line:
    - A candidate that conflicts or fails on the base alone: no Ready line; its next round fixes it as a CI failure is fixed (`mentat:review` step 2's exit 4), a conflict by merging origin's default branch in ("Blocked pull requests").
    - A candidate that conflicts or fails only with earlier heads: blocked behind their pull requests ("Blocked pull requests").
    - An already-Ready pull request that now conflicts or fails: the Hold question for it (`../review/after-ready.md`) in the same message, which then has no session line.
