@@ -1014,7 +1014,7 @@ redirected() {
   local other_before
   other_before=$(git -C "$other" for-each-ref)
   erun "$sm" fetch --agent codex
-  check "3g: through the entry, a checkout whose git folder $2 is refused, nothing fetched into either repository" '[ "$rc" = 1 ] && grep -qF "mentat-git: $sm/.git " "$tmp/out" && grep -q "outside it, which mentat-git refuses; nothing changed\$" "$tmp/out" && ! grep -q " fetch " "$ps/argv" 2>/dev/null && no_marker && [ "$(pstate)" = "$before" ] && [ "$(git -C "$other" for-each-ref)" = "$other_before" ] && [ -z "$(git -C "$sm" for-each-ref 2>/dev/null)" ]'
+  check "3g: through the entry, a checkout whose git folder $2 is refused, nothing fetched into either repository" '[ "$rc" = 1 ] && grep -qF "mentat-git: $sm/.git " "$tmp/out" && grep -q "outside it, which mentat-git refuses; nothing changed\$" "$tmp/out" && ! grep -q " fetch " "$ps/argv" 2>/dev/null && no_marker && [ "$(pstate)" = "$before" ] && [ "$(git -C "$other" for-each-ref)" = "$other_before" ] && [ -z "$(find "$sm/.git/refs" -type f)" ] && [ ! -e "$sm/.git/packed-refs" ]'
 }
 redirected 'printf "%s\n" "$tmp/elsewhere/.git" >"$g/commondir"' "names another git folder in commondir"
 redirected 'printf "%s\n" "$tmp/elsewhere/.git/objects" >"$g/objects/info/alternates"' "borrows objects from another repository (objects/info/alternates)"
