@@ -4,7 +4,7 @@
 
 - `rules.md`: core rules, which `hooks/session-start` prints into sessions where Mentat is on.
 - `skills/`: one skill per workflow step: `plan`, `backlog`, `build`, `pr` and `review`.
-- `agents/`: implementer (`builder.md`) and plan checker (`plan-checker.md`), which checks a plan before agreement and, in its proposal check, one recommendation before it is asked.
+- `agents/`: implementer (`builder.md`) and plan checker (`plan-checker.md`), which checks a plan and its drafted agreement question before agreement and, in its proposal check, one recommendation before a reversal or a lead's take-over question.
 - `hooks/`: session-start and merge (`no-merge`) hooks. Session start also turns the git hooks on for agents' `git` through Claude Code's session env file (`hooks/lib/git-env.sh`).
 - `git-hooks/`: git hooks for agents' `git`, on when `gitleaks` and `jq` are installed and no other hooks path is set ([setup](setup.md#git-hooks)).
 - `bin/mentat` and `lib/`: the `mentat` command, which runs reviews and checks that always give the same answer.
@@ -19,6 +19,7 @@ You plan a change with Claude (`/mentat:plan`). A fresh agent checks the plan, u
 Code enforces these, among others:
 
 - `hooks/no-merge` denies `gh pr merge`, merges and auto-merge through `gh api`, and MCP merge tools, and denies when it cannot decide.
+- `hooks/plan-check-limit` allows the plan checker one plan check per item in a session, with one retry after a reply with no verdict line.
 - The git hooks, where on, refuse a staged or pushed likely secret and a push updating a non-local remote's default branch.
 - The `mentat-public-text` hook denies a listed `gh` or GitHub MCP write holding a private word or home path.
 - `mentat review` enforces the 3-head review budget, waits for any CI on the head, then refuses when a `mentat build-record` record names Claude for the head's newest changes, before launching Claude headless in a temporary worktree with read tools only, enforces the blocking-only exit gate, and runs a publish check before posting.

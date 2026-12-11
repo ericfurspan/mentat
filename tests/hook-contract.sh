@@ -13,7 +13,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 failures=0
 check() { if eval "$2"; then printf 'PASS: hook-contract %s\n' "$1"; else printf 'FAIL: hook-contract %s\n' "$1"; failures=$((failures + 1)); fi; }
 
-hooks="no-merge no-skipped-hooks"
+# plan-check-limit keeps this contract for its PreToolUse run; only a state it cannot
+# read or write lets a plan check through (tests/plan-check-limit.sh).
+hooks="no-merge no-skipped-hooks plan-check-limit"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

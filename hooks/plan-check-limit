@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# PreToolUse and PostToolUse hook on the Agent tool: planning runs the plugin's plan
+# checker (mentat:plan-checker) once per item (skills/plan/SKILL.md step 6). Other
+# agents and tools are untouched. A plan checker task's first line names its check:
+# "Plan check: <key>", "Reversal check: <key>" or "Take-over check: <key>", the key
+# being the item id, or the idea file's name for a chat request with no item; any
+# other first line is denied. Reversal and take-over checks run with no count. A plan
+# check run in the background is denied, since its verdict cannot be read. The first
+# plan check for a key in a session is allowed, its attempt reserved with mkdir before
+# the call; one more is allowed only while no reply for the key has ended in a
+# "PLAN CHECK VERDICT:" line, which the PostToolUse run (argument "post") records;
+# any other is denied.
+# PreToolUse follows the contract in hooks/lib/verdict.sh, failing closed on input it
+# cannot read, but when it cannot read or write its state it allows the call and warns
+# on standard error. PostToolUse never decides: it exits 0 with empty stdout.
+# State lives under ${XDG_STATE_HOME:-$HOME/.local/state}/mentat/plan-check/, one folder
+# per sanitized session id and key; records older than 30 days are removed on each run.
+# This is a net for mistakes, not a security boundary.
+# shellcheck disable=SC2329 # run_hook calls check.
+set -uo pipefail
+
+agent_type="mentat:plan-checker"
+# shellcheck disable=SC2016 # Backticks are literal text in the reason.
+forms='`Plan check: <key>`, `Reversal check: <key>` or `Take-over check: <key>`'
+state_base="${XDG_STATE_HOME:-$HOME/.local/state}/mentat/plan-check"
+
+# warn <what>: the state warning on standard error.
+warn() {
+  printf 'Mentat: plan-check-limit could not read or write its state in %s (%s), so it allows this plan check without a limit.\n' \
+    "$state_base" "$1" >&2
+}
+
+# safe <text>: the text with every character outside A-Z a-z 0-9 _ - made _, at most 128 bytes.
+safe() { printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9_-' '_' | cut -c1-128; }
+
+# cleanup: removes each session's records when none was touched in the last 30 days,
+# then each key's record untouched for more than 30 days.
+cleanup() {
+  local s
+  [ -d "$state_base" ] || return 0
+  for s in "$state_base"/*/; do
+    [ -d "$s" ] || continue
+    [ -n "$(find "$s" -mtime -31 -print 2>/dev/null | sed -n 1p)" ] || rm -rf "$s" 2>/dev/null
+  done
+  find "$state_base" -mindepth 2 -maxdepth 2 -type d -mtime +30 -exec rm -rf {} + 2>/dev/null
+  return 0
+}
+
+# first_line <text>: the text's first line, with surrounding whitespace removed.
+first_line() {
+  local l
+  l=$(printf '%s\n' "$1" | sed -n '1p' | tr -d '\r')
+  l="${l#"${l%%[![:space:]]*}"}"
+  printf '%s' "${l%"${l##*[![:space:]]}"}"
+}
+
+# parse_task <prompt>: sets kind (Plan, Reversal or Take-over) and key, or returns 1.
+parse_task() {
+  local l
+  l=$(first_line "$1")
+  kind="" key=""
+  case "$l" in
+    "Plan check:"*) kind=Plan key=${l#Plan check:} ;;
+    "Reversal check:"*) kind=Reversal key=${l#Reversal check:} ;;
+    "Take-over check:"*) kind=Take-over key=${l#Take-over check:} ;;
+    *) return 1 ;;
+  esac
+  key="${key#"${key%%[![:space:]]*}"}"
+  [ -n "$key" ]
+}
+
+# key_dir <session id> <key>: prints the key's record folder, or returns 1 with no session id.
+key_dir() {
+  local s k
+  s=$(safe "$1")
+  k=$(safe "$2")
+  [ -n "$s" ] && [ -n "$k" ] || return 1
+  printf '%s/%s/%s' "$state_base" "$s" "$k"
+}
+
+if [ "${1:-}" = post ]; then
+  # PostToolUse: record a plan check reply ending in a verdict line; print nothing.
+  command -v jq >/dev/null 2>&1 || { printf 'Mentat: plan-check-limit needs jq to read a plan check reply.\n' >&2; exit 0; }
+  input=$(cat) || exit 0
+  cleanup
+  agent=$(printf '%s' "$input" | jq -r 'objects | select(.tool_name == "Agent") | .tool_input.subagent_type | strings' 2>/dev/null) || exit 0
+  [ "$agent" = "$agent_type" ] || exit 0
+  session=$(printf '%s' "$input" | jq -r '.session_id | strings' 2>/dev/null) || exit 0
+  prompt=$(printf '%s' "$input" | jq -r '.tool_input.prompt | strings' 2>/dev/null) || exit 0
+  parse_task "$prompt" || exit 0
+  [ "$kind" = Plan ] || exit 0
+  reply=$(printf '%s' "$input" | jq -r '
+    .tool_response as $r
+    | if ($r | type) == "object" then
+        if ($r.handbackReport.text | type) == "string" then $r.handbackReport.text
+        elif ($r.content | type) == "array" then [$r.content[] | objects | .text | strings] | join("\n")
+        else "" end
+      elif ($r | type) == "string" then $r
+      elif ($r | type) == "array" then [$r[] | objects | .text | strings] | join("\n")
+      else "" end' 2>/dev/null) || exit 0
+  last=$(printf '%s\n' "$reply" | tr -d '\r' | awk 'NF { l = $0 } END { print l }')
+  last="${last#"${last%%[![:space:]]*}"}"
+  case "$last" in
+    "PLAN CHECK VERDICT:"*) ;;
+    *) exit 0 ;;
+  esac
+  dir=$(key_dir "$session" "$key") || { warn "no session id"; exit 0; }
+  if ! { mkdir -p "$dir" 2>/dev/null && : >"$dir/finished"; } 2>/dev/null; then
+    warn "cannot write $dir/finished"
+  fi
+  exit 0
+fi
+
+# shellcheck source=hooks/lib/verdict.sh
+. "${0%/*}/lib/verdict.sh" 2>/dev/null || {
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Mentat: plan-check-limit could not load hooks/lib/verdict.sh, so it blocks this call; ask the maintainer to reinstall Mentat."}}'
+  exit 0
+}
+
+check() {
+  local subagent prompt background session dir
+  cleanup
+  [ "$tool" = Agent ] || verdict pass
+  subagent=$(field '.tool_input.subagent_type') || verdict deny "plan-check-limit could not read the agent type, so it blocks this call."
+  [ "$subagent" = "$agent_type" ] || verdict pass
+  prompt=$(field '.tool_input.prompt') || prompt=""
+  parse_task "$prompt" ||
+    verdict deny "a plan checker task's first line names its check: $forms, the key being the item id, or for a chat request with no item, the idea file's name."
+  [ "$kind" = Plan ] || verdict pass
+  background=$(printf '%s' "$input" | jq -r '.tool_input.run_in_background | tostring' 2>/dev/null) || background=""
+  if [ "$background" = true ]; then
+    verdict deny "a plan check runs in the foreground, so its verdict can be read; call it again without run_in_background."
+  fi
+  session=$(field '.session_id') || session=""
+  dir=$(key_dir "$session" "$key") || { warn "no session id"; verdict pass; }
+  if ! mkdir -p "$dir" 2>/dev/null; then
+    warn "cannot make $dir"
+    verdict pass
+  fi
+  if [ -e "$dir/finished" ]; then
+    verdict deny "the plan check for $key already ended in a PLAN CHECK VERDICT line in this session, and each item gets one (skills/plan/SKILL.md step 6); settle its points and list any later change at agreement as a change no check saw."
+  fi
+  if mkdir "$dir/attempt-1" 2>/dev/null; then verdict pass; fi
+  if [ ! -d "$dir/attempt-1" ]; then
+    warn "cannot write $dir"
+    verdict pass
+  fi
+  if mkdir "$dir/attempt-2" 2>/dev/null; then verdict pass; fi
+  if [ ! -d "$dir/attempt-2" ]; then
+    warn "cannot write $dir"
+    verdict pass
+  fi
+  verdict deny "the plan check for $key has had its two attempts in this session, and each item gets one (skills/plan/SKILL.md step 6); say at agreement that it failed."
+}
+
+run_hook check

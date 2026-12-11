@@ -326,16 +326,19 @@ skills/plan/SKILL.md|Steps|An older \`Agree and start\` or \`Agree and build now
 skills/plan/SKILL.md|Steps|as a restatement for them to confirm: at most two plain lines, in the session's words, of what will be implemented here once agreed and the answered decisions that most change what they get, pay or risk, the rest behind \`Show the full proposal\`, then the recommended answer's gain
 skills/plan/SKILL.md|Steps|A reply with no Agree answer is not agreement.
 skills/plan/SKILL.md|Steps|A reply saying only that the restatement is wrong, the plan already doing what they meant, gets it fixed and the question asked again, with no new check.
-skills/plan/SKILL.md|Steps|With \`Agree\` recommended, and only then, the question is asked after the proposal check (\`decisions.md\`) of the drafted question (restatement, gain lines and answers, with the records they rest on); adopting a point that the plan lacks gain makes \`Not now\` recommended, and one changing what will be implemented goes back to step 5, redoing the plan check, any second opinion and the reweigh against doing nothing.
+skills/plan/SKILL.md|Steps|6. Plan check, after the decisions, with the agreement question (step 7) drafted.
+skills/plan/SKILL.md|Steps|the task's first line \`Plan check: <key>\` (the item id, else the idea file's name),
+skills/plan/SKILL.md|Steps|holding the proposal, answers and survey, and the drafted question
+skills/plan/SKILL.md|Steps|No item gets another plan check, whatever changes (in Claude Code, a hook refuses one).
 skills/plan/SKILL.md|Steps|a \`DO IT DIFFERENTLY\` or proposal-check point not adopted, a check that failed,
 skills/plan/SKILL.md|Steps|A reply that changes the work, as a misread decision, a change of mind or a condition adding to or changing what will be implemented (a condition changing nothing implemented, such as timing or order, is not one), agrees nothing, whatever answer it names:
 skills/plan/SKILL.md|Steps|it is the changed decision's answer (step 4), recorded at once as a decisions line on an existing item, else in the chat request's idea file until agreement;
-skills/plan/SKILL.md|Steps|the decisions resting on it are reopened, and the proposal, plan check and any second opinion it had are redone before the question is asked again.
+skills/plan/SKILL.md|Steps|the decisions resting on it are reopened, and the changed plan is settled and listed at agreement as a change no check saw, any second opinion the maintainer's instructions add running on it before the question is asked again.
 skills/plan/SKILL.md|Steps|A reply that may be either is asked which, once, recording nothing else first.
 skills/plan/SKILL.md|Small requests|Its one-line view is its restatement, a reply to it routed as step 7 says.
 skills/plan/SKILL.md|Steps|Ask only the maintainer's decisions, as "Decisions" says, and record each answer as a decisions line on the item (\`mentat:backlog\` "Item shape"), at step 8 when the request has none yet, and post the answer reply to the open maintainer comments it answered (\`mentat:backlog\` "Reading an item").
 skills/plan/SKILL.md|Steps|as \`mentat:backlog\` "Agreement" says, posting the answer reply (step 4) to the open maintainer comments the agreement question answered, adding a decisions line for each answer and objection not yet on the item,
-skills/plan/SKILL.md|Steps|Settle each point (\`mentat:backlog\` "Replies in chat"), weighing any adopted design point against surveyed practice; for a situation list, a situation the check names as missing or conflicting, and each situation an adopted change adds, is decided and listed before agreement, with no second check.
+skills/plan/SKILL.md|Steps|Settle each point (\`mentat:backlog\` "Replies in chat"), weighing any adopted design point against surveyed practice and deciding and listing before agreement each situation the check names as missing or conflicting or an adopted change adds.
 skills/plan/SKILL.md|Steps|A check the session or implementer runs goes in the requirement it checks, naming who runs it by hand and what passing looks like.
 skills/plan/SKILL.md|Steps|A step outside the repository that the maintainer does or approves, such as a change in an app's settings, states its end state in a requirement when needed before the merge, which the main session checks with its own tools where they reach it, and is done after agreement by the main session, or, where \`rules.md\` "What agents never do" keeps it from agents or no session tool can do it, as a manual step of the maintainer's wait; a manual step only the maintainer can do after the merge goes under "Out of scope:" as done in its own item (\`mentat:backlog\` "Agreement").
 skills/plan/SKILL.md|Steps|A check over a list of items names the condition each item must meet, and the session checks each item against it with its own read-only commands, not the listing tool's word, reports how many passed, each that failed and each it cannot check (with its risk and a recommendation), and asks any go-ahead for the action separately.
@@ -354,7 +357,10 @@ agents/plan-checker.md||Flag a plan lacking a situation list when it changes cro
 agents/plan-checker.md|Proposal check|- whether the question asks the maintainer anything other than goals, scope, constraints, irreversible trade-offs, budgets and limits, splitting an item, or which independent work comes first;
 agents/plan-checker.md|Proposal check|PROPOSAL CHECK: HOLDS
 agents/plan-checker.md|Proposal check|PROPOSAL CHECK: REVISE - <how>
-skills/plan/decisions.md||Before asking a planning view or decision question with a recommended answer, a lead's take-over question included, or making a proposal in chat, run the plan checker's proposal check once, called and its model set as \`SKILL.md\` step 6 says, passing the recommendation, the maintainer's exact words it relies on and the raw item text and records it rests on, not a summary;
+skills/plan/decisions.md||Only before a lead's take-over question (the task's first line \`Take-over check: <item id>\`) and, as the fresh-context check \`rules.md\` requires, before reversing a recommendation after pushback (\`Reversal check: <key>\`, the key as in \`SKILL.md\` step 6), run the plan checker's proposal check once,
+agents/plan-checker.md||Your task, first line \`Plan check: <key>\`, names an idea file and the commit the checkout is at.
+agents/plan-checker.md||Also check its drafted agreement question by the "Proposal check" list in this reply.
+agents/plan-checker.md|Proposal check|When your task's first line is \`Reversal check: <key>\` or \`Take-over check: <key>\`, it gives one recommendation
 skills/plan/decisions.md||Skip it for small requests, triage outcomes, grill questions,
 skills/plan/decisions.md||and any recommendation against the maintainer's earlier answers, goals and recorded objections, adopted plan-check points and the plan's answers to objections; correct a conflict or ask it as revisiting, never override it silently.
 skills/plan/decisions.md||A named or numbered answer chooses it, with any condition it adds, except one deciding a later close, cancel or raise, whose question is asked when it comes due; a number no answer has, or one with words naming a different answer, is not-ready; a plain yes chooses the first; a reply the asking file defines as an answer is that answer; any other reply is not-ready.
@@ -956,17 +962,24 @@ else
 fi
 
 # hooks.json runs the SessionStart hook once, which is what loads rules.md, and
-# no-merge and no-skipped-hooks as its PreToolUse commands, across all its matcher entries.
+# no-merge, no-skipped-hooks and plan-check-limit as its PreToolUse commands, across all its
+# matcher entries, and plan-check-limit post, on the Agent tool, as its one PostToolUse command.
 if command -v jq >/dev/null 2>&1; then
   if jq -e '.hooks.SessionStart | length == 1 and (.[0].hooks | length == 1) and (.[0].hooks[0].command | endswith("/hooks/session-start"))' hooks/hooks.json >/dev/null; then
     pass "hooks.json runs hooks/session-start as its one SessionStart command"
   else
     fail "hooks.json must have exactly one SessionStart command, ending in /hooks/session-start"
   fi
-  if jq -e '[.hooks.PreToolUse[].hooks[]] | length == 2 and any(.command | endswith("/hooks/no-merge")) and any(.command | endswith("/hooks/no-skipped-hooks"))' hooks/hooks.json >/dev/null; then
-    pass "hooks.json runs hooks/no-merge and hooks/no-skipped-hooks as its PreToolUse commands"
+  if jq -e '[.hooks.PreToolUse[].hooks[]] | length == 3 and any(.command | endswith("/hooks/no-merge")) and any(.command | endswith("/hooks/no-skipped-hooks")) and any(.command | endswith("/hooks/plan-check-limit"))' hooks/hooks.json >/dev/null &&
+    jq -e '.hooks.PreToolUse[] | select(any(.hooks[]; .command | endswith("/hooks/plan-check-limit"))) | .matcher == "^Agent$"' hooks/hooks.json >/dev/null; then
+    pass "hooks.json runs hooks/no-merge, hooks/no-skipped-hooks and hooks/plan-check-limit (on Agent) as its PreToolUse commands"
   else
-    fail "hooks.json must have exactly two PreToolUse commands, ending in /hooks/no-merge and /hooks/no-skipped-hooks"
+    fail "hooks.json must have exactly three PreToolUse commands, ending in /hooks/no-merge, /hooks/no-skipped-hooks and /hooks/plan-check-limit, the last matching ^Agent$"
+  fi
+  if jq -e '.hooks.PostToolUse | length == 1 and .[0].matcher == "^Agent$" and (.[0].hooks | length == 1) and (.[0].hooks[0].command | endswith("/hooks/plan-check-limit post"))' hooks/hooks.json >/dev/null; then
+    pass "hooks.json runs hooks/plan-check-limit post on Agent as its one PostToolUse command"
+  else
+    fail "hooks.json must have exactly one PostToolUse command, matching ^Agent$ and ending in /hooks/plan-check-limit post"
   fi
 else
   fail "jq not installed, SessionStart and PreToolUse wiring not checked"
@@ -1170,7 +1183,7 @@ if out=$(tests/references-cases.sh 2>&1); then printf '%s\n' "$out"; else printf
 # the ones used here.
 # They run at once, each into its own file, and print whole in this order.
 if command -v jq >/dev/null 2>&1; then
-  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh)
+  behavior=(tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/plan-check-limit.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh)
   outs=$(mktemp -d) || exit 1
   # mentat-git commit, worktree, fetch, merge, combine and publish hold their boundary, and mentat-stage makes
   # the pack mentat-git commit takes.
@@ -1381,7 +1394,7 @@ fi
 
 # Shell scripts pass shellcheck.
 if command -v shellcheck >/dev/null 2>&1; then
-  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh bin/mentat-stage tests/mentat-stage.sh)
+  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks hooks/plan-check-limit git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-antigravity.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/plan-check-limit.sh tests/publish.sh tests/publish-cmd.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/glossary-check.sh tests/glossary.sh tests/fingerprint.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh bin/mentat-stage tests/mentat-stage.sh)
   if shellcheck "${checked[@]}"; then
     pass "shellcheck ${checked[*]}"
   else
