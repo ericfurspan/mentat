@@ -65,9 +65,11 @@ body=""
 [ -z "$data" ] || { body=$(cat "$data"); printf -- '--- %s\n%s\n' "$url" "$body" >>"$STUB/bodies"; }
 api=https://api.github.com repo=$api/repos/example-org/example-repo
 code=200 link="" extra="" reply='{}'
+# The publish token can push to the repositories below that report it; the read token cannot.
+push=false; [ "$auth" != publish ] || push=true
 case "$method $url" in
   "GET $api/user") extra='X-OAuth-Scopes: repo, workflow' reply='{"login":"publisher-example"}' ;;
-  "GET $repo") reply='{"full_name":"example-org/example-repo","name":"example-repo","private":false,"default_branch":"main","html_url":"https://github.com/example-org/example-repo","owner":{"login":"example-org","node_id":"O_1"}}' ;;
+  "GET $repo") reply='{"full_name":"example-org/example-repo","name":"example-repo","private":false,"default_branch":"main","html_url":"https://github.com/example-org/example-repo","owner":{"login":"example-org","node_id":"O_1"},"permissions":{"push":'"$push"'}}' ;;
   "GET $repo/issues/5/comments") link="<$repo/issues/5/comments?page=2>; rel=\"next\", <$repo/issues/5/comments?page=2>; rel=\"last\""; reply='[{"id":1}]' ;;
   "GET $repo/issues/5/comments?page=2") reply='[{"id":2}]' ;;
   "GET $repo/issues/6/comments") link='<https://elsewhere.example/repos/x/y/issues/6/comments?page=2>; rel="next"'; reply='[{"id":3}]' ;;
@@ -76,7 +78,9 @@ case "$method $url" in
   "GET $repo/pulls/5")
     if [ "$accept" = application/vnd.github.diff ]; then reply='diff --git a/x b/x'; else reply='{"node_id":"PR_example5","html_url":"https://github.com/example-org/example-repo/pull/5"}'; fi ;;
   "POST $repo/issues/5/comments") code=201 reply='{"html_url":"https://github.com/example-org/example-repo/pull/5#issuecomment-11"}' ;;
-  "GET $api/repos/private-org/private-repo") reply='{"full_name":"private-org/private-repo","private":true,"default_branch":"main"}' ;;
+  "GET $api/repos/private-org/private-repo") reply='{"full_name":"private-org/private-repo","private":true,"default_branch":"main","permissions":{"push":'"$push"'}}' ;;
+  # Another's repository, which the publish token cannot push to.
+  "GET $api/repos/other-org/other-repo") reply='{"full_name":"other-org/other-repo","private":false,"default_branch":"main","permissions":{"push":false}}' ;;
   "POST $api/repos/private-org/private-repo/issues/5/comments") code=201 reply='{"html_url":"https://github.com/private-org/private-repo/issues/5#issuecomment-12"}' ;;
   "POST $repo/pulls") code=201 reply='{"html_url":"https://github.com/example-org/example-repo/pull/8"}' ;;
   "PATCH $repo/pulls/5" | "PATCH $repo/issues/5") reply='{"html_url":"https://github.com/example-org/example-repo/issues/5"}' ;;
@@ -102,11 +106,9 @@ export PATH="$root/bin:$PATH"
 
 git -C "$root/repo" init -q && git -C "$root/repo" remote add origin https://github.com/example-org/example-repo.git
 printf 'Body text.\n' >"$root/body file"
-# The account home the tokens' writes read their lists from: the publish allowlist and the
-# private word list, as mentat-git's are.
+# The account home the tokens' writes read their private word list from, as mentat-git's is.
 acct="$root/account home"
 mkdir -p "$acct/.config/mentat"
-printf '# invented\nExample-Org/Example-Repo\nprivate-org/private-repo\n' >"$acct/.config/mentat/publish-repos"
 printf 'StubPrivateWord\n' >"$acct/.config/mentat/private-words"
 
 reset() { rm -f "$STUB/gh" "$STUB/curl-argv" "$STUB/requests" "$STUB/bodies"; }
@@ -134,6 +136,9 @@ cmd() {
   echo $?
 }
 requests_are() { [ "$(cat "$STUB/requests" 2>/dev/null)" = "$1" ]; }
+# The read of the repository with the publish token that comes before its first write, as GitHub
+# must report that token can push to it.
+pg="GET https://api.github.com/repos/example-org/example-repo publish"
 no_token_in_args() { ! grep -qF -e "$READ_TOKEN" -e "$PUB_TOKEN" "$STUB/curl-argv" "$root/out" "$root/err" 2>/dev/null; }
 
 # Identity: the gh backend asks gh; the token backend asks GitHub with the publish token,
@@ -171,10 +176,12 @@ rc=$(tok api repos/example-org/example-repo/missing)
 check "api fails on an HTTP error, saying so" '[ "$rc" = 1 ] && grep -q "Not Found (HTTP 404)" "$root/err"'
 rc=$(tok api --method PATCH repos/example-org/example-repo/issues/comments/9 -F "body=@$root/body file")
 check "api PATCH of a comment sends the file's text with the publish token" \
-  '[ "$rc" = 0 ] && requests_are "PATCH https://api.github.com/repos/example-org/example-repo/issues/comments/9 publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -r .body)" = "Body text." ] && no_token_in_args'
+  '[ "$rc" = 0 ] && requests_are "$pg
+PATCH https://api.github.com/repos/example-org/example-repo/issues/comments/9 publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -r .body)" = "Body text." ] && no_token_in_args'
 rc=$(tok api --method POST repos/example-org/example-repo/pulls/5/comments/77/replies -F "body=@$root/body file")
 check "api POST of a review-thread reply sends the file's text with the publish token" \
-  '[ "$rc" = 0 ] && requests_are "POST https://api.github.com/repos/example-org/example-repo/pulls/5/comments/77/replies publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -r .body)" = "Body text." ] && no_token_in_args'
+  '[ "$rc" = 0 ] && requests_are "$pg
+POST https://api.github.com/repos/example-org/example-repo/pulls/5/comments/77/replies publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -r .body)" = "Body text." ] && no_token_in_args'
 rc=$(tok pr view 5 --json state,headRefOid,author,mergedBy,reviewRequests,closingIssuesReferences)
 check "pr view reads through GraphQL with the read token, shaped like gh's --json" \
   '[ "$rc" = 0 ] && requests_are "POST https://api.github.com/graphql read" &&
@@ -195,6 +202,7 @@ check "pr diff reads the diff with the read token" '[ "$rc" = 0 ] && [ "$(cat "$
 rc=$(tok pr comment 5 --body-file "$root/body file")
 check "pr comment posts the file with the publish token and prints the comment's URL" \
   '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "https://github.com/example-org/example-repo/pull/5#issuecomment-11" ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/5 read
+$pg
 POST https://api.github.com/repos/example-org/example-repo/issues/5/comments publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -r .body)" = "Body text." ] && no_token_in_args'
 # Comments and closes go to the endpoint issues share, so a pr command first reads that the
 # number is a pull request, as gh does, and writes nothing on an issue.
@@ -207,23 +215,28 @@ check "pr comment on an issue's URL sends nothing" '[ "$rc" = 1 ] && [ ! -f "$ST
 rc=$(tok pr create --title "Example title" --body-file "$root/body file" --head feat/example)
 check "pr create takes the default branch as base and posts with the publish token" \
   '[ "$rc" = 0 ] && [ "$(cat "$root/out")" = "https://github.com/example-org/example-repo/pull/8" ] && requests_are "GET https://api.github.com/repos/example-org/example-repo read
+$pg
 POST https://api.github.com/repos/example-org/example-repo/pulls publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -c "[.title, .head, .base, .body, .draft]")" = "[\"Example title\",\"feat/example\",\"main\",\"Body text.\\n\",false]" ]'
 rc=$(tok pr edit 5 --body-file "$root/body file" --add-reviewer owner-example)
 check "pr edit updates the body and requests a review with the publish token" \
-  '[ "$rc" = 0 ] && requests_are "PATCH https://api.github.com/repos/example-org/example-repo/pulls/5 publish
+  '[ "$rc" = 0 ] && requests_are "$pg
+PATCH https://api.github.com/repos/example-org/example-repo/pulls/5 publish
 POST https://api.github.com/repos/example-org/example-repo/pulls/5/requested_reviewers publish" && grep -q "\"reviewers\":\[\"owner-example\"\]" "$STUB/bodies"'
 rc=$(tok pr ready 5)
 check "pr ready marks the pull request ready through GraphQL with the publish token" \
   '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/pulls/5 read
+$pg
 POST https://api.github.com/graphql publish" && grep -q "markPullRequestReadyForReview" "$STUB/bodies" && grep -q "PR_example5" "$STUB/bodies"'
 rc=$(tok issue close 5 --reason duplicate)
 check "issue close --reason duplicate sends state_reason duplicate with the publish token" \
-  '[ "$rc" = 0 ] && requests_are "PATCH https://api.github.com/repos/example-org/example-repo/issues/5 publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -c .)" = "{\"state\":\"closed\",\"state_reason\":\"duplicate\"}" ]'
+  '[ "$rc" = 0 ] && requests_are "$pg
+PATCH https://api.github.com/repos/example-org/example-repo/issues/5 publish" && [ "$(sed -n 2p "$STUB/bodies" | jq -c .)" = "{\"state\":\"closed\",\"state_reason\":\"duplicate\"}" ]'
 rc=$(tok issue close 5 --reason "not planned")
 check "issue close --reason \"not planned\" sends not_planned" '[ "$rc" = 0 ] && grep -q "\"state_reason\":\"not_planned\"" "$STUB/bodies"'
 rc=$(tok issue edit 5 --add-blocked-by 7 --add-label ready)
 check "issue edit adds a label and a blocked-by link by the blocker's id" \
-  '[ "$rc" = 0 ] && requests_are "POST https://api.github.com/repos/example-org/example-repo/issues/5/labels publish
+  '[ "$rc" = 0 ] && requests_are "$pg
+POST https://api.github.com/repos/example-org/example-repo/issues/5/labels publish
 GET https://api.github.com/repos/example-org/example-repo/issues/7 read
 POST https://api.github.com/repos/example-org/example-repo/issues/5/dependencies/blocked_by publish" && grep -q "\"issue_id\":7007" "$STUB/bodies"'
 # A blocker given by number is in the edited issue's repository, and one given by URL in its own.
@@ -231,11 +244,13 @@ git -C "$root/repo" remote set-url origin https://github.com/other-org/other-rep
 rc=$(tok issue edit https://github.com/example-org/example-repo/issues/5 --add-blocked-by 7)
 check "a blocker's number is read in the edited issue's repository, not the checkout's" \
   '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/repos/example-org/example-repo/issues/7 read
+$pg
 POST https://api.github.com/repos/example-org/example-repo/issues/5/dependencies/blocked_by publish" && grep -q "\"issue_id\":7007" "$STUB/bodies"'
 git -C "$root/repo" remote set-url origin https://github.com/example-org/example-repo.git
 rc=$(tok issue edit 5 --add-blocked-by https://github.com/third-org/third-repo/issues/9)
 check "a blocker's URL is read in its own repository" \
   '[ "$rc" = 0 ] && requests_are "GET https://api.github.com/repos/third-org/third-repo/issues/9 read
+$pg
 POST https://api.github.com/repos/example-org/example-repo/issues/5/dependencies/blocked_by publish" && grep -q "\"issue_id\":9009" "$STUB/bodies"'
 # A body file read only in part, or not at all, fails the write and sends nothing.
 mkdir -p "$root/badcat"
@@ -288,25 +303,24 @@ check "gh_needs names gh by default and curl with the tokens" '[ "$rc" = 0 ] && 
 curl" ]'
 check "the outside review requires the tool gh_needs names, not gh itself" 'grep -qF "for n in git \"\$(gh_needs)\" jq; do" "$top/plugins/mentat-reviewers/lib/outside.sh" && ! grep -qE "for n in [^;]* gh[ ;]" "$top/plugins/mentat-reviewers/lib/outside.sh"'
 
-# The token write path: every write goes to a repository the account's publish allowlist
-# names, its title and body pass the strict public-text check (a hit passes only when GitHub
-# reports the repository private), and a comment Mentat's commands did not post themselves
-# cannot start with a heading Mentat's reviews and build records reserve.
+# The token write path: every write goes to a repository GitHub, read with the publish token,
+# reports that token can push to; its title and body pass the strict public-text check (a hit
+# passes only when GitHub reports the repository private), and a comment Mentat's commands did
+# not post themselves cannot start with a heading Mentat's reviews and build records reserve.
 rc=$(tok issue comment 5 -R other-org/other-repo --body-file "$root/body file")
-check "the token write path refuses a repository outside publish-repos and sends nothing" \
-  '[ "$rc" = 1 ] && no_write && grep -q "other-org/other-repo is not in ~/.config/mentat/publish-repos" "$root/err"'
+check "the token write path refuses a repository the publish token cannot push to, read with that token, and sends nothing" \
+  '[ "$rc" = 1 ] && no_write && requests_are "GET https://api.github.com/repos/other-org/other-repo publish" && grep -q "GitHub reports the publish token cannot push to other-org/other-repo" "$root/err"'
 rc=$(tok api --method PATCH repos/other-org/other-repo/issues/comments/9 -F "body=@$root/body file")
-check "the token write path refuses an api comment edit outside publish-repos" '[ "$rc" = 1 ] && no_write && grep -q "is not in ~/.config/mentat/publish-repos" "$root/err"'
-mv "$acct/.config/mentat/publish-repos" "$acct/.config/mentat/publish-repos.off"
-rc=$(tok issue comment 5 --body-file "$root/body file")
-check "the token write path refuses every repository with no publish-repos" '[ "$rc" = 1 ] && no_write && grep -q "publish-repos is missing" "$root/err"'
-mv "$acct/.config/mentat/publish-repos.off" "$acct/.config/mentat/publish-repos"
+check "the token write path refuses an api comment edit in a repository the publish token cannot push to" '[ "$rc" = 1 ] && no_write && grep -q "cannot push to other-org/other-repo" "$root/err"'
+rc=$(tok issue comment 5 -R third-org/third-repo --body-file "$root/body file")
+check "the token write path refuses a repository whose permissions cannot be read" '[ "$rc" = 1 ] && no_write && grep -q "Not Found (HTTP 404)" "$root/err"'
 rc=$(tok api repos/other-org/other-repo/issues/5/comments)
-check "reads need no allowlist entry" '[ "$rc" = 1 ] && requests_are "GET https://api.github.com/repos/other-org/other-repo/issues/5/comments read"'
+check "reads need no push permission" '[ "$rc" = 1 ] && requests_are "GET https://api.github.com/repos/other-org/other-repo/issues/5/comments read"'
 printf 'Mentions StubPrivateWord here.\n' >"$root/private body"
 rc=$(tok issue comment 5 --body-file "$root/private body")
 check "the token write path refuses a private word in a body for a public repository, sends nothing" \
-  '[ "$rc" = 1 ] && no_write && requests_are "GET https://api.github.com/repos/example-org/example-repo read" && grep -q "the body for a public repository holds a configured private name" "$root/err"'
+  '[ "$rc" = 1 ] && no_write && requests_are "$pg
+GET https://api.github.com/repos/example-org/example-repo read" && grep -q "the body for a public repository holds a configured private name" "$root/err"'
 rc=$(tok pr create --title "Fix in $acct/x" --body-file "$root/body file" --head feat/example)
 check "the token write path refuses the account home's path in a title, sends nothing" '[ "$rc" = 1 ] && no_write && grep -q "the title for a public repository holds a local path" "$root/err"'
 rc=$(tok issue comment 5 -R private-org/private-repo --body-file "$root/private body")
@@ -326,7 +340,7 @@ check "the token write path refuses a review-thread reply starting with a reserv
 rc=$(tok api --method POST repos/example-org/example-repo/pulls/5/comments/77/replies -F "body=@$root/private body")
 check "the token write path refuses a private word in a review-thread reply for a public repository" '[ "$rc" = 1 ] && no_write && grep -q "the body for a public repository holds a configured private name" "$root/err"'
 rc=$(tok api --method POST repos/other-org/other-repo/pulls/5/comments/77/replies -F "body=@$root/body file")
-check "the token write path refuses a review-thread reply outside the publish allowlist" '[ "$rc" = 1 ] && [ ! -f "$STUB/requests" ] && grep -q "is not in ~/.config/mentat/publish-repos" "$root/err"'
+check "the token write path refuses a review-thread reply in a repository the publish token cannot push to" '[ "$rc" = 1 ] && no_write && grep -q "cannot push to other-org/other-repo" "$root/err"'
 rc=$(tok pr close 5 --comment "## Outside review of something")
 check "the token write path refuses a closing comment with a reserved heading" '[ "$rc" = 1 ] && no_write'
 rc=$(own pr comment 5 --body-file "$root/review body")

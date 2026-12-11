@@ -3,7 +3,7 @@
 # (File-wide: each check is a string evaluated after its case runs.)
 # Behavior tests for mentat-git commit, worktree, fetch, merge, combine, remove and cleanup (bin/mentat-git and lib/mentat-git.sh), on real git
 # repositories at paths with spaces. The caller's environment is tested through the entry
-# file alone, which reads the real account's list and so refuses every invented
+# file alone, which reads the real account's checkouts folder file and so refuses every invented
 # repository: a hostile environment must still end in that refusal, with no marker file
 # made and nothing changed. The other cases run lib/mentat-git.sh's mentat_git with an
 # invented account home, under env -i and the entry's own fixed PATH, with a stub gitleaks
@@ -57,7 +57,7 @@ prog=$base/mark
 cp "$tmp/stub/mark" "$prog"
 
 # fresh: a repository at $repo (main, with origin/HEAD naming main) and a worktree $wt on
-# feat/x; an invented account home $home whose list names $repo and whose ~/.gitconfig
+# feat/x; an invented account home $home whose checkouts folder file names $tmp/r, the folder $repo is in, and whose ~/.gitconfig
 # gives an identity.
 fresh() {
   rm -rf "$tmp/r" "$marker" "$tmp/stub/calls" "$tmp/stub/configs"
@@ -73,7 +73,7 @@ fresh() {
   wt="$repo/.claude/worktrees/wt one"
   git -C "$repo" worktree add -q -b feat/x "$wt" || exit 1
   gitdir=$common/worktrees/$(basename "$(git -C "$wt" rev-parse --git-dir)")
-  printf '# invented\n\n%s\n' "$repo" >"$home/.config/mentat/git-repos"
+  printf '# invented\n\n%s\n' "$tmp/r" >"$home/.config/mentat/checkouts-folder"
   printf '[user]\n\tname = Account User\n\temail = account@example.test\n' >"$home/.gitconfig"
 }
 
@@ -425,36 +425,64 @@ else
   printf 'SKIP: mentat-git c: live gitleaks checks (gitleaks or jq is not on the entry'"'"'s fixed PATH %s)\n' "$fixed"
 fi
 
-# d. Unsafe targets.
+# d. Unsafe targets. The checkouts folder file names one folder: each repository directly in
+# it is a checkout, and nothing else is.
+cf=.config/mentat/checkouts-folder
 fresh; printf 'x\n' >"$wt/f.txt"; before=$(state)
-rm "$home/.config/mentat/git-repos"; run "m"
-check "d: a missing list refuses" 'refused "git-repos is missing"'
-printf '\n# none\n' >"$home/.config/mentat/git-repos"; run "m"
-check "d: a list with no entry refuses" 'refused "lists no repository"'
-printf '%s\nrelative/path\n' "$repo" >"$home/.config/mentat/git-repos"; run "m"
-check "d: a list with an invalid entry refuses" 'refused "not a plain absolute path"'
-printf '%s/../%s\n' "$repo" "$(basename "$repo")" >"$home/.config/mentat/git-repos"; run "m"
-check "d: a list entry with .. refuses" 'refused "not a plain absolute path"'
-printf '%s/other\n' "$tmp" >"$home/.config/mentat/git-repos"; run "m"
-check "d: a repository not listed refuses" 'refused "is not listed"'
-chmod 000 "$home/.config/mentat/git-repos"
-if [ -r "$home/.config/mentat/git-repos" ]; then rc=1; else run "m"; fi
-check "d: an unreadable list refuses" 'refused "git-repos is unreadable"'
-chmod 600 "$home/.config/mentat/git-repos"
-printf '%s\n' "$repo" >"$home/.config/mentat/git-repos"
-run "m" "$repo"
-check "d: the main checkout itself refuses" 'refused "not in a repository.s .claude/worktrees folder"'
+rm "$home/$cf"; run "m"
+check "d (3e): a missing checkouts folder file refuses" 'refused "checkouts-folder is missing"'
+printf '\n# none\n' >"$home/$cf"; run "m"
+check "d (3e): a checkouts folder file with no entry refuses" 'refused "checkouts-folder names no folder"'
+printf '%s\n%s\n' "$tmp/r" "$tmp" >"$home/$cf"; run "m"
+check "d (3e): a checkouts folder file naming two folders refuses" 'refused "checkouts-folder names more than one folder"'
+printf '%s\nrelative/path\n' "$tmp/r" >"$home/$cf"; run "m"
+check "d (3e): a checkouts folder file with an invalid entry refuses" 'refused "not a plain absolute path"'
+printf '%s/../%s\n' "$tmp/r" "$(basename "$tmp/r")" >"$home/$cf"; run "m"
+check "d (3e): a checkouts folder entry with .. refuses" 'refused "not a plain absolute path"'
+printf '%s/other\n' "$tmp" >"$home/$cf"; run "m"
+check "d (3c): a repository outside the checkouts folder refuses" 'refused "is not a checkout directly in the folder ~/.config/mentat/checkouts-folder names"'
+printf '%s\n' "$repo" >"$home/$cf"; run "m"
+check "d (3d): a checkouts folder naming the repository itself refuses it" 'refused "is not a checkout directly in the folder"'
+chmod 000 "$home/$cf"
+if [ -r "$home/$cf" ]; then rc=1; else run "m"; fi
+check "d (3e): an unreadable checkouts folder file refuses" 'refused "checkouts-folder is unreadable"'
+chmod 600 "$home/$cf"
+printf '%s/\n' "$tmp/r" >"$home/$cf"; run "m"
+check "d (3a, 3f): in a checkout directly in the folder, named with a trailing slash, its agent worktree commits" '[ "$rc" = 0 ] && in_head f.txt'
+fresh; printf 'x\n' >"$wt/f.txt"; before=$(state)
 run "m" "$repo/.claude/worktrees"
 check "d: the worktrees folder refuses" 'refused "not in a repository.s .claude/worktrees folder"'
+run "m" "$repo"
+check "d: the main checkout itself refuses" 'refused "not in a repository.s .claude/worktrees folder"'
 run "m" "$repo/.claude/worktrees/wt one/sub"
 check "d: a folder inside a worktree refuses" 'refused "not directly in"'
 run "m" "relative/.claude/worktrees/x"
 check "d: a relative path refuses" 'refused "must be an absolute path"'
+run "m" "$tmp/r/../r/main repo/.claude/worktrees/wt one"
+check "d: a path through .. refuses" 'refused "is not a checkout directly in the folder"'
 ln -s "$wt" "$repo/.claude/worktrees/link"
 before=$(state)
 run "m" "$repo/.claude/worktrees/link"
 check "d: a worktree reached through a symlink refuses" 'refused "link is a symlink or not a folder"'
 rm "$repo/.claude/worktrees/link"
+
+# 3b and 3d: a repository nested in a checkout, with an agent worktree of its own, and the
+# checkouts folder itself made a repository with one: neither is a checkout, so nothing commits.
+fresh
+nested="$repo/nested repo"
+git init -q -b main "$nested" && git -C "$nested" commit -q --allow-empty -m first &&
+  git -C "$nested" worktree add -q -b feat/n "$nested/.claude/worktrees/n" || exit 1
+printf 'x\n' >"$nested/.claude/worktrees/n/f.txt"
+nbefore=$(git -C "$nested" for-each-ref; git -C "$nested/.claude/worktrees/n" rev-parse HEAD)
+run "m" "$nested/.claude/worktrees/n"
+check "d (3b): a repository nested in a checkout is refused, nothing committed" '[ "$rc" = 1 ] && grep -qF "mentat-git: repository $nested is not a checkout directly in the folder" "$tmp/out" && [ "$(git -C "$nested" for-each-ref; git -C "$nested/.claude/worktrees/n" rev-parse HEAD)" = "$nbefore" ]'
+fresh
+git init -q -b main "$tmp/r" && git -C "$tmp/r" commit -q --allow-empty -m first &&
+  git -C "$tmp/r" worktree add -q -b feat/top "$tmp/r/.claude/worktrees/top" || exit 1
+printf 'x\n' >"$tmp/r/.claude/worktrees/top/f.txt"
+nbefore=$(git -C "$tmp/r" for-each-ref)
+run "m" "$tmp/r/.claude/worktrees/top"
+check "d (3d): the checkouts folder itself, made a repository, is refused, nothing committed" '[ "$rc" = 1 ] && grep -qF "mentat-git: repository $tmp/r is not a checkout directly in the folder" "$tmp/out" && [ "$(git -C "$tmp/r" for-each-ref)" = "$nbefore" ]'
 
 fresh; printf 'x\n' >"$wt/f.txt"
 mv "$repo/.claude" "$repo/real claude" && ln -s "real claude" "$repo/.claude"
@@ -464,41 +492,45 @@ check "d: a symlinked .claude folder refuses" 'refused ".claude is a symlink or 
 
 fresh; printf 'x\n' >"$wt/f.txt"
 ln -s "$repo" "$tmp/r/repo link"
-printf '%s\n' "$tmp/r/repo link" >"$home/.config/mentat/git-repos"
 before=$(state)
 run "m" "$tmp/r/repo link/.claude/worktrees/wt one"
-check "d: a listed path through a symlink refuses" 'refused "has a symlink"'
+check "d: a checkout reached through a symlink in the folder refuses" 'refused "has a symlink"'
+fresh; printf 'x\n' >"$wt/f.txt"
+rm -f "$tmp/folder link" && ln -s "$tmp/r" "$tmp/folder link" && printf '%s\n' "$tmp/folder link" >"$home/$cf" || exit 1
+before=$(state)
+run "m" "$tmp/folder link/main repo/.claude/worktrees/wt one"
+check "d: a checkouts folder named through a symlink refuses" 'refused "has a symlink"'
 
-# The list and its folder: the list must be no symlink, and ~/.config/mentat must resolve to
-# the account home's own .config/mentat. Each link leads to a list naming the repository,
-# so reading through it would commit.
+# The file and its folder: the file must be no symlink, and ~/.config/mentat must resolve to
+# the account home's own .config/mentat. Each link leads to a file naming the folder, so
+# reading through it would commit.
 lcase() { # <setup> <what is refused> <message>
   local why=$3
   fresh; printf 'x\n' >"$wt/f.txt"
-  mkdir -p "$tmp/r/elsewhere" && cp "$home/.config/mentat/git-repos" "$tmp/r/elsewhere/listed" || exit 1
+  mkdir -p "$tmp/r/elsewhere" && cp "$home/$cf" "$tmp/r/elsewhere/listed" || exit 1
   eval "$1"
   before=$(state)
   run "m"
-  check "d: $2 refuses, reading nothing" 'refused "$why" && no_marker'
+  check "d (3e): $2 refuses, reading nothing" 'refused "$why" && no_marker'
 }
-lcase 'ln -sf "$tmp/r/elsewhere/listed" "$home/.config/mentat/git-repos"' "a list that is a symlink" "/.config/mentat/git-repos is a symlink; nothing changed"
-lcase 'mv "$home/.config" "$tmp/r/elsewhere/.config" && ln -s "$tmp/r/elsewhere/.config" "$home/.config"' "a symlinked ~/.config" "/.config/mentat/git-repos is not in the account home's own .config/mentat folder"
-lcase 'mv "$home/.config/mentat" "$tmp/r/elsewhere/mentat" && ln -s ../../elsewhere/mentat "$home/.config/mentat"' "a symlinked ~/.config/mentat" "/.config/mentat/git-repos is not in the account home's own .config/mentat folder"
+lcase 'ln -sf "$tmp/r/elsewhere/listed" "$home/$cf"' "a checkouts folder file that is a symlink" "/.config/mentat/checkouts-folder is a symlink; nothing changed"
+lcase 'mv "$home/.config" "$tmp/r/elsewhere/.config" && ln -s "$tmp/r/elsewhere/.config" "$home/.config"' "a symlinked ~/.config" "/.config/mentat/checkouts-folder is not in the account home's own .config/mentat folder"
+lcase 'mv "$home/.config/mentat" "$tmp/r/elsewhere/mentat" && ln -s ../../elsewhere/mentat "$home/.config/mentat"' "a symlinked ~/.config/mentat" "/.config/mentat/checkouts-folder is not in the account home's own .config/mentat folder"
 for gone in .config/mentat .config; do
   fresh; printf 'x\n' >"$wt/f.txt"; before=$(state)
   rm -rf "${home:?}/$gone"; run "m"
-  check "d: no ~/$gone refuses as a missing list" 'refused "~/.config/mentat/git-repos is missing"'
+  check "d (3e): no ~/$gone refuses as a missing checkouts folder file" 'refused "~/.config/mentat/checkouts-folder is missing"'
 done
-# A home itself reached through a link, or under one: both sides resolve, so its list is read.
+# A home itself reached through a link, or under one: both sides resolve, so its file is read.
 fresh; printf 'x\n' >"$wt/f.txt"
 mv "$home" "$tmp/r/real home" && ln -s "real home" "$home" || exit 1
 run "m"
-check "d: an account home that is a symlink to a physical folder reads its list" '[ "$rc" = 0 ] && in_head f.txt'
+check "d: an account home that is a symlink to a physical folder reads its checkouts folder file" '[ "$rc" = 0 ] && in_head f.txt'
 fresh; printf 'x\n' >"$wt/f.txt"
 mkdir "$tmp/r/real" && mv "$home" "$tmp/r/real/account home" && ln -s real "$tmp/r/link" || exit 1
 home="$tmp/r/link/account home"
 run "m"
-check "d: an account home under a symlinked folder reads its list" '[ "$rc" = 0 ] && in_head f.txt'
+check "d: an account home under a symlinked folder reads its checkouts folder file" '[ "$rc" = 0 ] && in_head f.txt'
 
 fresh; printf 'x\n' >"$wt/f.txt"
 git -C "$repo" worktree add -q -b feat/other "$repo/.claude/worktrees/other"
@@ -772,11 +804,23 @@ git -C "$repo" worktree remove --force "$wt" && git -C "$repo" branch -q -D feat
 wrun new
 check "h: with no .claude folder, it is made and the worktree in it" 'made new new && no_upstream new'
 
-# The repository is the listed one the current folder is in, however deep.
+# The repository is the checkout in the checkouts folder the current folder is in, however deep.
 fresh
 mkdir -p "$wt/sub dir"
 wrun new "$wt/sub dir"
-check "h: run from a folder deep inside the repository, the worktree is made in it" 'made new new'
+check "h (3b, 3f): run from a folder deep inside the repository's agent worktree, the worktree is made in the repository" 'made new new'
+# 3b: a folder in a repository nested in a checkout is that checkout's, never the nested one's.
+fresh
+git init -q -b main "$repo/nested repo" && git -C "$repo/nested repo" commit -q --allow-empty -m first || exit 1
+wrun new "$repo/nested repo"
+check "h (3b): run from a repository nested in a checkout, the worktree is made in the checkout, the nested one untouched" 'made new new && [ ! -e "$repo/nested repo/.claude" ] && ! git -C "$repo/nested repo" rev-parse -q --verify refs/heads/new >/dev/null'
+# 3g: a checkout whose .git a sandbox made (here plain git init, as a sandbox would run it) counts.
+fresh
+made_repo="$tmp/r/sandbox made"
+git init -q -b main "$made_repo" && git -C "$made_repo" commit -q --allow-empty -m first &&
+  git -C "$made_repo" update-ref refs/remotes/origin/main HEAD && git -C "$made_repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main || exit 1
+wrun new "$made_repo"
+check "h (3g): in a checkout whose .git a sandbox made, the worktree is made" '[ "$rc" = 0 ] && [ -f "$made_repo/.claude/worktrees/new/.git" ] && [ "$(git -C "$made_repo/.claude/worktrees/new" symbolic-ref HEAD)" = refs/heads/new ]'
 
 # A branch named worktrees, like the folder its worktree goes in, is made like any other.
 fresh
@@ -943,11 +987,12 @@ wrefuse 'mkdir "$tmp/r/outside" && mv "$repo/.claude/worktrees" "$tmp/r/outside/
 wrefuse 'mv "$repo/.claude" "$repo/real claude" && ln -s "real claude" "$repo/.claude"' new "a symlinked .claude folder" ".claude is a symlink or not a folder"
 wrefuse 'git -C "$repo" symbolic-ref --delete refs/remotes/origin/HEAD' new "no origin/HEAD" "default branch is not recorded"
 wrefuse 'git -C "$repo" update-ref -d refs/remotes/origin/main' new "an origin/HEAD naming a missing origin/main" "default branch is not recorded"
-wrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' new "a repository not listed" "is in no repository listed"
-wrefuse 'rm "$home/.config/mentat/git-repos"' new "a missing list" "git-repos is missing"
-wrefuse 'mkdir "$tmp/r/elsewhere" && mv "$home/.config/mentat/git-repos" "$tmp/r/elsewhere/listed" && ln -s "$tmp/r/elsewhere/listed" "$home/.config/mentat/git-repos"' new "a list that is a symlink" "git-repos is a symlink; nothing changed"
-wrefuse 'mkdir "$tmp/r/elsewhere" && mv "$home/.config" "$tmp/r/elsewhere/.config" && ln -s "$tmp/r/elsewhere/.config" "$home/.config"' new "a symlinked ~/.config" "git-repos is not in the account home's own .config/mentat folder"
-wrefuse 'mkdir "$tmp/r/elsewhere" && mv "$home/.config/mentat" "$tmp/r/elsewhere/mentat" && ln -s "$tmp/r/elsewhere/mentat" "$home/.config/mentat"' new "a symlinked ~/.config/mentat" "git-repos is not in the account home's own .config/mentat folder"
+wrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/checkouts-folder"' new "a repository outside the checkouts folder (3c)" "is in no checkout in the folder ~/.config/mentat/checkouts-folder names"
+wrefuse 'rm "$home/.config/mentat/checkouts-folder"' new "a missing checkouts folder file (3e)" "checkouts-folder is missing"
+wrefuse 'printf "%s\n%s\n" "$tmp/r" "$tmp" >"$home/.config/mentat/checkouts-folder"' new "a checkouts folder file naming two folders (3e)" "checkouts-folder names more than one folder"
+wrefuse 'mkdir "$tmp/r/elsewhere" && mv "$home/.config/mentat/checkouts-folder" "$tmp/r/elsewhere/listed" && ln -s "$tmp/r/elsewhere/listed" "$home/.config/mentat/checkouts-folder"' new "a checkouts folder file that is a symlink (3e)" "checkouts-folder is a symlink; nothing changed"
+wrefuse 'mkdir "$tmp/r/elsewhere" && mv "$home/.config" "$tmp/r/elsewhere/.config" && ln -s "$tmp/r/elsewhere/.config" "$home/.config"' new "a symlinked ~/.config (3e)" "checkouts-folder is not in the account home's own .config/mentat folder"
+wrefuse 'mkdir "$tmp/r/elsewhere" && mv "$home/.config/mentat" "$tmp/r/elsewhere/mentat" && ln -s "$tmp/r/elsewhere/mentat" "$home/.config/mentat"' new "a symlinked ~/.config/mentat (3e)" "checkouts-folder is not in the account home's own .config/mentat folder"
 
 # The command's form: the repository comes from the current folder's path alone.
 wform() { # <setup> <what is refused> <message> <current folder>
@@ -958,12 +1003,15 @@ wform() { # <setup> <what is refused> <message> <current folder>
   wrun new "$4"
   check "j: run from $2 refuses, nothing made" 'wrefused "$why" && no_marker'
 }
-wform 'mkdir "$tmp/r/away"' "a folder in no listed repository" "the current folder .* is in no repository listed" "$tmp/r/away"
-wform 'mkdir "$repo 2"' "a folder whose path only starts with the listed one's" "is in no repository listed" "$repo 2"
-wform 'printf "%s\n%s\n" "$repo" "$wt" >"$home/.config/mentat/git-repos"' "a folder two listed repositories hold" "is in more than one repository listed" "$wt"
-wform 'ln -s "$repo" "$tmp/r/repo link" && printf "%s\n" "$tmp/r/repo link" >"$home/.config/mentat/git-repos"' "the repository through a symlink the list names" "is in no repository listed" "$tmp/r/repo link"
-# A .git file in the current folder naming the listed repository's records is never read.
-wform 'mkdir "$tmp/r/away" && printf "gitdir: %s\n" "$gitdir" >"$tmp/r/away/.git"' "an unlisted folder whose .git file names the listed repository" "is in no repository listed" "$tmp/r/away"
+wform 'mkdir "$tmp/away"' "a folder outside the checkouts folder (3c)" "the current folder .* is in no checkout in the folder" "$tmp/away"
+wform 'mkdir "$tmp/r 2"' "a folder whose path only starts with the checkouts folder's (3c)" "is in no checkout in the folder" "$tmp/r 2"
+wform : "the checkouts folder itself (3d)" "the current folder $tmp/r is the folder ~/.config/mentat/checkouts-folder names, not a checkout in it" "$tmp/r"
+wform 'mkdir "$tmp/r/away"' "a folder in the checkouts folder with no .git of its own" "away/.git is not the repository's own git folder" "$tmp/r/away"
+wform 'rm -f "$tmp/folder link" && ln -s "$tmp/r" "$tmp/folder link" && printf "%s\n" "$tmp/folder link" >"$home/.config/mentat/checkouts-folder"' "a checkout through a symlink the file names" "is in no checkout in the folder" "$tmp/folder link/main repo"
+# A .git in the current folder naming the repository's records, or linking to its git folder,
+# is never read.
+wform 'mkdir "$tmp/r/away" && printf "gitdir: %s\n" "$gitdir" >"$tmp/r/away/.git"' "a folder in the checkouts folder whose .git file names a checkout's records" "away/.git is not the repository's own git folder" "$tmp/r/away"
+wform 'mkdir "$tmp/r/away" && ln -s "$common" "$tmp/r/away/.git"' "a folder in the checkouts folder whose .git links to a checkout's git folder" "away/.git is not the repository's own git folder" "$tmp/r/away"
 
 # Program-running config is refused before anything runs; the user's global config runs nothing.
 wunsafe() { # <name> <setup command> <refusal>
@@ -1226,10 +1274,12 @@ ffresh() {
   heads=$(git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads/)
 }
 # frun [the arguments after fetch]: mentat_git fetch --agent codex (or those arguments) with
-# the invented account home, from the repository, the stand-ins first on PATH.
+# the invented account home, from the repository (or $fdir, when a case sets it), the
+# stand-ins first on PATH.
+fdir=""
 frun() {
   [ $# -gt 0 ] || set -- --agent codex
-  (cd "$repo" && exec env -i PATH="$fs/bin:$run_path" /bin/bash --noprofile --norc -c \
+  (cd "${fdir:-$repo}" && exec env -i PATH="$fs/bin:$run_path" /bin/bash --noprofile --norc -c \
     '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" fetch "$@"' _ "$root" "$home" "$@") \
     </dev/null >"$tmp/stdout" 2>"$tmp/out"
   rc=$?
@@ -1307,6 +1357,22 @@ heads=$(git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/hea
 frun
 check "q: fetch prunes origin's ref of a branch github.com no longer has, leaving the local branch of that name" 'fetched && ! git -C "$repo" rev-parse -q --verify refs/remotes/origin/gone >/dev/null'
 
+# 3b, 3f: run from the checkout's agent worktree, or from a repository nested in the checkout,
+# fetch fetches the checkout, never the nested repository.
+ffresh https://github.com/invented-owner/invented-repo.git private "$tok_ok"
+fdir=$wt; frun; fdir=""
+check "o (3f): from the checkout's agent worktree, fetch fetches the checkout" 'fetched'
+ffresh https://github.com/invented-owner/invented-repo.git private "$tok_ok"
+git init -q -b main "$repo/nested repo" || exit 1
+fdir="$repo/nested repo"; frun; fdir=""
+check "o (3b): from a repository nested in the checkout, fetch fetches the checkout, not the nested one" 'fetched && [ -z "$(git -C "$repo/nested repo" for-each-ref)" ]'
+# 3g: a checkout whose .git a sandbox made (plain git init, as a sandbox would run it) is fetched.
+ffresh https://github.com/invented-owner/invented-repo.git private "$tok_ok"
+made_repo="$tmp/r/sandbox made"
+git init -q -b main "$made_repo" && git -C "$made_repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1
+fdir=$made_repo; frun; fdir=""
+check "o (3g): in a checkout whose .git a sandbox made, fetch fetches" '[ "$rc" = 0 ] && [ "$(git -C "$made_repo" rev-parse refs/remotes/origin/trunk)" = "$ahead" ]'
+
 # o. Refused before the Keychain or github.com is reached, nothing changed.
 frefuse() { # <setup> <what is refused> <message> [arguments after fetch]: exit 64 for a usage message, else 1.
   local why=$3 setup=$1 what=$2 code=${fcode:-1}
@@ -1317,7 +1383,7 @@ frefuse() { # <setup> <what is refused> <message> [arguments after fetch]: exit 
   before=$(wstate)
   frun "$@"
   check "o: $what refuses, nothing changed" '[ "$rc" = "$code" ] && grep -q "^mentat-git: .*$why" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(wstate)" = "$before" ] && remote_untouched && no_marker'
-  # Only the list's refusal (exit 4) tells the lead to stop rather than go on with the local copy.
+  # Only the checkouts folder's refusal (exit 4) tells the lead to stop rather than go on with the local copy.
   if [ "$code" = 4 ]; then
     check "o: $what ends telling the lead to stop the item and tell the maintainer" '[ "$(tail -n 1 "$tmp/out")" = "$fstop" ]'
   else
@@ -1331,11 +1397,17 @@ for u in https://gitlab.example.test/invented-owner/invented-repo.git https://gi
   frefuse 'git -C "$repo" config remote.origin.url "$u"' "an origin of $u" "is not a github.com repository"
 done
 frefuse 'git -C "$repo" config --unset remote.origin.url' "no origin URL" "has no origin URL"
-# A repository off the list, or no usable list, exits 4, so a lead tells it from a fetch that failed.
+# A repository outside the checkouts folder, the folder itself, or no usable checkouts folder
+# file exits 4, so a lead tells it from a fetch that failed.
 fcode=4
-frefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed (j), with exit 4," "is in no repository listed"
-frefuse 'rm "$home/.config/mentat/git-repos"' "a missing git-repos list, with exit 4," "git-repos is missing"
-frefuse 'printf "# none\n" >"$home/.config/mentat/git-repos"' "a git-repos list naming no repository, with exit 4," "git-repos lists no repository"
+frefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/checkouts-folder"' "a repository outside the checkouts folder (3c), with exit 4," "is in no checkout in the folder ~/.config/mentat/checkouts-folder names"
+frefuse 'rm "$home/.config/mentat/checkouts-folder"' "a missing checkouts folder file (3e), with exit 4," "checkouts-folder is missing"
+frefuse 'printf "# none\n" >"$home/.config/mentat/checkouts-folder"' "a checkouts folder file naming no folder (3e), with exit 4," "checkouts-folder names no folder"
+frefuse 'printf "%s\nrelative\n" "$tmp/r" >"$home/.config/mentat/checkouts-folder"' "a checkouts folder file with an invalid entry (3e), with exit 4," "not a plain absolute path"
+frefuse 'mv "$home/.config/mentat/checkouts-folder" "$tmp/r/out/cf" && ln -s "$tmp/r/out/cf" "$home/.config/mentat/checkouts-folder"' "a checkouts folder file that is a symlink (3e), with exit 4," "checkouts-folder is a symlink"
+fdir=$tmp/r
+frefuse : "the checkouts folder itself (3d), with exit 4," "is the folder ~/.config/mentat/checkouts-folder names, not a checkout in it"
+fdir=""
 fcode=""
 frefuse 'git -C "$repo" config "url.$fs/remote.git.insteadOf" https://github.com/invented-owner/' "a url rewrite of github.com (insteadOf)" "config rewrites https://github.com/invented-owner/invented-repo.git"
 frefuse 'git -C "$repo" config "url.$fs/remote.git.pushInsteadOf" https://github.com/' "a url rewrite of github.com (pushInsteadOf)" "config rewrites https://github.com/invented-owner/invented-repo.git"
@@ -1482,7 +1554,7 @@ mrefuse : "a branch moved from the head given" 1 'feat/m is at $head, not the he
 mrefuse : "another agent" 1 "was not made for the agent antigravity" '--agent antigravity --head "$head"'
 mrefuse 'git -C "$wt" switch -q -c feat/other' "a worktree on another branch than the one recorded" 1 "is on feat/other, not the branch recorded for it"
 mrefuse 'wt="$repo/.claude/worktrees/wt one" head=$(git -C "$wt" rev-parse HEAD)' "a worktree with no agent record" 1 "has no record of the agent it was made for"
-mrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed" 1 "is not listed in ~/.config/mentat/git-repos"
+mrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/checkouts-folder"' "a repository outside the checkouts folder" 1 "is not a checkout directly in the folder ~/.config/mentat/checkouts-folder names"
 mrefuse 'git -C "$repo" symbolic-ref --delete refs/remotes/origin/HEAD' "no origin/HEAD" 1 "default branch is not recorded"
 mrefuse 'cp "$tmp/stub/mark" "$common/hooks/pre-merge-commit"' "a hook of the repository's own" 1 "git hooks of its own"
 mrefuse 'git -C "$repo" config merge.m.driver "$prog" && printf "* merge=m\n" >"$repo/.gitattributes"' "a merge driver in the repository's config" 1 "can run a program (merge.m.driver)"
@@ -1610,7 +1682,7 @@ crefuse : "a base that is no commit" 1 'is not a commit' '--agent codex "$(git -
 crefuse : "a head that is not a full object id" 1 "must be a full object id" '--agent codex "$m1" "${h1:0:7}"'
 crefuse : "a head that is no commit" 1 'is not a commit' '--agent codex "$m1" "$(git -C "$repo" rev-parse "$h1^{tree}")"'
 crefuse : "an invalid agent name" 1 "is not a valid agent name" '--agent ../codex "$m1" "$h1"'
-crefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed" 1 "is in no repository listed"
+crefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/checkouts-folder"' "a repository outside the checkouts folder" 1 "is in no checkout in the folder"
 crefuse 'git -C "$repo" symbolic-ref --delete refs/remotes/origin/HEAD' "no origin/HEAD" 1 "default branch is not recorded"
 crefuse 'cp "$tmp/stub/mark" "$common/hooks/post-checkout"' "a hook of the repository's own" 1 "git hooks of its own"
 crefuse 'mv "$repo/.claude/worktrees" "$tmp/r/outside/worktrees" && ln -s "$tmp/r/outside/worktrees" "$repo/.claude/worktrees"' "a symlinked worktrees folder" 1 "worktrees is a symlink or not a folder"
@@ -1715,7 +1787,7 @@ rrefuse 'wt="$repo/.claude/worktrees/wt one"' "a worktree the gate did not make 
 rrefuse 'git -C "$repo" worktree lock --reason "held by its host" "$wt"' "a worktree a host holds (git worktree lock)" "is locked"
 rrefuse 'ln -s "$wt" "$repo/.claude/worktrees/link"' "a worktree reached through a symlink" "link is a symlink or not a folder" "$repo/.claude/worktrees/link" --agent codex
 rrefuse 'mv "$repo/.claude" "$repo/real claude" && ln -s "real claude" "$repo/.claude"' "a symlinked .claude folder" ".claude is a symlink or not a folder"
-rrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed" "is not listed in ~/.config/mentat/git-repos"
+rrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/checkouts-folder"' "a repository outside the checkouts folder" "is not a checkout directly in the folder ~/.config/mentat/checkouts-folder names"
 rrefuse : "an invalid agent name" "is not a valid agent name" "$wt" --agent ../codex
 rrefuse : "the main checkout" "is not in a repository.s .claude/worktrees folder" "$repo" --agent codex
 cfresh
@@ -1977,8 +2049,8 @@ zrefuse : "another agent than the branch's owner" 1 "feat/r belongs to the agent
 zrefuse 'wt="$repo/.claude/worktrees/wt one" && tip=$(git -C "$repo" rev-parse feat/x) && pr_is MERGED feat/x "$tip"' "a worktree on the branch the gate did not make" 1 "has no record of the agent it was made for" 7 feat/x --agent codex
 zrefuse 'git -C "$repo" worktree remove --force "$wt" && git -C "$repo" switch -q feat/r' "the branch checked out in the main checkout" 1 "the main checkout .* is on feat/r"
 zrefuse 'mkdir "$wt/notes" && ln -s "$tmp/r/outside words" "$wt/notes/.gitignore"' "a worktree holding a symlinked .gitignore, kept and named," 1 "holds ./notes/.gitignore, which mentat-git does not let git read"
-zrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/git-repos"' "a repository not listed" 1 "is in no repository listed"
-check "z: a repository not listed is refused before GitHub is asked" '[ ! -e "$fs/requests" ] && [ ! -e "$fs/security.log" ]'
+zrefuse 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/checkouts-folder"' "a repository outside the checkouts folder" 1 "is in no checkout in the folder"
+check "z: a repository outside the checkouts folder is refused before GitHub is asked" '[ ! -e "$fs/requests" ] && [ ! -e "$fs/security.log" ]'
 zrefuse : "the default branch" 1 "main is origin.s default branch or main or master" 7 main --agent codex
 zrefuse 'git -C "$repo" config remote.origin.url https://gitlab.example.test/invented-owner/invented-repo.git' "an origin not on github.com" 1 "is not a github.com repository"
 for a in "" "7" "7 feat/r" "7 feat/r --agent" "x feat/r --agent codex" "07 feat/r --agent codex" "7 feat/r codex" "7 feat/r --agent codex extra" "7 -x --agent codex" "7 a..b --agent codex"; do
@@ -1989,11 +2061,13 @@ for a in "" "7" "7 feat/r" "7 feat/r --agent" "x feat/r --agent codex" "07 feat/
   check "z: cleanup ${a:-with no arguments} prints its usage and exits 64, nothing removed" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository)" "$tmp/out" && [ "$(wstate)" = "$before" ] && [ ! -e "$fs/requests" ]'
 done
 
-# f. A hostile caller's environment, through the entry file. The real account's list
-# never names this invented repository, so each run must end in the list's refusal (the
-# list missing, a symlink or in a linked folder, or the repository not listed), with no
-# marker and nothing changed, though
-# the caller's HOME names a list that does list it.
+# f. A hostile caller's environment, through the entry file. The real account's checkouts
+# folder never holds this invented repository, so each run must end in that file's refusal
+# (the file missing, unusable, a symlink or in a linked folder, or the repository not in its
+# folder), with no marker and nothing changed, though the caller's HOME names a file whose
+# folder does hold it.
+# shellcheck disable=SC2088 # A pattern of mentat-git's messages, which name the path so.
+cf_refusal='~/.config/mentat/checkouts-folder (is missing|names no folder|names more than one folder|is a symlink;|is not in the account home|is unreadable|holds an entry)|repository .* is not a checkout directly in the folder|the current folder .* (is in no checkout in the folder|is the folder ~/.config/mentat/checkouts-folder names)'
 fresh; printf 'x\n' >"$wt/f.txt"
 mkdir -p "$tmp/hostile bin" "$tmp/hostile tmp"
 for c in git gitleaks jq security bash env sh dirname readlink cat head tr cmp mktemp find id grep sed; do
@@ -2032,7 +2106,7 @@ EOF
 chmod +x "$tmp/launch"
 # entry_run <payload> <what it is> <state function> <the entry's arguments>...: the entry
 # file with that payload, run from the invented repository (never from a folder a real
-# account's list may hold), and the case's checks, under the name of its subcommand.
+# account's checkouts folder may hold), and the case's checks, under the name of its subcommand.
 entry_run() {
   local kind=$1 payload=$2 st=$3 sub=$4
   shift 3
@@ -2040,9 +2114,9 @@ entry_run() {
   before=$($st)
   (cd "$repo" && exec "$tmp/launch" "$kind" "$entry" "$marker" "$tmp/message" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@") >"$tmp/out" 2>&1
   rc=$?
-  # fetch exits 4 on the list's refusal; every other step 1.
+  # fetch exits 4 on the checkouts folder's refusal; every other step 1.
   lrc=1; [ "$sub" = fetch ] && lrc=4
-  check "f: $sub with a hostile $payload, the entry file ends in the list's refusal, not a missing tool" '[ "$rc" = "$lrc" ] && grep -Eq "^mentat-git: (~/.config/mentat/git-repos is missing|~/.config/mentat/git-repos lists no|~/.config/mentat/git-repos is a symlink;|~/.config/mentat/git-repos is not in the account home|repository .* is not listed|the current folder .* is in no repository listed)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+  check "f: $sub with a hostile $payload, the entry file ends in the checkouts folder's refusal, not a missing tool" '[ "$rc" = "$lrc" ] && grep -Eq "^mentat-git: ($cf_refusal)" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
   check "f: $sub with a hostile $payload takes no effect: no marker, no temporary file, nothing changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$($st)" = "$before" ]'
 }
 git -C "$repo" config remote.origin.url https://github.com/invented-owner/invented-repo.git || exit 1
@@ -2059,7 +2133,7 @@ for sub in commit worktree fetch merge combine remove cleanup; do
   entry_run bash_env "BASH_ENV" "$@"
   entry_run functions "exported function" "$@"
   entry_run path "PATH" "$@"
-  entry_run home "HOME naming a list that lists the repository" "$@"
+  entry_run home "HOME naming a checkouts folder file whose folder holds the repository" "$@"
   entry_run all "environment of every kind (HOME, PATH, TMPDIR, BASH_ENV, functions, GIT_ variables)" "$@"
 done
 printf '' | "$entry" commit relative --tree "$zero" --base "$zero" >"$tmp/out" 2>&1; rc=$?
@@ -2072,7 +2146,7 @@ check "f: the entry file prints its usage and exits 64 with no --tree or --base"
 check "f: the entry file prints its usage and exits 64 for worktree given a repository and a branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch> \\[--agent <name>\\] \\[--resume\\] (from inside the repository)" "$tmp/out"'
 (cd "$repo" && exec "$entry" worktree) </dev/null >"$tmp/out" 2>&1; rc=$?
 check "f: the entry file prints its usage and exits 64 for worktree with no branch" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git worktree <branch>" "$tmp/out"'
-# o. fetch's --agent, through the entry file: refused before the list is read.
+# o. fetch's --agent, through the entry file: refused before the checkouts folder file is read.
 for a in "" "--agent" "codex" "--agent codex extra"; do
   # shellcheck disable=SC2086 # Each case is its words.
   (cd "$repo" && exec "$entry" fetch $a) </dev/null >"$tmp/out" 2>&1; rc=$?
@@ -2082,11 +2156,10 @@ before=$(wstate)
 (cd "$repo" && exec "$entry" fetch --agent "../codex") </dev/null >"$tmp/out" 2>&1; rc=$?
 check "o: the entry file refuses an invalid agent name, nothing changed" '[ "$rc" = 1 ] && grep -q "^mentat-git: ../codex is not a valid agent name" "$tmp/out" && [ "$(wstate)" = "$before" ]'
 
-# A stale line whose checkout was removed is not detected: docs/settings.md's git-repos entry
-# says to remove the line with its checkout, and to list only a repository whose git folder
-# no sandbox can write.
-gdoc=$(grep '^- `~/.config/mentat/git-repos`:' "$root/docs/settings.md")
-check "h: docs/settings.md's git-repos entry says to remove a line with its checkout" '[ -n "$gdoc" ] && case "$gdoc" in *"remove its line when you remove its checkout"*) true ;; *) false ;; esac'
-check "h: docs/settings.md's git-repos entry says to list a repository only once no sandbox can write its git folder" 'case "$gdoc" in *"only once no sandbox can write its git folder"*) true ;; *) false ;; esac'
+# docs/settings.md's checkouts-folder entry says there is no default, and that a repository a
+# sandbox made in the folder counts too.
+gdoc=$(grep '^- `~/.config/mentat/checkouts-folder`:' "$root/docs/settings.md")
+check "h: docs/settings.md's checkouts-folder entry says there is no default" '[ -n "$gdoc" ] && case "$gdoc" in *"there is no default"*) true ;; *) false ;; esac'
+check "h: docs/settings.md's checkouts-folder entry says a repository a sandbox made in the folder counts" 'case "$gdoc" in *"A repository a sandbox made in that folder counts too"*) true ;; *) false ;; esac'
 
 [ "$failures" -eq 0 ] || exit 1

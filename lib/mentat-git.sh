@@ -25,8 +25,8 @@
 #     each / made -, on a new branch with no upstream from origin's default branch as last
 #     fetched, or with --resume on the branch when it is a local branch checked out nowhere,
 #     through
-#     Mentat's own git hooks; <repository> is the one listed main checkout that is the
-#     current folder or holds it, found by path alone. A committed symlink is checked out as
+#     Mentat's own git hooks; <repository> is the checkout (a direct child of the folder
+#     ~/.config/mentat/checkouts-folder names) that is the current folder or holds it, found by path alone. A committed symlink is checked out as
 #     a plain file holding its target, the worktree's own config keeping core.symlinks false
 #     (with extensions.worktreeConfig set in the repository's config). With --agent, the worktree's own
 #     record in the git directory names the agent and the branch it was made for, which
@@ -42,12 +42,13 @@
 #     64 usage.
 #   fetch --agent <name>  Fetches the branches of origin's github.com repository over HTTPS
 #     into refs/remotes/origin/, pruning those of branches it no longer has, and records origin's default branch as origin/HEAD, with no
-#     tags, submodules or automatic maintenance, in the one listed main checkout that is the
-#     current folder or holds it. Its only credential is the read-only token in the Keychain
+#     tags, submodules or automatic maintenance, in the checkout worktree finds. Its only
+#     credential is the read-only token in the Keychain
 #     item of service mentat-read-github and account <name>, which its own credential helper
 #     gives to https github.com alone; with no such item it fetches without one. 0 fetched;
 #     1 refused or failed (a line names the item when github.com wants a credential); 4 refused
-#     by ~/.config/mentat/git-repos (the repository is not on it, or it has no usable entry),
+#     by ~/.config/mentat/checkouts-folder (the current folder is in no checkout in its
+#     folder, or the file has no usable entry),
 #     so a lead tells that refusal from a failed fetch; 64 usage.
 #   merge <worktree> --agent <name> --head <commit>  Merges origin's default branch as last
 #     fetched into the branch of <worktree>, an agent worktree checked as commit checks it
@@ -96,9 +97,10 @@
 #     an agent worktree checked as commit checks it whose own record names <name> and that branch
 #     (worktree --agent), a branch whose owner record names no other agent, only while it is at
 #     <commit>, which is the commit pushed, to origin's github.com repository over HTTPS, fast-forward only,
-#     never origin's default branch as github.com reports it, when ~/.config/mentat/publish-repos
-#     in the account's own home lists that repository. Both that list and
-#     ~/.config/mentat/private-words there are read first, and either missing refuses. The
+#     never origin's default branch as github.com reports it, when github.com, read with the
+#     publisher token, reports that token can push to that repository (.permissions.push of
+#     GET repos/<owner>/<name>), so a clone of another's repository is refused.
+#     ~/.config/mentat/private-words in the account's own home is read first, and missing refuses. The
 #     branch name and outgoing commit messages pass the strict public-text check, and the push
 #     Mentat's pre-push hook. The token is the publisher token of mentat publish, in the
 #     Keychain item of service mentat-publish-github, which a helper reads at each request and
@@ -109,7 +111,7 @@
 #     pre-push hook as the push would, and sends nothing. 0 pushed; 1 refused or failed; 64 usage.
 #   pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run]
 #     From inside the repository worktree finds, so after the branch's worktree is removed too,
-#     opens a pull request (a draft with --draft) with the publish allowlist and token push
+#     opens a pull request (a draft with --draft) with the push permission check and token push
 #     uses, from <branch>, a local branch whose owner record names no other agent (none passes),
 #     as head and origin's default branch as github.com reports it as base, unless an
 #     open pull request already has that head repository and branch. The body is standard
@@ -121,7 +123,7 @@
 #     refused or failed; 64 usage.
 #   pr edit <N> --agent <name> [--title <title>] [--body], pr ready|close|comment <N> --agent
 #     <name>, pr reply <N> <comment id> --agent <name>  From inside the repository worktree
-#     finds, with the publish allowlist, token and transport pr create uses: edits pull request
+#     finds, with the push permission check, token and transport pr create uses: edits pull request
 #     N's title, its body from standard input with --body, or both; marks it ready (when a
 #     draft) and requests the review of the repository's owner unless an organization owns it, the owner wrote it or
 #     their latest submitted review approved its head (a failed read of the reviews requests
@@ -138,7 +140,7 @@
 #     mentat wait-merge (lib/shared.sh, lib/build-record.sh, lib/wait-merge.sh), with their
 #     output and exits, on its pull requests, through Mentat's GitHub transport alone with the
 #     agent's read-only token cleanup reads with. The rerun and the build record each write once,
-#     with the publisher token pr create uses and its lists read first, after reading N once as
+#     with the publisher token pr create uses and the private word list read first, after reading N once as
 #     pr comment does (open, its head a branch of the repository, not the default, that no other
 #     agent owns); the record passes the transport's strict public-text check. A refusal of the
 #     rerun exits 10, as mentat ci's do. The wait ends with exit 3 after mg_wait_max seconds with
@@ -295,36 +297,39 @@ mg_cleanup() {
 }
 # The exit of a refusal: 1, or 10 for ci --rerun, as mentat ci refuses a rerun.
 mg_fail=1
-# The exit of a refusal by ~/.config/mentat/git-repos (the repository is not on it, or it has
-# no usable entry): empty for mg_fail's, or 4 for fetch, so a lead tells it from a failed fetch.
+# The exit of a refusal by ~/.config/mentat/checkouts-folder (the repository is not a checkout
+# in its folder, or the file has no usable entry): empty for mg_fail's, or 4 for fetch, so a
+# lead tells it from a failed fetch.
 mg_unlisted=""
 mg_die() {
   printf 'mentat-git: %s\n' "$1" >&2
-  # fetch's refusal by the list: the lead stops rather than read a stale copy of origin.
+  # fetch's refusal by the checkouts folder: the lead stops rather than read a stale copy of origin.
   [ "${2:-}" != 4 ] || [ "$mg_unlisted" != 4 ] ||
     printf 'mentat-git: fetch refused this repository, so its copy of origin is not to be used: stop the item and tell the maintainer\n' >&2
   mg_cleanup
   exit "${2:-$mg_fail}"
 }
 
-# mg_list_has <account home> <repository>: whether the repository's main checkout is a
-# line of the list. Fails closed (exits) when the list is missing, a symlink, in a folder
-# that resolves anywhere but the account home's own .config/mentat (both sides resolved, so
-# a link at ~/.config or ~/.config/mentat is refused, a home reached through one is not),
-# unreadable, holds a NUL, no entry, or an entry that is not a plain absolute path. Blank
-# lines and lines starting with # are skipped; a trailing slash is dropped. Sets mg_list to
-# the entries, one per line.
-mg_list=""
-mg_list_has() {
+# mg_checkouts <account home>: sets mg_folder to the one folder that
+# ~/.config/mentat/checkouts-folder in the account's own home names, whose direct children are
+# the repositories mentat-git works in
+# (docs/adr/0038-mentat-git-works-in-the-children-of-one-checkouts-folder.md). Fails closed
+# (exits) when the file is missing, a symlink, in a folder that resolves anywhere but the
+# account home's own .config/mentat (both sides resolved, so a link at ~/.config or
+# ~/.config/mentat is refused, a home reached through one is not), unreadable, holds a NUL, no
+# entry, more than one, or an entry that is not a plain absolute path. Blank lines and lines
+# starting with # are skipped; a trailing slash is dropped.
+mg_folder=""
+mg_checkouts() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
-  local list=$1/.config/mentat/git-repos label='~/.config/mentat/git-repos' size entry count=0 found=no cr=$'\r' home dir
-  mg_list=""
-  { [ -e "$list" ] || [ -L "$list" ]; } || mg_die "$label is missing, so mentat-git refuses every repository; nothing changed" "$mg_unlisted"
-  [ ! -L "$list" ] || mg_die "$label is a symlink; nothing changed" "$mg_unlisted"
+  local file=$1/.config/mentat/checkouts-folder label='~/.config/mentat/checkouts-folder' size entry count=0 cr=$'\r' home dir
+  mg_folder=""
+  { [ -e "$file" ] || [ -L "$file" ]; } || mg_die "$label is missing, so mentat-git refuses every repository; nothing changed" "$mg_unlisted"
+  [ ! -L "$file" ] || mg_die "$label is a symlink; nothing changed" "$mg_unlisted"
   home=$(mg_resolve / "$1") && dir=$(mg_resolve / "$1/.config/mentat") && [ "$dir" = "${home%/}/.config/mentat" ] ||
     mg_die "$label is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered; nothing changed" "$mg_unlisted"
-  [ -f "$list" ] && [ -r "$list" ] || mg_die "$label is unreadable; nothing changed" "$mg_unlisted"
-  size=$(wc -c <"$list") && [ "$(LC_ALL=C tr -d '\000' <"$list" | wc -c)" = "$size" ] ||
+  [ -f "$file" ] && [ -r "$file" ] || mg_die "$label is unreadable; nothing changed" "$mg_unlisted"
+  size=$(wc -c <"$file") && [ "$(LC_ALL=C tr -d '\000' <"$file" | wc -c)" = "$size" ] ||
     mg_die "$label is unreadable or holds a NUL byte; nothing changed" "$mg_unlisted"
   # Read from the file itself: a here-string would pass through a temporary file outside
   # the git directory.
@@ -336,33 +341,29 @@ mg_list_has() {
       / | [!/]* | *//* | */./* | */../* | */. | */..) mg_die "$label holds an entry that is not a plain absolute path ($entry); nothing changed" "$mg_unlisted" ;;
     esac
     count=$((count + 1))
-    mg_list="$mg_list$entry"$'\n'
-    [ "$entry" != "$2" ] || found=yes
-  done <"$list"
-  [ "$count" -gt 0 ] || mg_die "$label lists no repository, so mentat-git refuses every repository; nothing changed" "$mg_unlisted"
-  [ "$found" = yes ]
+    [ "$count" = 1 ] || mg_die "$label names more than one folder, and it takes one; nothing changed" "$mg_unlisted"
+    mg_folder=$entry
+  done <"$file"
+  [ "$count" -gt 0 ] || mg_die "$label names no folder, so mentat-git refuses every repository; nothing changed" "$mg_unlisted"
 }
 
-# mg_list_holding <account home> <folder>: sets mg_found to the one listed main checkout
-# that is the folder or holds it, comparing paths only (nothing in the folder is read).
-# Refuses (exits) when none does, or more than one.
+# mg_checkout_holding <account home> <folder>: sets mg_found to the checkout that is the folder
+# or holds it: the direct child of the checkouts folder (mg_checkouts) on its path, comparing
+# paths only (nothing in the folder is read), so a folder in a repository nested in a checkout
+# is that checkout's. Refuses (exits) the checkouts folder itself and a folder outside it.
 mg_found=""
-mg_list_holding() {
-  local rest entry
+mg_checkout_holding() {
+  local rest
   mg_found=""
-  mg_list_has "$1" "" || :
-  rest=$mg_list
-  while [ -n "$rest" ]; do
-    entry=${rest%%$'\n'*}
-    rest=${rest#*$'\n'}
-    case "$2/" in "$entry"/*) ;; *) continue ;; esac
-    [ "$entry" != "$mg_found" ] || continue
-    [ -z "$mg_found" ] ||
-      mg_die "the current folder $2 is in more than one repository listed in ~/.config/mentat/git-repos ($mg_found and $entry); nothing changed" "$mg_unlisted"
-    mg_found=$entry
-  done
-  [ -n "$mg_found" ] ||
-    mg_die "the current folder $2 is in no repository listed in ~/.config/mentat/git-repos; nothing changed" "$mg_unlisted"
+  mg_checkouts "$1"
+  case "$2" in
+    "$mg_folder")
+      mg_die "the current folder $2 is the folder ~/.config/mentat/checkouts-folder names, not a checkout in it; nothing changed" "$mg_unlisted" ;;
+    "$mg_folder"/?*) ;;
+    *) mg_die "the current folder $2 is in no checkout in the folder ~/.config/mentat/checkouts-folder names ($mg_folder); nothing changed" "$mg_unlisted" ;;
+  esac
+  rest=${2#"$mg_folder"/}
+  mg_found=$mg_folder/${rest%%/*}
 }
 
 # mg_resolve <base folder> <path>: prints the physical folder <path> names, relative to
@@ -398,11 +399,18 @@ mg_dotgit_line() {
   printf '%s\n' "$line"
 }
 
-# mg_repo <account home> <repository>: checks the repository's main checkout is listed, has
-# no symlink from the root of the file system down to it and has a git folder of its own
-# (not a symlink), and enters it.
+# mg_repo <account home> <repository>: checks the repository's main checkout is a direct child
+# of the checkouts folder (so a repository nested in a checkout, or the folder itself, is
+# refused), has no symlink from the root of the file system down to it and has a git folder of
+# its own (not a symlink), and enters it.
 mg_repo() {
-  mg_list_has "$1" "$2" || mg_die "repository $2 is not listed in ~/.config/mentat/git-repos; nothing changed"
+  local child
+  mg_checkouts "$1"
+  child=${2#"$mg_folder"/}
+  case "$2" in "$mg_folder"/?*) ;; *) child="" ;; esac
+  case "$child" in '' | . | .. | */*)
+    mg_die "repository $2 is not a checkout directly in the folder ~/.config/mentat/checkouts-folder names ($mg_folder); nothing changed" ;;
+  esac
   cd -P -- "$2" 2>/dev/null && [ "$(pwd -P)" = "$2" ] ||
     mg_die "the path to $2 has a symlink or cannot be entered; nothing changed"
   [ -d .git ] && [ ! -L .git ] || mg_die "$2/.git is not the repository's own git folder; nothing changed"
@@ -411,7 +419,7 @@ mg_repo() {
 # mg_target <account home> <worktree>: checks the worktree and enters it. Sets mg_common
 # (the main checkout's git directory), mg_gitdir (the worktree's own git directory, found
 # from the repository's records) and mg_wt. The worktree must be
-# <repo>/.claude/worktrees/<name> for a listed <repo>, with no symlink from the root of the
+# <repo>/.claude/worktrees/<name> for a <repo> directly in the checkouts folder, with no symlink from the root of the
 # file system down to it; it then works from inside the folders it checked.
 mg_target() {
   local home=$1 wt=$2 name repo d rec line p id="" gd
@@ -938,10 +946,10 @@ mg_lower() { tr '[:upper:]' '[:lower:]'; }
 
 mg_worktree() {
   local home=$1 branch=$2 agent=${3:-} resume=${4:-} repo here name lower refs n oid own line new=no nl=$'\n'
-  # The repository is the listed main checkout the current folder is, or is in, by its
+  # The repository is the checkout in the checkouts folder the current folder is, or is in, by its
   # path alone: nothing in the folder (no .git file) is read to find it.
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
-  mg_list_holding "$home" "$here"
+  mg_checkout_holding "$home" "$here"
   repo=$mg_found
   mg_repo "$home" "$repo"
   mg_common=$repo/.git mg_gitdir=$repo/.git
@@ -1133,7 +1141,7 @@ mg_combine() {
   done
   # The repository, found as worktree finds it.
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
-  mg_list_holding "$home" "$here"
+  mg_checkout_holding "$home" "$here"
   repo=$mg_found
   mg_repo "$home" "$repo"
   mg_common=$repo/.git mg_gitdir=$repo/.git
@@ -1351,7 +1359,7 @@ mg_after_merge() {
   local home=$1 n=$2 branch=$3 agent=$4 here repo lower own line json state head_name head_oid tip list l path="" wt=""
   mg_nothing="nothing changed"
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
-  mg_list_holding "$home" "$here"
+  mg_checkout_holding "$home" "$here"
   repo=$mg_found
   mg_repo "$home" "$repo"
   mg_common=$repo/.git mg_gitdir=$repo/.git
@@ -1526,7 +1534,7 @@ mg_fetch_failed() {
 mg_fetch() {
   local home=$1 agent=$2 here repo url advert def cur
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing changed"
-  mg_list_holding "$home" "$here"
+  mg_checkout_holding "$home" "$here"
   repo=$mg_found
   mg_repo "$home" "$repo"
   mg_common=$repo/.git mg_gitdir=$repo/.git
@@ -1594,49 +1602,36 @@ mg_fetch_helper() {
 # --- push and pull request writes ---
 # It pushes an agent's branch with the publisher token of mentat publish, so it crosses the
 # same boundary as the rest (docs/adr/0021-mentat-git-publish-crosses-the-same-boundary.md):
-# its lists come from the account's own home, its worktree, agent and branch from the git
-# directory, and its token reaches git and curl only through a pipe. The public-text check
-# and the pre-push hook's secret scan stay nets for mistakes.
+# its word list comes from the account's own home, its worktree, agent and branch from the git
+# directory, its target is a repository github.com reports the publisher token can push to,
+# and its token reaches git and curl only through a pipe. The public-text check and the
+# pre-push hook's secret scan stay nets for mistakes.
 
 mg_publish_service=mentat-publish-github
-mg_allow="" mg_home="" mg_branch="" mg_helper="" mg_dry=""
+mg_home="" mg_branch="" mg_helper="" mg_dry=""
 mg_repo_read="" mg_private="" mg_default_branch=""
 mg_body_max=65536 mg_title_max=256 mg_body=""
 
-# mg_publish_lists <account home>: reads the publish allowlist and checks the private word
-# list, both in the account's own home (never $HOME), before anything else: no git runs, no
-# other list is read and no temporary file is made (so no here-string). Refuses (exits) when
-# either is missing or unreadable, or the allowlist holds a NUL byte, no entry or one that is
-# not an exact owner/name; an empty word list is allowed. Blank lines and lines starting with
-# # are skipped. Sets mg_allow to the entries in lower case, one per line.
+# mg_publish_lists <account home>: checks the private word list in the account's own home
+# (never $HOME), before anything else: no git runs, no other list is read and no temporary
+# file is made. Refuses (exits) when it is missing or unreadable; an empty one is allowed.
 mg_publish_lists() {
-  # shellcheck disable=SC2088 # The paths as the user writes them, for messages.
-  local allow=$1/.config/mentat/publish-repos words=$1/.config/mentat/private-words \
-    alabel='~/.config/mentat/publish-repos' wlabel='~/.config/mentat/private-words' size entry o r count=0 cr=$'\r'
-  mg_allow=""
-  { [ -e "$allow" ] || [ -L "$allow" ]; } ||
-    mg_die "$alabel is missing in the account's home, so mentat-git writes to no GitHub repository; nothing sent"
-  [ -f "$allow" ] && [ -r "$allow" ] || mg_die "$alabel is unreadable; nothing sent"
-  size=$(wc -c <"$allow") && [ "$(LC_ALL=C tr -d '\000' <"$allow" | wc -c)" = "$size" ] ||
-    mg_die "$alabel is unreadable or holds a NUL byte; nothing sent"
-  while IFS= read -r entry || [ -n "$entry" ]; do
-    entry=${entry%"$cr"}
-    case "$entry" in *[![:space:]]*) ;; *) continue ;; esac
-    case "$entry" in '#'*) continue ;; esac
-    o="" r=""
-    case "$entry" in */*/*) ;; */*) o=${entry%%/*} r=${entry#*/} ;; esac
-    case "$o" in -* | *- | *[!A-Za-z0-9-]*) o="" ;; esac
-    case "$r" in . | .. | *[!A-Za-z0-9._-]*) r="" ;; esac
-    [ -n "$o" ] && [ -n "$r" ] || mg_die "$alabel holds an entry that is not owner/name ($entry); nothing sent"
-    count=$((count + 1))
-    mg_allow="$mg_allow$(printf '%s' "$entry" | mg_lower)"$'\n'
-  done <"$allow"
-  [ "$count" -gt 0 ] || mg_die "$alabel lists no repository, so mentat-git writes to no GitHub repository; nothing sent"
+  # shellcheck disable=SC2088 # The path as the user writes it, for messages.
+  local words=$1/.config/mentat/private-words wlabel='~/.config/mentat/private-words'
   { [ -e "$words" ] || [ -L "$words" ]; } ||
     mg_die "$wlabel is missing in the account's home, so the public-text check cannot run (an empty file is enough); nothing sent"
   if ! { [ -f "$words" ] && [ -r "$words" ] && head -c 1 "$words" >/dev/null 2>&1; }; then
     mg_die "$wlabel is unreadable; nothing sent"
   fi
+}
+
+# mg_can_push: refuses unless github.com, read through the transport with the publisher token
+# (selected first by github_use_tokens), reports that token can push to origin's repository
+# (mg_slug): .permissions.push of GET repos/<owner>/<name>. So mentat-git writes only to a
+# repository the publishing account may push to, never a clone or fork of another's.
+mg_can_push() {
+  gh_can_push "$mg_slug" ||
+    mg_die "github.com does not report that the publisher token in the Keychain item of service $mg_publish_service can push to $mg_slug (the line above says why), so mentat-git writes nothing there; nothing sent"
 }
 
 # mg_agent_tie <agent> [detached]: refuses unless the worktree's own record in the git directory
@@ -1875,7 +1870,7 @@ mg_publish_pr() {
     printf 'mentat-git: dry run: would open a %spull request from %s into %s in %s; nothing sent\n' "${draft:+draft }" "$mg_branch" "$base" "$mg_slug"
     return 0
   fi
-  # The transport's write path checks the allowlist and the title and body again.
+  # The transport's write path checks the push permission and the title and body again.
   mg_gh "open a pull request from $mg_branch in $mg_slug" pr create -R "$mg_slug" ${draft:+--draft} \
     --title "$title" --body-file "$mg_tmp/body" --base "$base" --head "$mg_branch"
   IFS= read -r link <"$reply" || [ -n "$link" ] || link=""
@@ -1995,7 +1990,7 @@ mg_pr_write() {
 # number> [<comment id>] <options>...: push takes an agent's worktree, create a branch and the others a
 # pull request's number in the repository the current folder is in. No form merges.
 mg_publish() {
-  local home=$1 sub=$2 target=$3 cid="" agent="" dry="" title="" titled="" empty="" draft="" bodied="" slug t here
+  local home=$1 sub=$2 target=$3 cid="" agent="" dry="" title="" titled="" empty="" draft="" bodied="" t here
   shift 3
   if [ "$sub" = reply ]; then
     [ $# -ge 1 ] || mg_die "$mg_usage" 64
@@ -2054,7 +2049,7 @@ mg_publish() {
       mg_owner_ok "$agent" "$mg_branch" ;;
     *)
       here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; nothing sent"
-      mg_list_holding "$home" "$here"
+      mg_checkout_holding "$home" "$here"
       mg_repo "$home" "$mg_found"
       mg_common=$mg_found/.git mg_gitdir=$mg_found/.git
       mg_env
@@ -2071,10 +2066,6 @@ mg_publish() {
   esac
   mg_origin
   mg_no_http_credential
-  slug=$(printf '%s' "$mg_slug" | mg_lower)
-  case $'\n'"$mg_allow" in *$'\n'"$slug"$'\n'*) ;; *)
-    mg_die "$mg_slug is not in ~/.config/mentat/publish-repos; nothing sent" ;;
-  esac
   case "$sub" in
     create) mg_publish_body "$empty" ;;
     comment | reply) mg_publish_body "" ;;
@@ -2086,8 +2077,9 @@ mg_publish() {
   "$mg_helper" check ||
     mg_die "no token could be read from $mg_item (it is missing, holds anything but a token, or the Keychain would not give it to mentat-git); nothing sent"
   # The transport reads and writes with the publisher token alone, its write checks reading
-  # the lists in the account's own home.
+  # the word list in the account's own home.
   github_use_tokens "$mg_helper" "$mg_helper" "$home" || mg_die "could not select the token for Mentat's GitHub transport; nothing sent"
+  mg_can_push
   # No credential helper but the token helper: none from the repository's config
   # (mg_check_repo refuses one), and git reads neither the user's nor the system's config.
   mg_args=(-c credential.helper= -c "credential.helper=!$(mg_sq "$mg_helper")" -c push.recurseSubmodules=no -c submodule.recurse=false)
@@ -2103,7 +2095,7 @@ mg_publish() {
 # They run Mentat's own commands (lib/shared.sh's ci, lib/build-record.sh and lib/wait-merge.sh)
 # and the transport's pr and issue views on the repository worktree finds, through the
 # transport alone, its reads with the agent's read-only token and its one write (a job's rerun
-# or a build record) with the publisher token, to a repository on the publish allowlist.
+# or a build record) with the publisher token, to a repository the publisher token can push to.
 
 # held_comment, which mentat build-record runs before posting (lib/publish.sh's, for gh): here
 # the transport's write path makes the strict public-text check on the record, refusing a hit.
@@ -2151,12 +2143,12 @@ reviewers_here() {
 
 # mg_gh_steps <account home> <agent> [write | login]: in the repository worktree finds, checked
 # as cleanup checks it, selects the transport's tokens: for reads, the agent's read-only token as
-# cleanup reads with it; with write, after the publish lists are read first as pr create reads
-# them and with the repository on the allowlist, the publisher token for writes, else none; with
-# login, the publisher token for the transport's api user alone (status writes nothing).
-# The transport's requests name that repository.
+# cleanup reads with it; with write, after the word list is read first as pr create reads it,
+# the publisher token for writes, once github.com reports it can push to the repository
+# (mg_can_push; the transport checks each write's repository again), else none; with login, the publisher token for the transport's api user alone
+# (status writes nothing). The transport's requests name that repository.
 mg_gh_steps() {
-  local home=$1 agent=$2 write=${3:-} here read t slug
+  local home=$1 agent=$2 write=${3:-} here read t
   mg_nothing="nothing changed"
   if [ "$write" = write ]; then
     mg_nothing="nothing sent"
@@ -2165,7 +2157,7 @@ mg_gh_steps() {
   mg_valid_agent "$agent" ||
     mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); $mg_nothing"
   here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; $mg_nothing"
-  mg_list_holding "$home" "$here"
+  mg_checkout_holding "$home" "$here"
   mg_repo "$home" "$mg_found"
   mg_common=$mg_found/.git mg_gitdir=$mg_found/.git
   mg_env
@@ -2178,17 +2170,13 @@ mg_gh_steps() {
   mg_read_helpers "$agent"
   read=$mg_helper mg_helper=$mg_tmp/no-writes
   if [ -n "$write" ]; then
-    if [ "$write" = write ]; then
-      slug=$(printf '%s' "$mg_slug" | mg_lower)
-      case $'\n'"$mg_allow" in *$'\n'"$slug"$'\n'*) ;; *)
-        mg_die "$mg_slug is not in ~/.config/mentat/publish-repos; nothing sent" ;;
-      esac
-    fi
     mg_publish_helper
     "$mg_helper" check ||
       mg_die "no token could be read from the Keychain item of service $mg_publish_service (it is missing, holds anything but a token, or the Keychain would not give it to mentat-git); $mg_nothing"
   fi
   github_use_tokens "$read" "$mg_helper" "$home" || mg_die "could not select the tokens for Mentat's GitHub transport; $mg_nothing"
+  # Checked first, so a step that runs a reviewer runs none for a repository it cannot post to.
+  [ "$write" != write ] || mg_can_push
   gh_repo=$mg_slug mg_home=$home
 }
 

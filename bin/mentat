@@ -284,7 +284,7 @@
 #     its exit 4, authentication required), naming the mentat-git step to run instead, 64 usage (no number, or one that is
 #     not a positive whole number without leading zeros), checked first.
 #   mentat publish push <branch> --worktree <path> [--dry-run]  Pushes a clean
-#     non-default branch to an allowlisted GitHub repository (~/.config/mentat/publish-repos)
+#     non-default branch to a GitHub repository the publisher token can push to, as GitHub reports it,
 #     using the dedicated Keychain publisher token (mentat-publish-github), after
 #     enforcing fast-forward only, the running Mentat's own git pre-push hook (from its
 #     git-hooks/hooks folder, ignoring MENTAT_GIT_HOOKS_DIR and any configured
@@ -294,15 +294,15 @@
 #     or when git config defines a config-based pre-push hook (hook.<name>.event).
 #   mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run]
 #     Creates a pull request (or updates an existing open one for the same head and base)
-#     in an allowlisted repository via GitHub's REST API, after running the strict
+#     in a repository the publisher token can push to via GitHub's REST API, after running the strict
 #     public-text check on title and body.
 #   mentat publish edit <PR> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run]
-#     Updates a pull request's title and/or body in an allowlisted repository after
+#     Updates a pull request's title and/or body in a repository the publisher token can push to after
 #     running the strict public-text check.
 #   mentat publish ready <PR> [--worktree <path>] [--dry-run]  Marks a draft pull request
 #     ready for review and requests the repository owner's review when needed.
 #   mentat publish comment <PR> --body-file <file> [--worktree <path>] [--dry-run]  Posts
-#     a pull request comment in an allowlisted repository after running the strict
+#     a pull request comment in a repository the publisher token can push to after running the strict
 #     public-text check and refusing any body whose first non-empty line starts with a
 #     reserved Mentat review heading or the build record heading ("## Build record ").
 #   Each mentat publish command reads the repository's visibility with the publisher
