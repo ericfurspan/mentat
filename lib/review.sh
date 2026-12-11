@@ -89,7 +89,7 @@ review_config() {
   if ! out=$(jq -nr --stream --argjson kinds "{$kinds}" '
     # A key as written when it is safe to print, else its place among the keys ($i from 0).
     def named($i):
-      if test("^[A-Za-z0-9_.-]{1,64}$") then .
+      if test("\\A[A-Za-z0-9_.-]{1,64}\\z") then .
       else ($i + 1) as $n
         | "the \($n)\(if ($n % 100) >= 11 and ($n % 100) <= 13 then "th" else (["th", "st", "nd", "rd"][$n % 10] // "th") end) key"
       end;
@@ -99,8 +99,8 @@ review_config() {
           (if ($v | type) == "number" and $v == ($v | floor) and $v >= 1 and $v <= 999999999 then empty else "seconds" end)
         elif ($v | type) != "string" then $kind
         elif ($v | test("[[:cntrl:]]")) then "control"
-        elif $kind == "model" then (if $v | test("^([A-Za-z0-9._:/@\\[\\]][A-Za-z0-9._:/@\\[\\]-]*)?$") then empty else "model" end)
-        else (if $v | test("^(/.*)?$") then empty else "path" end) end;
+        elif $kind == "model" then (if $v | test("\\A([A-Za-z0-9._:/@\\[\\]][A-Za-z0-9._:/@\\[\\]-]*)?\\z") then empty else "model" end)
+        else (if $v | test("\\A(/.*)?\\z") then empty else "path" end) end;
     [inputs] as $e
     | [fromstream($e[])] as $v
     | if ($v | length) != 1 or ($v[0] | type) != "object" then "object", ""

@@ -978,6 +978,7 @@ long=$(printf '%064d' 0 | tr 0 k)
 cfg_case "{\"$long\": 1}" "an unknown key of 64 characters" "$f holds $long, which is not a Mentat setting"
 cfg_case '{"invented-secret key": 1}' "a key that is no setting's shape" "$f holds the 1st key, which is not a Mentat setting"
 cfg_case '{"MENTAT_REVIEW_MODEL": "sonnet", "MENTAT_X\u0007invented-secret": 1}' "an unknown key holding a control character" "$f holds the 2nd key, which is not a Mentat setting"
+cfg_case '{"MENTAT_X\n": 1}' "an unknown key ending in a newline" "$f holds the 1st key, which is not a Mentat setting"
 cfg_case "{\"MENTAT_REVIEW_MODEL\": \"sonnet\", \"MENTAT_CLAUDE_PATH\": \"/a\", \"invented-secret$long\": 1}" "an unknown key over 64 characters" "$f holds the 3rd key, which is not a Mentat setting"
 cfg_case '{"MENTAT_REVIEW_MODEL": "sonnet", "invented-secret key": 1, "invented-secret key": 2}' "a key set twice that is not safe to print" "$f sets the 2nd key twice"
 cfg_case '{"MENTAT_REVIEW_TIMEOUT_SECONDS": "30"}' "a time limit that is a string" "MENTAT_REVIEW_TIMEOUT_SECONDS in $f must be a whole number of 1 or more"
