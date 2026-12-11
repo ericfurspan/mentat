@@ -892,7 +892,7 @@ module_names() {
         [ -f "$m" ] || continue
         jq -r '.description // empty' "$m" | grep -q -i -w -F -- "$n" && printf '%s\n' "${m#"$1"/}"
       done
-      jq -r '.plugins[] | select(.source != "./") | .description // empty' "$1/.claude-plugin/marketplace.json" | grep -q -i -w -F -- "$n" && echo .claude-plugin/marketplace.json; } | sort -u | tr '\n' ' ')
+      jq -r '.plugins[] | select(.source != "./") | .description // empty' "$1/.claude-plugin/marketplace.json" | grep -q -i -w -F -- "$n" && echo .claude-plugin/marketplace.json; } | LC_ALL=C sort -u | tr '\n' ' ')
     [ -z "$at" ] || printf ' %s (in %s)' "$n" "${at% }"
   done
 }
@@ -907,10 +907,11 @@ echo 'Ask codex first.' >"$fixture/plugins/m/skills/x/SKILL.md"
 echo 'Gemini, credited.' >"$fixture/plugins/m/skills/x/CREDITS.md"
 echo 'Codexes and agyX do not count.' >"$fixture/plugins/m/skills/x/other.md"
 git -C "$fixture" init -q
-if [ "$(module_names "$fixture" "codex antigravity agy gemini")" = " codex (in README.md plugins/m/skills/x/SKILL.md) agy (in .claude-plugin/marketplace.json) gemini (in plugins/m/.claude-plugin/plugin.json)" ]; then
+# Under en_US.UTF-8, which sorts README.md after plugins/ as CI's locale may, the files' order holds.
+if [ "$(LC_ALL=en_US.UTF-8 module_names "$fixture" "codex antigravity agy gemini")" = " codex (in README.md plugins/m/skills/x/SKILL.md) agy (in .claude-plugin/marketplace.json) gemini (in plugins/m/.claude-plugin/plugin.json)" ]; then
   pass "the reviewer-names check finds a name in the README, a module skill, a module manifest's description and a module's marketplace entry, but not in a schema, a CREDITS.md or core's entry"
 else
-  fail "the reviewer-names check does not find exactly the README, module skill, module description and module marketplace entry names: $(module_names "$fixture" "codex antigravity agy gemini")"
+  fail "the reviewer-names check does not find exactly the README, module skill, module description and module marketplace entry names: $(LC_ALL=en_US.UTF-8 module_names "$fixture" "codex antigravity agy gemini")"
 fi
 rm -rf "$fixture"
 named=$(module_names . "$shipped antigravity agy gemini")
