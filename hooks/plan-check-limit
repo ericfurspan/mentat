@@ -14,7 +14,8 @@
 # cannot read, but when it cannot read or write its state it allows the call and warns
 # on standard error. PostToolUse never decides: it exits 0 with empty stdout.
 # State lives under ${XDG_STATE_HOME:-$HOME/.local/state}/mentat/plan-check/, one folder
-# per sanitized session id and key, the key's folder name ending in a digest of it; records older than 30 days are removed on each run.
+# per sanitized session id and key, the key's folder name ending in a digest of it;
+# records older than 30 days are removed on each plan checker call.
 # This is a net for mistakes, not a security boundary.
 # shellcheck disable=SC2329 # run_hook calls check.
 set -uo pipefail
@@ -85,9 +86,9 @@ if [ "${1:-}" = post ]; then
   # PostToolUse: record a plan check reply ending in a verdict line; print nothing.
   command -v jq >/dev/null 2>&1 || { printf 'Mentat: plan-check-limit needs jq to read a plan check reply.\n' >&2; exit 0; }
   input=$(cat) || exit 0
-  cleanup
   agent=$(printf '%s' "$input" | jq -r 'objects | select(.tool_name == "Agent") | .tool_input.subagent_type | strings' 2>/dev/null) || exit 0
   [ "$agent" = "$agent_type" ] || exit 0
+  cleanup
   session=$(printf '%s' "$input" | jq -r '.session_id | strings' 2>/dev/null) || exit 0
   prompt=$(printf '%s' "$input" | jq -r '.tool_input.prompt | strings' 2>/dev/null) || exit 0
   parse_task "$prompt" || exit 0
@@ -123,10 +124,10 @@ fi
 
 check() {
   local subagent prompt background session dir
-  cleanup
   [ "$tool" = Agent ] || verdict pass
   subagent=$(field '.tool_input.subagent_type') || verdict deny "plan-check-limit could not read the agent type, so it blocks this call."
   [ "$subagent" = "$agent_type" ] || verdict pass
+  cleanup
   prompt=$(field '.tool_input.prompt') || prompt=""
   parse_task "$prompt" ||
     verdict deny "a plan checker task's first line names its check: $forms, the key being the item id, or for a chat request with no item, the idea file's name."

@@ -187,11 +187,16 @@ chmod 755 "$ro_key"
 out=$(jq -n '{hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: {subagent_type: "mentat:plan-checker", prompt: "Plan check: WRK-1"}}' | "$hook" 2>"$tmp/err")
 check "allows with a warning when the input has no session id" 'allowed "$out" && grep -q "could not read or write its state" "$tmp/err"'
 
-# 4i: records older than 30 days are removed on each run; newer ones stay.
+# 4i: records older than 30 days are removed on each plan checker call, and only then; newer ones stay.
 mkdir -p "$state/old-session/WRK-1/attempt-1" "$state/mixed/WRK-old/attempt-1" "$state/mixed/WRK-new/attempt-1"
 touch -t 202001010000 "$state/old-session/WRK-1/attempt-1" "$state/old-session/WRK-1" "$state/old-session" \
   "$state/mixed/WRK-old/attempt-1" "$state/mixed/WRK-old"
 pre s9 mentat:builder 'Build it' >/dev/null
+jq -n --arg r "$verdict_text" '{session_id: "s9", hook_event_name: "PostToolUse", tool_name: "Agent",
+  tool_input: {subagent_type: "mentat:builder", prompt: "Build it"}, tool_response: {status: "completed", content: [{type: "text", text: $r}]}}' |
+  "$hook" post >/dev/null 2>&1
+check "another agent type leaves expired records alone" '[ -d "$state/old-session/WRK-1" ] && [ -d "$state/mixed/WRK-old" ]'
+pre s9 mentat:plan-checker 'Reversal check: WRK-1' >/dev/null
 check "removes records older than 30 days" '[ ! -e "$state/old-session" ] && [ ! -e "$state/mixed/WRK-old" ]'
 check "keeps records newer than 30 days" '[ -d "$state/mixed/WRK-new/attempt-1" ] && [ -d "$(rec "$state" s1 WRK-2 WRK-2)" ]'
 
