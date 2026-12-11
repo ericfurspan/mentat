@@ -66,7 +66,7 @@ The report gives no item's outcome or number; the records hold them. Triage writ
 - Otherwise, with questions left: one question offers another sitting, in item mode for the ids left, "Not now" last.
 - Otherwise: no question.
 
-A yes to the order question ends the sitting and starts the planning session of `session.md` in `mentat:plan`'s folder with the offered items as its subject, in that order. A reply naming some of the items, or another order, is an answer this file defines: a yes for those items in that order. "Not now" plans nothing. A report with no closing question, and the reply to "Not now" with part 6, end with the last line `mentat:backlog` "Ending a session" gives.
+A yes to the order question ends the sitting and loads `mentat:plan` for the offered items, one after another, in that order. A reply naming some of the items, or another order, is an answer this file defines: a yes for those items in that order. "Not now" plans nothing. A report with no closing question, and the reply to "Not now" with part 6, end with the last line `mentat:backlog` "Ending a session" gives.
 
 ## Item mode
 

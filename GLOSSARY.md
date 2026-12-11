@@ -8,7 +8,7 @@ Each entry gives the word to use as its heading, its meaning, and an Avoid line.
 
 ## agreement question
 
-The one question that asks the maintainer to agree to a plan, with its named answers.
+The one final question that asks the maintainer to agree to a plan's draft, shown with its fingerprint; their yes publishes its spec.
 
 Kept: no plain phrase names this one question, and "approval" already names the maintainer's merge.
 Avoid: approval question
@@ -37,13 +37,13 @@ Avoid: relay
 To carry out an agreed item: make its change, test it, get it reviewed and open its pull request.
 
 Avoid: build, built
-Machine-read name: `mentat:build`, typed as `/mentat:build`, asked for in plain words or started by `Agree`.
+Machine-read name: `mentat:build`, typed as `/mentat:build`, or asked for in plain words.
 ## implementation session
 
 A session that implements one or more agreed items.
 
 Avoid: build session
-Machine-read name: `mentat:build`, typed as `/mentat:build`, asked for in plain words or started by `Agree`.
+Machine-read name: `mentat:build`, typed as `/mentat:build`, or asked for in plain words.
 
 ## implementer
 

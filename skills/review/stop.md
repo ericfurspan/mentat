@@ -8,7 +8,7 @@ At any head, when findings or a disproved assumption still open in the item's re
 
 One decision, asked as `rules.md` "What goes to the maintainer" says: shrink or close. Recommend a shrink when a scope change can meet the goal, else a close. Each option says what it does in a few words; the session follows its full effects:
 
-- Shrink: asks the scope change as one question, then rewrites the spec and records its fingerprint (`mentat:backlog` "Agreement"). Its new implementation needs a review within the 3-head budget.
+- Shrink: drafts the scope change as `mentat:plan` step 3 says and takes it through its steps 5 and 6, never rewriting the spec itself. Its new implementation needs a review within the 3-head budget.
 - Close: the answer says the pull request closes without merging, nothing in it merges unless it is reopened, its branch is kept and its item is canceled. A close, here or at the review budget, is carried out only from the maintainer's words given after that head ended: their answer to the question, or their own word to close given unprompted after it. The turn that carries out a close says its branch is kept until the maintainer says to drop it and ends with the last line `mentat:backlog` "Ending a session" gives.
 
 ## Review budget
