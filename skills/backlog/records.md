@@ -45,7 +45,7 @@ Each step of a wait on the maintainer is one line saying where it runs (a web pa
 
 ## Answer replies
 
-A reply answering open maintainer comments (`SKILL.md` "Reading an item") opens with `Answer to open comments:`, then names each comment, its answer and any recorded decision, in the session's words, and what remains open. It goes where the adapter says. A skill that forbids writes, `mentat-lead:grill` included, leaves the reply to the skill that records the answer.
+A reply answering open maintainer comments (`SKILL.md` "Reading an item") opens with `Answer to open comments:`, then names each comment, its answer and any recorded decision, in the session's words, and what remains open. It goes where the adapter says. A skill that forbids writes leaves the reply to the skill that records the answer.
 
 ## Attached files
 

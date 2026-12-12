@@ -11,6 +11,14 @@
 
 **Mentat is a Claude Code workflow plugin for planning changes with Claude, implementing them in worktrees, reviewing pull requests, and merging them yourself.**
 
+## Why
+
+Coding agents write fast, but you still own what lands. Mentat keeps three promises:
+
+- **You approve the plan before any code.** Claude interviews you and writes a short spec; nothing is implemented until you say yes.
+- **A model that didn't write a change reviews it.** The review runs in a fresh session, and Mentat records which agent made each commit so none reviews its own work.
+- **Only you merge.** Agents open and fix pull requests; merging stays with you.
+
 ![Mentat's workflow, described below.](docs/images/mentat-loop.svg#gh-light-mode-only)![Mentat's workflow, described below.](docs/images/mentat-loop-dark.svg#gh-dark-mode-only)
 
 ## Requirements
@@ -35,25 +43,36 @@ Then start Claude Code there and ask for a change.
 
 ## How it works
 
-**Plan.** Claude interviews you one question at a time and drafts a short spec outside the repository. When you ask, or a real doubt needs it, it gets a second opinion from the first listed outside reviewer, other than the model leading, that answers (`mentat-reviewers`). It asks you to confirm, change or drop each open point, then for one final yes. On your yes, Claude records it in your tracker, GitHub issue #42 by default, where it waits until you ask for it or type `/mentat:build`. A small change skips the spec; review still runs.
+**Plan.** Claude interviews you one question at a time and drafts a short spec outside the repository. When you ask, or a real doubt needs it, another model gives a second opinion. On your yes, the spec goes on an item in your tracker (GitHub issues by default) until you ask for it to be implemented. A small change skips the spec; review still runs.
 
-**Implement and review.** An implementer agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43 (or splits the work into several, or groups small items into one, when that reviews better), and a fresh agent that did not implement its newest changes reviews it: Claude or an outside reviewer, whichever is eligible; with no outside reviewer on, a fresh Claude session reviews even changes Claude implemented, as a weaker review. The main session picks the findings worth fixing, an implementer fixes them, and the review runs again, until nothing blocking is left or three versions of the pull request have been reviewed.
+**Implement and review.** An implementer agent makes the change in its own git worktree, leaving your checkout untouched, and Claude opens the pull request. An agent that didn't write the newest changes reviews it: Claude in a fresh session, or another model you list. Blocking findings get fixed and reviewed again, for up to three reviewed versions of the pull request.
 
-**Ship.** When the pull request is ready, Claude reports `🔔 Ready to merge: #43 (#42)`. Merge it on GitHub, which closes issue #42. Mentat's rules forbid agents to merge. After the merge, tell Claude, or let its merge wait see it, and it deletes the branch and its clean worktree. Making each new item's branch also removes any session's merged, idle, clean worktrees in `.claude/worktrees/` and their branches; `mentat worktree sweep --list` says what stays and why.
+**Ship.** When the pull request is ready, Claude reports `🔔 Ready to merge: #43 (#42)`. You merge it on GitHub; Claude then deletes the branch and its worktree.
+
+## What code enforces
+
+Prompts carry the workflow, but these rules hold in code:
+
+- **No agent merges.** A hook denies merge commands, merge API calls and merge tools, and denies when it can't tell.
+- **No secrets get out.** Git hooks refuse likely secrets in agents' commits and pushes, and agents' pushes to a remote's default branch.
+- **No self-review.** The review command refuses a reviewer that wrote the newest changes, and stops after three reviewed versions.
+- **One gate out of the sandbox.** A sandboxed agent commits, pushes and opens pull requests only through `mentat-git`, which never merges.
+
+The hooks catch mistakes; `mentat-git` is the security boundary. [Invariants](docs/invariants.md) lists every rule, where it lives and how it's checked.
 
 ## Optional modules
 
 Install any of these with `claude plugin install <module>@mentat`:
 
-- `mentat-reviewers`: the other models you list can review pull requests they did not implement, so the review stays independent when Claude implemented the change, and give planning's second opinion, from the first listed reviewer other than the leading model that answers. Needs [setup](docs/setup.md#outside-reviews).
-- `mentat-lead`: "grill me" starts an interview on a plan, one decision at a time; `lead` hands a repository's agreed work from one agent to another, checked with `mentat takeover`.
+- `mentat-reviewers`: other models you list review pull requests they didn't write and give planning's second opinion. Needs [setup](docs/setup.md#outside-reviews).
+- `mentat-lead`: picks up agreed work another session left, after `mentat takeover` checks its branch against the hand-over record.
 - `mentat-linear`: keeps planned work in Linear instead of GitHub issues ([setup](docs/settings.md#agentsmd-lines)); `/mentat-linear:triage` walks through new ideas one at a time.
 - `mentat-public-text`: blocks agent posts to GitHub that contain the home folder path or words marked private.
 
 ## Docs
 
-[Setup](docs/setup.md) · [Settings](docs/settings.md) · [Architecture](docs/architecture.md)
+[Setup](docs/setup.md) · [Settings](docs/settings.md) · [Outside reviewers](docs/reviewers.md) · [Architecture](docs/architecture.md) · [Invariants](docs/invariants.md) · [Decision records](docs/adr/) · [Changelog](CHANGELOG.md)
 
-## Credits
+## License
 
-Skills' `CREDITS.md` files credit sources; some hold third-party licenses.
+MIT. Skills' `CREDITS.md` files credit their sources; some hold third-party licenses.
