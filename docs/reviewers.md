@@ -45,8 +45,3 @@ Every listed name but `codex` runs the program `MENTAT_REVIEWER_<N>_COMMAND` nam
 - Exit 4: it prints one `violation: <what>` line; the reply is discarded and the maintainer is told at once.
 - Any other exit: the reviewer did not finish.
 - It stops its own children and exits within two seconds of a termination signal. `MENTAT_REVIEW_TIMEOUT_SECONDS` bounds it like every reviewer.
-
-## Moving from earlier versions
-
-- `MENTAT_REVIEWERS` committed in a repository's `.claude/settings.json` no longer lists reviewers: move the list into the settings file as an array. A committed list now only narrows the file's, read whether or not that file turns the `mentat-reviewers` module on, and a repository that relied on committing no list to send nothing out now needs `"MENTAT_REVIEWERS": "off"`.
-- The `antigravity` adapter and `MENTAT_ANTIGRAVITY_RUNNER` are removed. A runner that kept their contract keeps this one, its `agy conversation:` line read as a header: list `antigravity` and set `MENTAT_REVIEWER_ANTIGRAVITY_COMMAND` to the runner.

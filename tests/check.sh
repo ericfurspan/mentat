@@ -487,8 +487,7 @@ check "unknown: one warning says why and that none will run" '[ "$rc" = 0 ] && g
 origin_has "$REVIEWERS_OFF" || exit 1
 
 # The review settings: jq, which reading ~/.config/mentat/config.json needs, looked up on
-# mentat-git's own fixed PATH, from its entry's first line; and an old reviewer-settings file,
-# no longer read. A copy of Mentat whose entry's fixed PATH is one folder without jq stands in
+# mentat-git's own fixed PATH, from its entry's first line. A copy of Mentat whose entry's fixed PATH is one folder without jq stands in
 # for a Mac with none there (a fixed PATH holds no space: env -S splits it there).
 GATE_JQ_LINE="OK: jq is on mentat-git's fixed PATH, which reviews through mentat-git need"
 reset; rc=$(run)
@@ -497,10 +496,6 @@ mkdir -p "$root/gate" "$root/nojq" && cp -R "$(dirname "$mentat")/../bin" "$(dir
 sed "1s|PATH=[^ ]*|PATH=$root/nojq:/invented|" "$(dirname "$mentat")/mentat-git" >"$root/gate/bin/mentat-git" || exit 1
 reset; rc=$(cd "$root/cwd" && "$root/gate/bin/mentat" check >"$STUB/out" 2>&1; echo $?)
 check "jq not on mentat-git's fixed PATH, though on this PATH: one warning naming it and that path, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: jq is not on mentat-git'"'"'s fixed PATH ($root/nojq:/invented): mentat-git refuses every step, its reviews included" "$STUB/out" && ! grep -qF "$GATE_JQ_LINE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
-printf 'MENTAT_REVIEW_MODEL=invented\n' >"$HOME/.config/mentat/reviewer-settings"
-reset; rc=$(run)
-check "an old reviewer-settings file: one warning names it as no longer read, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/reviewer-settings is no longer read: move its settings into ~/.config/mentat/config.json (docs/settings.md)" "$STUB/out" && ! grep -q invented "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
-rm -f "$HOME/.config/mentat/reviewer-settings"
 
 # mentat-git's checkouts folder file: nothing said when missing (only a sandboxed agent needs
 # it), one OK line when usable, never printing its folder, a warning when mentat-git would
@@ -564,11 +559,6 @@ for linked in .config .config/mentat; do
   rm -f "$CF"
 done
 settings
-printf '%s\n' "$root" >"$HOME/.config/mentat/git-repos"
-printf 'example-org/example-repo\n' >"$HOME/.config/mentat/publish-repos"
-reset; rc=$(run)
-check "old git-repos and publish-repos files: one warning each names it as no longer read, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/git-repos is no longer read: name the one folder your checkouts are in as MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json (docs/settings.md)" "$STUB/out" && grep -qxF "WARN: ~/.config/mentat/publish-repos is no longer read: mentat-git writes only to a repository GitHub reports the publisher token can push to (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
-rm -f "$HOME/.config/mentat/git-repos" "$HOME/.config/mentat/publish-repos"
 
 rc=$("$mentat" check owner/repo >/dev/null 2>&1; echo $?)
 check "an argument is a usage error (exit 64)" '[ "$rc" = 64 ]'

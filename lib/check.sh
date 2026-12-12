@@ -217,8 +217,7 @@ c_review_tools() {
   command -v claude >/dev/null 2>&1 || c_problem "claude is not installed: mentat review needs Claude Code"
 }
 # The review settings file's reader: jq on mentat-git's fixed PATH, read from its entry's first
-# line as the gate looks jq up, a warning when missing; and a warning for an old
-# reviewer-settings file, which nothing reads now.
+# line as the gate looks jq up, a warning when missing.
 c_review_settings() {
   local fixed
   # shellcheck disable=SC2154 # root, Mentat's folder, is set by bin/mentat.
@@ -226,10 +225,6 @@ c_review_settings() {
   if [ -z "$fixed" ]; then c_warn "could not read mentat-git's fixed PATH from $root/bin/mentat-git"
   elif (PATH=$fixed; command -v jq >/dev/null 2>&1); then c_ok "jq is on mentat-git's fixed PATH, which reviews through mentat-git need"
   else c_warn "jq is not on mentat-git's fixed PATH ($fixed): mentat-git refuses every step, its reviews included"; fi
-  if [ -e "$HOME/.config/mentat/reviewer-settings" ] || [ -L "$HOME/.config/mentat/reviewer-settings" ]; then
-    # shellcheck disable=SC2088 # The path as the user writes it.
-    c_warn "~/.config/mentat/reviewer-settings is no longer read: move its settings into ~/.config/mentat/config.json (docs/settings.md)"
-  fi
 }
 # c_old_file <old file> <key> <same>: a warning for an old settings file beside the key read
 # in its place, whether it says the same (<same> yes) or not. Says nothing with no old file.
@@ -267,14 +262,6 @@ c_checkouts_folder() {
   elif [ "$from" = key ] && [ "$rc" = 0 ]; then
     if cf_read_file "$HOME" && [ "$cf_folder" = "$folder" ]; then same=yes; fi
     c_old_file checkouts-folder MENTAT_CHECKOUTS_FOLDER "$same"
-  fi
-  if [ -e "$HOME/.config/mentat/git-repos" ] || [ -L "$HOME/.config/mentat/git-repos" ]; then
-    # shellcheck disable=SC2088 # The path as the user writes it.
-    c_warn "~/.config/mentat/git-repos is no longer read: name the one folder your checkouts are in as MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json (docs/settings.md)"
-  fi
-  if [ -e "$HOME/.config/mentat/publish-repos" ] || [ -L "$HOME/.config/mentat/publish-repos" ]; then
-    # shellcheck disable=SC2088 # The path as the user writes it.
-    c_warn "~/.config/mentat/publish-repos is no longer read: mentat-git writes only to a repository GitHub reports the publisher token can push to (docs/settings.md)"
   fi
 }
 # The private word list (private_words): an OK line when readable, setting list_ok, a warning
