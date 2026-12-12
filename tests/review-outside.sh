@@ -640,6 +640,17 @@ guard_change guard-sourced 14 lib/wait-merge.sh
 HS=$(git -C "$root/seed" rev-parse guard-sourced)
 reset; echo "$HS" >"$STUB/head"; rc=$(run 14)
 check "guardrail path: a change to lib/wait-merge.sh, which mentat-git sources, alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/wait-merge.sh: alpha, beta"'
+# The command adapter, which the adapter library loads for every listed reviewer with no
+# adapter of its own, so mentat-git runs it (#15 alone would get beta), and the public-text
+# hook, which controls GitHub writes (#16 alone would get alpha).
+guard_change guard-command 15 plugins/mentat-reviewers/lib/command.sh
+HC=$(git -C "$root/seed" rev-parse guard-command)
+reset; echo "$HC" >"$STUB/head"; rc=$(run 15)
+check "guardrail path: a change to plugins/mentat-reviewers/lib/command.sh alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path plugins/mentat-reviewers/lib/command.sh: alpha, beta"'
+guard_change guard-public-text 16 plugins/mentat-public-text/hooks/public-text
+HP=$(git -C "$root/seed" rev-parse guard-public-text)
+reset; echo "$HP" >"$STUB/head"; rc=$(run 16)
+check "guardrail path: a change to the public-text hook alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path plugins/mentat-public-text/hooks/public-text: alpha, beta"'
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" alpha "$HG"; rc=$(run 11)
 check "guardrail path: a reviewer that implemented the head still never starts, its row saying so" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && row "alpha: builder (built ${HG:0:7})" && row "beta: clean"'
 reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run --all 7)

@@ -121,9 +121,10 @@
 #     started with the account's own home for its sign-in and no other environment, its model,
 #     time limit and program from ~/.config/mentat/config.json in that home alone, which status
 #     reads too.
-#   mentat-git review --outside <N> --agent <name> [--request] [--require-ci]  As review, runs
-#     mentat review --outside's outside review instead, each outside reviewer's tool started as
-#     Claude is there, its settings from that file alone, the reviewer list from the default branch.
+#   mentat-git review --outside [--all] <N> --agent <name> [--request] [--require-ci]  As review,
+#     runs mentat review --outside's outside review instead, each outside reviewer's tool started
+#     as Claude is there, its settings from that file alone, the reviewer list from the default
+#     branch; --all, with no value, runs every eligible reviewer, as mentat review --outside --all.
 #   mentat-git second-opinion [--first] --lead <name> --agent <name>  In the same repository, before any
 #     worktree exists too, runs mentat second-opinion with its output and exits on the idea on
 #     standard input (65536 bytes at most), the lead's own model left out: each reviewer started

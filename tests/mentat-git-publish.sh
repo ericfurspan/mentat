@@ -1524,10 +1524,12 @@ check "review: a pull request whose branch another agent owns is refused, nothin
 rstart :
 for a in "" "5" "--agent codex" "05 --agent codex" "5 6 --agent codex" "5 --agent codex --agent codex" "5 --agent codex --outside --outside" \
   "--outside --agent codex" "--outside 5" "--outside 05 --agent codex" "5 --agent codex --outside --request $tmp/stdin" \
-  "5 --agent codex --request $tmp/stdin" "5 --agent codex --request --request" "5 --agent codex --require-ci --require-ci" "5 --agent"; do
+  "5 --agent codex --request $tmp/stdin" "5 --agent codex --request --request" "5 --agent codex --require-ci --require-ci" "5 --agent" \
+  "5 --agent codex --all" "5 --agent codex --outside --all --all" "5 --agent codex --outside --all=yes" "5 --agent codex --outside --all codex" \
+  "5 --agent codex --outside --invented-flag"; do
   # shellcheck disable=SC2086 # Each case is its words.
   nrun "" review $a
-  check "usage: review ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git review \[--outside\] <number> --agent <name> \[--request\] \[--require-ci\] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
+  check "usage: review ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git review \[--outside \[--all\]\] <number> --agent <name> \[--request\] \[--require-ci\] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
 done
 
 # The settings, from ~/.config/mentat/config.json in the account's own home alone, read as data
@@ -1689,6 +1691,13 @@ check "11i review --outside: through mentat-git, the account's settings file's l
 - wren: clean
 "'
 check "11i review --outside: wren's command ran on the question and a checkout in the git directory, with the account home and nothing of the gate or the caller, and its model header is recorded" '[ "$(sed -n 1p "$ps/wren.args")" = --question ] && sed -n 3p "$ps/wren.args" | grep -q "^$common/mentat-git\.[^/]*/" && tool_env_clean "$ps/wren.env" && outside_posted "- Model: wren-stub-1"'
+check "11i review --outside: for wren too, the head and base are fetched over https with the read-only token, into refs removed after" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && [ -z "$(git -C "$repo" for-each-ref refs/mentat)" ]'
+check "11i review --outside: for wren too, the push permission checks, the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
+publish GET https://api.github.com/user
+publish GET $api
+publish POST $api/issues/5/comments"'
+check "11i review --outside: wren's run is recorded in the gate's own cache folder in the git directory, not a home's" 'grep -q " ok invented-owner/invented-repo#5 " "$cache/reviewer-failures-wren" && [ ! -e "$home/.cache" ]'
+check "11i review --outside: for wren too, the tokens are in no argument, environment, output or file in the git directory, nothing temporary left" 'no_token && no_temp && ! grep -rqF -e "$tok_ok" -e "$tok_read" "$ps/wren.args"'
 rstart oset_codex
 nrun "" review --outside 5 --agent codex
 check "11i review --outside: through mentat-git, with wren listed first, Codex reviews pull request 5's head alone" '[ "$rc" = 0 ] && [ ! -e "$ps/wren.args" ] && outside_posted "## Outside review of $head: spec fingerprint none, reviewers codex
@@ -1751,6 +1760,15 @@ check "review --outside --request: a blank spec is refused before anything but t
 rstart 'oset; rm -f "$ps/checks-$head"'
 crun review --outside 5 --agent codex --require-ci
 check "review --outside --require-ci: with no CI check on the head, it exits 4, no reviewer run and nothing posted" '[ "$rc" = 4 ] && [ ! -e "$ps/codex.args" ] && no_writes && no_token'
+# --all, a flag with no value, passes on to the outside review: every eligible reviewer runs,
+# not rotation's one, and the comment names the rule.
+rstart oset
+nrun "" review --outside --all 5 --agent codex
+check "review --outside --all: through mentat-git, every eligible reviewer, Codex and wren, reviews pull request 5's head, chosen by --all, in one comment" '[ "$rc" = 0 ] && [ -e "$ps/codex.args" ] && [ -e "$ps/wren.args" ] && grep -qxF "Outside reviewers chosen by --all: codex, wren" "$tmp/stdout" && outside_posted "## Outside review of $head: spec fingerprint none, reviewers codex, wren
+
+- codex: clean
+- wren: clean
+" && outside_posted "- Reviewers chosen by: --all" && no_token && no_temp'
 
 # Refusals, before any reviewer runs: the repository one the publisher token cannot push to, the folder
 # outside the checkouts folder, a closed pull request, one from a fork, one on a branch another agent

@@ -176,7 +176,7 @@
 #     the git directory. Its model, time limit and claude program come from the account's
 #     ~/.config/mentat/config.json alone (mg_reviewer_settings), read before anything
 #     else is read, never from the caller's environment or the repository's files.
-#   review --outside <N> --agent <name> [--request] [--require-ci]  As review, with the same
+#   review --outside [--all] <N> --agent <name> [--request] [--require-ci]  As review, with the same
 #     fetch, checkout, folders, cache and checks, runs mentat review --outside's outside review
 #     (the reviewers module beside this code, plugins/mentat-reviewers, never another copy)
 #     with its output and exits, the exit-8 rule and each reviewer's row included, on the
@@ -184,6 +184,7 @@
 #     Each reviewer's tool starts as Claude does there, with no environment but the fixed PATH,
 #     the account's own home and user name and a temporary folder in the git directory; its
 #     settings (the time limit and those the module names) come from the same file alone.
+#     --all takes no value and runs every eligible reviewer, as mentat review --outside --all does.
 #   second-opinion [--first] --lead <name> --agent <name>  As pr view, before any worktree exists too, runs
 #     mentat second-opinion's second opinions (the reviewers module beside this code) with its
 #     output and exits on the idea on standard input alone (65536 bytes at most, not blank, no NUL
@@ -221,7 +222,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 mg_keychain_service=mentat-read-github
 # The file in a worktree's own record folder that names the agent it was made for.
 mg_agent_file=mentat-agent
-mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input), or mentat-git ci <number> --agent <name> [--rerun <job id>] [--require-ci] (from inside the repository), or mentat-git build-record <number> --agent <name> --head <commit> <name>... (from inside the repository), or mentat-git wait-merge <number>... --agent <name> (from inside the repository), or mentat-git pr view|issue view <number or URL> --agent <name> --json <fields> (from inside the repository), or mentat-git pr diff <number or URL> --agent <name> (from inside the repository), or mentat-git status <number> --agent <name> [--request] (from inside the repository, the spec on standard input with --request), or mentat-git review [--outside] <number> --agent <name> [--request] [--require-ci] (from inside the repository, the spec on standard input with --request), or mentat-git second-opinion [--first] --lead <name> --agent <name> (from inside the repository, the idea on standard input); no form merges"
+mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input), or mentat-git ci <number> --agent <name> [--rerun <job id>] [--require-ci] (from inside the repository), or mentat-git build-record <number> --agent <name> --head <commit> <name>... (from inside the repository), or mentat-git wait-merge <number>... --agent <name> (from inside the repository), or mentat-git pr view|issue view <number or URL> --agent <name> --json <fields> (from inside the repository), or mentat-git pr diff <number or URL> --agent <name> (from inside the repository), or mentat-git status <number> --agent <name> [--request] (from inside the repository, the spec on standard input with --request), or mentat-git review [--outside [--all]] <number> --agent <name> [--request] [--require-ci] (from inside the repository, the spec on standard input with --request), or mentat-git second-opinion [--first] --lead <name> --agent <name> (from inside the repository, the idea on standard input); no form merges"
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -2369,11 +2370,12 @@ mg_reviewer_env() {
   export XDG_CACHE_HOME=$mg_common/mentat-git-cache GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=log.showSignature GIT_CONFIG_VALUE_0=false
 }
 
-# mg_review <account home> <agent> <number> <spec given> <require ci> <outside>: after mg_gh_steps
-# write and any spec read, ties pull request <number> as pr comment does, then runs the local
-# review, or with <outside> the outside review, with its output and exits.
+# mg_review <account home> <agent> <number> <spec given> <require ci> <outside> [<all>]: after
+# mg_gh_steps write and any spec read, ties pull request <number> as pr comment does, then runs
+# the local review, or with <outside> the outside review, with <all> on every eligible reviewer,
+# with its output and exits.
 mg_review() {
-  local home=$1 agent=$2 n=$3 outside=$6 claude="" args=()
+  local home=$1 agent=$2 n=$3 outside=$6 all=${7:-} claude="" args=()
   if [ -n "$outside" ]; then
     [ -f "$mg_module/lib/adapter.sh" ] && [ -f "$mg_module/lib/outside.sh" ] ||
       mg_die "review --outside needs the mentat-reviewers module beside mentat-git, in $mg_module, which was not found; nothing reviewed"
@@ -2392,7 +2394,8 @@ mg_review() {
   mg_reviewer_env "$home" "$agent" "nothing reviewed"
   [ -n "$outside" ] || review_claude=("${review_env[@]}" "$claude")
   if [ -n "$outside" ]; then
-    # mentat review --outside's own arguments: --request <file>, --require-ci, the number.
+    # mentat review --outside's own arguments: --all, --request <file>, --require-ci, the number.
+    [ -z "$all" ] || args+=(--all)
     [ -z "$4" ] || args+=(--request "$mg_tmp/spec")
     [ -z "$5" ] || args+=(--require-ci)
     mg_run mg_review_outside "$home" ${args[@]+"${args[@]}"} "$n"
@@ -2496,7 +2499,7 @@ mg_opinion_reviewers() {
 }
 
 mentat_git() {
-  local home=$1 wt tree="" base="" branch agent="" resume="" n job="" req="" ci="" outside="" lead="" first="" names=()
+  local home=$1 wt tree="" base="" branch agent="" resume="" n job="" req="" ci="" outside="" all="" lead="" first="" names=()
   shift
   umask 022
   unset CDPATH
@@ -2662,12 +2665,14 @@ mentat_git() {
       fi
       mg_run status "$n" ;;
     review)
-      # [--outside] <number> --agent <name> [--request] [--require-ci], in any order; with
-      # --request, the spec on standard input.
+      # [--outside [--all]] <number> --agent <name> [--request] [--require-ci], in any order;
+      # with --request, the spec on standard input. --all, the outside review's alone, takes no
+      # value: it passes the fixed word --all on.
       shift
       while [ $# -gt 0 ]; do
         case "$1" in
           --outside) [ -z "$outside" ] || mg_die "$mg_usage" 64; outside=yes; shift ;;
+          --all) [ -z "$all" ] || mg_die "$mg_usage" 64; all=yes; shift ;;
           --agent) [ $# -ge 2 ] && [ -z "$agent" ] && [ -n "$2" ] || mg_die "$mg_usage" 64; agent=$2; shift 2 ;;
           --request) [ -z "$req" ] || mg_die "$mg_usage" 64; req=yes; shift ;;
           --require-ci) [ -z "$ci" ] || mg_die "$mg_usage" 64; ci=yes; shift ;;
@@ -2676,10 +2681,11 @@ mentat_git() {
         esac
       done
       [ -n "${n:-}" ] && [ -n "$agent" ] || mg_die "$mg_usage" 64
+      [ -z "$all" ] || [ -n "$outside" ] || mg_die "$mg_usage" 64
       mg_gh_steps "$home" "$agent" write
       mg_reviewer_settings "$home"
       [ -z "$req" ] || mg_spec "$mg_tmp/spec"
-      mg_review "$home" "$agent" "$n" "$req" "$ci" "$outside" ;;
+      mg_review "$home" "$agent" "$n" "$req" "$ci" "$outside" "$all" ;;
     second-opinion)
       # [--first] --lead <name> --agent <name>, in any order; the idea on standard input. The
       # lead is any reviewer name (lowercase letters, digits and hyphens), checked before

@@ -64,15 +64,13 @@ gate_step() {
       while [ $# -gt 0 ]; do
         case "$1" in
           --outside) gate_what="mentat review --outside" outside="--outside "; shift ;;
-          # mentat-git has no --all, so no step is named for it.
-          --all) all=yes; shift ;;
+          --all) all="--all "; shift ;;
           --request) file=$2; shift 2 ;;
           --require-ci) ci=" --require-ci"; shift ;;
           *) n=$1; shift ;;
         esac
       done
-      if [ -n "$all" ]; then gate_what="mentat review --outside --all"; return 0; fi
-      gate_cmd="mentat-git review $outside$(gate_words "$n") $agent$ci"
+      gate_cmd="mentat-git review $outside$all$(gate_words "$n") $agent$ci"
       [ -z "$file" ] || gate_cmd="$gate_cmd --request < $(gate_quote "$file")" ;;
     takeover) gate_what="mentat $group" ;;
     # It reads no GitHub through gh, but checks a commit out in a worktree of its own. Its

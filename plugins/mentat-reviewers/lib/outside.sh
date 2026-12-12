@@ -9,13 +9,15 @@ OUTSIDE_USAGE="usage: mentat review --outside [--all] [--request <file>] [--requ
 
 # The paths whose change gets every eligible reviewer, the one list of them: one outside
 # reviewer per pull request, both only for security-sensitive changes (access, tokens,
-# sandbox). Access: who can push, merge or skip checks (the hooks, the git hooks, the
-# workflows). Tokens: the secret scan (the git hooks), the token transport (lib/github.sh)
-# and the reviewers' credential deny lists (the adapters). Sandbox: mentat-git and every file
-# it sources, the reviewers module's libraries it loads among them, and the adapters, which
-# set each reviewer's sandbox. One ending in / is a folder, with all it holds; any other is
-# one file.
-OUTSIDE_GUARDRAIL_PATHS="hooks/ git-hooks/ .github/workflows/ lib/github.sh bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/checkouts-folder.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh lib/review.sh plugins/mentat-reviewers/adapters/ plugins/mentat-reviewers/lib/adapter.sh plugins/mentat-reviewers/lib/outside.sh plugins/mentat-reviewers/lib/second-opinion.sh"
+# sandbox). Access: who can push, merge, skip checks or write to GitHub (the hooks, the git
+# hooks, the workflows, the public-text module's hook and its matcher). Tokens: the secret
+# scan (the git hooks), the token transport (lib/github.sh) and the reviewers' credential
+# deny lists (the adapters). Sandbox: mentat-git and every file it loads at run time, its
+# own libraries and the reviewers module's (lib/command.sh, which lib/adapter.sh loads for a
+# listed reviewer with no adapter of its own, among them; lib/load.sh only the module's own
+# commands load), and the adapters, which set each reviewer's sandbox. One ending in / is a
+# folder, with all it holds; any other is one file.
+OUTSIDE_GUARDRAIL_PATHS="hooks/ git-hooks/ .github/workflows/ plugins/mentat-public-text/hooks/ lib/github.sh bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/checkouts-folder.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh lib/review.sh plugins/mentat-reviewers/adapters/ plugins/mentat-reviewers/lib/adapter.sh plugins/mentat-reviewers/lib/command.sh plugins/mentat-reviewers/lib/outside.sh plugins/mentat-reviewers/lib/second-opinion.sh"
 
 # outside_guardrail_hit <file>: prints the first path in <file>, NUL-separated as git diff -z
 # gives them, that OUTSIDE_GUARDRAIL_PATHS names; returns 1 when none is.
