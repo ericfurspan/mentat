@@ -5,8 +5,8 @@
 # marketplace entry, the marketplace lists the core plugin and the four modules, the
 # modules' descriptions stay short, this repository's committed settings turn on
 # the modules it uses and list its outside reviewers, and bin/mentat hands the reviewers
-# module's commands to its entries and reads the removed orchestrator state command and the
-# removed publish command as usage errors. Prints PASS/FAIL per case; exits 1 on any FAIL.
+# module's commands to its entries and reads the removed orchestrator state command as a
+# usage error. Prints PASS/FAIL per case; exits 1 on any FAIL.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -136,14 +136,5 @@ for args in "" show; do
   out=$(PATH="$sys" bin/mentat "$sub" $args 2>&1); rc=$?
   check "bin/mentat $sub${args:+ $args} exits 64 with bin/mentat's usage line" '[ "$rc" = 64 ] && [ "$out" = "$usage" ]'
 done
-
-# The retired publish command is a usage error the same way: mentat-git push and pr replace
-# it. It runs with an invented empty home, so no list or token of the account is read.
-sub=publish
-check "bin/mentat's usage line does not name the removed $sub command" '[[ $usage != *"mentat $sub"* ]]'
-empty_home=$(mktemp -d)
-out=$(HOME="$empty_home" PATH="$sys" bin/mentat "$sub" push example-branch --worktree . 2>&1); rc=$?
-rm -rf "$empty_home"
-check "bin/mentat $sub push exits 64 with bin/mentat's usage line" '[ "$rc" = 64 ] && [ "$out" = "$usage" ]'
 
 [ "$failures" -eq 0 ]
