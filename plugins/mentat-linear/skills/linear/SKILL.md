@@ -16,7 +16,7 @@ Find the project with the Linear connector by that name and team, first loading 
 
 - The Inbox is the project's issues in the Triage status, no label needed.
 - Backlog and Todo are those statuses. In Progress is In Progress or In Review; In Review marks a merge wait ("Marking a wait"), not the pull request Status `In review`. Done is Done, Canceled or Duplicate.
-- Triage outcomes set the status explicitly: Accept, Backlog with a type label and the item shape; Close, Canceled with the reason; Merge, Duplicate of the target; Later, still Triage. Agents never use Linear's own Accept, Decline, Mark as duplicate or Snooze.
+- Triage outcomes set the status explicitly: Accept, Backlog with a type label and the item shape; Close, Canceled with the reason; Merge, Duplicate of the target; Later, still Triage, with a dated comment saying why. Agents never use Linear's own Accept, Decline, Mark as duplicate or Snooze.
 
 ## Blocked-by links
 
@@ -38,7 +38,7 @@ In text written to Linear, name a pull request or GitHub issue by a Markdown lin
 
 ## The order of agreed work
 
-The next agreed work is the open, not parked Todo items without the `Waiting on you` label, ranked by Priority: Urgent, High, Medium, Low, then No priority, oldest created first within each, never by Linear's drag order. Read every page before ranking; report the waiting and In Progress items too, In Review ones as waiting on a merge. The session sets Priority only to a level the maintainer gave: agreement never sets or raises it, and parking keeps it. An open, not parked Backlog item with a Priority other than No priority ranks for triage's planning question, in the same order.
+The next agreed work is the open, not parked Todo items without the `Waiting on you` label, ranked by Priority: Urgent, High, Medium, Low, then No priority, oldest created first within each, never by Linear's drag order. Read every page before ranking; report the waiting and In Progress items too, In Review ones as waiting on a merge. The session sets Priority only to a level the maintainer gave: agreement never sets or raises it, and parking keeps it.
 
 ## Reading an item
 
