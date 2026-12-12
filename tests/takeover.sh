@@ -158,12 +158,34 @@ mkdir "$root/plain"
 rc=$( (cd "$root/plain" && /bin/bash "$mentat" takeover "$B" "$H2" >"$root/out" 2>"$root/err"); echo $?)
 check "outside a git repository: exit 2" '[ "$rc" = 2 ] && [ ! -s "$root/out" ]'
 
-# Usage: 64 with takeover's own usage line.
-for args in "" "$B" "$B $H2 extra" "$B nothex" "bad..name $H2"; do
+# --idle: a branch whose newest commit on origin was committed inside the idle period is a
+# difference; one committed before it passes. Without --idle, neither is.
+git -C "$SEED" checkout -q -b feat/idle-old "$H1" || exit 1
+GIT_COMMITTER_DATE="$(($(date +%s) - 3 * 3600)) +0000" git -C "$SEED" commit -q --allow-empty -m old || exit 1
+git -C "$SEED" push -q origin HEAD:feat/idle-old || exit 1
+HOLD=$(git -C "$SEED" rev-parse HEAD)
+git -C "$SEED" checkout -q -b feat/idle-new "$H1" || exit 1
+git -C "$SEED" commit -q --allow-empty -m new || exit 1
+git -C "$SEED" push -q origin HEAD:feat/idle-new || exit 1
+HNEW=$(git -C "$SEED" rev-parse HEAD)
+git -C "$W" fetch -q --prune origin || exit 1
+rc=$(run --idle 120 feat/idle-new "$HNEW")
+check "--idle 120, origin's branch committed just now: exit 1, one line naming the branch and the idle period" \
+  '[ "$rc" = 1 ] && says "origin/feat/idle-new" && says "within the idle period of 120 minute(s)" && [ "$(lines)" = 1 ] && [ ! -s "$root/err" ]'
+rc=$(run --idle 120 feat/idle-old "$HOLD")
+check "--idle 120, origin's branch committed 3 hours ago: exit 0" '[ "$rc" = 0 ] && [ ! -s "$root/err" ]'
+rc=$(run --idle 240 feat/idle-old "$HOLD")
+check "--idle 240, origin's branch committed 3 hours ago: exit 1" '[ "$rc" = 1 ] && says "within the idle period of 240 minute(s)"'
+rc=$(run feat/idle-new "$HNEW")
+check "no --idle, origin's branch committed just now: exit 0" '[ "$rc" = 0 ]'
+
+# Usage: 64 with takeover's own usage line, bad --idle values included.
+for args in "" "$B" "$B $H2 extra" "$B nothex" "bad..name $H2" "--idle" "--idle $B $H2" "--idle 0 $B $H2" \
+  "--idle abc $B $H2" "--idle -5 $B $H2" "--idle 12x $B $H2" "--idle 12345678 $B $H2" "--idle 120" "$B $H2 --idle 120"; do
   # shellcheck disable=SC2086 # split on purpose: each string is one argument list
   rc=$(run $args)
   check "usage ($args): exit 64 with the takeover usage line" \
-    '[ "$rc" = 64 ] && grep -qF "usage: mentat takeover <branch> <head>" "$root/err"'
+    '[ "$rc" = 64 ] && grep -qF "usage: mentat takeover [--idle <minutes>] <branch> <head>" "$root/err"'
 done
 
 [ "$failures" -eq 0 ]
