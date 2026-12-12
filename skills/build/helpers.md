@@ -14,7 +14,7 @@ Make the item's branch with `mentat worktree branch <branch>` (exits: `SKILL.md`
 
 The main session never changes directory into a worktree; it uses `git -C <path>`. Once the round is finished and `git -C <path> status --porcelain` prints nothing, take `<head>` from `git -C <path> rev-parse HEAD`, test it ("Testing"), and push it with `git -C <path> push origin <head>:refs/heads/<branch>` (a host making no worktree: `mentat-git push <path> --agent <your name> --head <head>`). Then remove the worktree with `git worktree remove <path>` (a host making no worktree: `mentat-git remove <path> --agent <your name>`), never `--force`; a refused removal keeps it, listed as unfinished.
 
-Before a head is reviewed, `mentat build-record <N> --head <head> <name>...` records who made its new commits (`mentat:review` step 1): `claude` or the implementing model's reviewer name for implementer rounds, an outside agent's own name for its commits, and `maintainer` for commits on a head this session did not push, unless a hand-over record names their maker. For a head this session did not push, `<head>` is the full id `mentat pr view <N> --json headRefOid` gives.
+Before a head is reviewed, `mentat build-record <N> --head <head> --model <id> --effort <level> <name>...` records who made its new commits, with the implementer's model and effort (`mentat:review` step 1): `claude` or the implementing model's reviewer name for implementer rounds, an outside agent's own name for its commits, and `maintainer` for commits on a head this session did not push, unless a hand-over record names their maker. For a head this session did not push, `<head>` is the full id `mentat pr view <N> --json headRefOid` gives.
 
 ## One implementer per branch
 

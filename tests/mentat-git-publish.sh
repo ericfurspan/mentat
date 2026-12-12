@@ -1193,7 +1193,8 @@ publish GET https://api.github.com/user
 publish GET $api
 publish POST $api/issues/5/comments"'
 check "build-record: the tokens are in no argument, environment, output or file in the git directory, nothing left there" 'no_token && no_temp && [ ! -e "$common/mentat-comment-5.lock" ]'
-# A record on a pull request with this account's Mentat comment: the comment is edited in place, with the publisher token, under the lock in the git directory.
+# A record with the model and effort, on a pull request with this account's Mentat comment:
+# the comment is edited in place, with the publisher token, under the lock in the git directory.
 mentat5='jq -n --arg b "## Mentat review
 
 <!-- mentat entry 1 -->
@@ -1202,9 +1203,9 @@ mentat5='jq -n --arg b "## Mentat review
 # patched_only: the one write sent is the edit of comment 42 (GraphQL reads are POSTs).
 patched_only() { [ "$(grep -v '^GET ' "$ps/requests" | grep -vx 'POST https://api.github.com/graphql')" = "PATCH $api/issues/comments/42" ]; }
 gstart "$mentat5"
-nrun "" build-record 5 --agent codex --head "$head" codex
-check "build-record: edits this account's Mentat comment with the record numbered 2 and its row in the table" '[ "$rc" = 0 ] && grep -q "issuecomment-42$" "$tmp/stdout" && patched_only &&
-  wrote PATCH issues/comments/42 "(.body | contains(\"| codex | not given | not given |\n\")) and (.body | contains(\"<!-- mentat entry 2 -->\n## Build record of $head\n\"))" &&
+nrun "" build-record 5 --agent codex --head "$head" --model invented-model-1.5 --effort xhigh codex
+check "build-record: with --model and --effort, edits this account's Mentat comment with the record numbered 2, its model and effort in the table and the record" '[ "$rc" = 0 ] && grep -q "issuecomment-42$" "$tmp/stdout" && patched_only &&
+  wrote PATCH issues/comments/42 "(.body | contains(\"| codex | invented-model-1.5 | xhigh |\n\")) and (.body | contains(\"<!-- mentat entry 2 -->\n## Build record of $head\n\")) and (.body | contains(\"- Built by: codex\n- Model: invented-model-1.5\n- Effort: xhigh\n\"))" &&
   no_token && no_temp && [ ! -e "$common/mentat-comment-5.lock" ]'
 gstart "$mentat5"' && mkdir "$common/mentat-comment-5.lock" && touch -t 202601010000 "$common/mentat-comment-5.lock"'
 nrun "" build-record 5 --agent codex --head "$head" codex
@@ -1237,10 +1238,13 @@ prun "" build-record 5 --agent codex --head "$head" codex
 check "build-record: run from outside the checkouts folder (3c), it is refused, nothing posted" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
 gstart :
 for a in "" "5 --agent codex codex" "5 --agent codex --head abc codex" "5 --agent codex --head $head" "5 --agent codex --head $head Codex" \
-  "--agent codex --head $head codex" "5 --head $head codex" "5 --agent codex --head $head --head $head codex" "5 --agent codex --head $head codex --dry-run"; do
+  "--agent codex --head $head codex" "5 --head $head codex" "5 --agent codex --head $head --head $head codex" "5 --agent codex --head $head codex --dry-run" \
+  "5 --agent codex --head $head --model codex" "5 --agent codex --head $head --model a;b codex" "5 --agent codex --head $head --model ../x/\$y codex" \
+  "5 --agent codex --head $head --model a --model a codex" "5 --agent codex --head $head --effort codex" "5 --agent codex --head $head --effort huge codex" \
+  "5 --agent codex --head $head --effort low --effort low codex" "5 --agent codex --head $head codex --model"; do
   # shellcheck disable=SC2086 # Each case is its words.
   nrun "" build-record $a
-  check "usage: build-record ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git build-record <number> --agent <name> --head <commit> <name>\.\.\. (from inside the repository)" "$tmp/out" && untouched'
+  check "usage: build-record ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -qF "mentat-git build-record <number> --agent <name> --head <commit> [--model <id>] [--effort <level>] <name>... (from inside the repository)" "$tmp/out" && grep -q "^mentat-git: usage: " "$tmp/out" && untouched'
 done
 
 # wait-merge: mentat wait-merge, reads only, ending at its bound.

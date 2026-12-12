@@ -146,11 +146,13 @@ check "comments that cannot be read: exit 1, nothing posted" '[ "$rc" = 1 ] && p
 reset; touch "$STUB/post_fails"; rc=$(run 7 --head "$D" claude)
 check "a post that fails: exit 1" '[ "$rc" = 1 ] && grep -q "could not post" "$STUB/err"'
 
-for args in "" "7" "7 --head $D" "7 claude" "x --head $D claude" "7 --head ${D:0:7} claude" "7 --head $(printf '%s' "$D" | tr 4 A) claude" "7 --head $D Claude" "7 --head $D alpha_2" "7 --head $D ''" "7 --head $D --head $D claude" "7 --other $D claude" "7 --head"; do
+for args in "" "7" "7 --head $D" "7 claude" "x --head $D claude" "7 --head ${D:0:7} claude" "7 --head $(printf '%s' "$D" | tr 4 A) claude" "7 --head $D Claude" "7 --head $D alpha_2" "7 --head $D ''" "7 --head $D --head $D claude" "7 --other $D claude" "7 --head" \
+  "7 --head $D --model claude" "7 --head $D --model '' claude" "7 --head $D --model 'a b' claude" "7 --head $D --model 'a;b' claude" "7 --head $D --model a --model b claude" \
+  "7 --head $D --effort claude" "7 --head $D --effort huge claude" "7 --head $D --effort '' claude" "7 --head $D --effort HIGH claude" "7 --head $D --effort low --effort low claude"; do
   reset
   # shellcheck disable=SC2086 # split on purpose
   eval "rc=\$(run $args)"
-  check "usage error (exit 64), nothing read: mentat build-record $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat build-record <pull request number> --head <commit> <name>..." "$STUB/err" && [ ! -f "$STUB/calls" ]'
+  check "usage error (exit 64), nothing read: mentat build-record $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat build-record <pull request number> --head <commit> [--model <id>] [--effort <level>] <name>..." "$STUB/err" && [ ! -f "$STUB/calls" ]'
 done
 
 # mentat status reads back what was posted.
@@ -196,10 +198,10 @@ check "the first record makes one Mentat comment: the builders table, model and 
 $(record "$D" claude "main..$D (from the base of the pull request)" "$A" "$B" "$C" "$D")
 
 </details>" ] && grep -q "posted the build record of $D on #7 (4 commits, built by claude): https://github.com/owner/repo/pull/7#issuecomment-1" "$STUB/out"'
-rm -f "$STUB/head_reads"; rc=$(run 7 --head "$D" maintainer)
-withmodel=$(record "$D" maintainer "main..$D (from the base of the pull request)" "$A" "$B" "$C" "$D")
-check "a later record edits that comment, posting none: a second table row, the record numbered 2" '[ "$rc" = 0 ] && [ "$(writes)" = "1 1" ] && [ "$(mentat_comments)" = 1 ] && [ "$(jq length "$STUB/comments")" = 1 ] &&
-  grep -qxF "| ${TICK}main..4444444${TICK} (4) | maintainer | not given | not given |" "$STUB/posted" && [ "$(grep -c "^| ${TICK}main" "$STUB/posted")" = 2 ] &&
+rm -f "$STUB/head_reads"; rc=$(run 7 --head "$D" --model claude-opus-5-5 --effort high maintainer)
+withmodel=$(record "$D" maintainer "main..$D (from the base of the pull request)" "$A" "$B" "$C" "$D"); withmodel=${withmodel/$'\n- Range:'/$'\n- Model: claude-opus-5-5\n- Effort: high\n- Range:'}
+check "a later record edits that comment, posting none: a second table row with its model and effort, the record numbered 2" '[ "$rc" = 0 ] && [ "$(writes)" = "1 1" ] && [ "$(mentat_comments)" = 1 ] && [ "$(jq length "$STUB/comments")" = 1 ] &&
+  grep -qxF "| ${TICK}main..4444444${TICK} (4) | maintainer | claude-opus-5-5 | high |" "$STUB/posted" && [ "$(grep -c "^| ${TICK}main" "$STUB/posted")" = 2 ] &&
   grep -qxF "<details><summary>History (2 entries)</summary>" "$STUB/posted" && [[ $(cat "$STUB/posted") == *"<!-- mentat entry 2 -->$NL$withmodel$NL$NL</details>" ]] &&
   grep -q "issuecomment-1$" "$STUB/out"'
 (cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err")

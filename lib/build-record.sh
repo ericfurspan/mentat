@@ -6,7 +6,13 @@
 # records by the account gh is signed in as count, as for review comments.
 # tests/run fails when the record's heading or lines change where they are written.
 
-BUILD_RECORD_USAGE="usage: mentat build-record <pull request number> --head <commit> <name>..."
+BUILD_RECORD_USAGE="usage: mentat build-record <pull request number> --head <commit> [--model <id>] [--effort <level>] <name>..."
+
+# build_record_model_ok <id> and build_record_effort_ok <level>: whether the value is one
+# --model and --effort take: a model id of letters, digits, ., _, -, [ and ]; an effort level
+# Claude Code takes.
+build_record_model_ok() { case "$1" in '' | *[!]ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._[-]*) return 1 ;; esac; }
+build_record_effort_ok() { case "$1" in low | medium | high | xhigh | max) ;; *) return 1 ;; esac; }
 
 # --- The pull request's Mentat comment ---
 # Mentat keeps its records on a pull request (build records and reviews) in one comment of the
@@ -231,17 +237,20 @@ review_eligible() { # $1 name, $2 own, $3 need
 # path; mentat-git makes it in its own temporary folder.
 build_record_tmp() { mktemp; }
 
-# mentat build-record <PR> --head <commit> <name>...: adds the build record of the pull
-# request's head, which must be <commit>, to the pull request's Mentat comment, naming who
-# built the commits since the previous record whose head is still in the pull request's
-# commits (other than the head itself), or since the pull request's base when there is none.
-# Each name covers every commit in the range. 0 posted, 1 a read or the post failed, 3 the head is not
+# mentat build-record <PR> --head <commit> [--model <id>] [--effort <level>] <name>...: adds
+# the build record of the pull request's head, which must be <commit>, to the pull request's
+# Mentat comment, naming who built the commits since the previous record whose head is still
+# in the pull request's commits (other than the head itself), or since the pull request's
+# base when there is none, and the model and effort they built with when given. Each name
+# covers every commit in the range. 0 posted, 1 a read or the post failed, 3 the head is not
 # <commit> (nothing posted), 64 usage.
 build_record_command() {
-  local pr="" want="" names="" list="" n repo me info head base commits recs range from count body tmp url held
+  local pr="" want="" names="" list="" model="" effort="" n repo me info head base commits recs range from count body tmp url held
   while [ $# -gt 0 ]; do
     case "$1" in
       --head) [ $# -ge 2 ] && [ -z "$want" ] || die "$BUILD_RECORD_USAGE" 64; want=$2; shift 2 ;;
+      --model) { [ $# -ge 2 ] && [ -z "$model" ] && build_record_model_ok "$2"; } || die "$BUILD_RECORD_USAGE" 64; model=$2; shift 2 ;;
+      --effort) { [ $# -ge 2 ] && [ -z "$effort" ] && build_record_effort_ok "$2"; } || die "$BUILD_RECORD_USAGE" 64; effort=$2; shift 2 ;;
       -*) die "$BUILD_RECORD_USAGE" 64 ;;
       *)
         if [ -z "$pr" ]; then pr=$1; shift; continue; fi
@@ -294,6 +303,8 @@ build_record_command() {
     printf '## Build record of %s\n\n' "$head"
     printf '<details><summary>Built by %s (%s commits)</summary>\n\n' "$list" "$count"
     printf -- '- Built by: %s\n' "$list"
+    [ -z "$model" ] || printf -- '- Model: %s\n' "$model"
+    [ -z "$effort" ] || printf -- '- Effort: %s\n' "$effort"
     if [ -n "$from" ]; then
       printf -- '- Range: %s..%s (from the previous build record)\n' "$from" "$head"
     else
