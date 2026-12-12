@@ -135,6 +135,8 @@ case "$method:$url" in
     fi
     ;;
   GET:https://api.github.com/repos/example-org/example-repo/pulls\?state=open*)
+    # While $STUB/revoke_on_list_read exists, the token loses push when open pull requests are listed.
+    [ ! -f "$STUB/revoke_on_list_read" ] || touch "$STUB/no_push"
     if [ -f "$STUB/race_pr" ]; then
       if [ -f "$STUB/race_seen" ]; then
         resp=$(cat "$STUB/race_pr")
@@ -149,6 +151,8 @@ case "$method:$url" in
     fi
     ;;
   POST:https://api.github.com/repos/example-org/example-repo/pulls)
+    # While $STUB/revoke_on_create exists, the token loses push when a pull request is created.
+    [ ! -f "$STUB/revoke_on_create" ] || touch "$STUB/no_push"
     if [ -f "$STUB/race_pr" ]; then
       code=422
       resp='{"message":"Validation Failed","errors":[{"message":"A pull request already exists"}]}'
@@ -182,6 +186,8 @@ case "$method:$url" in
     fi
     ;;
   POST:https://api.github.com/graphql)
+    # While $STUB/revoke_on_ready exists, the token loses push when a pull request is marked ready.
+    [ ! -f "$STUB/revoke_on_ready" ] || touch "$STUB/no_push"
     if [ -f "$STUB/graphql_fail" ]; then
       resp='{"errors":[{"message":"failed to mark ready"}]}'
     else
@@ -580,6 +586,17 @@ out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
 check "ready skips GraphQL when non-draft and skips owner request for Organization" \
   '[ "$rc" = 0 ] && ! grep -q "graphql" "$STUB/curl_calls" && ! grep -q "requested_reviewers" "$STUB/curl_calls"'
 
+# Push permission is read again right before each write ready sends: lost while the pull
+# request is read, nothing is sent; lost when it is marked ready, the review is not requested.
+reset_stubs; touch "$STUB/revoke_on_pull_read"
+out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
+check "ready refuses to mark ready when push permission is lost while the pull request is read, sending nothing" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && ! grep -q "^POST" "$STUB/curl_calls"'
+reset_stubs; touch "$STUB/revoke_on_ready"
+out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
+check "ready refuses the review request when push permission is lost after marking ready, requesting no review" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && grep -qE "^POST	https://api.github.com/graphql	yes$" "$STUB/curl_calls" && ! grep -q "requested_reviewers" "$STUB/curl_calls"'
+
 # --- mentat publish comment ---
 for heading in "## Local Claude review of abc: clean" "## Outside review of abc: spec fingerprint none" "## Mentat review of abc" $'\n\n## Local Claude review' $'  \r\n  ## Outside review' $'\n## Mentat review'; do
   reset_stubs
@@ -699,6 +716,24 @@ printf '[{"number":88,"head":{"ref":"feat/test-branch"},"base":{"ref":"main"},"h
 out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
 check "pr reconciles 422 race by updating concurrently created open PR" \
   '[ "$rc" = 0 ] && grep -q "updated pull request #88" <<<"$out" && grep -qE "^PATCH	https://api.github.com/repos/example-org/example-repo/pulls/88	yes$" "$STUB/curl_calls"'
+
+# Push permission is read again right before each write pr sends, never taken from an earlier
+# read: lost while open pull requests are listed, the create or the update is refused; lost
+# when the create is answered 422, the update that follows is refused.
+reset_stubs; touch "$STUB/revoke_on_list_read"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "pr refuses the create when push permission is lost while open pull requests are listed, sending nothing" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && ! grep -qE "^(POST|PATCH)	" "$STUB/curl_calls"'
+reset_stubs; touch "$STUB/revoke_on_list_read"
+printf '[{"number":77,"head":{"ref":"feat/test-branch"},"base":{"ref":"main"},"html_url":"https://github.com/example-org/example-repo/pull/77"}]\n' >"$STUB/existing_pr"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "pr refuses the update when push permission is lost while open pull requests are listed, sending nothing" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && ! grep -qE "^(POST|PATCH)	" "$STUB/curl_calls"'
+reset_stubs; touch "$STUB/revoke_on_create"
+printf '[{"number":88,"head":{"ref":"feat/test-branch"},"base":{"ref":"main"},"html_url":"https://github.com/example-org/example-repo/pull/88"}]\n' >"$STUB/race_pr"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "pr refuses the update after a 422 when push permission is lost meanwhile, sending no update" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && ! grep -qE "^PATCH	" "$STUB/curl_calls"'
 
 # 9. comment refuses regular issue numbers (GET /pulls/<N> returns 404).
 reset_stubs

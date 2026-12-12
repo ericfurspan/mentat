@@ -517,6 +517,8 @@ publish_pr() {
 
   publish_check_text "pull request title" "$pub_title"
   publish_check_text "pull request body" "$pub_body"
+  # First, so a rejected token or a repository it cannot push to is named before any other read;
+  # read again right before each write.
   publish_check_push
 
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing published" 1
@@ -547,6 +549,7 @@ publish_pr() {
   fi
 
   if [ -n "$existing_num" ]; then
+    publish_check_push
     if ! publish_api PATCH "https://api.github.com/repos/$pub_repo/pulls/$existing_num" "$payload"; then
       die "could not update pull request #$existing_num in $pub_repo ($pub_api_err)" 1
     fi
@@ -555,6 +558,7 @@ publish_pr() {
     return 0
   fi
 
+  publish_check_push
   if ! publish_api POST "https://api.github.com/repos/$pub_repo/pulls" "$payload"; then
     if [ "$pub_http_code" = 422 ] &&
       publish_api GET "https://api.github.com/repos/$pub_repo/pulls?state=open&head=$head_q&per_page=100"; then
@@ -562,6 +566,7 @@ publish_pr() {
         '([.[] | select(.head.ref == $h and .base.ref == $b)] | first | .number) // empty' "$pub_resp_file" 2>/dev/null)
       if [ -n "$existing_num" ]; then
         payload=$(jq -n --arg t "$pub_title" --arg b "$pub_body" '{title: $t, body: $b}') || die "could not build update payload" 1
+        publish_check_push
         if ! publish_api PATCH "https://api.github.com/repos/$pub_repo/pulls/$existing_num" "$payload"; then
           die "could not update pull request #$existing_num in $pub_repo ($pub_api_err)" 1
         fi
@@ -645,6 +650,8 @@ publish_ready() {
   pub_dry_run=$dry_run
 
   publish_resolve_repo "$wt_arg"
+  # First, so a rejected token or a repository it cannot push to is named before any other read;
+  # read again right before each write.
   publish_check_push
 
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing published" 1
@@ -714,6 +721,7 @@ publish_ready() {
   fi
 
   if [ "$draft" = true ]; then
+    publish_check_push
     if ! publish_api POST "https://api.github.com/graphql" "$gql_payload"; then
       die "could not mark pull request #$pr ready for review ($pub_api_err)" 1
     fi
@@ -724,6 +732,7 @@ publish_ready() {
     [ "$is_draft" = false ] || die "pull request #$pr is still draft after markPullRequestReadyForReview" 1
   fi
   if [ "$need_req" = yes ]; then
+    publish_check_push
     if ! publish_api POST "https://api.github.com/repos/$pub_repo/pulls/$pr/requested_reviewers" "$req_payload"; then
       die "could not request review from $owner on pull request #$pr ($pub_api_err)" 1
     fi
