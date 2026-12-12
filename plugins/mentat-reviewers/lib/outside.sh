@@ -1,10 +1,65 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # pr, request_fp, reviewers_list and the run's variables are set by the functions called
-# mentat review --outside <PR>: every listed outside reviewer reviews the pull request's
-# head at once, in parallel, and one comment records the run. Sourced by this module's
-# bin/mentat-review-outside. Usage and exit codes are bin/mentat's.
+# mentat review --outside <PR>: one listed outside reviewer reviews the pull request's head,
+# or every eligible one at once, in parallel, for a change to a guardrail path or with --all,
+# and one comment records the run. Sourced by this module's bin/mentat-review-outside. Usage
+# and exit codes are bin/mentat's.
 
-OUTSIDE_USAGE="usage: mentat review --outside [--request <file>] [--require-ci] <pull request number>"
+OUTSIDE_USAGE="usage: mentat review --outside [--all] [--request <file>] [--require-ci] <pull request number>"
+
+# The paths whose change gets every eligible reviewer, the one list of them: the guardrails
+# AGENTS.md's Code Review Rules name (the test command, the hooks, the git hooks, the
+# workflows, the public-text module), mentat and mentat-git with every library mentat-git
+# sources or that enforces a check, and this module, whose adapters set each reviewer's
+# sandbox and what it may read. One ending in / is a folder, with all it holds; any other is
+# one file.
+OUTSIDE_GUARDRAIL_PATHS="tests/run hooks/ git-hooks/ .github/workflows/ bin/ plugins/mentat-public-text/ plugins/mentat-reviewers/ lib/mentat-git.sh lib/shared.sh lib/github.sh lib/public-text-match.sh lib/checkouts-folder.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh lib/review.sh lib/publish-check.sh lib/git-hooks.sh"
+
+# outside_guardrail_hit <file>: prints the first path in <file>, NUL-separated as git diff -z
+# gives them, that OUTSIDE_GUARDRAIL_PATHS names; returns 1 when none is.
+outside_guardrail_hit() {
+  local p g
+  while IFS= read -r -d '' p; do
+    for g in $OUTSIDE_GUARDRAIL_PATHS; do
+      case "$g" in
+        */) case "$p" in "$g"*) printf '%s\n' "$p"; return 0 ;; esac ;;
+        *) [ "$p" != "$g" ] || { printf '%s\n' "$p"; return 0; } ;;
+      esac
+    done
+  done <"$1"
+  return 1
+}
+
+# outside_choose: chooses who reviews from the caller's names (the list, in its order),
+# run_names (those eligible on the head, none empty) and pr, setting names and run_names to
+# the chosen and chosen_by to the rule, which the run prints and the comment names. With
+# --all, or a change from $mb to $head touching a guardrail path (renames at both ends), every
+# eligible reviewer, names keeping the list so a builder's row says so. Else one: the listed
+# reviewer at pr modulo the list's length, else the next after it, in list order and round,
+# that is eligible and available (adapter_list's offline check); with none available, the
+# first eligible one, which then does not finish, saying why. A rerun on the head chooses the
+# same while the list, the builders and what is available stay the same.
+outside_choose() {
+  local listed=() k i n first="" passed="" hit
+  # An older core's review_args never sets all_given; without it, the run is as without --all.
+  if [ "${all_given:-no}" = yes ]; then chosen_by="--all"; return 0; fi
+  git -C "$top" diff --no-ext-diff --no-textconv --no-renames --name-only -z "$mb" "$head" >"$tmp/paths" ||
+    not_reviewed "could not list the files $mb..$head changes"
+  if hit=$(outside_guardrail_hit "$tmp/paths"); then chosen_by="the guardrail path $hit"; return 0; fi
+  read -r -a listed <<<"$names"
+  k=${#listed[@]}
+  for ((i = 0; i < k; i++)); do
+    n=${listed[$(((10#$pr + i) % k))]}
+    case " $run_names " in *" $n "*) ;; *) passed="$passed, $n (built this round)"; continue ;; esac
+    [ -n "$first" ] || first=$n
+    if [ "$(adapter_list "$n")" = "available $n" ]; then
+      names=$n run_names=$n chosen_by="rotation for #$pr${passed:+, passing over ${passed#, }}"
+      return 0
+    fi
+    passed="$passed, $n (not available)"
+  done
+  names=$first run_names=$first chosen_by="rotation for #$pr, none available"
+}
 
 # The prompt every review gets after where to look: the criteria, the requirements and
 # the result line. Prior blocking review data is passed only in scoped verification modes.
@@ -95,13 +150,12 @@ outside_review() {
   # shellcheck disable=SC2034 # status_heads sets all summary variables
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   local top_from="" mixed_from=no r_mode="" r_from="" r_prev="" r_why=""
-  local commits round_lines round_head why run_names="" ineligible=""
+  local commits round_lines round_head why run_names="" ineligible="" chosen_by=""
   review_args "" "$@"
   case "$pr" in '' | *[!0-9]*) die "$OUTSIDE_USAGE" 64 ;; esac
   review_timeout
   reviewers_gate "not run"
   names=$reviewers_list
-  names_csv=$(printf '%s' "$names" | tr ' ' ',')
   sweep_leftovers
   review_traps
   read_request "$pr"
@@ -130,9 +184,10 @@ outside_review() {
     if why=$(review_eligible "$n" no yes); then run_names="$run_names $n"
     else ineligible="$ineligible$why"$'\n'; fi
   done
-  status_heads "$round_lines" "$head" "$request_fp" "$names_csv"
+  # Who reviews is chosen once the change is fetched; a finished review by the same
+  # reviewers on this head and spec is refused then.
+  status_heads "$round_lines" "$head" "$request_fp"
   if [ "$prior_heads" -ge "$REVIEW_HEAD_LIMIT" ]; then refused="#$pr has used its $prior_heads of $REVIEW_HEAD_LIMIT reviewed heads"
-  elif [ "$outside_same_match" = yes ]; then refused="#$pr already has a completed outside review of $head for spec fingerprint $request_fp and reviewers $names_csv"
   elif [ "$outside_on_head" -ge 2 ]; then refused="#$pr already has $outside_on_head completed outside reviews of $head"
   fi
   # Failed CI (exit 4) and a moved head (exit 3) outrank a run with no eligible reviewer
@@ -152,6 +207,14 @@ outside_review() {
   # shellcheck disable=SC2064 # expand now, so the paths are fixed when the trap is set
   trap "git -C $(printf %q "$top") worktree remove --force $(printf %q "$tmp/tree") >/dev/null 2>&1; rm -rf $(printf %q "$tmp")" EXIT
   tree="$tmp/tree" base_data="$tmp/data" data="$tmp/data" res="$tmp/res"
+  outside_choose
+  names_csv=$(printf '%s' "$names" | tr ' ' ',')
+  status_heads "$round_lines" "$head" "$request_fp" "$names_csv"
+  [ "$outside_same_match" = no ] || die "#$pr already has a completed outside review of $head for spec fingerprint $request_fp and reviewers $names_csv" 7
+  case "$names" in
+    *" "*) printf 'Outside reviewers chosen by %s: %s\n' "$chosen_by" "$(printf '%s' "$names" | sed 's/ /, /g')" ;;
+    *) printf 'Outside reviewer chosen by %s: %s\n' "$chosen_by" "$names" ;;
+  esac
   review_checkout "$tree" || not_reviewed "could not check out $head"
   mkdir "$base_data" "$res" || not_reviewed "could not create a temporary directory"
   git -C "$top" diff --no-ext-diff --no-textconv --no-color "$mb" "$head" >"$base_data/diff" || not_reviewed "could not diff $mb..$head"
@@ -209,6 +272,7 @@ outside_review() {
     else
       printf -- '\n- Change reviewed: %s..%s\n' "$top_from" "$head"
     fi
+    printf -- '- Reviewers chosen by: %s\n' "$chosen_by"
     printf -- '- Time limit: %s seconds\n- Time: %s\n' "$REVIEW_TIMEOUT_SECONDS" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     for n in $names; do
       if [ -s "$res/$n.reply" ]; then

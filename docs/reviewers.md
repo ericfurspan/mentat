@@ -2,7 +2,7 @@
 
 The one page that names specific reviewers. Rules, skills and the rest of the docs say "another model" or "a reviewer".
 
-Outside reviewers review each pull request beside the local Claude review, except changes they implemented, and give second opinions on plans. They are listed in `~/.config/mentat/config.json` ([the settings file](settings.md#the-settings-file)), the same list for every repository; adding or removing one is an edit to that file. With none listed, only the local Claude review runs, and the review is weaker.
+One outside reviewer reviews each pull request beside the local Claude review, taking turns by pull request number, and every one reviews a change to a guardrail path (or with `mentat review --outside --all`); none reviews changes it implemented. All of them give second opinions on plans. They are listed in `~/.config/mentat/config.json` ([the settings file](settings.md#the-settings-file)), the same list for every repository; adding or removing one is an edit to that file. With none listed, only the local Claude review runs, and the review is weaker.
 
 ```json
 {

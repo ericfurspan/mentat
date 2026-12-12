@@ -109,7 +109,7 @@ out=$(MENTAT_REVIEW_TIMEOUT_SECONDS=0 PATH="$sys" bin/mentat review 7 --outside 
 check "with none on PATH, this checkout's mentat-review-outside runs for review 7 --outside and refuses MENTAT_REVIEW_TIMEOUT_SECONDS=0" '[ "$rc" = 64 ] && [ "$out" = "mentat: MENTAT_REVIEW_TIMEOUT_SECONDS must be a whole number of 1 or more, not \"0\"" ]'
 # The mode one outside reviewer ran by is gone: it is a usage error that starts nothing.
 out=$(PATH="$tmp/stubs:$sys" "$core/bin/mentat" review --codex 7 2>&1); rc=$?
-check "review --codex 7 exits 64 with the usage line, which names --outside, and hands nothing over" '[ "$rc" = 64 ] && [ "$out" = "mentat: usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number>" ]'
+check "review --codex 7 exits 64 with the usage line, which names --outside, and hands nothing over" '[ "$rc" = 64 ] && [ "$out" = "mentat: usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number>" ]'
 
 # With neither: the copy of core without the module folder, and nothing on PATH.
 for args in "second-opinion a" "review --outside 7" "review 7 --outside" "review --request f 7 --outside --require-ci"; do

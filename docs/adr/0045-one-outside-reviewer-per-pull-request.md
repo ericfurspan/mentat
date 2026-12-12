@@ -1,0 +1,5 @@
+# One outside reviewer per pull request
+
+Status: Proposed (would supersede [0040](0040-ready-needs-one-independent-review-of-the-final-head.md) in part, for running every eligible listed outside reviewer on each head, once the maintainer agrees).
+
+`mentat review --outside` now runs one listed outside reviewer per pull request, the one at its number modulo the list's length, else the next that did not implement the head and is available, so reviewers alternate across pull requests and a rerun keeps the same one; a script, not the session, runs every eligible reviewer instead when the change touches a guardrail path (one list, `OUTSIDE_GUARDRAIL_PATHS`), and `--all` does so for a case the list misses. One independent review already makes a head Ready, so a second outside reviewer on every head added cost without changing the gate, while changes to the guardrails keep every view; the cost is that a reviewer that fails or misses something on an ordinary pull request has no second outside view unless the session asks with `--all`.

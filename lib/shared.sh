@@ -767,22 +767,25 @@ read_issues() { # $1 pr, $2 pull request JSON
     issues="$issues"$'\n\n'
   done <<<"$(jq -r '.closingIssuesReferences[]? | "\(.repository.owner.login)/\(.repository.name) \(.number)"' <<<"$2")"
 }
-# The arguments of mentat review, for every reviewer: --outside, --request <file> and
-# --require-ci, each at most once, and any flag the function named by $1 takes (it
-# returns 1 for one it does not take), before, after or on both sides of exactly one pull
-# request number. The word after --request is always its file. Sets the caller's
-# outside_given, request_file, request_given, require_ci and pr; anything else, another
-# option included, is a usage error.
-REVIEW_USAGE="usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number>"
+# The arguments of mentat review, for every reviewer: --outside, --all (the outside review's
+# alone), --request <file> and --require-ci, each at most once, and any flag the function
+# named by $1 takes (it returns 1 for one it does not take), before, after or on both sides of
+# exactly one pull request number. The word after --request is always its file. Sets the
+# caller's outside_given, all_given, request_file, request_given, require_ci and pr; anything
+# else, another option included, is a usage error.
+REVIEW_USAGE="usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number>"
 review_args() { # $1 function for more flags, or "", $2... the arguments
   local more=$1 usage=$REVIEW_USAGE pr_given=no
   shift
-  outside_given=no request_file="" request_given=no require_ci=no pr=""
+  outside_given=no all_given=no request_file="" request_given=no require_ci=no pr=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --outside)
         [ "$outside_given" = no ] || die "$usage" 64
         outside_given=yes; shift ;;
+      --all)
+        [ "$all_given" = no ] || die "$usage" 64
+        all_given=yes; shift ;;
       --request)
         [ "$request_given" = no ] && [ $# -ge 2 ] || die "$usage" 64
         request_file=$2 request_given=yes; shift 2 ;;

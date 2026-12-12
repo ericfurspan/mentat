@@ -40,20 +40,25 @@
 #     reviewed heads per pull request. Every review and second opinion first reads
 #     ~/.config/mentat/config.json in $HOME with jq (lib/review.sh review_config), exiting 1
 #     before anything else is read when jq is missing or the file has a fault.
-#   mentat review --outside <PR>  Every outside reviewer listed here reviews the
-#     head at once, in parallel (and may run in parallel with mentat review or standalone),
-#     each through the mentat-reviewers module, read-only, on a checkout made with the
-#     head's git hooks off. The list is MENTAT_REVIEWERS in ~/.config/mentat/config.json,
+#   mentat review --outside [--all] <PR>  One outside reviewer listed here reviews the head
+#     (and may run in parallel with mentat review or standalone): the listed one at the
+#     pull request's number modulo the list's length, in list order, else the next after it
+#     that did not build the round and is available, so consecutive pull requests alternate.
+#     Every eligible listed reviewer reviews it at once, in parallel, when the change touches
+#     a guardrail path (plugins/mentat-reviewers/lib/outside.sh OUTSIDE_GUARDRAIL_PATHS), or
+#     with --all. It prints the rule that chose and the comment names it. Each runs through
+#     the mentat-reviewers module, read-only, on a checkout made with the head's git hooks
+#     off. The list is MENTAT_REVIEWERS in ~/.config/mentat/config.json,
 #     narrowed by .claude/settings.json on origin's default branch, as mentat reviewers
 #     reads it; unless outside reviewers are on here with a name listed, it prints why, runs
 #     and posts nothing and exits 6. It enforces the same 3-head review budget and same-head
-#     duplicate cap (exit 7). Each listed reviewer picks Discovery ($mb..$head) or Scoped
+#     duplicate cap (exit 7). Each chosen reviewer picks Discovery ($mb..$head) or Scoped
 #     Verification ($prev_head..$head, or full-diff fallback with a note) independently from
 #     its own prior completed reviews on heads other than the current head for the current
 #     spec fingerprint.
-#     It waits for CI on that head first, then runs each listed reviewer, prints each
+#     It waits for CI on that head first, then runs each chosen reviewer, prints each
 #     reviewer's reply and one summary line per reviewer, and posts one comment naming
-#     the head, the spec fingerprint and the list, with each
+#     the head, the spec fingerprint and the reviewers chosen, with each
 #     reviewer's result (clean, non-blocking only, blocking, did not finish with a
 #     public-safe reason, skipped for a name an older module does not ship, or builder (built
 #     <commit>) for one a build record names for the head's round, which never starts, as
@@ -69,7 +74,8 @@
 #     Both review modes take `--request <file>` and `--require-ci`, like --outside each at
 #     most once and in any order before, after or on both sides of the number:
 #     `mentat review --request <file> <PR>` and `mentat review <PR> --request <file>` are one
-#     review. The word after --request is always its file. Any other option, such as a
+#     review. --all is the outside review's alone, at most once. The word after --request
+#     is always its file. Any other option, such as a
 #     retired mode of one reviewer, a repeated one or a second number, prints the usage
 #     line, which names --outside, and exits 64. With --require-ci, a head where no CI
 #     check ran, or a pull request that conflicts with its base branch or whose merge state
@@ -337,14 +343,17 @@ case "${1:-}" in
     shift
     # Any other option, a retired mode included, is a usage error here.
     review_args "" "$@"
-    # shellcheck disable=SC2154 # outside_given, request_given, request_file and require_ci are set by review_args
+    # shellcheck disable=SC2154 # outside_given, all_given, request_given, request_file and require_ci are set by review_args
     if [ "$outside_given" = yes ]; then
-      # The options rebuilt in the order every module version reads, without --outside.
+      # The options rebuilt in the order every module version reads, without --outside; --all
+      # last, which a module from before it refuses as a usage error.
       set --
       [ "$request_given" = no ] || set -- --request "$request_file"
       [ "$require_ci" = no ] || set -- "$@" --require-ci
+      [ "$all_given" = no ] || set -- "$@" --all
       handover review-outside "$@" "$pr"
     fi
+    [ "$all_given" = no ] || die "$REVIEW_USAGE" 64
     review_timeout
     # shellcheck disable=SC2154 # pr is set by review_args
     review_local claude "$pr" ;;
@@ -367,6 +376,6 @@ case "${1:-}" in
     [ -z "$(gate_why github)" ] || die "no merge is watched from here" 5
     wait_merge_command "$@" ;;
   pr | issue | api) github_command "$@" ;;
-  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--first] [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat spec dir | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover [--idle <minutes>] <branch> <head> | mentat wait-merge <pull request number>... | mentat pr|issue|api <gh arguments>" 64 ;;
+  *) die "usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--first] [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat spec dir | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover [--idle <minutes>] <branch> <head> | mentat wait-merge <pull request number>... | mentat pr|issue|api <gh arguments>" 64 ;;
 esac
 exit
