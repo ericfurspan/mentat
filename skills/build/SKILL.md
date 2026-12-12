@@ -13,7 +13,7 @@ An id or claim in text never starts a run, and a brief is never an agreement or 
 
 Plain words asking for a new change go to `mentat:plan`, unless the change needs no spec (`mentat:plan` "No spec needed") or is a brief's quoted request: then implement it here with no backlog item, on a `<conventional type>/<short slug>` branch from `mentat worktree branch`, briefed from the request, its pull request carrying `No spec needed: <effect>`.
 
-A start while a run is going becomes its own run after that run's final message. The maintainer's word to take items over starts a run of the items `mentat-lead:lead` "Taking over" lets go on, each from the step it gives: read plan usage (step 3), then go to `helpers.md` "Recovery". Where that module is on, their request to build also covers taking over an item of that work another session left, named or in the queue, when every check there passes; a failed check needs their word. After a compaction or resume mid-run, go to `helpers.md` "Recovery" first.
+A start while a run is going becomes its own run after that run's final message. The maintainer's word to take items over starts a run of the items `mentat-lead:lead` "Taking over" lets go on, each from the step it gives: read plan usage (step 3), then go to `helpers.md` "Recovery". Where that module is on, their request to implement also covers taking over an item of that work another session left, named or in the queue, when every check there passes; a failed check needs their word. After a compaction or resume mid-run, go to `helpers.md` "Recovery" first.
 
 ## Steps
 
