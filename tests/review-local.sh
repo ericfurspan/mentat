@@ -943,6 +943,8 @@ config=$HOME/.config/mentat/config.json
 cfg() { printf '%s' "$1" >"$config"; }
 reset; cfg '{"MENTAT_REVIEW_MODEL": "sonnet", "MENTAT_REVIEW_TIMEOUT_SECONDS": 1, "MENTAT_CLAUDE_PATH": "/invented/claude", "MENTAT_CODEX_MODEL": "invented-model"}'; rc=$(run)
 check "settings file: a valid file is read, but the local review keeps the default model and the claude on PATH" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls" && [ "$(arg --model)" = opus ]'
+reset; cfg '{"MENTAT_PRIVATE_WORDS": ["#\tan invented comment", "invented\tword"]}'; rc=$(run)
+check "settings file: a word list moved from the old file with tabs in its lines is read and the review posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 reset; cfg '{"MENTAT_REVIEW_MODEL": "sonnet"}'; rc=$(MENTAT_REVIEW_MODEL=haiku run)
 check "settings file: the environment's MENTAT_REVIEW_MODEL sets the local review's model, not the file's" '[ "$rc" = 0 ] && [ "$(arg --model)" = haiku ]'
 # An old ~/.config/mentat/reviewer-settings is not read: one that the old loader refused changes nothing.
@@ -998,6 +1000,8 @@ cfg_case '{"MENTAT_CLAUDE_PATH": "invented-secret/claude"}' "a relative path" "M
 cfg_case '{"MENTAT_CLAUDE_PATH": null}' "a path that is null" "MENTAT_CLAUDE_PATH in $f is not an absolute path (a string; ~ is not expanded)"
 cfg_case '{"MENTAT_CLAUDE_PATH": "/invented-secret\nclaude"}' "a path holding a newline" "MENTAT_CLAUDE_PATH in $f holds a control character"
 cfg_case '{"MENTAT_CLAUDE_PATH": "/invented-secret\u0000claude"}' "a path holding an escaped NUL" "MENTAT_CLAUDE_PATH in $f holds a control character"
+cfg_case '{"MENTAT_PRIVATE_WORDS": ["invented-secret\u001bword"]}' "a word list holding an escape character" "MENTAT_PRIVATE_WORDS in $f is not an array of strings (none holding a control character but a tab)"
+cfg_case '{"MENTAT_PRIVATE_WORDS": ["invented-secret\nword"]}' "a word list holding a newline" "MENTAT_PRIVATE_WORDS in $f is not an array of strings (none holding a control character but a tab)"
 reset; { printf '{"MENTAT_CODEX_MODEL": "'; head -c 65536 /dev/zero | tr '\0' a; printf '"}'; } >"$config"; rc=$(run)
 cfg_refused "a file over 65536 bytes" "$f is unreadable, longer than 65536 bytes or holds a NUL byte"
 reset; printf '{"MENTAT_CODEX_MODEL": "invented-secret\000"}' >"$config"; rc=$(run)

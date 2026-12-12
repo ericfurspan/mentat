@@ -184,8 +184,10 @@
 #     list misses a private repository this account can reach, by count only, the Mentat
 #     plugin is installed at different versions, jq is not on mentat-git's fixed PATH (read
 #     from bin/mentat-git's first line), ~/.config/mentat/reviewer-settings, no longer read,
-#     exists, or, with ~/.config/mentat/warn-kept-branches
-#     present, the repository keeps head branches after merge.
+#     exists, an old checkouts-folder, private-words or warn-kept-branches file is still read or
+#     sits beside its key in ~/.config/mentat/config.json, or, with MENTAT_WARN_KEPT_BRANCHES
+#     true (else ~/.config/mentat/warn-kept-branches present), the repository keeps head
+#     branches after merge.
 #     0 Mentat can work (warnings printed), 1 it cannot.
 #   mentat fingerprint <file> [<expected>]  Prints the file's spec fingerprint, read as
 #     review --request reads it (the first 12 hex characters of the SHA-256 of its text
