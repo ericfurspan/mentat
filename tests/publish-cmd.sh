@@ -130,6 +130,8 @@ case "$method:$url" in
       push=true; [ ! -f "$STUB/no_push" ] || push=false
       private=false; [ ! -f "$STUB/repo_private" ] || private=true
       resp='{"private":'$private',"default_branch":"main","owner":{"login":"example-owner","type":"User"},"permissions":{"pull":true,"push":'$push'}}'
+      # While $STUB/revoke_after_repo_read exists, the token loses push after this read.
+      [ ! -f "$STUB/revoke_after_repo_read" ] || touch "$STUB/no_push"
     fi
     ;;
   GET:https://api.github.com/repos/example-org/example-repo/pulls\?state=open*)
@@ -169,6 +171,8 @@ case "$method:$url" in
     fi
     ;;
   GET:https://api.github.com/repos/example-org/example-repo/pulls/*)
+    # While $STUB/revoke_on_pull_read exists, the token loses push when a pull request is read.
+    [ ! -f "$STUB/revoke_on_pull_read" ] || touch "$STUB/no_push"
     if [ -f "$STUB/pr_404" ]; then
       code=404 resp='{"message":"Not Found"}'
     elif [ -f "$STUB/pr_json" ]; then
@@ -614,6 +618,18 @@ reset_stubs
 out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
 check "comment posts via REST API and never leaks token" \
   '[ "$rc" = 0 ] && grep -q "commented on pull request #42" <<<"$out" && grep -qE "^POST	https://api.github.com/repos/example-org/example-repo/issues/42/comments	yes$" "$STUB/curl_calls" && ! grep -qF "$TOKEN" "$STUB/curl_argv" && ! grep -qF "$TOKEN" <<<"$out"'
+
+# Push permission is read again right before the comment is posted, never taken from an earlier
+# read: lost after the repository was read for the public-text check, or while the pull request
+# was read, the comment is refused, nothing posted.
+reset_stubs; touch "$STUB/repo_private" "$STUB/revoke_after_repo_read"
+out=$("$mentat" publish comment 42 --body-file "$body_exact" --worktree "$wt" 2>&1); rc=$?
+check "comment refuses when push permission is lost after an earlier read of the repository, posting nothing" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && [ "$(grep -c "^GET	https://api.github.com/repos/example-org/example-repo	yes$" "$STUB/curl_calls")" = 2 ] && ! grep -q "^POST" "$STUB/curl_calls"'
+reset_stubs; touch "$STUB/revoke_on_pull_read"
+out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "comment refuses when push permission is lost while the pull request is read, posting nothing" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && ! grep -q "^POST" "$STUB/curl_calls"'
 
 # --- Regression checks for Codex review findings ---
 reset_stubs

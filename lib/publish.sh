@@ -228,22 +228,22 @@ publish_resolve_repo() {
   pub_owner=$owner pub_repo="$owner/$name"
 }
 
-# Refuses unless GitHub, read with the publisher token (publish_read_repo), reports that token
-# can push to repository $pub_repo, so mentat publish writes only where the publishing account
-# may, never to another's repository a checkout's origin names.
+# Refuses unless GitHub, read again now with the publisher token (publish_read_repo fresh),
+# reports that token can push to repository $pub_repo, so mentat publish writes only where the
+# publishing account may now, never to another's repository a checkout's origin names.
 publish_check_push() {
-  publish_read_repo
+  publish_read_repo fresh
   [ "$pub_can_push" = true ] ||
     die "GitHub reports the publisher token from Keychain service $PUBLISH_KEYCHAIN_SERVICE cannot push to $pub_repo; nothing published" 1
 }
 
-# Reads repository $pub_repo with the publisher token, once, into pub_private ("true"
-# only when GitHub says so), pub_default_branch and pub_can_push ("true" only when GitHub
-# reports the token can push to it). A real run and its dry run both
-# make this read, so a missing or rejected token or an unreadable repository fails
+# publish_read_repo [fresh]: reads repository $pub_repo with the publisher token, once unless
+# given fresh, into pub_private ("true" only when GitHub says so), pub_default_branch and
+# pub_can_push ("true" only when GitHub reports the token can push to it). A real run and its
+# dry run both make this read, so a missing or rejected token or an unreadable repository fails
 # both alike.
 publish_read_repo() {
-  [ "$pub_repo_read" != yes ] || return 0
+  [ "${1:-}" = fresh ] || [ "$pub_repo_read" != yes ] || return 0
   if ! publish_api GET "https://api.github.com/repos/$pub_repo"; then
     [ "$pub_http_code" != 401 ] ||
       die "GitHub rejected the publisher token from Keychain service $PUBLISH_KEYCHAIN_SERVICE ($pub_api_err); nothing published" 1
@@ -764,6 +764,7 @@ publish_comment() {
   esac
 
   publish_check_text "comment body" "$pub_body"
+  # First, so a rejected token or a repository it cannot push to is named before any other read.
   publish_check_push
 
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing published" 1
@@ -773,6 +774,8 @@ publish_comment() {
   fi
 
   payload=$(jq -n --arg b "$pub_body" '{body: $b}') || die "could not build comment payload" 1
+  # Read right before the post, after every other read, so push access lost meanwhile counts.
+  publish_check_push
 
   if [ "$dry_run" = yes ]; then
     printf 'dry-run: would comment on pull request #%s in %s; nothing sent\n' "$pr" "$pub_repo"
