@@ -12,7 +12,7 @@ An item's description holds, in order:
 
 - An opening sentence: what the item is (bug, proposal, follow-up or question) and where it came from. It names no status the tracker already shows.
 - The wait block, while steps wait on the maintainer, and a "Decision for the maintainer" section while one is open (`mentat:plan` "Decisions").
-- One `Now:` line: where the item stands and its next step, replaced in place. A hand-over record goes there, as `mentat-lead:lead` says.
+- One `Now:` line: where the item stands and its next step, replaced in place. A hand-over record goes there, as `mentat-lead:lead` says; a session rewriting the line of an item it took over keeps its `taken over by <name> at <date, time>` clause at the start.
 - One links line.
 
 Decisions lines, a longer plan and assumptions go in the agent records (`records.md`). Evidence goes to an attachment or the pull request. No progress comments; once a pull request exists, progress is on it.
