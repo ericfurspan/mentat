@@ -23,4 +23,4 @@ Otherwise, when the 3-head budget or the 2-per-head cap stops a needed review (a
 
 ## Durable pause
 
-Each stop that asks the maintainer, and each budget-spent stop, gets one Review details line (`mentat:pr`) with the head, the pending blocking findings and the answer, `pending` until given. A resumed session reads it before fixing or calling Ready. The session that asked or reported the stop records the reply in that line and on the item as a decisions line (`mentat:backlog` "Item shape"), forwarded or not, and ends the stop's wait (`mentat:backlog` "Marking a wait"); a manual-step wait ends only at its `Ends when` result.
+Each stop that asks the maintainer, and each budget-spent stop, gets one Review details line (`mentat:pr`) with the head, the pending blocking findings and the answer, `pending` until given. A resumed session reads it before fixing or calling Ready. The session that asked or reported the stop records the reply in that line and on the item as a decisions line (`mentat:backlog` "Item shape") and ends the stop's wait (`mentat:backlog` "Marking a wait"); a manual-step wait ends only at its `Ends when` result.

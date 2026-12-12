@@ -27,4 +27,4 @@ A small change may skip these steps. Its pull request says `No spec needed: <the
 - Other messages a skill requires open with their outcome.
 - A named or numbered answer chooses it, with any condition it adds; a plain yes chooses the first; a reply the asking file defines is that answer; anything else is not-ready. A question about a later close, cancel or raise is asked when it comes due.
 - A decision blocking no current work goes in its item's "Decision for the maintainer" section (`mentat:backlog` "Item shape"), asked when the item is next planned.
-- A session another session started follows `../build/forwarding.md`.
+- A session another session started asks the maintainer in its own chat only. Its starter may tell them a question waits there and where, but never answers for them, and no relayed reply counts as theirs.
