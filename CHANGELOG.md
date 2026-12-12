@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The checkouts folder, the private word list and the kept-branches switch can be set in `~/.config/mentat/config.json`, as `MENTAT_CHECKOUTS_FOLDER`, `MENTAT_PRIVATE_WORDS` and `MENTAT_WARN_KEPT_BRANCHES`, which win over the old files. When the settings file is invalid (malformed, a value of the wrong type, or a key set twice), `mentat-git` refuses its steps rather than fall back to the old files, while the publish check and the `mentat-public-text` hook still read an intact `~/.config/mentat/private-words`; with no word list they can read, the hook now refuses a listed write and the publish check holds the comment, where an unreadable list used to count as empty. A word in `MENTAT_PRIVATE_WORDS` may hold a tab, as a line of the old file may.
 - Backlog items follow common tracker practice: an imperative title naming the change, never the symptom, and a description giving the problem and whom it affects, the outcome wanted and, once known, testable acceptance criteria.
+- Specs have a One-way doors section listing the decisions that are hard to undo, or None, each with the recommended choice and its main alternative; the final yes shows it first, so the maintainer's yes covers those items by name.
 
 ### Removed
 

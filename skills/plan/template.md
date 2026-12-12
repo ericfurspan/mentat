@@ -12,6 +12,10 @@
 
 <Numbered steps: what changes, in the maintainer's terms.>
 
+### One-way doors
+
+<Each decision that is hard to undo, or None. One counts when it fixes the architecture, a public interface or config format, a data or file format, anything already shipped to users, or access, tokens or sandbox. One line each: `<decision>: <recommended choice>; instead: <main alternative>`.>
+
 ### Out of scope
 
 - <What this change leaves alone.>
