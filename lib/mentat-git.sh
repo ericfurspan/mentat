@@ -384,18 +384,27 @@ mg_checkout_holding() {
   done
 }
 
-# mg_own_worktree <checkout> <worktree folder>: whether the folder's .git file names a worktree
-# record directly in the checkout's .git/worktrees, as mg_target finds it, whose gitdir names the
-# folder back; so a linked worktree of another repository placed there is not taken for one.
+# mg_own_worktree <checkout> <worktree folder>: whether the checkout's own records name the
+# folder, as mg_target finds them: exactly one record directly in the checkout's .git/worktrees
+# whose gitdir names the folder's .git back, and the folder's .git file, read only through
+# mg_dotgit_line (one descriptor, that same regular file with one link) from inside the folder,
+# names that record. So a linked worktree of another repository placed there is not taken for
+# one, and a .git swapped after it was checked is never read by its name.
 mg_own_worktree() {
-  local line p d
-  line=$(mg_first_line "$2/.git") || return 1
+  local rec line p d gd=""
+  for rec in "$1/.git/worktrees/"*/gitdir; do
+    [ -f "$rec" ] || continue
+    line=$(mg_first_line "$rec") || continue
+    case "$line" in /*) p=$line ;; *) p=${rec%/gitdir}/$line ;; esac
+    [ "${p##*/}" = .git ] || continue
+    d=$(mg_resolve / "${p%/*}") && [ "$d" = "$2" ] || continue
+    [ -z "$gd" ] || return 1
+    gd=${rec%/gitdir}
+  done
+  [ -n "$gd" ] || return 1
+  line=$(unset CDPATH; cd -P -- "$2" 2>/dev/null && [ "$(pwd -P)" = "$2" ] && mg_dotgit_line) || return 1
   case "$line" in "gitdir: "?*) p=${line#gitdir: } ;; *) return 1 ;; esac
-  d=$(mg_resolve "$2" "$p") || return 1
-  case "$d" in "$1/.git/worktrees/"*/*) return 1 ;; "$1/.git/worktrees/"?*) ;; *) return 1 ;; esac
-  line=$(mg_first_line "$d/gitdir") || return 1
-  case "$line" in /*) p=$line ;; *) p=$d/$line ;; esac
-  [ "${p##*/}" = .git ] && [ "$(mg_resolve / "${p%/*}")" = "$2" ]
+  d=$(mg_resolve "$2" "$p") && [ "$d" = "$gd" ]
 }
 
 # mg_resolve <base folder> <path>: prints the physical folder <path> names, relative to

@@ -1020,6 +1020,13 @@ estart 'rm -rf "$tmp/foreign" && git init -q -b main "$tmp/foreign" && git -C "$
   git -C "$tmp/foreign" config remote.origin.url "$url" && git -C "$tmp/foreign" worktree add -q -b feat/f "$repo/.claude/worktrees/foreign"'
 erun "$repo/.claude/worktrees/foreign" fetch --agent codex
 check "3f: through the entry, a linked worktree of another repository at an agent worktree's path is refused with exit 4, neither repository fetched into" 'eunlisted "$repo/.claude/worktrees/foreign, which holds the current folder, is not an agent worktree of the checkout $repo" && [ -z "$(git -C "$tmp/foreign" for-each-ref refs/remotes)" ]'
+# An agent worktree's .git is read only through one descriptor that is that file with one link,
+# never by its name again: a .git that is a hard link to a file outside the worktree (as a swap
+# while it was checked could leave it) is refused with exit 4, though it names the worktree's record.
+estart 'rm -f "$tmp/outside dotgit" && cp "$wt/.git" "$tmp/outside dotgit" && rm "$wt/.git" && ln "$tmp/outside dotgit" "$wt/.git"'
+erun "$wt" fetch --agent codex
+check "3f: through the entry, an agent worktree whose .git is a hard link to a file outside it is refused with exit 4" 'eunlisted "$wt, which holds the current folder, is not an agent worktree of the checkout $repo"'
+rm -f "$tmp/outside dotgit"
 
 # A repository github.com reports the publisher token cannot push to, through the entry: the
 # push and the pull request are refused, nothing sent.
