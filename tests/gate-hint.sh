@@ -216,6 +216,8 @@ R="$lrepo" GHCFG="$root/signed-in/gh" run review --outside 5
 check "mentat review --outside where the git directory is read-only names \`mentat-git review --outside\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git review --outside 5 $a\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run review --request "$body" 5 --outside --require-ci
 check "mentat review --outside with its options where the git directory is read-only names \`mentat-git review --outside\` with them" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git review --outside 5 $a --require-ci --request < '"'"'$body'"'"'\` instead" ]'
+R="$lrepo" GHCFG="$root/signed-in/gh" run review 5 --all --outside
+check "mentat review --outside --all where the git directory is read-only says mentat-git has no step for it, never naming a step without --all" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir, and mentat-git has no step for mentat review --outside --all yet" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run review 5 --require-ci
 check "mentat review where the git directory is read-only names \`mentat-git review\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git review 5 $a --require-ci\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion

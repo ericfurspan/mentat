@@ -208,10 +208,10 @@ rc=$(cd "$root/work" && "$mentat" reviewers >"$STUB/out" 2>&1; echo $?)
 check "listing: a reviewer whose tool command is missing is not available, naming that command" 'grep -qxF "delta: not available (delta-cli is not installed)" "$STUB/out"'
 mv "$root/delta-cli.off" "$root/tools/bin/delta-cli"
 
-# Fan-out: every listed, available reviewer runs at once on the head, one comment records
+# Fan-out, with --all: every listed, available reviewer runs at once on the head, one comment records
 # the run, and one summary line per reviewer is printed.
 listing "alpha,beta"
-reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run 7)
+reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run --all 7)
 check "fan-out: blocking findings from one reviewer exit 2, after one post" '[ "$rc" = 2 ] && posted && [ "$(grep -c "^pr comment" "$STUB/calls")" = 1 ]'
 check "fan-out: each reviewer ran once, in review mode, on the head" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && [ "$(grep -c " review .* $H\$" "$STUB/tool_calls")" = 2 ]'
 check "fan-out: the reviewers ran in parallel" '[ -f "$STUB/alpha.together" ] && [ -f "$STUB/beta.together" ]'
@@ -237,16 +237,16 @@ check "fail-closed: a CLEAN reply marking a (blocking) finding is promoted to bl
 # Did not finish: a reviewer that times out, whose tool is missing or fails, never blocks.
 listing "beta,slow,delta"
 mv "$root/tools/bin/delta-cli" "$root/delta-cli.off"
-reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 run 7)
+reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 run --all 7)
 mv "$root/delta-cli.off" "$root/tools/bin/delta-cli"
 check "did not finish: the others' results stand, nothing blocks (exit 0), and the run says not every reviewer finished" '[ "$rc" = 0 ] && posted && heading "beta, slow, delta" && row "beta: clean" && said "The outside review found no blocking findings on $H, but not every reviewer finished: https://example.test/comment" && ! said "The outside review found no blocking findings on $H: https://example.test/comment"'
 check "did not finish: a timeout is said in public-safe words, under the one time limit" 'row "slow: did not finish (Slow did not finish within 1 seconds)" && said "slow: did not finish (Slow did not finish within 1 seconds)"'
 check "did not finish: a missing tool is said, naming its command" 'row "delta: did not finish (delta-cli is not installed)" && [ "$(ran delta)" = 0 ]'
 check "did not finish: the timed-out tool was stopped" 'p=$(cat "$STUB/slow.pid"); ! kill -0 "$p" 2>/dev/null'
 listing "alpha,beta"
-reset; touch "$STUB/beta.fails"; rc=$(run 7)
+reset; touch "$STUB/beta.fails"; rc=$(run --all 7)
 check "a failing tool did not finish; its log is named only on stderr, never posted" '[ "$rc" = 2 ] && row "beta: did not finish (beta-tool exited with status 3)" && grep -q "^mentat: beta: its log may hold credentials; the maintainer can read it at " "$STUB/err" && ! grep -q "fake-token" "$STUB/comment" "$STUB/out" "$STUB/err"'
-reset; printf 'Could not read it.\n\nREVIEW RESULT: INCOMPLETE - README could not be read\n' >"$STUB/beta.review"; rc=$(run 7)
+reset; printf 'Could not read it.\n\nREVIEW RESULT: INCOMPLETE - README could not be read\n' >"$STUB/beta.review"; rc=$(run --all 7)
 check "an INCOMPLETE reply did not finish, and its reply is still printed and folded" 'row "beta: did not finish (Beta says the review is incomplete)" && grep -qxF "REVIEW RESULT: INCOMPLETE - README could not be read" "$STUB/out" && grep -qxF "<details><summary>Beta</summary>" "$STUB/comment"'
 # Blocking findings in a reply that did not finish still need sorting: the run exits 2;
 # non-blocking items alone do not.
@@ -269,9 +269,9 @@ reset; touch "$STUB/beta.no_result_plain"; rc=$(run 7)
 check "a reply with no result line and no marked finding did not finish, is printed, not posted, and the run exits 0" '[ "$rc" = 0 ] && posted && row "beta: did not finish (Beta'"'"'s reply has no final REVIEW RESULT line)" && grep -qxF "Some notes on README, cut short." "$STUB/out" && ! grep -q "<details>" "$STUB/comment"'
 listing "alpha,beta"
 # Failures in a row, keyed by the adapter's name: the second in a row tells the maintainer now.
-reset; touch "$STUB/beta.fails"; run 7 >/dev/null; clear_comments; rc=$(run 7)
+reset; touch "$STUB/beta.fails"; run --all 7 >/dev/null; clear_comments; rc=$(run --all 7)
 check "the second failure in a row tells the maintainer now, keyed by the adapter's name" 'grep -q "^mentat: tell the maintainer now: Beta has failed 2 times in a row (owner/repo#7): beta-tool exited with status 3" "$STUB/err" && [ -f "$XDG_CACHE_HOME/mentat/reviewer-failures-beta" ]'
-rm -f "$STUB/beta.fails"; clear_comments; rc=$(run 7)
+rm -f "$STUB/beta.fails"; clear_comments; rc=$(run --all 7)
 check "a checked reply ends the row" '[ "$(tail -n 1 "$XDG_CACHE_HOME/mentat/reviewer-failures-beta" | cut -d" " -f2)" = ok ] && ! grep -q "tell the maintainer" "$STUB/err"'
 # A cancel while two reviewers run: mentat in its own process group with default INT
 # handling (a job this script starts in the background ignores INT), signalled once both
@@ -282,7 +282,7 @@ cancel() { # $1 signal, $2 group or pid
   local i
   (
     cd "$root/work" || exit 1
-    exec perl -e '$SIG{INT} = "DEFAULT"; setpgrp(0, 0); exec @ARGV or die' -- "$mentat" review --outside 7 >"$STUB/out" 2>"$STUB/err"
+    exec perl -e '$SIG{INT} = "DEFAULT"; setpgrp(0, 0); exec @ARGV or die' -- "$mentat" review --outside --all 7 >"$STUB/out" 2>"$STUB/err"
   ) &
   ip=$! ready=no
   for i in $(seq 100); do
@@ -313,8 +313,8 @@ kill -9 -- "-$ip" 2>/dev/null
 # A raise is told as soon as its reviewer ends, not after the slowest one: slow is held
 # until the raise is on stderr, waiting at most 5 seconds for it, and runs 10 at most.
 listing "slow,beta"
-reset; touch "$STUB/beta.fails"; run 7 >/dev/null; clear_comments; rm -f "$STUB/slow.release"; touch "$STUB/slow.hold"
-MENTAT_REVIEW_TIMEOUT_SECONDS=30 run 7 >"$STUB/rc.txt" &
+reset; touch "$STUB/beta.fails"; run --all 7 >/dev/null; clear_comments; rm -f "$STUB/slow.release"; touch "$STUB/slow.hold"
+MENTAT_REVIEW_TIMEOUT_SECONDS=30 run --all 7 >"$STUB/rc.txt" &
 i=0; while ! grep -q "^mentat: tell the maintainer now: Beta" "$STUB/err" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 grep -q "^mentat: tell the maintainer now: Beta" "$STUB/err" 2>/dev/null && touch "$STUB/raised_while_slow_ran"
 touch "$STUB/slow.release"
@@ -324,22 +324,22 @@ rm -f "$STUB/beta.fails"
 listing "alpha,beta"
 # A checked reply whose paths cannot be rewritten: recorded ok, then did not finish, not
 # counted as a failure in a row; so a tool failure after it is the first in a row again.
-reset; touch "$STUB/beta.fails"; run 7 >/dev/null
-rm -f "$STUB/beta.fails"; clear_comments; touch "$STUB/beta.block_rewrite"; rc=$(run 7)
+reset; touch "$STUB/beta.fails"; run --all 7 >/dev/null
+rm -f "$STUB/beta.fails"; clear_comments; touch "$STUB/beta.block_rewrite"; rc=$(run --all 7)
 check "a checked reply whose paths cannot be rewritten is recorded ok, then did not finish, not counted in a row" '[ "$rc" = 2 ] && row "beta: did not finish (could not rewrite the paths in Beta'"'"'s reply)" && [ "$(tail -n 1 "$XDG_CACHE_HOME/mentat/reviewer-failures-beta" | cut -d" " -f2)" = ok ] && ! grep -q "tell the maintainer" "$STUB/err"'
-rm -f "$STUB/beta.block_rewrite"; clear_comments; touch "$STUB/beta.fails"; rc=$(run 7)
+rm -f "$STUB/beta.block_rewrite"; clear_comments; touch "$STUB/beta.fails"; rc=$(run --all 7)
 check "a tool failure after a reply whose paths could not be rewritten is the first in a row again, not raised" '[ "$(tail -n 1 "$XDG_CACHE_HOME/mentat/reviewer-failures-beta" | cut -d" " -f2)" = fail ] && ! grep -q "tell the maintainer" "$STUB/err"'
 rm -f "$STUB/beta.fails"
 listing "slow,delta"
 mv "$root/tools/bin/delta-cli" "$root/delta-cli.off"
-reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 run 7)
+reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 run --all 7)
 mv "$root/delta-cli.off" "$root/tools/bin/delta-cli"
 check "no reviewer finishes: still posted, one line each, exit 0, and the run says no reviewer finished, not that it found no blocking findings" '[ "$rc" = 0 ] && posted && row "slow: did not finish (Slow did not finish within 1 seconds)" && row "delta: did not finish (delta-cli is not installed)" && said "The outside review posted on $H, but no reviewer finished: https://example.test/comment" && ! grep -q "found no blocking findings" "$STUB/out"'
 
 # Situation b: a listed name with no adapter of its own and no command does not finish,
 # naming its command's key, and the rest run.
 listing "beta,nope"
-reset; rc=$(run 7)
+reset; rc=$(run --all 7)
 check "b: a listed name with no command does not finish, naming the key; the rest run" '[ "$rc" = 0 ] && heading "beta, nope" && row "nope: did not finish (MENTAT_REVIEWER_NOPE_COMMAND is not set in ~/.config/mentat/config.json)" && said "nope: did not finish (MENTAT_REVIEWER_NOPE_COMMAND is not set in ~/.config/mentat/config.json)" && [ "$(ran beta)" = 1 ]'
 
 # CI runs before any outside reviewer; failing or unreadable CI or a head moving after CI starts nothing.
@@ -409,7 +409,7 @@ outside_said "$H" none "alpha, beta" "- alpha: blocking
 - (blocking) README:1 prior alpha bug
 REVIEW RESULT: BLOCKING
 </details>"
-rc=$(run 8)
+rc=$(run --all 8)
 check "mixed outside (situation m): alpha runs scoped verification ($H..$H2) with prior blocking data while beta (which failed on H) runs discovery ($BASE..$H2)" '[ "$rc" = 2 ] && posted && grep -q "^mode review, head $H2, scope scoped, from $H\$" "$STUB/alpha.prompt" && grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/alpha.prompt" && grep -q "prior alpha bug" "$STUB/alpha.prompt" && grep -q "Do not open new findings on unchanged lines" "$STUB/alpha.prompt" && [ "$(cat "$STUB/alpha.diff")" = "$(git -C "$root/seed" diff "$H" "$H2")" ] && grep -q "^mode review, head $H2, scope discovery, from $BASE\$" "$STUB/beta.prompt" && ! grep -q "BEGIN PRIOR BLOCKING REVIEW DATA" "$STUB/beta.prompt" && [ "$(cat "$STUB/beta.diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ]'
 check "outside: the Scoped prompt lacks the Summary-disagreement instruction and the Discovery prompt keeps it" '! grep -q "your sentence and the description.s disagree" "$STUB/alpha.prompt" && grep -q "open no new finding on the description" "$STUB/alpha.prompt" && grep -q "your sentence and the description.s disagree" "$STUB/beta.prompt"'
 
@@ -423,7 +423,7 @@ outside_said "$H" none "alpha" "- alpha: blocking
 - (blocking) README:1 prior solo alpha bug
 REVIEW RESULT: BLOCKING
 </details>"
-rc=$(run 8)
+rc=$(run --all 8)
 check "newly added outside reviewer (situation m): alpha runs scoped verification while newly added beta runs discovery" '[ "$rc" = 2 ] && grep -q "^mode review, head $H2, scope scoped, from $H\$" "$STUB/alpha.prompt" && grep -q "^mode review, head $H2, scope discovery, from $BASE\$" "$STUB/beta.prompt"'
 
 # Spec fingerprint change (situation o): prior review on H has different spec fp -> Discovery; none matches none -> Scoped.
@@ -502,12 +502,12 @@ printf 'Spec two.\n' >"$root/spec.md"; fp2=$("$mentat" fingerprint "$root/spec.m
 rm -f "$STUB/comment"; rc=$(run --request "$root/spec.md" 7)
 check "a changed spec on one head: a new comment with the new fingerprint" '[ "$rc" = 0 ] && heading beta "$fp2" && [ "$fp1" != "$fp2" ]'
 listing "alpha,beta"
-rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run --request "$root/spec.md" 7)
+rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run --all --request "$root/spec.md" 7)
 check "a third completed outside review on the same head is refused (exit 7) even when the list changed" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -q "already has 2 completed outside reviews" "$STUB/err"'
 listing "beta"
 reset; rc=$(run --request "$root/spec.md" 7)
 listing "alpha,beta"
-rm -f "$STUB/comment"; rc=$(run --request "$root/spec.md" 7)
+rm -f "$STUB/comment"; rc=$(run --all --request "$root/spec.md" 7)
 check "a changed list on one head (second review on the head): a new comment with the new list" '[ "$rc" = 2 ] && heading "alpha, beta" "$fp2"'
 out=$(cd "$root/work" && "$mentat" status 7 --request "$root/spec.md" 2>&1)
 check "status reads the latest outside comment on the head, with its spec and list" 'grep -qF "outside: posted on ${H:0:7} (alpha: blocking, beta: clean; spec fingerprint $fp2, spec matches; reviewers alpha, beta)" <<<"$out"'
@@ -526,10 +526,10 @@ reset; rc=$(run 7)
 check "c: a settings file with no MENTAT_REVIEWERS: none runs, nothing posted (exit 6)" '[ "$rc" = 6 ] && ! posted && no_tool_ran && grep -qF "none listed" "$STUB/err"'
 # Situation h: a repository commits off, or a list that keeps only its names.
 listing "alpha,beta"; settings '{"env":{"MENTAT_REVIEWERS":"off"}}'
-reset; rc=$(run 7)
+reset; rc=$(run --all 7)
 check "h: a committed off: nothing runs or posts (exit 6), saying it is off" '[ "$rc" = 6 ] && ! posted && no_tool_ran && grep -qF "outside reviewers are off in this repository (MENTAT_REVIEWERS in .claude/settings.json on main is off)" "$STUB/err"'
 listing "alpha,beta"; settings '{"enabledPlugins":{"mentat-reviewers@mentat":false},"env":{"MENTAT_REVIEWERS":"beta"}}'
-reset; rc=$(run 7)
+reset; rc=$(run --all 7)
 check "h: a committed list keeps only its names, whatever the module switch says: beta reviews, alpha never runs" '[ "$rc" = 0 ] && heading "beta" && row "beta: clean" && ! grep -q "^- alpha:" "$STUB/comment" && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ]'
 listing "alpha"; settings '{"env":{"MENTAT_REVIEWERS":"beta"}}'
 reset; rc=$(run 7)
@@ -543,7 +543,7 @@ check "the process environment's MENTAT_REVIEWERS is not read" '[ "$(ran alpha)"
 reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=0 run 7)
 check "a time limit of 0 is a usage error (exit 64); nothing runs" '[ "$rc" = 64 ] && no_tool_ran && grep -qF "MENTAT_REVIEW_TIMEOUT_SECONDS must be a whole number of 1 or more" "$STUB/err"'
 reset; rc=$(run x)
-check "a bad pull request number is a usage error (exit 64)" '[ "$rc" = 64 ] && grep -qF "usage: mentat review --outside [--request <file>] [--require-ci] <pull request number>" "$STUB/err"'
+check "a bad pull request number is a usage error (exit 64)" '[ "$rc" = 64 ] && grep -qF "usage: mentat review --outside [--all] [--request <file>] [--require-ci] <pull request number>" "$STUB/err"'
 
 # Only agents that did not build the newest changes review them: a listed reviewer a build
 # record names for the head's round never starts and its row says builder (built <commit>);
@@ -564,33 +564,68 @@ built() {
   jq --arg b "$b" '. + [{user: {login: "agent-bot"}, body: $b}]' "$STUB/issue_comments.json" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
 }
 listing "alpha,beta"
-reset; touch "$STUB/no_record"; built "$H" claude "$H"; rc=$(run 7)
+reset; touch "$STUB/no_record"; built "$H" claude "$H"; rc=$(run --all 7)
 check "situation a: Claude built the round: the outside reviewers run and post" '[ "$rc" = 2 ] && posted && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ]'
-reset; touch "$STUB/no_record"; built "$H" alpha "$H"; rc=$(run 7)
+reset; touch "$STUB/no_record"; built "$H" alpha "$H"; rc=$(run --all 7)
 check "situation b: a listed reviewer that built the round never starts; its row and summary line say builder, and the rest run" '[ "$rc" = 0 ] && posted && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && heading "alpha, beta" && row "alpha: builder (built ${H:0:7})" && row "beta: clean" && said "alpha: builder (built ${H:0:7})" && said "The outside review found no blocking findings on $H: https://example.test/comment"'
 out=$(cd "$root/work" && "$mentat" status 7 2>&1)
 check "situation b: status shows the builder state, and the review by beta counts" 'grep -qF "head reviewed: yes, outside: posted on ${H:0:7} (alpha: builder, beta: clean;" <<<"$out"'
-reset; touch "$STUB/no_record"; built "$H" other-agent "$H"; rc=$(run 7)
+reset; touch "$STUB/no_record"; built "$H" other-agent "$H"; rc=$(run --all 7)
 check "situation c: an unlisted agent built the round: both run" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && posted'
-reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; rc=$(run 7)
+reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; rc=$(run --all 7)
 check "situation e: every listed reviewer built the round: none runs, nothing posted (exit 8), each named" '[ "$rc" = 8 ] && ! posted && no_tool_ran && grep -qxF "mentat: not run: alpha built ${H:0:7}, in the whole pull request" "$STUB/err" && grep -qxF "mentat: not run: beta built ${H:0:7}, in the whole pull request" "$STUB/err" && grep -qxF "mentat: no listed reviewer may review $H; nothing was posted" "$STUB/err" && grep -q check-runs "$STUB/calls"'
-reset; touch "$STUB/no_record"; rc=$(run 7)
+reset; touch "$STUB/no_record"; rc=$(run --all 7)
 check "situation h: a commit no build record covers: none runs, nothing posted (exit 8), the commit named once" '[ "$rc" = 8 ] && ! posted && no_tool_ran && [ "$(grep -c "not run: no build record covers ${H:0:7}, in the whole pull request" "$STUB/err")" = 1 ]'
 OLDH=$(git -C "$root/seed" rev-parse main)
 reset; touch "$STUB/no_record"; jq -n --arg o "$OLDH" --arg h "$H" '[{sha: $o, parents: [{sha: "0000000000000000000000000000000000000000"}]}, {sha: $h, parents: [{sha: $o}]}]' >"$STUB/commits.json"
-echo '[]' >"$STUB/issue_comments.json"; built "$OLDH" alpha "$OLDH"; claude_said "$OLDH" blocking; built "$H" claude "$H"; rc=$(run 7)
+echo '[]' >"$STUB/issue_comments.json"; built "$OLDH" alpha "$OLDH"; claude_said "$OLDH" blocking; built "$H" claude "$H"; rc=$(run --all 7)
 check "situation d: alpha built the first head, Claude reviewed it and Claude's builder fixed it: alpha reviews the fix head" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && posted && row "alpha: blocking"'
 reset; touch "$STUB/no_record"; built "$H" alpha "$H"
 jq --arg b "## Outside review of $H: spec fingerprint none, reviewers alpha, beta
 
 - alpha: clean
 - beta: did not finish (timed out)" '. + [{user: {login: "agent-bot"}, body: $b}]' "$STUB/issue_comments.json" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
-rc=$(run 7)
+rc=$(run --all 7)
 check "situation j: a same-head comment whose only finished reviewer is now ineligible is no coverage: the rerun runs within the cap" '[ "$rc" = 0 ] && posted && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ]'
-reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' >"$STUB/check_runs.json"; rc=$(run 7)
+reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' >"$STUB/check_runs.json"; rc=$(run --all 7)
 check "failed CI (exit 4) outranks no eligible reviewer" '[ "$rc" = 4 ] && ! posted && no_tool_ran'
-reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; for s in 1111111111111111111111111111111111111111 3333333333333333333333333333333333333333 4444444444444444444444444444444444444444; do claude_said "$s" blocking; done; rc=$(run 7)
+reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; for s in 1111111111111111111111111111111111111111 3333333333333333333333333333333333333333 4444444444444444444444444444444444444444; do claude_said "$s" blocking; done; rc=$(run --all 7)
 check "no eligible reviewer (exit 8) outranks a spent budget (exit 7)" '[ "$rc" = 8 ] && ! posted && no_tool_ran'
+
+# One outside reviewer per pull request: the listed one at the pull request's number modulo
+# the list's length, in list order, else the next eligible, available one after it; every
+# eligible one when the change touches a guardrail path, or with --all. Each run prints the
+# rule that chose, and the comment names it.
+first_line() { head -n 1 "$STUB/comment"; }
+listing "alpha,beta"
+reset; rc=$(run 7)
+check "one reviewer: #7 with 2 listed gets beta alone (7 mod 2 is 1), the rule printed and posted" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && heading beta && said "Outside reviewer chosen by rotation for #7: beta" && grep -qxF -- "- Reviewers chosen by: rotation for #7" "$STUB/comment"'
+reset; echo "$H2" >"$STUB/head"; rc=$(run 8)
+check "one reviewer: the next pull request, #8, gets alpha alone, so consecutive pull requests alternate" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && [ "$(first_line)" = "## Outside review of $H2: spec fingerprint none, reviewers alpha" ] && said "Outside reviewer chosen by rotation for #8: alpha"'
+reset; rc=$(run 7); rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run 7)
+check "one reviewer: a rerun on the same head chooses the same reviewer, so its finished review refuses the rerun (exit 7)" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -q "already has a completed outside review of $H for spec fingerprint none and reviewers beta" "$STUB/err"'
+mv "$root/tools/bin/beta-tool" "$root/beta-tool.off"
+reset; rc=$(run 7)
+mv "$root/beta-tool.off" "$root/tools/bin/beta-tool"
+check "fallback: the chosen reviewer not available, the next one in list order reviews alone, the rule saying why" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && heading alpha && said "Outside reviewer chosen by rotation for #7, passing over beta (not available): alpha"'
+reset; touch "$STUB/no_record"; built "$H" beta "$H"; rc=$(run 7)
+check "fallback: the chosen reviewer implemented the head, the next one in list order reviews alone, the rule saying why" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && heading alpha && said "Outside reviewer chosen by rotation for #7, passing over beta (built this round): alpha"'
+mv "$root/tools/bin/alpha-tool" "$root/alpha-tool.off"; mv "$root/tools/bin/beta-tool" "$root/beta-tool.off"
+reset; rc=$(run 7)
+mv "$root/alpha-tool.off" "$root/tools/bin/alpha-tool"; mv "$root/beta-tool.off" "$root/tools/bin/beta-tool"
+check "fallback: none available, the chosen one runs and does not finish, so no review counts" '[ "$rc" = 0 ] && heading beta && row "beta: did not finish (beta-tool is not installed)" && said "The outside review posted on $H, but no reviewer finished: https://example.test/comment"'
+# A pull request whose change touches a guardrail path gets every eligible reviewer.
+(cd "$root/seed" && git checkout -q -b guard main && mkdir -p hooks && echo deny >hooks/no-merge && git add hooks && git commit -qm guard &&
+  git push -q "$root/origin.git" HEAD:refs/pull/11/head && git checkout -q main)
+HG=$(git -C "$root/seed" rev-parse guard)
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run 11)
+check "guardrail path: a change to hooks/no-merge gets every eligible reviewer, in parallel, the rule printed and posted" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && [ -f "$STUB/alpha.together" ] && [ "$(first_line)" = "## Outside review of $HG: spec fingerprint none, reviewers alpha, beta" ] && said "Outside reviewers chosen by the guardrail path hooks/no-merge: alpha, beta" && grep -qxF -- "- Reviewers chosen by: the guardrail path hooks/no-merge" "$STUB/comment"'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" alpha "$HG"; rc=$(run 11)
+check "guardrail path: a reviewer that implemented the head still never starts, its row saying so" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && row "alpha: builder (built ${HG:0:7})" && row "beta: clean"'
+reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run --all 7)
+check "--all: every eligible reviewer on a change the guardrail paths miss, the rule printed and posted" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && heading "alpha, beta" && said "Outside reviewers chosen by --all: alpha, beta" && grep -qxF -- "- Reviewers chosen by: --all" "$STUB/comment"'
+reset; rc=$(cd "$root/work" && "$mentat" review --all 7 >"$STUB/out" 2>"$STUB/err"; echo $?)
+check "--all without --outside, or given twice, is a usage error (exit 64); nothing runs" '[ "$rc" = 64 ] && no_tool_ran && [ "$(run --all --all 7)" = 64 ] && no_tool_ran'
 
 # Second opinion: every listed, available reviewer, in parallel; 0 with a verdict, 1 with
 # none, 6 with none listed and nothing sent.

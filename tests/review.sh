@@ -591,7 +591,7 @@ chmod +x "$root/core/plugins/mentat-reviewers/bin/mentat-review-outside" "$root/
 review_copy() { reset; "$root/core/bin/mentat" review "$@" >"$STUB/out" 2>&1; echo $?; }
 shown() { [ $# -eq 0 ] || printf '"%s" ' "$@"; }
 # --outside in any position runs the outside entry with the other options in the order
-# --request <file> (whenever given, even empty), --require-ci, the number; never Claude.
+# --request <file> (whenever given, even empty), --require-ci, --all, the number; never Claude.
 outside_case() { # $1 the arguments it must hand over, one word per line in brackets, $2... the arguments
   local want=$1
   shift
@@ -604,11 +604,13 @@ outside_case $'[--request]\n[f]\n[7]' --request f --outside 7
 outside_case $'[--require-ci]\n[7]' --outside 7 --require-ci
 outside_case $'[--request]\n[a b]\n[--require-ci]\n[7]' --require-ci 7 --outside --request "a b"
 outside_case $'[--request]\n[]\n[7]' 7 --request "" --outside
+outside_case $'[--all]\n[7]' --all 7 --outside
+outside_case $'[--request]\n[f]\n[--require-ci]\n[--all]\n[7]' 7 --all --require-ci --outside --request f
 # Every other form exits 64 with the usage line, which names --outside, before reading,
 # handing over or running anything.
 usage_case() {
   rc=$(review_copy "$@")
-  check "mentat review $(shown "$@")exits 64 with the usage line, reading, handing over and running nothing" '[ "$rc" = 64 ] && [ "$(cat "$STUB/out")" = "mentat: usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number>" ] && [ ! -f "$STUB/calls" ] && [ ! -f "$STUB/handed" ] && [ ! -f "$STUB/claude_ran" ]'
+  check "mentat review $(shown "$@")exits 64 with the usage line, reading, handing over and running nothing" '[ "$rc" = 64 ] && [ "$(cat "$STUB/out")" = "mentat: usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number>" ] && [ ! -f "$STUB/calls" ] && [ ! -f "$STUB/handed" ] && [ ! -f "$STUB/claude_ran" ]'
 }
 usage_case
 usage_case --require-ci
@@ -621,6 +623,9 @@ usage_case --outside 7 8
 usage_case --outside --outside 7
 usage_case 7 --outside --outside
 usage_case --outside 7 --outside
+usage_case --all 7
+usage_case 7 --all --require-ci
+usage_case --outside --all 7 --all
 usage_case --require-ci 7 --require-ci
 usage_case --request f 7 --request g
 usage_case --request f --request g 7
@@ -636,7 +641,7 @@ for args in "--codex 7" "--codex --request f 7" "--stop 7"; do
   reset
   # shellcheck disable=SC2086 # split on purpose
   rc=$("$mentat" review $args >"$STUB/out" 2>&1; echo $?)
-  check "mentat review $args exits 64, posts and reads nothing, and names --outside" '[ "$rc" = 64 ] && [ "$(cat "$STUB/out")" = "mentat: usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number>" ] && [ ! -f "$STUB/calls" ]'
+  check "mentat review $args exits 64, posts and reads nothing, and names --outside" '[ "$rc" = 64 ] && [ "$(cat "$STUB/out")" = "mentat: usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number>" ] && [ ! -f "$STUB/calls" ]'
 done
 # The one time limit, MENTAT_REVIEW_TIMEOUT_SECONDS: a whole number of 1 or more.
 for bad in 0 00 abc -1 1.5 " 5" ""; do

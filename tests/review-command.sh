@@ -132,7 +132,9 @@ reset() {
 no_outside_review() {
   jq -n --arg b "## Local Claude review of $H: clean, spec fingerprint none" '[{user: {login: "agent-bot"}, body: $b}]' >"$STUB/issue_comments.json"
 }
-run() { (cd "$root/work" && "$mentat" review --outside 7 >"$STUB/out" 2>&1 <"$root/stdin"); echo $?; }
+# With --all, so every listed reviewer runs beside the others (tests/review-outside.sh checks
+# which one runs without it).
+run() { (cd "$root/work" && "$mentat" review --outside --all 7 >"$STUB/out" 2>&1 <"$root/stdin"); echo $?; }
 # Runs the review again on the same head, as if the last run's comment were not posted, so
 # the record of failures in a row goes on.
 again() { no_outside_review; rm -f "$STUB/comment"; run; }

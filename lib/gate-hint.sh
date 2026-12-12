@@ -45,7 +45,7 @@ gate_words() {
 # neither, so no step is named), and gate_cmd (the mentat-git step with the same arguments and
 # --agent, empty when mentat-git has none yet) and gate_what (the command, for the message).
 gate_step() {
-  local agent='--agent <your name>' group=${1:-} verb=${2:-} title="" head="" file="" draft="" ci="" n="" outside="" lead=claude first=""
+  local agent='--agent <your name>' group=${1:-} verb=${2:-} title="" head="" file="" draft="" ci="" n="" outside="" all="" lead=claude first=""
   gate_kind=github gate_cmd="" gate_what="mentat $(gate_words "${@:1:2}")"
   case "$group" in
     ci | build-record | wait-merge)
@@ -64,11 +64,14 @@ gate_step() {
       while [ $# -gt 0 ]; do
         case "$1" in
           --outside) gate_what="mentat review --outside" outside="--outside "; shift ;;
+          # mentat-git has no --all, so no step is named for it.
+          --all) all=yes; shift ;;
           --request) file=$2; shift 2 ;;
           --require-ci) ci=" --require-ci"; shift ;;
           *) n=$1; shift ;;
         esac
       done
+      if [ -n "$all" ]; then gate_what="mentat review --outside --all"; return 0; fi
       gate_cmd="mentat-git review $outside$(gate_words "$n") $agent$ci"
       [ -z "$file" ] || gate_cmd="$gate_cmd --request < $(gate_quote "$file")" ;;
     takeover) gate_what="mentat $group" ;;

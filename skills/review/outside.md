@@ -1,6 +1,6 @@
 # Outside review
 
-Run `mentat review --outside <N>` alone or in parallel with `mentat review <N>`, with the same `--request` and `--require-ci`. It runs each listed, available reviewer that did not implement the head's newest changes and posts one comment. On resume, skip it when `mentat status` shows an `outside:` comment on this head for the listed reviewers and current spec, unless every finished result in it is `(not counted)`. Its exits:
+Run `mentat review --outside <N>` alone or in parallel with `mentat review <N>`, with the same `--request` and `--require-ci`. It runs one listed, available reviewer that did not implement the head's newest changes, alternating by pull request number, or every such reviewer when the change touches a guardrail path; it prints which rule chose and posts one comment. Add `--all` for every such reviewer on a security-sensitive change the path list misses. On resume, skip it when `mentat status` shows an `outside:` comment on this head for the reviewers it chose and current spec, unless every finished result in it is `(not counted)`. Its exits:
 
 - 0: no blocking findings (some reviewers may not have finished). Wait for any running `mentat review <N>`, then follow `SKILL.md` step 2; with no reviewer finished, it is a failed run, as exit 1.
 - 2: blocking findings. Wait for any running `mentat review <N>`, then `SKILL.md` steps 3 and 4.
