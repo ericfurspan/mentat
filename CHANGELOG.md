@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The Codex and Antigravity plugin manifests and the Codex plugin catalog, which nothing read; Mentat installs only as a Claude Code plugin.
+
 ## [1.0.0] - 2026-12-12
 
 ### Upgrade notes

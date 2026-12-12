@@ -459,8 +459,7 @@ fi
 # descriptions (its manifests and its marketplace entry) and the module skills (but a skill's
 # CREDITS.md) name no outside reviewer, in any case and with no letter or digit directly before
 # or after it, so an underscore, as in a setting key, is a boundary: none the reviewers module
-# has an adapter for, and none it once shipped or a runner served (antigravity, agy, gemini). A
-# host's own setup, such as a .antigravity-plugin manifest's $schema, is not a description.
+# has an adapter for, and none it once shipped or a runner served (antigravity, agy, gemini).
 # module_names <checkout> <names>: prints " <name> (in <files>)" for each name found there.
 module_names() {
   local n at m re
@@ -469,7 +468,7 @@ module_names() {
     re="(^|[^A-Za-z0-9])$n([^A-Za-z0-9]|\$)"
     at=$( { (cd "$1" && LC_ALL=C grep -l -i -E -- "$re" README.md)
       git -C "$1" ls-files -z --cached --others --exclude-standard -- 'plugins/*/skills/*' ':!plugins/*/skills/*CREDITS.md' | (cd "$1" && LC_ALL=C xargs -0 grep -l -i -E -- "$re")
-      for m in "$1"/plugins/*/.claude-plugin/plugin.json "$1"/plugins/*/.codex-plugin/plugin.json "$1"/plugins/*/.antigravity-plugin/plugin.json; do
+      for m in "$1"/plugins/*/.claude-plugin/plugin.json; do
         [ -f "$m" ] || continue
         jq -r '.description // empty' "$m" | LC_ALL=C grep -q -i -E -- "$re" && printf '%s\n' "${m#"$1"/}"
       done
@@ -478,10 +477,8 @@ module_names() {
   done
 }
 fixture=$(mktemp -d) || exit 1
-mkdir -p "$fixture/.claude-plugin" "$fixture/plugins/m/.claude-plugin" "$fixture/plugins/m/.antigravity-plugin" "$fixture/plugins/m/skills/x"
+mkdir -p "$fixture/.claude-plugin" "$fixture/plugins/m/.claude-plugin" "$fixture/plugins/m/skills/x"
 echo 'Codex reviews too.' >"$fixture/README.md"
-# shellcheck disable=SC2016 # A literal $schema key.
-echo '{"$schema": "https://antigravity.invalid/schema.json", "description": "A module."}' >"$fixture/plugins/m/.antigravity-plugin/plugin.json"
 echo '{"description": "Asks Gemini."}' >"$fixture/plugins/m/.claude-plugin/plugin.json"
 echo '{"plugins": [{"source": "./", "description": "Core, with agy."}, {"source": "./plugins/m", "description": "Runs AGY."}]}' >"$fixture/.claude-plugin/marketplace.json"
 echo 'Ask codex first.' >"$fixture/plugins/m/skills/x/SKILL.md"
@@ -491,7 +488,7 @@ echo 'Set MENTAT_ANTIGRAVITY_MODEL first.' >"$fixture/plugins/m/skills/x/setup.m
 git -C "$fixture" init -q
 # Under en_US.UTF-8, which sorts README.md after plugins/ as CI's locale may, the files' order holds.
 if [ "$(LC_ALL=en_US.UTF-8 module_names "$fixture" "codex antigravity agy gemini")" = " codex (in README.md plugins/m/skills/x/SKILL.md) antigravity (in plugins/m/skills/x/setup.md) agy (in .claude-plugin/marketplace.json) gemini (in plugins/m/.claude-plugin/plugin.json)" ]; then
-  pass "the reviewer-names check finds a name in the README, a module skill, a setting key in a module skill (MENTAT_ANTIGRAVITY_MODEL), a module manifest's description and a module's marketplace entry, but not in a schema, a CREDITS.md, core's entry or joined to other letters"
+  pass "the reviewer-names check finds a name in the README, a module skill, a setting key in a module skill (MENTAT_ANTIGRAVITY_MODEL), a module manifest's description and a module's marketplace entry, but not in a CREDITS.md, core's entry or joined to other letters"
 else
   fail "the reviewer-names check does not find exactly the README, module skill, module description and module marketplace entry names: $(LC_ALL=en_US.UTF-8 module_names "$fixture" "codex antigravity agy gemini")"
 fi
@@ -819,87 +816,6 @@ if command -v claude >/dev/null 2>&1; then
   done
 else
   fail "claude not installed, the plugin manifests not validated"
-fi
-
-# Codex and Antigravity install core and the Linear and lead modules from the same folders as Claude Code,
-# and no other module. Each packaged plugin's manifests (.claude-plugin, .codex-plugin, .antigravity-plugin)
-# agree on name, description and version (each equal or absent everywhere); each entry of the Codex catalog
-# (.agents/plugins/marketplace.json) names a ./ path, relative to the repository root, to a packaged plugin of
-# its name, and lists each packaged plugin once. Neither host runs Mentat's hooks: each Codex manifest sets
-# hooks to an empty object, since Codex still finds hooks/hooks.json when hooks is absent, null, "" or [],
-# and no packaged plugin has a root plugin.json, which Codex would read first, or a root hooks.json, which
-# Antigravity runs.
-if command -v jq >/dev/null 2>&1; then
-  packaged=". plugins/mentat-linear plugins/mentat-lead"
-  catalog=.agents/plugins/marketplace.json
-  for p in . plugins/*/; do
-    p=${p%/}
-    case " $packaged " in *" $p "*) continue ;; esac
-    if [ -e "$p/.codex-plugin" ] || [ -e "$p/.antigravity-plugin" ]; then
-      fail "$p is not packaged for Codex or Antigravity, but has a .codex-plugin or .antigravity-plugin folder"
-    fi
-  done
-  for p in $packaged; do
-    m_bad=""
-    for m in .claude-plugin .codex-plugin .antigravity-plugin; do
-      if [ ! -f "$p/$m/plugin.json" ]; then
-        m_bad="$m_bad $p/$m/plugin.json is missing;"
-      elif ! jq -s -e 'length == 1 and (.[0] | type) == "object"' "$p/$m/plugin.json" >/dev/null 2>&1; then
-        m_bad="$m_bad $p/$m/plugin.json is not exactly one JSON object;"
-      fi
-    done
-    if [ -z "$m_bad" ]; then
-      for k in name description version; do
-        n=$(jq -c --arg k "$k" '[.[] | .[$k]] | unique | length' -s "$p/.claude-plugin/plugin.json" "$p/.codex-plugin/plugin.json" "$p/.antigravity-plugin/plugin.json")
-        [ "$n" = 1 ] || m_bad="$m_bad its manifests differ on $k;"
-      done
-      jq -e '.hooks == {}' "$p/.codex-plugin/plugin.json" >/dev/null \
-        || m_bad="$m_bad $p/.codex-plugin/plugin.json must set hooks to {} so Codex finds no hooks;"
-    fi
-    [ ! -e "$p/plugin.json" ] || m_bad="$m_bad $p/plugin.json must not exist, so Codex and Antigravity read their own manifests;"
-    [ ! -e "$p/hooks.json" ] || m_bad="$m_bad $p/hooks.json must not exist, so Antigravity runs no hooks;"
-    if [ -z "$m_bad" ]; then
-      pass "$p's Claude Code, Codex and Antigravity manifests agree and load no hooks in Codex or Antigravity"
-    else
-      fail "$p's host manifests:$m_bad"
-    fi
-  done
-  # Fields are joined by the unit separator, not a tab, so read keeps an empty name or path as an empty field.
-  if [ -f "$catalog" ] && entries=$(jq -r '.plugins | if type == "array" then to_entries[] else error("plugins is not an array") end
-      | [.key, .value.name, (.value.source | if type == "string" then . else .path end)] | map(. // "" | tostring) | join("\u001f")' "$catalog"); then
-    c_bad=""
-    seen=""
-    while IFS=$'\x1f' read -r i name path; do
-      [ -n "$i" ] || continue
-      if [ -z "$name" ] || [ -z "$path" ]; then
-        c_bad="$c_bad plugins[$i] has no name or no source path;"
-        continue
-      fi
-      case $path in
-        ./*) root=${path#./}; root=${root%/}; [ -n "$root" ] || root=. ;;
-        *) c_bad="$c_bad $name's path $path does not start with ./;"; continue ;;
-      esac
-      case " $packaged " in
-        *" $root "*)
-          [ "$(jq -r .name "$root/.codex-plugin/plugin.json" 2>/dev/null)" = "$name" ] \
-            || c_bad="$c_bad $name's path $path holds no Codex manifest named $name;"
-          seen="$seen$root"$'\n' ;;
-        *) c_bad="$c_bad $name's path $path is not a packaged plugin's root;" ;;
-      esac
-    done <<<"$entries"
-    for p in $packaged; do
-      [ "$(grep -c -x -F -- "$p" <<<"$seen")" = 1 ] || c_bad="$c_bad $p is not listed exactly once;"
-    done
-    if [ -z "$c_bad" ]; then
-      pass "$catalog lists each packaged plugin once, at its root"
-    else
-      fail "$catalog:$c_bad"
-    fi
-  else
-    fail "$catalog is missing or jq could not read its plugins"
-  fi
-else
-  fail "jq not installed, the Codex and Antigravity manifests not checked"
 fi
 
 # The CI workflow declares permissions, pins every action to a commit, and pins
