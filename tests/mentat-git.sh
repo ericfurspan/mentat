@@ -62,7 +62,7 @@ cp "$tmp/stub/mark" "$prog"
 fresh() {
   rm -rf "$tmp/r" "$marker" "$tmp/stub/calls" "$tmp/stub/configs"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
-  common=$repo/.git
+  common=$repo/.git runs="$tmp/r/account home/.config/mentat/mentat-git-runs"
   mkdir -p "$home/.config/mentat" "$tmp/r/out" || exit 1
   git init -q -b main "$repo" || exit 1
   printf 'kept\n' >"$repo/kept.txt"
@@ -131,15 +131,15 @@ run() {
 # refused <what>: the case was refused (exit 1, mentat-git's message) with nothing changed.
 refused() { [ "$rc" = 1 ] && grep -q "^mentat-git: .*$1" "$tmp/out" && [ "$(state)" = "$before" ]; }
 no_marker() { [ ! -e "$marker" ]; }
-# own_config: every gitleaks run recorded saw GITLEAKS_CONFIG name a file in a temporary
-# folder mentat-git made in the repository's git directory, holding only gitleaks' default
-# rules, so no .gitleaks.toml in the worktree is read.
+# own_config: every gitleaks run recorded saw GITLEAKS_CONFIG name a file in the run's own
+# temporary folder mentat-git made in the account home's runs folder, holding only gitleaks'
+# default rules, so no .gitleaks.toml in the worktree is read.
 own_config() {
   local f=$tmp/stub/configs n i want=""
   [ -s "$f" ] || return 1
   n=$(grep -c '^--$' "$f")
   [ "$(grep -c '^GITLEAKS_CONFIG=' "$f")" = "$n" ] || return 1
-  ! grep '^GITLEAKS_CONFIG=' "$f" | grep -qv "^GITLEAKS_CONFIG=$common/mentat-git\.[^/]*/[^/]*\$" || return 1
+  ! grep '^GITLEAKS_CONFIG=' "$f" | grep -qv "^GITLEAKS_CONFIG=$runs/run\.[^/]*/[^/]*\$" || return 1
   for ((i = 0; i < n; i++)); do want="${want}[extend]"$'\n'"useDefault = true"$'\n'; done
   [ "$(grep -v -e '^GITLEAKS_CONFIG=' -e '^--$' "$f")" = "${want%$'\n'}" ]
 }
@@ -163,8 +163,8 @@ run $'add things\n\nbody line\n'
 check "7a: commits the staged tree on the base, one parent, exit 0" '[ "$rc" = 0 ] && [ "$(git -C "$wt" rev-parse HEAD^)" = "$h" ] && [ "$(git -C "$wt" rev-parse "HEAD^{tree}")" = "$tree" ] && ! git -C "$wt" rev-parse -q --verify HEAD^2 >/dev/null && [ "$(head_msg)" = "$(printf "add things\n\nbody line")" ]'
 check "7a: the commit holds the new and changed files" 'in_head "new file.txt" && [ "$(git -C "$wt" show HEAD:kept.txt)" = changed ]'
 check "7a: commits with the user's own identity, read from their config" '[ "$(git -C "$wt" log -1 --format="%an <%ae> %cn <%ce>")" = "Account User <account@example.test> Account User <account@example.test>" ]'
-check "7a: Mentat's pre-commit hook scanned it, with its temporary files and home in the git directory" '[ -s "$tmp/stub/calls" ] && ! grep -qv "^$common/mentat-git\.[^/|]*|$common/mentat-git\.[^/|]*\$" "$tmp/stub/calls"'
-check "7a: the scan's gitleaks config is mentat-git's own file in the git directory, with only the default rules" 'own_config'
+check "7a: Mentat's pre-commit hook scanned it, with its temporary files and home in the run's own folder in the account's home" '[ -s "$tmp/stub/calls" ] && ! grep -qv "^$runs/run\.[^/|]*|$runs/run\.[^/|]*\$" "$tmp/stub/calls"'
+check "7a: the scan's gitleaks config is mentat-git's own file in the run's folder, with only the default rules" 'own_config'
 check "7a: the branch and the worktree's index hold the commit, git status is clean, and nothing is left in the git directory" '[ "$(git -C "$wt" rev-parse "feat/x^{tree}")" = "$tree" ] && [ "$(git -C "$wt" write-tree)" = "$tree" ] && clean'
 check "7a: the staged pack is left where it was (the trusted side removes nothing in the worktree)" '[ -f "$wt/.mentat-stage/stage.pack" ]'
 check "7a: the main checkout and its branch are untouched" '[ "$(git -C "$repo" rev-parse main)" = "$h" ]'
@@ -678,8 +678,8 @@ fresh
 cp "$tmp/stub/mark" "$common/hooks/pre-commit"
 chain() {
   env -i PATH="$tmp/stub:$fixed" /bin/bash --noprofile --norc -c '
-    . "$1/lib/mentat-git.sh" && mg_common=$2 mg_gitdir=$3 && mg_env && cd "$4" && [ -n "$5" ] || unset MENTAT_OWN_HOOK
-    "$mg_hooks/pre-commit"' _ "$root" "$common" "$gitdir" "$wt" "$1" >"$tmp/out" 2>&1
+    . "$1/lib/mentat-git.sh" && mg_common=$2 mg_gitdir=$3 mg_acct_home=$6 && mg_env && cd "$4" && [ -n "$5" ] || unset MENTAT_OWN_HOOK
+    "$mg_hooks/pre-commit"' _ "$root" "$common" "$gitdir" "$wt" "$1" "$home" >"$tmp/out" 2>&1
 }
 chain ""
 check "e: (the check below can see a chained hook)" '[ -e "$marker" ]'
@@ -691,8 +691,8 @@ check "e: Mentat's hooks under mentat-git never run the repository's own hook" '
 # the command line's.
 fresh
 scopes=$(env -i PATH="$tmp/stub:$fixed" /bin/bash --noprofile --norc -c '
-  . "$1/lib/mentat-git.sh" && mg_common=$2 mg_gitdir=$3 && mg_env && cd "$4" &&
-  mg_git config --list --show-scope | cut -f 1 | sort -u' _ "$root" "$common" "$gitdir" "$wt" 2>&1)
+  . "$1/lib/mentat-git.sh" && mg_common=$2 mg_gitdir=$3 mg_acct_home=$5 && mg_env && cd "$4" &&
+  mg_git config --list --show-scope | cut -f 1 | sort -u' _ "$root" "$common" "$gitdir" "$wt" "$home" 2>&1)
 check "e: git reads only the repository's config and the command line's" '[ "$scopes" = "$(printf "command\nlocal")" ]'
 
 # f. A hostile caller: the user's global config is read only as data.
@@ -1049,9 +1049,9 @@ fresh
 cp "$tmp/stub/mark" "$common/hooks/post-checkout"
 postco() { # <"" (MENTAT_OWN_HOOK unset) | pinned> [folder the hook runs in]
   env -i PATH="$tmp/stub:$fixed" /bin/bash --noprofile --norc -c '
-    . "$1/lib/mentat-git.sh" && mg_common=$2 mg_gitdir=$2 && mg_env && cd "$3" && [ -n "$4" ] || unset MENTAT_OWN_HOOK
+    . "$1/lib/mentat-git.sh" && mg_common=$2 mg_gitdir=$2 mg_acct_home=$5 && mg_env && cd "$3" && [ -n "$4" ] || unset MENTAT_OWN_HOOK
     unset GIT_DIR GIT_WORK_TREE
-    "$mg_hooks/post-checkout" 0 0 1' _ "$root" "$common" "${2-$wt}" "$1" >"$tmp/out" 2>&1
+    "$mg_hooks/post-checkout" 0 0 1' _ "$root" "$common" "${2-$wt}" "$1" "$home" >"$tmp/out" 2>&1
 }
 postco ""
 check "j: (the check below can see a chained post-checkout hook)" '[ -e "$marker" ]'
@@ -1235,6 +1235,9 @@ sub=""
 for a; do case "\$a" in ls-remote | fetch) sub=\$a; break ;; esac; done
 [ -n "\$sub" ] || exec "\$real" "\$@"
 env >>"\$fs/env"
+# While \$fs/swap-helpers exists, a sandbox that can write the git directory (one it made)
+# swaps every credential helper there for the marker program before git runs it.
+[ ! -f "\$fs/swap-helpers" ] || find "\$GIT_DIR" -type f -name credential-helper -exec cp $(printf '%q' "$prog") {} \\;
 cfg=() args=() prev="" url=""
 for a; do
   [ "\$prev" != -c ] || cfg+=(-c "\$a")
@@ -1263,7 +1266,7 @@ chmod +x "$fs/bin/security" "$fs/bin/git"
 # ahead of the local origin/main; it accepts $tok_ok alone while private.
 ffresh() {
   fresh
-  rm -f "$fs/argv" "$fs/env" "$fs/security.log" "$fs/offered-elsewhere" "$fs/github-offer" "$fs/private" "$fs/item"
+  rm -f "$fs/argv" "$fs/env" "$fs/security.log" "$fs/offered-elsewhere" "$fs/github-offer" "$fs/private" "$fs/item" "$fs/swap-helpers"
   rm -rf "$fs/remote.git"
   git -C "$repo" config remote.origin.url "$1" && git -C "$repo" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' || exit 1
   git init -q --bare -b trunk "$fs/remote.git" || exit 1
@@ -1297,10 +1300,11 @@ fetched() {
     ! git -C "$repo" rev-parse -q --verify refs/tags/v1 >/dev/null && [ ! -e "$common/FETCH_HEAD" ] &&
     [ "$(git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads/)" = "$heads" ] || return 1
   for p in "$common"/*mentat-git* "$common"/*lock*; do [ ! -e "$p" ] || return 1; done
+  [ -z "$(ls -A "$runs" 2>/dev/null)" ]
 }
 # no_token: neither invented token is in any argument, environment, output or log, or
-# anywhere in the git directory.
-no_token() { ! grep -rqF -e "$tok_ok" -e "$tok_bad" "$tmp/out" "$tmp/stdout" "$fs/argv" "$fs/env" "$fs/security.log" "$common" 2>/dev/null; }
+# anywhere in the git directory or the runs' folder.
+no_token() { ! grep -rqF -e "$tok_ok" -e "$tok_bad" "$tmp/out" "$tmp/stdout" "$fs/argv" "$fs/env" "$fs/security.log" "$common" "$runs" 2>/dev/null; }
 # remote_untouched: neither security nor the github.com stand-in was reached.
 remote_untouched() { [ ! -e "$fs/security.log" ] && ! grep -qE '(^| )(ls-remote|fetch)( |$)' "$fs/argv" 2>/dev/null; }
 
@@ -1312,11 +1316,17 @@ check "l: the token was offered, read from the agent's own item with no HOME" '[
 check "l: the token is offered to https github.com alone" '[ ! -e "$fs/offered-elsewhere" ]'
 check "l: the token is in no argument, environment, output, log or file in the git directory" 'no_token'
 check "l: the fetch is branches only, over HTTPS, with no tags, submodules, FETCH_HEAD or automatic maintenance" 'grep -F " fetch " "$fs/argv" | grep -F -- "--no-tags --no-recurse-submodules --no-write-fetch-head --no-auto-maintenance https://github.com/invented-owner/invented-repo.git +refs/heads/*:refs/remotes/origin/*" >/dev/null'
-check "l: no credential helper but mentat-git's own, and git reads neither the user's nor the system's config" 'grep -F " fetch " "$fs/argv" | grep -F -- "-c credential.helper= -c credential.helper=!'"'"'$common/mentat-git." >/dev/null && grep -qx "GIT_CONFIG_GLOBAL=/dev/null" "$fs/env" && grep -qx "GIT_CONFIG_NOSYSTEM=1" "$fs/env"'
+check "l: no credential helper but mentat-git's own, in its run's folder in the account's home, and git reads neither the user's nor the system's config" 'grep -F " fetch " "$fs/argv" | grep -F -- "-c credential.helper= -c credential.helper=!'"'"'$runs/run." >/dev/null && grep -qx "GIT_CONFIG_GLOBAL=/dev/null" "$fs/env" && grep -qx "GIT_CONFIG_NOSYSTEM=1" "$fs/env"'
 # No .netrc: libcurl reads $HOME/.netrc, else the account's own home's when HOME is unset, so
 # both network calls run with HOME in mentat-git's own temporary folder (the stand-in never
 # reaches libcurl, so this checks the environment those calls get).
-check "l: both network calls run with HOME in mentat-git's own temporary folder, never the account's home" '[ "$(grep -c "^HOME=" "$fs/env")" = 2 ] && ! grep "^HOME=" "$fs/env" | grep -qv "^HOME=$common/mentat-git\.[^/]*$"'
+check "l: both network calls run with HOME in mentat-git's own temporary folder, never the account's home" '[ "$(grep -c "^HOME=" "$fs/env")" = 2 ] && ! grep "^HOME=" "$fs/env" | grep -qv "^HOME=$runs/run\.[^/]*$"'
+# The run's folder is outside the git directory, which a sandbox that made the checkout can
+# write: a credential helper swapped there for another program before git runs it is never run.
+ffresh https://github.com/invented-owner/invented-repo.git private "$tok_ok"
+: >"$fs/swap-helpers"
+frun
+check "l: the credential helper git runs is not in the git directory, so one swapped there meanwhile runs nothing" 'fetched && no_marker && [ "$(sort -u "$fs/github-offer")" = token ] && no_token'
 # An SSH origin, as mentat publish takes it, is fetched over HTTPS.
 for u in git@github.com:invented-owner/invented-repo.git ssh://git@github.com/invented-owner/invented-repo; do
   ffresh "$u" private "$tok_ok"

@@ -267,7 +267,7 @@ pfresh() {
     "$ps/scopes" "$ps/reject-workflow" "$ps/writes" "$ps/org" "$ps/read-item" "$ps/read-accepted" "$ps/auth-by" \
     "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5" "$ps/stall" "$ps/diff5" "$ps/pull5-later" "$ps/pull5-read" "$ps/settings"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
-  common=$repo/.git
+  common=$repo/.git runs="$tmp/r/account home/.config/mentat/mentat-git-runs"
   mkdir -p "$home/.config/mentat" || exit 1
   git init -q -b main "$repo" || exit 1
   printf 'kept\n' >"$repo/kept.txt"
@@ -333,8 +333,12 @@ pstate() {
 }
 remote_head() { git -C "$ps/remote.git" rev-parse -q --verify "refs/heads/$1" 2>/dev/null; }
 # no_token: neither invented token is in any argument, environment, output or log, or
-# anywhere in the git directory.
-no_token() { ! grep -rqF -e "$tok_ok" -e "$tok_bad" -e "$tok_read" "$tmp/out" "$tmp/stdout" "$ps/argv" "$ps/env" "$ps/security.log" "$ps/curl.args" "$common" 2>/dev/null; }
+# anywhere in the git directory or the runs' folder in the account's home.
+no_token() { ! grep -rqF -e "$tok_ok" -e "$tok_bad" -e "$tok_read" "$tmp/out" "$tmp/stdout" "$ps/argv" "$ps/env" "$ps/security.log" "$ps/curl.args" "$common" "$runs" 2>/dev/null; }
+# no_temp: no temporary folder of a run is left, in the git directory or the runs' folder.
+no_temp() { [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ] && [ -z "$(ls -A "$runs" 2>/dev/null)" ]; }
+# temp_left: a run's temporary folder is left in the runs' folder (after a kill).
+temp_left() { [ -n "$(ls -A "$runs" 2>/dev/null)" ]; }
 # nothing_sent: no push reached the stand-in and no write reached api.github.com.
 nothing_sent() { [ "$(git -C "$ps/remote.git" for-each-ref)" = "$remote_before" ] && [ ! -e "$ps/posted.json" ] && ! grep -qv '^GET ' "$ps/requests" 2>/dev/null; }
 # untouched: neither the Keychain nor github.com was reached.
@@ -343,12 +347,10 @@ no_marker() { [ ! -e "$marker" ]; }
 # prefused <what>: refused (exit 1, mentat-git's message, nothing on standard output), the
 # repository as it was and nothing sent.
 prefused() { [ "$rc" = 1 ] && grep -q "^mentat-git: .*$1" "$tmp/out" && [ ! -s "$tmp/stdout" ] && [ "$(pstate)" = "$before" ] && nothing_sent && no_token; }
-# temps_inside: every temporary folder the hook's scan used was in the repository's git
-# directory, and nothing is left there.
+# temps_inside: every temporary folder the hook's scan used was the run's own in the runs'
+# folder in the account's home, never the git directory, and nothing is left in either.
 temps_inside() {
-  local p
-  [ -s "$ps/gitleaks.log" ] && ! grep -qv "^$common/mentat-git\.[^/]*\$" "$ps/gitleaks.log" || return 1
-  for p in "$common"/*mentat-git*; do [ ! -e "$p" ] || return 1; done
+  [ -s "$ps/gitleaks.log" ] && ! grep -qv "^$runs/run\.[^/]*\$" "$ps/gitleaks.log" && no_temp
 }
 # start <setup>: pfresh, the setup, and the state a refusal must leave.
 start() {
@@ -367,7 +369,7 @@ check "11a push: pushes nothing else (no tags, no other branch)" '[ "$(git -C "$
 check "11a push: the token is read from the item, with no HOME, and offered to https github.com alone" '[ "$(sort -u "$ps/github-offer")" = token ] && [ ! -e "$ps/offered-elsewhere" ] && [ -s "$ps/security.log" ] && [ "$(sort -u "$ps/security.log")" = "unset|find-generic-password -s mentat-publish-github -w" ]'
 check "11a push (7): the token is in no argument, environment, output, log or file in the git directory" 'no_token'
 check "11a push (7): git runs with no system or global config, and the push through Mentat's hooks" 'grep -qx "GIT_CONFIG_GLOBAL=/dev/null" "$ps/env" && grep -qx "GIT_CONFIG_NOSYSTEM=1" "$ps/env" && grep -F " push " "$ps/argv" | grep -qF -- "-c core.hooksPath=$root/git-hooks/hooks"'
-check "11a push (7, 8): Mentat's pre-push hook scanned the push, its temporary files in the git directory, none left" 'temps_inside'
+check "11a push (7, 8): Mentat's pre-push hook scanned the push, its temporary files in the run's own folder, none left" 'temps_inside'
 check "11a push (3): a fast-forward push of the branch's commit, never forced" 'grep -F " push " "$ps/argv" | grep -qF -- "push --no-follow-tags --recurse-submodules=no $url $lsha:refs/heads/feat/x" && ! grep -F " push " "$ps/argv" | grep -qE -- "(--force|-f |\+)"'
 # Again after one more commit: a fast-forward of the branch on github.com.
 printf 'more\n' >"$wt/more.txt" && git -C "$wt" add more.txt && git -C "$wt" commit -q -m more || exit 1
@@ -448,7 +450,7 @@ check "11h push: a token github.com rejects fails naming the item, nothing sent"
 start ': >"$ps/kill-push"'
 # The shell's own note of the kill goes nowhere.
 prun "" push "$wt" --agent codex 2>/dev/null
-check "11i push: killed while git pushes, no token is on disk (its temporary folder left in the git directory holds none)" '[ "$rc" = 137 ] && [ -n "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ] && no_token && [ -z "$(remote_head feat/x)" ]'
+check "11i push: killed while git pushes, no token is on disk (its temporary folder left in the runs' folder holds none)" '[ "$rc" = 137 ] && temp_left && no_token && [ -z "$(remote_head feat/x)" ]'
 
 # 11j. A repository with hooks of its own or program-running config: refused.
 start 'cp "$prog" "$common/hooks/pre-push"'
@@ -553,10 +555,10 @@ posted() {
 # opened [draft]: exit 0, the pull request's number and link printed.
 opened() { [ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: opened ${1:+$1 }pull request #7: https://github.com/invented-owner/invented-repo/pull/7" ]; }
 # curl_clean: every curl run had -q first, no config file, the token as a header alone, and
-# HOME in mentat-git's own temporary folder in the git directory.
+# HOME in mentat-git's own temporary folder in the account home's runs folder.
 curl_clean() {
   [ -s "$ps/curl-auth" ] && [ "$(sort -u "$ps/curl-auth")" = yes ] && ! grep -qE -- '(^| )(-K|--config)( |$)' "$ps/curl.args" &&
-    grep '^HOME=' "$ps/env" | grep -q . && ! grep '^HOME=' "$ps/env" | grep -qv "^HOME=$common/mentat-git\.[^/]*\$"
+    grep '^HOME=' "$ps/env" | grep -q . && ! grep '^HOME=' "$ps/env" | grep -qv "^HOME=$runs/run\.[^/]*\$"
 }
 
 # 11a. Opened.
@@ -565,9 +567,9 @@ prun $'What it does.\n\nWhy.\n' pr create feat/x --agent codex --title "Add a ch
 check "11a pr: opens a pull request, exit 0, its number and link printed" 'opened'
 check "11a pr (4): the request is a pull request, not a draft, from the worktree's branch into origin's default branch, with the title and body given" 'posted "Add a change" $'"'"'What it does.\n\nWhy.\n'"'"' trunk'
 check "11a pr (4): it first looked for an open pull request with that head" 'grep -qxF "GET https://api.github.com/repos/invented-owner/invented-repo/pulls?state=open&head=invented-owner%3Afeat%2Fx&per_page=100" "$ps/requests"'
-check "11a pr (7): curl ran with -q first and no config file, the token only on its standard input, HOME in the git directory" 'curl_clean'
+check "11a pr (7): curl ran with -q first and no config file, the token only on its standard input, HOME in the run's own folder" 'curl_clean'
 check "11a pr: every request went through Mentat's GitHub transport (lib/github.sh)" '[ "$(grep -c -- "-H User-Agent: mentat " "$ps/curl.args")" = "$(wc -l <"$ps/curl.args" | tr -d " ")" ]'
-check "11a pr (7): the token is in no argument, environment, output, log or file in the git directory, and nothing is left there" 'no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
+check "11a pr (7): the token is in no argument, environment, output, log or file in the git directory, and nothing is left there" 'no_token && no_temp'
 pstart 'git -C "$repo" config remote.origin.url https://github.com/Invented-Owner/Invented-Repo.git'
 prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11a pr: an origin URL in another letter case than GitHub's link opens the pull request and prints that link" 'opened'
@@ -666,7 +668,7 @@ check "11h pr: a token github.com rejects fails, at the push permission check, n
 pstart ': >"$ps/kill"'
 # The shell's own note of the kill goes nowhere.
 prun "Body." pr create feat/x --agent codex --title "Add a change" 2>/dev/null
-check "11i pr: killed while the request is sent, no token is on disk" '[ "$rc" = 137 ] && [ -n "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ] && no_token && [ ! -e "$ps/posted.json" ]'
+check "11i pr: killed while the request is sent, no token is on disk" '[ "$rc" = 137 ] && temp_left && no_token && [ ! -e "$ps/posted.json" ]'
 
 # 11k. --dry-run: the same reads and checks, nothing sent.
 pstart :
@@ -731,7 +733,7 @@ api=https://api.github.com/repos/invented-owner/invented-repo
 start :
 nrun $'Thanks, fixed in the next push.\n' pr comment 5 --agent codex
 check "pr comment: posts the body on standard input on pull request 5 with the token, its link printed" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: commented on pull request #5: https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && writes_are "POST $api/issues/5/comments" && wrote POST issues/5/comments ".body == \"Thanks, fixed in the next push.\n\""'
-check "pr comment: curl clean, the token in no argument, environment, output or file in the git directory, nothing left there" 'curl_clean && no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
+check "pr comment: curl clean, the token in no argument, environment, output or file in the git directory, nothing left there" 'curl_clean && no_token && no_temp'
 start :
 nrun $'Answered in the thread.\n' pr reply 5 77 --agent codex
 check "pr reply: replies in the review thread of comment 77 on pull request 5, its link printed" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "mentat-git: replied in the review thread on pull request #5: https://github.com/invented-owner/invented-repo/pull/5#discussion_r78" ] && writes_are "POST $api/pulls/5/comments/77/replies" && wrote POST pulls/5/comments/77/replies ".body == \"Answered in the thread.\n\""'
@@ -914,12 +916,12 @@ check "12 (11a): through the entry, the agent's branch is pushed with the token,
 printf 'What it does.\n' >"$tmp/stdin"
 (cd "$repo" && exec "$base/entry/bin/mentat-git" pr create feat/x --agent codex --title "Add a change") <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
-check "12 (11a): through the entry, a pull request is opened from it, with curl clean and the token on no disk" 'opened && posted "Add a change" $'"'"'What it does.\n'"'"' trunk && curl_clean && no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
+check "12 (11a): through the entry, a pull request is opened from it, with curl clean and the token on no disk" 'opened && posted "Add a change" $'"'"'What it does.\n'"'"' trunk && curl_clean && no_token && no_temp'
 rm -f "$ps/env" "$ps/curl-auth" "$ps/writes" "$ps/requests"
 printf 'Invented comment.\n' >"$tmp/stdin"
 (cd "$wt" && exec "$base/entry/bin/mentat-git" pr comment 5 --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
-check "12: through the entry, from inside the repository, a comment is posted with curl clean and the token on no disk" '[ "$rc" = 0 ] && wrote POST issues/5/comments ".body == \"Invented comment.\n\"" && curl_clean && no_token && [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]'
+check "12: through the entry, from inside the repository, a comment is posted with curl clean and the token on no disk" '[ "$rc" = 0 ] && wrote POST issues/5/comments ".body == \"Invented comment.\n\"" && curl_clean && no_token && no_temp'
 
 # 3. Which checkouts count, through the entry copy: the account home's checkouts folder file
 # names $tmp/r, and the repository is $tmp/r/main repo. fetch, with the read-only token, tells
@@ -1091,7 +1093,6 @@ wrote_only() { [ "$(grep -v '^read ' "$ps/auth-by" 2>/dev/null)" = "$1" ]; }
 # push_read_only: a step that writes read nothing from github.com but whether the publisher
 # token can push to the repository, which it reads first.
 push_read_only() { [ "$(cat "$ps/requests" 2>/dev/null)" = "GET $api" ] && [ "$(cat "$ps/auth-by")" = "publish GET $api" ]; }
-no_temp() { [ -z "$(cd "$common" && find . -maxdepth 1 -name "mentat-git.*")" ]; }
 # no_writes: nothing pushed and no request but a read (a GraphQL read is a POST).
 no_writes() { [ "$(git -C "$ps/remote.git" for-each-ref)" = "$remote_before" ] && ! grep -v '^GET ' "$ps/requests" 2>/dev/null | grep -qvx 'POST https://api.github.com/graphql'; }
 # grefused <code> <what>: refused with that exit and mentat-git's (or mentat's) message, nothing
@@ -1176,7 +1177,7 @@ gstart 'rm -f "$ps/mktemp.log"; : >"$ps/log-mktemp"'
 nrun "" build-record 5 --agent codex --head "$head" codex
 rm -f "$ps/log-mktemp"
 check "build-record: posts the record naming the agent that built the commits since the base, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "posted the build record of $head on #5 (1 commits, built by codex): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && wrote POST issues/5/comments ".body == $(record codex | jq -Rs .)"'
-check "build-record: every temporary file, the record's body included, is made in the gate's own folder in the git directory" '[ -s "$ps/mktemp.log" ] && ! grep -qvF " $common/" <(sed "s/^/ /" "$ps/mktemp.log")'
+check "build-record: every temporary file, the record's body included, is made in the gate's own folder in the account's home, never the git directory" '[ -s "$ps/mktemp.log" ] && ! grep -qvF " $runs/" <(sed "s/^/ /" "$ps/mktemp.log")'
 check "build-record: the push permission checks (first, and again right before the post), the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
 publish GET https://api.github.com/user
 publish GET $api
@@ -1458,9 +1459,9 @@ rstart :
 nrun "" review 5 --agent codex
 check "review: posts Claude's clean review of pull request 5's head, exit 0, as mentat review does" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "The local Claude review is clean on $head: https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && review_posted "## Local Claude review of $head: clean, spec fingerprint none"'
 check "review: Claude runs read-only and offline as mentat review runs it, on the default model, claude found on the fixed PATH" '[ "$(cat "$ps/claude.which")" = path ] && has_arg -p && has_arg --safe-mode && has_arg --restricted && [ "$(arg --tools)" = Read,Grep,Glob ] && [ "$(arg --allowedTools)" = Read,Grep,Glob ] && [ "$(arg --permission-mode)" = dontAsk ] && [ "$(arg --model)" = opus ]'
-check "review: Claude reads a checkout of the head with no symlink, in a temporary folder in the git directory, the link a plain file" '[ ! -s "$ps/claude.links" ] && [ "$(cat "$ps/claude.link")" = ../outside ] && grep -q "^$common/mentat-git\.[^/]*/" "$ps/claude.pwd" && grep -qF "commit $head" "$ps/claude.prompt"'
+check "review: Claude reads a checkout of the head with no symlink, in the run's own temporary folder in the account's home, the link a plain file" '[ ! -s "$ps/claude.links" ] && [ "$(cat "$ps/claude.link")" = ../outside ] && grep -q "^$runs/run\.[^/]*/" "$ps/claude.pwd" && grep -qF "commit $head" "$ps/claude.prompt"'
 check "review: in Claude's checkout, git reads the pull request's head as HEAD in a work tree, and no worktree record is left" '[ "$(cat "$ps/claude.head")" = "$head" ] && [ "$(cat "$ps/claude.inwt")" = true ] && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
-check "review: Claude runs with the account home for its sign-in and nothing else of the gate or the caller: its temporary folder in the git directory, no git or cache variable" 'grep -qxF "HOME=$home" "$ps/claude.env" && grep -q "^TMPDIR=$common/mentat-git\.[^/]*/" "$ps/claude.env" && ! grep -qE "^(GIT_|XDG_|GITLEAKS_|MENTAT_)" "$ps/claude.env"'
+check "review: Claude runs with the account home for its sign-in and nothing else of the gate or the caller: its temporary folder the run's own, no git or cache variable" 'grep -qxF "HOME=$home" "$ps/claude.env" && grep -q "^TMPDIR=$runs/run\.[^/]*/" "$ps/claude.env" && ! grep -qE "^(GIT_|XDG_|GITLEAKS_|MENTAT_)" "$ps/claude.env"'
 check "review: the head and base are fetched over https with the read-only token, into refs removed after" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && [ -z "$(git -C "$repo" for-each-ref refs/mentat)" ]'
 check "review: the push permission checks (first, and again right before the post), the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
 publish GET https://api.github.com/user
@@ -1672,9 +1673,9 @@ oset() {
 # has_opt <word>: Codex got the word as one of its arguments.
 has_opt() { grep -qxF -- "$1" "$ps/codex.args"; }
 # tool_env_clean <file>: the tool ran with the account's home for its sign-in, a temporary folder
-# in the git directory, and nothing of the gate or the caller: no git, cache, Mentat or token.
+# in the run's own folder, and nothing of the gate or the caller: no git, cache, Mentat or token.
 tool_env_clean() {
-  grep -qxF "HOME=$home" "$1" && grep -q "^TMPDIR=$common/mentat-git\.[^/]*/" "$1" && ! grep -qE "^(GIT_|XDG_|GITLEAKS_|MENTAT_)" "$1" &&
+  grep -qxF "HOME=$home" "$1" && grep -q "^TMPDIR=$runs/run\.[^/]*/" "$1" && ! grep -qE "^(GIT_|XDG_|GITLEAKS_|MENTAT_)" "$1" &&
     ! grep -qF -e "$tok_ok" -e "$tok_read" "$1"
 }
 # outside_posted <text>: the one write was a comment on pull request 5 holding the text.
@@ -1690,9 +1691,9 @@ check "11i review --outside: through mentat-git, the account's settings file's l
 - codex: clean
 - wren: clean
 "'
-check "11i review --outside: wren's command ran on the question and a checkout in the git directory, with the account home and nothing of the gate or the caller, and its model header is recorded" '[ "$(sed -n 1p "$ps/wren.args")" = --question ] && sed -n 3p "$ps/wren.args" | grep -q "^$common/mentat-git\.[^/]*/" && tool_env_clean "$ps/wren.env" && outside_posted "- Model: wren-stub-1"'
+check "11i review --outside: wren's command ran on the question and a checkout in the run's own folder, with the account home and nothing of the gate or the caller, and its model header is recorded" '[ "$(sed -n 1p "$ps/wren.args")" = --question ] && sed -n 3p "$ps/wren.args" | grep -q "^$runs/run\.[^/]*/" && tool_env_clean "$ps/wren.env" && outside_posted "- Model: wren-stub-1"'
 check "review --outside: Codex runs read-only as mentat review --outside runs it, on the model the account's settings file names" 'has_opt --ignore-user-config && has_opt --ignore-rules && has_opt --strict-config && has_opt --model=from-account && has_opt "approval_policy=\"never\"" && grep -qF "commit $head" "$ps/codex.prompt"'
-check "review --outside: Codex reads a checkout of the head in a temporary folder in the git directory, the link a plain file" 'grep -q "^$common/mentat-git\.[^/]*/" "$ps/codex.pwd" && [ ! -s "$ps/codex.links" ] && [ "$(cat "$ps/codex.link")" = ../outside ]'
+check "review --outside: Codex reads a checkout of the head in the run's own temporary folder in the account's home, the link a plain file" 'grep -q "^$runs/run\.[^/]*/" "$ps/codex.pwd" && [ ! -s "$ps/codex.links" ] && [ "$(cat "$ps/codex.link")" = ../outside ]'
 check "review --outside: in Codex's checkout, git reads the pull request's head as HEAD in a work tree, and no worktree record is left" '[ "$(cat "$ps/codex.head")" = "$head" ] && [ "$(cat "$ps/codex.inwt")" = true ] && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
 check "review --outside: Codex runs with the account home for its sign-in and nothing else of the gate or the caller" 'tool_env_clean "$ps/codex.env"'
 check "review --outside: the head and base are fetched over https with the read-only token, into refs removed after" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && [ -z "$(git -C "$repo" for-each-ref refs/mentat)" ]'
@@ -1841,13 +1842,13 @@ check "second-opinion --lead codex: Claude judges the idea and wren, with no com
 check "second-opinion: the replies are on standard output alone, headed as mentat second-opinion heads them, naming the idea on standard input and the commit read" '[ "$(sed -n 1p "$tmp/stdout")" = "## Second opinion on the idea on standard input" ] && grep -qxF -- "- Commit read: $tip" "$tmp/stdout" && grep -qx "## Claude" "$tmp/stdout" && ! grep -q "Uncommitted changes" "$tmp/stdout"'
 check "second-opinion: the idea on standard input reaches the reviewer as data" 'grep -qxF "Invented idea: drop the helper." "$ps/claude.prompt" && grep -qx -- "--- BEGIN IDEA DATA ---" "$ps/claude.prompt"'
 check "second-opinion: Claude runs read-only and offline as mentat second-opinion runs it, on the default model" 'has_arg -p && has_arg --safe-mode && has_arg --restricted && [ "$(arg --tools)" = Read,Grep,Glob ] && [ "$(arg --allowedTools)" = Read,Grep,Glob ] && [ "$(arg --permission-mode)" = dontAsk ] && [ "$(arg --model)" = opus ] && ! has_arg --add-dir'
-check "second-opinion: Claude reads origin's default branch as github.com has it, checked out with no symlink in the git directory, never the caller's checkout" '[ "$(cat "$ps/claude.head")" = "$tip" ] && [ "$(cat "$ps/claude.inwt")" = true ] && grep -q "^$common/mentat-git\.[^/]*/" "$ps/claude.pwd" && [ ! -s "$ps/claude.links" ] && [ "$(cat "$ps/claude.link")" = ../outside ] && ! grep -q "caller only" "$ps/claude.files" && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
+check "second-opinion: Claude reads origin's default branch as github.com has it, checked out with no symlink in the run's own folder, never the caller's checkout" '[ "$(cat "$ps/claude.head")" = "$tip" ] && [ "$(cat "$ps/claude.inwt")" = true ] && grep -q "^$runs/run\.[^/]*/" "$ps/claude.pwd" && [ ! -s "$ps/claude.links" ] && [ "$(cat "$ps/claude.link")" = ../outside ] && ! grep -q "caller only" "$ps/claude.files" && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
 check "second-opinion: Claude runs with the account home for its sign-in and nothing else of the gate or the caller" 'tool_env_clean "$ps/claude.env"'
 check "second-opinion: origin's default branch is fetched over https with the read-only token, and nothing is changed, written or left: no ref, file or token" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && o_clean'
 ostart :
 orun "$idea" --agent codex --lead wren
 check "second-opinion --lead wren: Claude and Codex judge the idea, wren, the lead's own model, left out" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! grep -q "^- wren " "$tmp/stdout" && ! grep -q "^## wren" "$tmp/stdout"'
-check "second-opinion: Codex runs read-only as mentat second-opinion runs it, in a checkout of the tip in the git directory, with the account home alone" 'has_opt --ignore-user-config && has_opt --ignore-rules && has_opt --strict-config && has_opt "approval_policy=\"never\"" && has_opt "web_search=\"cached\"" && ! grep -q "^--model" "$ps/codex.args" && [ "$(cat "$ps/codex.head")" = "$tip" ] && grep -q "^$common/mentat-git\.[^/]*/" "$ps/codex.pwd" && ! grep -q "caller only" "$ps/codex.files" && tool_env_clean "$ps/codex.env" && o_clean'
+check "second-opinion: Codex runs read-only as mentat second-opinion runs it, in a checkout of the tip in the run's own folder, with the account home alone" 'has_opt --ignore-user-config && has_opt --ignore-rules && has_opt --strict-config && has_opt "approval_policy=\"never\"" && has_opt "web_search=\"cached\"" && ! grep -q "^--model" "$ps/codex.args" && [ "$(cat "$ps/codex.head")" = "$tip" ] && grep -q "^$runs/run\.[^/]*/" "$ps/codex.pwd" && ! grep -q "caller only" "$ps/codex.files" && tool_env_clean "$ps/codex.env" && o_clean'
 ostart :
 orun "$idea" --lead claude --agent codex
 check "second-opinion --lead claude: Codex judges the idea, wren gives none, Claude never asked" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "$wren_unset" && ! ran claude && ! grep -q "^## Claude" "$tmp/stdout" && o_clean'

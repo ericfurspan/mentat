@@ -169,11 +169,11 @@
 #     head and base fetched over https with the read-only token, as fetch takes it, into refs
 #     of the run's own; a checkout of the head with no symlink (read-tree and checkout-index,
 #     core.symlinks false), with a git directory of its own whose HEAD is the head and that
-#     leaves no worktree record, and its other temporary files in the temporary folder in the git
-#     directory; the reviewer's runs recorded in <git directory>/mentat-git-cache; and Claude,
+#     leaves no worktree record, all in the run's temporary folder (mg_tmp, in the account's
+#     home); the reviewer's runs recorded in <git directory>/mentat-git-cache; and Claude,
 #     read-only and offline as mentat review runs it, started with no environment but the fixed
 #     PATH, the account's own home (for its sign-in) and user name, and a temporary folder in
-#     the git directory. Its model, time limit and claude program come from the account's
+#     the run's. Its model, time limit and claude program come from the account's
 #     ~/.config/mentat/config.json alone (mg_reviewer_settings), read before anything
 #     else is read, never from the caller's environment or the repository's files.
 #   review --outside <N> --agent <name> [--request] [--require-ci]  As review, with the same
@@ -182,7 +182,7 @@
 #     with its output and exits, the exit-8 rule and each reviewer's row included, on the
 #     reviewers listed in .claude/settings.json on the default branch as status reads them.
 #     Each reviewer's tool starts as Claude does there, with no environment but the fixed PATH,
-#     the account's own home and user name and a temporary folder in the git directory; its
+#     the account's own home and user name and a temporary folder in the run's; its
 #     settings (the time limit and those the module names) come from the same file alone.
 #   second-opinion [--first] --lead <name> --agent <name>  As pr view, before any worktree exists too, runs
 #     mentat second-opinion's second opinions (the reviewers module beside this code) with its
@@ -223,13 +223,22 @@ mg_keychain_service=mentat-read-github
 mg_agent_file=mentat-agent
 mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the message on standard input, the tree's objects staged in <worktree>/.mentat-stage/stage.pack by mentat-stage, which prints the --tree and --base arguments), or mentat-git worktree <branch> [--agent <name>] [--resume] (from inside the repository), or mentat-git fetch --agent <name> (from inside the repository), or mentat-git merge <worktree> --agent <name> --head <commit>, or mentat-git combine --agent <name> <base> [<head>...] (from inside the repository), or mentat-git remove <worktree> --agent <name>, or mentat-git cleanup <pull request number> <branch> --agent <name> (from inside the repository), or mentat-git push <worktree> --agent <name> --head <commit> [--dry-run], or mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run] (from inside the repository, the body on standard input), or mentat-git pr edit <number> --agent <name> [--title <title>] [--body] (from inside the repository, the body on standard input), or mentat-git pr ready|close|comment <number> --agent <name> (from inside the repository, a comment on standard input), or mentat-git pr reply <number> <comment id> --agent <name> (from inside the repository, the reply on standard input), or mentat-git ci <number> --agent <name> [--rerun <job id>] [--require-ci] (from inside the repository), or mentat-git build-record <number> --agent <name> --head <commit> <name>... (from inside the repository), or mentat-git wait-merge <number>... --agent <name> (from inside the repository), or mentat-git pr view|issue view <number or URL> --agent <name> --json <fields> (from inside the repository), or mentat-git pr diff <number or URL> --agent <name> (from inside the repository), or mentat-git status <number> --agent <name> [--request] (from inside the repository, the spec on standard input with --request), or mentat-git review [--outside] <number> --agent <name> [--request] [--require-ci] (from inside the repository, the spec on standard input with --request), or mentat-git second-opinion [--first] --lead <name> --agent <name> (from inside the repository, the idea on standard input); no form merges"
 
-mg_tmp=""
+# A run's own folders. mg_tmp, its temporary folder, is in the account's own home, never in the
+# checkout or its git directory, which a sandbox that made the checkout can write: there are the
+# token helpers git and curl run, the texts checked before they are sent, git's home and its
+# copy of the repository's settings (mg_env). mg_wtmp, made only for a worktree being made, is
+# in the git directory, as the worktree's folder must be renamed from there into the checkout
+# (mg_hold). mg_acct_home is the account's own home, which mentat_git sets.
+mg_tmp="" mg_wtmp="" mg_acct_home=""
+# The folder of the runs' temporary folders, in the account home's own .config/mentat, which
+# mentat-git trusts as it trusts the settings files there: no sandbox may write it.
+mg_runs=mentat-git-runs
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
 mg_pack_max=104857600
 # The folder in a worktree the agent stages into, and the pack there.
 mg_stage=.mentat-stage mg_stage_pack=stage.pack
 # What a worktree run has made so far, which mg_cleanup removes unless it succeeded. git
-# makes the worktree at mg_new_tmpwt, inside the git directory's temporary folder; one rename
+# makes the worktree at mg_new_tmpwt, inside the run's folder in the git directory; one rename
 # then moves mg_new_src (that folder, or the .claude or worktrees folder above it there) into
 # the main checkout. Until then nothing is made where a sandbox can write; once the rename
 # has started (mg_new_moving) and mg_new_src is gone from the temporary folder, the worktree
@@ -289,14 +298,15 @@ mg_unown() {
   d=${f%/*}
   while [ "$d" != "$mg_common" ] && rmdir -- "$d" 2>/dev/null; do d=${d%/*}; done
 }
-# mg_cleanup: removes the temporary folder, with interrupts ignored. For a worktree run that
-# has not succeeded, it first removes what the run made.
+# mg_cleanup: removes the run's folders, with interrupts ignored. For a worktree run that has
+# not succeeded, it first removes what the run made.
 mg_cleanup() {
   trap '' INT TERM HUP
   mg_unmake
   [ -z "$mg_tmp" ] || rm -rf "$mg_tmp"
+  [ -z "$mg_wtmp" ] || rm -rf "$mg_wtmp"
   [ -z "$mg_held_rm" ] || rmdir -- "$mg_held_rm" 2>/dev/null
-  mg_tmp="" mg_held_rm=""
+  mg_tmp="" mg_wtmp="" mg_held_rm=""
 }
 # The exit of a refusal: 1, or 10 for ci --rerun, as mentat ci refuses a rerun.
 mg_fail=1
@@ -496,7 +506,22 @@ mg_target() {
   mg_common=$repo/.git mg_gitdir=$gd mg_wt=$wt
 }
 
-# mg_env: makes the temporary folder inside the repository's git directory and sets the
+# mg_run_dir: makes the run's temporary folder, mg_tmp, in <account home>/.config/mentat/<mg_runs>,
+# a folder of its own (made when missing, 700) that must resolve to that very place, so not
+# through a symlink; refuses (exits) otherwise. mentat-git trusts that no sandbox writes the
+# home's own .config/mentat, as it trusts the checkouts folder file and word list there.
+mg_run_dir() {
+  local runs want
+  case "$mg_acct_home" in /*) ;; *) mg_die "the account's home folder is not known; nothing changed" ;; esac
+  runs=$mg_acct_home/.config/mentat/$mg_runs
+  [ -e "$runs" ] || [ -L "$runs" ] || mkdir -m 700 -- "$runs" 2>/dev/null
+  want=$(mg_resolve / "$mg_acct_home") && want=${want%/}/.config/mentat/$mg_runs &&
+    [ -d "$runs" ] && [ ! -L "$runs" ] && [ "$(mg_resolve / "$runs")" = "$want" ] ||
+    mg_die "the folder of mentat-git's runs, $runs, is not a folder of its own in the account home's own .config/mentat (a symlink on its path, or it cannot be made); nothing changed"
+  mg_tmp=$(mktemp -d "$want/run.XXXXXX") || mg_die "could not make a temporary folder in $want; nothing changed"
+}
+
+# mg_env: makes the run's temporary folder (mg_run_dir) and sets the
 # environment every git command and hook here runs with: no system or global config, the
 # trusted git directory, this worktree, a home and temporary folder of their own, and a
 # gitleaks config of Mentat's own holding only gitleaks' default rules, so the hooks' scan
@@ -507,7 +532,7 @@ mg_target() {
 # is never read either. A repository's own gitleaks rules and ignore file are not used here.
 mg_env() {
   local h nl=$'\n'
-  mg_tmp=$(mktemp -d "$mg_common/mentat-git.XXXXXX") || mg_die "could not make a temporary folder in $mg_common; nothing changed"
+  mg_run_dir
   trap mg_cleanup EXIT
   trap 'mg_cleanup; exit 130' INT
   trap 'mg_cleanup; exit 143' TERM
@@ -1071,13 +1096,15 @@ mg_hold() {
   done
   [ "$(pwd -P)" = "$repo$mg_held" ] || mg_die "$repo$mg_held changed while it was checked; nothing changed"
 
-  # The worktree is made at the same place under the temporary folder, so git's record of it
-  # is named after it; mg_new_src is the folder the rename moves.
-  mg_new_tmpwt=$mg_tmp/w/.claude/worktrees/$name
-  mkdir -p -- "$mg_tmp/w/.claude/worktrees" || mg_die "could not make a folder in $mg_tmp; nothing changed"
+  # The worktree is made at the same place under a folder of the run's own in the git
+  # directory, on the checkout's volume, so git's record of it is named after it and one rename
+  # puts it in place; mg_new_src is the folder the rename moves.
+  mg_wtmp=$(mktemp -d "$mg_common/mentat-git.XXXXXX") || { mg_wtmp=""; mg_die "could not make a temporary folder in $mg_common; nothing changed"; }
+  mg_new_tmpwt=$mg_wtmp/w/.claude/worktrees/$name
+  mkdir -p -- "$mg_wtmp/w/.claude/worktrees" || mg_die "could not make a folder in $mg_wtmp; nothing changed"
   case "$mg_held" in
-    '') mg_new_src=$mg_tmp/w/.claude ;;
-    /.claude) mg_new_src=$mg_tmp/w/.claude/worktrees ;;
+    '') mg_new_src=$mg_wtmp/w/.claude ;;
+    /.claude) mg_new_src=$mg_wtmp/w/.claude/worktrees ;;
     *) mg_new_src=$mg_new_tmpwt ;;
   esac
   # git makes the records folder when there is none; removed again only while empty.
@@ -2131,7 +2158,7 @@ mg_publish() {
 # the transport's write path makes the strict public-text check on the record, refusing a hit.
 held_comment() { return 1; }
 # build_record_tmp, the file mentat build-record writes the record to before posting it: here in
-# the gate's own temporary folder in the git directory (mktemp with no template ignores TMPDIR
+# the gate's own temporary folder, mg_tmp (mktemp with no template ignores TMPDIR
 # on macOS, and would make it in a folder a sandbox may write).
 build_record_tmp() { mktemp "$mg_tmp/build-record.XXXXXX"; }
 
@@ -2297,7 +2324,7 @@ review_fetch_refs() {
   mg_git fetch -q --no-tags --no-recurse-submodules --no-write-fetch-head --no-auto-maintenance --refmap= \
     "https://github.com/$mg_slug.git" "+refs/pull/$pr/head:$1" "+refs/heads/$base:$2"
 }
-# review_tmp: the run's temporary folder, in the gate's own in the git directory (mktemp -d with
+# review_tmp: the run's temporary folder, in the gate's own, mg_tmp (mktemp -d with
 # no template ignores TMPDIR on macOS).
 review_tmp() { mktemp -d "$mg_tmp/review.XXXXXX"; }
 # review_checkout <folder> [<commit>]: the commit's files (the caller's head when not given) in a
@@ -2488,6 +2515,7 @@ mentat_git() {
   umask 022
   unset CDPATH
   case "$home" in /*) ;; *) mg_die "the account's home folder could not be found; nothing changed" ;; esac
+  mg_acct_home=$home
   case "${1:-}" in
     commit)
       [ $# -eq 6 ] && [ -n "$2" ] || mg_die "$mg_usage" 64
