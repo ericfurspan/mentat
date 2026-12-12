@@ -976,6 +976,13 @@ check "3b: through the entry, a repository nested in an agent worktree is refuse
 estart 'git init -q -b main "$repo/.claude/worktrees/a clone"'
 erun "$repo/.claude/worktrees/a clone" fetch --agent codex
 check "3b: through the entry, a repository with a .git folder in place of an agent worktree is refused with exit 4" 'eunlisted "the current folder $repo/.claude/worktrees/a clone is in a repository nested in the checkout $repo" && [ -z "$(git -C "$repo/.claude/worktrees/a clone" for-each-ref)" ]'
+# A bare repository nested in a checkout (a local remote, say), which has no .git, is refused
+# from inside it too, nothing fetched into either.
+estart 'git init -q --bare "$repo/local remote.git" && mkdir -p "$repo/local remote.git/refs/deeper"'
+erun "$repo/local remote.git" fetch --agent codex
+check "3b: through the entry, a bare repository nested in a checkout is refused with exit 4, both repositories unchanged" 'eunlisted "the current folder $repo/local remote.git is in a repository nested in the checkout $repo" && [ -z "$(git --git-dir="$repo/local remote.git" for-each-ref)" ]'
+erun "$repo/local remote.git/refs/deeper" fetch --agent codex
+check "3b: through the entry, a folder inside a bare repository nested in a checkout is refused with exit 4" 'eunlisted "the current folder $repo/local remote.git/refs/deeper is in a repository nested in the checkout $repo"'
 estart 'mkdir -p "$wt/sub dir"'
 erun "$wt/sub dir" fetch --agent codex
 check "3f: through the entry, from a folder inside an agent worktree, the checkout is fetched" 'efetched "$repo"'

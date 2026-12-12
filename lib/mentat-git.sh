@@ -338,7 +338,8 @@ mg_checkouts() {
 # in the checkout: one where the folder, or one above it below the checkout, has a .git of its
 # own (a folder, file or anything else), but for the .git file of the checkout's agent worktree
 # <checkout>/.claude/worktrees/<name>, a regular file that names a worktree record of the
-# checkout itself (mg_own_worktree; mg_target checks a worktree itself further).
+# checkout itself (mg_own_worktree; mg_target checks a worktree itself further), or that is a
+# git folder itself (a bare repository).
 mg_found=""
 mg_checkout_holding() {
   local rest d
@@ -366,6 +367,11 @@ mg_checkout_holding() {
           fi ;;
       esac
       mg_die "the current folder $2 is in a repository nested in the checkout $mg_found ($d has a .git of its own), which mentat-git refuses; nothing changed" "$mg_unlisted"
+    fi
+    # A bare repository (a local remote, say) has no .git: its folder is a git folder itself, as
+    # git finds one (HEAD, objects and refs). The checkout's own .git is not a nested one.
+    if [ "$d" != "$mg_found/.git" ] && { [ -e "$d/HEAD" ] || [ -L "$d/HEAD" ]; } && [ -d "$d/objects" ] && [ -d "$d/refs" ]; then
+      mg_die "the current folder $2 is in a repository nested in the checkout $mg_found ($d is a git folder of its own), which mentat-git refuses; nothing changed" "$mg_unlisted"
     fi
     d=${d%/*}
   done
