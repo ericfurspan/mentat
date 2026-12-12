@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `mentat review --outside` runs one outside reviewer per pull request, taking turns by pull request number, and every eligible one when the change is security-sensitive (it touches access, tokens or the sandbox) or with the new `--all`; it prints which rule chose.
+- Backlog items follow common tracker practice: an imperative title naming the change, never the symptom, and a description giving the problem and whom it affects, the outcome wanted and, once known, testable acceptance criteria.
 
 ## [1.0.0] - 2026-12-12
 
