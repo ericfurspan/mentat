@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 One line per breaking change below; [Breaking changes](docs/settings.md#breaking-changes) in the settings page gives each step in full.
 
-- Planning command: type `/mentat:plan`; the old command name no longer works.
+- Planning command: type `/mentat:plan`; the old command is gone (see Removed below).
 - Planning: nothing to do; remove `MENTAT_PLAN_CHECK_MODEL` if you set it, as it is ignored.
 - Outside reviewers: list them, with each one's command, in `~/.config/mentat/config.json` ([Moving from earlier versions](docs/reviewers.md#moving-from-earlier-versions)); a repository that should send no diffs out commits `"env": {"MENTAT_REVIEWERS": "off"}` in `.claude/settings.json`.
 - Review settings: move what `~/.config/mentat/reviewer-settings` held into `~/.config/mentat/config.json` as JSON, then delete the old file.
@@ -21,7 +21,7 @@ One line per breaking change below; [Breaking changes](docs/settings.md#breaking
 - Git hooks: remove a hand-made setup's Mentat `GIT_CONFIG_*` entries from your settings, as the settings page says; Mentat turns its git hooks on for agents itself.
 - Orchestrator: let orchestrated work finish before updating, then move any live entries of its leftover store into your tracker.
 - Antigravity reviewer adapter: remove `MENTAT_ANTIGRAVITY_RUNNER`; to keep its runner, list `antigravity` and set `MENTAT_REVIEWER_ANTIGRAVITY_COMMAND` to it ([Moving from earlier versions](docs/reviewers.md#moving-from-earlier-versions)).
-- `mentat publish`: use `mentat-git push` and `mentat-git pr` in its place.
+- Sandboxed pushes and pull requests: use `mentat-git push` and `mentat-git pr` in place of the removed command (see Removed below).
 
 ### Added
 
@@ -43,7 +43,7 @@ One line per breaking change below; [Breaking changes](docs/settings.md#breaking
 
 ### Changed
 
-- **Breaking:** Planning is `/mentat:plan` again; the old propose command is gone, with no alias. ([#546](https://github.com/ericfurspan/mentat/pull/546))
+- Planning is `/mentat:plan` again. ([#546](https://github.com/ericfurspan/mentat/pull/546))
 - **Breaking:** Planning is now a short interview, one private draft and a checked final yes before a spec is published, with a second opinion only when you ask for one or a real doubt needs it. ([#669](https://github.com/ericfurspan/mentat/pull/669), [#671](https://github.com/ericfurspan/mentat/pull/671))
 - **Breaking:** Outside reviewers are listed once in the settings file for every repository, and each one but Codex runs a command you name. A list a repository commits no longer runs on its own. A repository that committed no list now sends its diffs to every reviewer the settings file lists, until it commits `MENTAT_REVIEWERS=off`. ([#668](https://github.com/ericfurspan/mentat/pull/668))
 - **Breaking:** Review settings now live in one JSON file, `~/.config/mentat/config.json`. The old `reviewer-settings` file is no longer read; `mentat check` names it. ([#667](https://github.com/ericfurspan/mentat/pull/667))
@@ -63,6 +63,7 @@ One line per breaking change below; [Breaking changes](docs/settings.md#breaking
 
 ### Removed
 
+- **Breaking:** The old propose command, with no alias; plan with `/mentat:plan`. ([#546](https://github.com/ericfurspan/mentat/pull/546))
 - **Breaking:** The orchestrator, with its state command and its ready-limit setting. ([#559](https://github.com/ericfurspan/mentat/pull/559))
 - **Breaking:** The plan checker agent and the `MENTAT_PLAN_CHECK_MODEL` setting. ([#669](https://github.com/ericfurspan/mentat/pull/669))
 - **Breaking:** The Antigravity reviewer adapter and the `MENTAT_ANTIGRAVITY_RUNNER` setting. ([#668](https://github.com/ericfurspan/mentat/pull/668))
