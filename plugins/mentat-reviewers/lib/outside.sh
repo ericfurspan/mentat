@@ -175,7 +175,7 @@ outside_review() {
   # Enforce the 3-head review budget and same-head duplicate cap before running outside reviewers.
   # Comments are read once and reused for per-reviewer scope and prior blocking review data.
   if ! me=$(gh_login) || [ -z "$me" ] ||
-    ! comments_json=$(gh_call api --paginate "repos/$repo/issues/$pr/comments") ||
+    ! comments_json=$(pr_comments_json "$repo" "$pr") ||
     ! lines=$(status_comments_json "$me" <<<"$comments_json"); then
     not_reviewed "could not read this account's comments on #$pr"
   fi
@@ -302,7 +302,7 @@ outside_review() {
   } >"$tmp/comment" || not_reviewed "could not write the comment"
   if held=$(held_comment "$(cat "$tmp/comment")" "$repo"); then die "not posted: $held" 9; fi
   # A blocking finding, printed above, outranks a failed post (exit 2 before exit 1).
-  if ! url=$(gh_own_post pr comment "$pr" --body-file "$tmp/comment"); then
+  if ! url=$(pr_comment_add "$repo" "$pr" "$me" "$tmp/comment"); then
     [ "$any" = yes ] || not_reviewed "could not post the outside review on #$pr"
     printf 'mentat: could not post the outside review on #%s; its blocking findings are printed above\n' "$pr" >&2
     exit 2

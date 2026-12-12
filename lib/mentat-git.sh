@@ -2158,6 +2158,9 @@ held_comment() { return 1; }
 # the gate's own temporary folder in the git directory (mktemp with no template ignores TMPDIR
 # on macOS, and would make it in a folder a sandbox may write).
 build_record_tmp() { mktemp "$mg_tmp/build-record.XXXXXX"; }
+# pr_comment_lock_root, where a write to a pull request's Mentat comment takes its lock: the
+# repository's own git folder, as mentat on the host takes it, never one the caller names.
+pr_comment_lock_root() { printf '%s\n' "$mg_common"; }
 
 # ci_before_rerun, which mentat ci runs right before it sends a job's rerun: the pull request read
 # and tied again as before the wait (open, its head a branch of the repository that no other

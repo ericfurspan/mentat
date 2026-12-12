@@ -85,10 +85,12 @@ case "$1 $2" in
       *) exit 99 ;;
     esac ;;
   "api user") echo agent-bot ;;
-  "pr comment")
+  "pr comment" | "api --method")
     [ -f "$STUB/comment_fails" ] && exit 1
-    while [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$STUB/comment"; shift; done
-    jq --rawfile b "$STUB/comment" '. + [{user: {login: "agent-bot"}, body: $b}]' <<<"$(cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]')" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
+    id=""; while [ $# -gt 0 ]; do case "$1" in --body-file) f=$2 ;; body=@*) f=${1#body=@} ;; repos/*/comments/*) id=${1##*/} ;; esac; shift; done
+    # $STUB/comment: the review, the entry the Mentat comment shows first.
+    awk '/^<!-- mentat entry [0-9]+ -->$/ && !s { s = 1; next } s && /^<details><summary>History \(/ { exit } s { a[n++] = $0 } END { while (n > 0 && a[n - 1] == "") n--; for (i = 0; i < n; i++) print a[i] }' "$f" >"$STUB/comment"
+    jq --rawfile b "$f" --arg id "$id" 'if $id == "" then . + [{id: (length + 1), user: {login: "agent-bot"}, body: $b}] else map(if .id == ($id | tonumber) then .body = $b else . end) end' <<<"$(cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]')" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
     echo https://example.test/comment ;;
   *) exit 99 ;;
 esac
@@ -330,7 +332,7 @@ check "incomplete local review, unfinished outside review, another reviewer's lo
 reset; touch "$STUB/comments_fail"; rc=$(run)
 check "the comments unreadable: not reviewed, naming the review budget; Claude does not run, no CI is read and nothing is posted" 'closed "could not read this account'"'"'s comments on #7, which the review budget needs" && ! grep -qx claude "$STUB/calls" && ! grep -q check-runs "$STUB/calls" && ! grep -q "^pr comment" "$STUB/calls"'
 reset; rc=$(run)
-check "the comments are read once a run" '[ "$rc" = 0 ] && [ "$(grep -c "/comments\$" "$STUB/calls")" = 1 ]'
+check "the comments are read once before the review, and once more to add it to the Mentat comment" '[ "$rc" = 0 ] && [ "$(grep -c "/comments\$" "$STUB/calls")" = 2 ]'
 
 # Without codex installed, the review runs and posts as usual. path_without prints the
 # PATH with each folder that holds $1 replaced by a folder of links to all else in it.
@@ -893,6 +895,40 @@ not_run() { # $1 the reason after "not run: "
 listed '["codex"]'; main_settings '{}'
 reset; record claude; rc=$(run)
 check "situation a: Claude built the round with Codex listed: not run (exit 8) after the CI wait, naming the commit it built" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+reset; mine "## Mentat review
+
+<details><summary>History (1 entry)</summary>
+
+<!-- mentat entry 1 -->
+## Build record of $H
+
+- Built by: claude
+- Range: $BASE..$H (from the base of the pull request)
+- Commits (1):
+  - $H
+
+</details>
+"; rc=$(run)
+check "situation a, its record in the Mentat comment: not run (exit 8), as with the record apart" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+reset; jq -n --arg b "## Mentat review
+
+<details><summary>History (1 entry)</summary>
+
+<!-- mentat entry 1 -->
+## Build record of $H
+
+- Built by: codex
+- Range: $BASE..$H (from the base of the pull request)
+- Commits (1):
+  - $H
+
+</details>
+" '[{id: 1, user: {login: "agent-bot"}, body: $b}]' >"$STUB/issue_comments.json"; rc=$(run)
+check "situation b, its record in the Mentat comment: Claude reviews, and the review edits that comment, shown first, the record under History" '[ "$rc" = 0 ] && heading clean && grep -qx "api --method PATCH repos/owner/repo/issues/comments/1 -F body=@.* --jq .html_url" "$STUB/calls" && ! grep -q "^pr comment" "$STUB/calls" &&
+  [ "$(jq -r ".[0].body" "$STUB/issue_comments.json" | sed -n "1p;3,5p")" = "## Mentat review
+| Commits | Built by | Model | Effort |
+| --- | --- | --- | --- |
+| \`${BASE:0:7}..${H:0:7}\` (1) | codex | not given | not given |" ] && jq -r ".[0].body" "$STUB/issue_comments.json" | grep -qx "<!-- mentat entry 2 -->" && jq -r ".[0].body" "$STUB/issue_comments.json" | grep -qx "<details><summary>History (1 entry)</summary>"'
 reset; record codex; rc=$(run)
 check "situation b: Codex built the round: Claude reviews and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 reset; record "claude, codex"; rc=$(run)

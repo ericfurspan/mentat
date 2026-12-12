@@ -201,6 +201,8 @@ else
     "POST https://api.github.com/repos/invented-owner/invented-repo/pulls/5/requested_reviewers") code=201 ;;
     "POST https://api.github.com/repos/invented-owner/invented-repo/issues/5/comments")
       code=201 body='{"html_url": "https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11"}' ;;
+    "PATCH https://api.github.com/repos/invented-owner/invented-repo/issues/comments/"*)
+      body=\$(printf '{"html_url": "https://github.com/invented-owner/invented-repo/pull/5#issuecomment-%s"}' "\${u##*/}") ;;
     "POST https://api.github.com/repos/invented-owner/invented-repo/pulls/5/comments/77/replies")
       code=201 body='{"html_url": "https://github.com/invented-owner/invented-repo/pull/5#discussion_r78"}' ;;
     # GraphQL: the ready mutation, or a read of pull request 5 ($ps/gql-pr) or issue 9
@@ -1184,13 +1186,29 @@ record() { printf '## Build record of %s\n\n<details><summary>Built by %s (1 com
 gstart 'rm -f "$ps/mktemp.log"; : >"$ps/log-mktemp"'
 nrun "" build-record 5 --agent codex --head "$head" codex
 rm -f "$ps/log-mktemp"
-check "build-record: posts the record naming the agent that built the commits since the base, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "posted the build record of $head on #5 (1 commits, built by codex): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && wrote POST issues/5/comments ".body == $(record codex | jq -Rs .)"'
+check "build-record: posts the record naming the agent that built the commits since the base, in a new Mentat comment, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "posted the build record of $head on #5 (1 commits, built by codex): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && wrote POST issues/5/comments "(.body | startswith(\"## Mentat review\n\")) and (.body | contains($(printf "<!-- mentat entry 1 -->\n%s" "$(record codex)" | jq -Rs .)))"'
 check "build-record: every temporary file, the record's body included, is made in the gate's own folder in the git directory" '[ -s "$ps/mktemp.log" ] && ! grep -qvF " $common/" <(sed "s/^/ /" "$ps/mktemp.log")'
 check "build-record: the push permission checks (first, and again right before the post), the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
 publish GET https://api.github.com/user
 publish GET $api
 publish POST $api/issues/5/comments"'
-check "build-record: the tokens are in no argument, environment, output or file in the git directory, nothing left there" 'no_token && no_temp'
+check "build-record: the tokens are in no argument, environment, output or file in the git directory, nothing left there" 'no_token && no_temp && [ ! -e "$common/mentat-comment-5.lock" ]'
+# A record on a pull request with this account's Mentat comment: the comment is edited in place, with the publisher token, under the lock in the git directory.
+mentat5='jq -n --arg b "## Mentat review
+
+<!-- mentat entry 1 -->
+## Local Claude review of $parent: clean, spec fingerprint none
+" "[{id: 42, user: {login: \"invented-publisher\"}, body: \$b}]" >"$ps/comments5"'
+# patched_only: the one write sent is the edit of comment 42 (GraphQL reads are POSTs).
+patched_only() { [ "$(grep -v '^GET ' "$ps/requests" | grep -vx 'POST https://api.github.com/graphql')" = "PATCH $api/issues/comments/42" ]; }
+gstart "$mentat5"
+nrun "" build-record 5 --agent codex --head "$head" codex
+check "build-record: edits this account's Mentat comment with the record numbered 2 and its row in the table" '[ "$rc" = 0 ] && grep -q "issuecomment-42$" "$tmp/stdout" && patched_only &&
+  wrote PATCH issues/comments/42 "(.body | contains(\"| codex | not given | not given |\n\")) and (.body | contains(\"<!-- mentat entry 2 -->\n## Build record of $head\n\"))" &&
+  no_token && no_temp && [ ! -e "$common/mentat-comment-5.lock" ]'
+gstart "$mentat5"' && mkdir "$common/mentat-comment-5.lock" && touch -t 202601010000 "$common/mentat-comment-5.lock"'
+nrun "" build-record 5 --agent codex --head "$head" codex
+check "build-record: a lock left in the git directory by a write that ended long ago is taken over" '[ "$rc" = 0 ] && patched_only && [ ! -e "$common/mentat-comment-5.lock" ]'
 gstart 'rm "$ps/private"'
 nrun "" build-record 5 --agent codex --head "$head" codex stubprivateword
 check "build-record: a private word in the record, for a public repository, is refused by the public-text check, nothing posted" '[ "$rc" = 1 ] && grep -q "the body for a public repository holds a configured private name" "$tmp/out" && grep -q "^mentat: could not post the build record on #5" "$tmp/out" && no_writes && no_token'
@@ -1449,11 +1467,11 @@ rstart() {
 # arg <option>: the word after it in the stub's arguments; has_arg <word>: it is one of them.
 arg() { awk -v o="$1" 'p { print; exit } $0 == o { p = 1 }' "$ps/claude.args"; }
 has_arg() { grep -qxF -- "$1" "$ps/claude.args"; }
-# review_posted <text>: the one write (a GraphQL read is a POST too) was a comment on pull request
-# 5, its body starting with the text.
+# review_posted <text>: the one write (a GraphQL read is a POST too) was a new Mentat comment on
+# pull request 5, its first entry starting with the text.
 review_posted() {
   [ "$(grep -v '^GET ' "$ps/requests" | grep -vx 'POST https://api.github.com/graphql')" = "POST $api/issues/5/comments" ] &&
-    wrote POST issues/5/comments ".body | startswith($(jq -n --arg t "$1" '$t'))"
+    wrote POST issues/5/comments ".body | startswith($(jq -n --arg t "$1" '"## Mentat review\n\n<!-- mentat entry 1 -->\n" + $t'))"
 }
 cache=$common/mentat-git-cache/mentat
 # crun <arguments>...: nrun with no grace or wait for CI, so a head with no check counts at once.

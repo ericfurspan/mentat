@@ -347,6 +347,13 @@ check "the token write path refuses a comment starting with the build record hea
 printf '## Local review\n\nInvented.\n' >"$root/review body"
 rc=$(tok api --method PATCH repos/example-org/example-repo/issues/comments/9 -F "body=@$root/review body")
 check "the token write path refuses a comment edit to a reserved review heading" '[ "$rc" = 1 ] && no_write && grep -q "reserved" "$root/err"'
+printf '## Mentat review\n\n<!-- mentat entry 1 -->\nInvented.\n' >"$root/mentat body"
+rc=$(tok api --method PATCH repos/example-org/example-repo/issues/comments/9 -F "body=@$root/mentat body")
+check "the token write path refuses a comment edit to the Mentat comment's heading" '[ "$rc" = 1 ] && no_write && grep -q "reserved" "$root/err"'
+rc=$(tok pr comment 5 --body-file "$root/mentat body")
+check "the token write path refuses a comment starting with the Mentat comment's heading" '[ "$rc" = 1 ] && no_write && grep -q "reserved" "$root/err"'
+rc=$(own api --method PATCH repos/example-org/example-repo/issues/comments/9 -F "body=@$root/mentat body" --jq .html_url)
+check "Mentat's own edit (gh_own_post) may start with the Mentat comment's heading" '[ "$rc" = 0 ] && grep -q "^PATCH .*/issues/comments/9 publish" "$STUB/requests"'
 rc=$(tok api --method POST repos/example-org/example-repo/pulls/5/comments/77/replies -F "body=@$root/review body")
 check "the token write path refuses a review-thread reply starting with a reserved heading" '[ "$rc" = 1 ] && no_write && grep -q "reserved" "$root/err"'
 rc=$(tok api --method POST repos/example-org/example-repo/pulls/5/comments/77/replies -F "body=@$root/private body")

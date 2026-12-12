@@ -366,7 +366,7 @@ review_check_claude() {
   # shellcheck disable=SC2034 # set by review_rounds, review_own_need and reviewers_here
   local commits round_lines round_head round_own round_need reviewers reviewers_list reviewers_why reviewers_def
   if ! me=$(gh_login) || [ -z "$me" ] ||
-    ! comments_json=$(gh_call api --paginate "repos/$repo/issues/$pr/comments") ||
+    ! comments_json=$(pr_comments_json "$repo" "$pr") ||
     ! comment_lines=$(status_comments_json "$me" <<<"$comments_json"); then
     not_reviewed "could not read this account's comments on #$pr, which the review budget needs"
   fi
@@ -532,7 +532,7 @@ review_local() {
     printf '\n</details>\n'
   } >"$tmp/comment" || not_reviewed "could not write the comment"
   if held=$(held_comment "$(cat "$tmp/comment")" "$repo"); then not_reviewed "$held"; fi
-  url=$(gh_own_post pr comment "$pr" --body-file "$tmp/comment") || not_reviewed "could not post the review on #$pr"
+  url=$(pr_comment_add "$repo" "$pr" "$me" "$tmp/comment") || not_reviewed "could not post the review on #$pr"
   # An incomplete review is posted, so its reason is on the pull request, and is not a review.
   case "$result" in "REVIEW RESULT: INCOMPLETE - "*) not_reviewed "$name says the review is incomplete: ${result#"REVIEW RESULT: INCOMPLETE - "}" ;; esac
   case "$result" in

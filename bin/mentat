@@ -58,9 +58,10 @@
 #     its own prior completed reviews on heads other than the current head for the current
 #     spec fingerprint.
 #     It waits for CI on that head first, then runs each chosen reviewer, prints each
-#     reviewer's reply and one summary line per reviewer, and posts one comment naming
-#     the head, the spec fingerprint and the reviewers chosen, with each
-#     reviewer's result (clean, non-blocking only, blocking, did not finish with a
+#     reviewer's reply and one summary line per reviewer, and posts one record, in the pull
+#     request's Mentat comment as mentat build-record says, naming the head, the spec
+#     fingerprint and the reviewers chosen, with each reviewer's result (clean, non-blocking
+#     only, blocking, did not finish with a
 #     public-safe reason, skipped for a name an older module does not ship, or builder (built
 #     <commit>) for one a build record names for the head's round, which never starts, as
 #     exit 8 of mentat review says), while the head has not moved. A reviewer that is missing, signed out,
@@ -145,8 +146,10 @@
 #     base when there is none, both read from GitHub; each name covers every commit in
 #     that range, merge commits included. A name is claude, maintainer or an outside
 #     agent's name, in the shape MENTAT_REVIEWERS takes (lowercase letters, digits and
-#     hyphens), from no fixed list. The comment, under "## Build record of <commit>",
-#     lists the names, the range and its commits, and goes through the publish check.
+#     hyphens), from no fixed list. The record, under "## Build record of <commit>",
+#     lists the names, the range and its commits, and goes through the publish check. It is
+#     added to the pull request's one Mentat comment ("## Mentat review"), as the reviews
+#     are, which it edits, or starts when there is none.
 #     0 posted, 1 a read or the post failed (or the publish check held it), 3 the head on
 #     GitHub is another commit (nothing posted), 64 usage.
 #   mentat reviewers  Prints whether outside reviewers are on in this repository and which

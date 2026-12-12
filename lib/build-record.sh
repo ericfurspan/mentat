@@ -8,6 +8,93 @@
 
 BUILD_RECORD_USAGE="usage: mentat build-record <pull request number> --head <commit> <name>..."
 
+# --- The pull request's Mentat comment ---
+# Mentat keeps its records on a pull request (build records and reviews) in one comment of the
+# account's, edited in place. Its first line is "## Mentat review", then a table of the build
+# records' builders, the newest review whole, and every other record under History. Each
+# record (an entry) keeps its own text, after a line "<!-- mentat entry N -->", N counting from
+# 1 in the order written. A record that would take the comment past PR_COMMENT_MAX bytes
+# (GitHub takes 65536 characters) starts a new one.
+PR_COMMENT_MAX=60000
+# The longest a write waits for another's lock on the comment, in seconds.
+PR_COMMENT_WAIT=${MENTAT_COMMENT_WAIT_SECONDS:-120}
+# shellcheck disable=SC2016 # the $ names are jq's own
+PR_COMMENT_JQ='
+  def mentat: (.body // "" | gsub("\r"; "") | split("\n")[0]) == "## Mentat review";
+  def trimr: sub("\\s+$"; "");
+  def hist: "<details><summary>History \\([0-9]+ entr(y|ies)\\)</summary>";
+  def entries: (.body // "" | gsub("\r"; "")) as $b | ($b | test("(^|\n)" + hist + "\n")) as $h
+    | (reduce ($b | split("\n"))[] as $x ([];
+        ([$x | capture("^<!-- mentat entry (?<n>[0-9]+) -->$")][0]) as $m
+        | if $m != null then . + [{n: ($m.n | tonumber), l: []}] elif length > 0 then .[length - 1].l += [$x] else . end)) as $e
+    | [range($e | length) as $i | {n: $e[$i].n, text: (($e[$i].l | join("\n") | trimr | sub("\n" + hist + "$"; "") | trimr
+        | if $h and $i == ($e | length) - 1 then sub("\n</details>$"; "") | trimr else . end) + "\n")}] | sort_by(.n);
+  def kind: .text | split("\n")[0] | if startswith("## Build record of ") then "build" elif startswith("## Local ") or startswith("## Outside ") then "review" else "other" end;
+  def field($k): [.text | split("\n")[] | capture("^- " + $k + ": (?<v>.+)$") | .v][0];
+  def short: if test("^[0-9a-f]{40}$") then .[0:7] else . end;
+  def cell: gsub("\\|"; "\\|");
+  def row: ([field("Range") // "" | capture("^(?<f>.+?)\\.\\.(?<h>[0-9a-f]{40}) ")][0] // {f: "?", h: (.text | split("\n")[0] | ltrimstr("## Build record of "))}) as $r
+    | "| `\($r.f | short | cell)..\($r.h | short | cell)` (\([.text | split("\n")[] | capture("^- Commits \\((?<k>[0-9]+)\\):$") | .k][0] // "?")) | "
+      + ([field("Built by"), field("Model"), field("Effort")] | map(. // "not given" | cell) | join(" | ")) + " |\n";
+  def render: ([.[] | select(kind == "review")] | last) as $top | [.[] | select(.n != $top.n)] as $rest | [.[] | select(kind == "build")] as $b
+    | "## Mentat review\n"
+      + (if ($b | length) > 0 then "\n| Commits | Built by | Model | Effort |\n| --- | --- | --- | --- |\n" + ([$b[] | row] | join("")) else "" end)
+      + (if $top != null then "\n<!-- mentat entry \($top.n) -->\n" + $top.text else "" end)
+      + (if ($rest | length) > 0 then "\n<details><summary>History (\($rest | length) entr\(if ($rest | length) == 1 then "y" else "ies" end))</summary>\n"
+          + ([$rest[] | "\n<!-- mentat entry \(.n) -->\n" + .text] | join("")) + "\n</details>\n" else "" end);'
+
+# pr_comments_json <repo> <pull request>: the pull request's comments, read from GitHub, as one
+# JSON array, each Mentat comment in its place as one comment per entry, oldest first, with the
+# entry as its body; every other comment as it is.
+pr_comments_json() {
+  local raw
+  raw=$(gh_call api --paginate "repos/$1/issues/$2/comments") || return 1
+  jq -cs "$PR_COMMENT_JQ"' [.[][] | if mentat then . as $c | entries[] | $c + {body: .text} else . end]' <<<"$raw"
+}
+
+# pr_comment_lock_root: the folder the lock on a pull request's comment is made in, the
+# repository's git folder, which every checkout of it shares; mentat-git names its own.
+pr_comment_lock_root() {
+  local d
+  d=$(git rev-parse --git-common-dir) && [ -n "$d" ] && (cd -P -- "$d" && pwd -P)
+}
+
+# pr_comment_add <repo> <pull request> <login> <entry file>: adds the entry to the newest
+# Mentat comment by <login> on the pull request, or a new one, and prints the comment's URL.
+# One write at a time takes the comment, under a lock in the git folder: a lock older than
+# ten minutes outlived its write and is taken over. 1, saying why, when it cannot.
+pr_comment_add() {
+  local lock i=0 rc
+  lock=$(pr_comment_lock_root) || { printf 'mentat: could not find the git folder for the lock on the comment\n' >&2; return 1; }
+  lock=$lock/mentat-comment-$2.lock
+  until mkdir -- "$lock" 2>/dev/null; do
+    if [ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then rmdir -- "$lock" 2>/dev/null; continue; fi
+    i=$((i + 1))
+    [ "$i" -le "$PR_COMMENT_WAIT" ] || { printf 'mentat: another write held the comment on #%s for %s seconds (%s)\n' "$2" "$PR_COMMENT_WAIT" "$lock" >&2; return 1; }
+    sleep 1
+  done
+  pr_comment_write "$@"
+  rc=$?
+  rm -f -- "$4.comment"
+  rmdir -- "$lock" 2>/dev/null
+  return "$rc"
+}
+pr_comment_write() { # as pr_comment_add, under its lock
+  local raw state id out=$4.comment
+  raw=$(gh_call api --paginate "repos/$1/issues/$2/comments") || return 1
+  state=$(jq -cs --arg me "$3" --rawfile t "$4" "$PR_COMMENT_JQ"'
+    [.[][] | select(.user.login == $me and mentat)] as $own
+    | {id: ($own | last | .id), entries: (($own | last | entries) + [{n: (([$own[] | entries[].n] | max // 0) + 1), text: ($t | gsub("\r"; "") | trimr + "\n")}])}' <<<"$raw") || return 1
+  id=$(jq -r '.id // empty' <<<"$state") || return 1
+  jq -j "$PR_COMMENT_JQ"' .entries | render' <<<"$state" >"$out" || return 1
+  if [[ $id =~ ^[0-9]+$ ]] && [ "$(($(wc -c <"$out")))" -le "$PR_COMMENT_MAX" ]; then
+    gh_own_post api --method PATCH "repos/$1/issues/comments/$id" -F "body=@$out" --jq .html_url
+  else
+    jq -j "$PR_COMMENT_JQ"' [.entries | last] | render' <<<"$state" >"$out" || return 1
+    gh_own_post pr comment "$2" --body-file "$out"
+  fi
+}
+
 # Parses raw paginated issue-comments JSON on stdin into one JSON array of the build
 # records by $1, oldest first: {head, names: [...], commits: [...]}. A comment whose
 # heading or "Built by" line does not parse is not a record.
@@ -144,12 +231,12 @@ review_eligible() { # $1 name, $2 own, $3 need
 # path; mentat-git makes it in its own temporary folder.
 build_record_tmp() { mktemp; }
 
-# mentat build-record <PR> --head <commit> <name>...: posts the build record of the
-# pull request's head, which must be <commit>, naming who built the commits since the
-# previous record whose head is still in the pull request's commits (other than the head
-# itself), or since the pull request's base when there is none. Each name covers every
-# commit in the range. 0 posted, 1 a read or the post failed, 3 the head is not <commit>
-# (nothing posted), 64 usage.
+# mentat build-record <PR> --head <commit> <name>...: adds the build record of the pull
+# request's head, which must be <commit>, to the pull request's Mentat comment, naming who
+# built the commits since the previous record whose head is still in the pull request's
+# commits (other than the head itself), or since the pull request's base when there is none.
+# Each name covers every commit in the range. 0 posted, 1 a read or the post failed, 3 the head is not
+# <commit> (nothing posted), 64 usage.
 build_record_command() {
   local pr="" want="" names="" list="" n repo me info head base commits recs range from count body tmp url held
   while [ $# -gt 0 ]; do
@@ -181,7 +268,7 @@ build_record_command() {
   { [ -n "$head" ] && [ -n "$base" ]; } || die "could not read pull request #$pr; nothing posted"
   [ "$head" = "$want" ] || die "the head of #$pr is $head, not $want; nothing posted" 3
   commits=$(build_commits "$repo" "$pr") || die "could not read the commits of #$pr; nothing posted"
-  recs=$(gh_call api --paginate "repos/$repo/issues/$pr/comments" | build_records_json "$me") || die "could not read the comments on #$pr; nothing posted"
+  recs=$(pr_comments_json "$repo" "$pr" | build_records_json "$me") || die "could not read the comments on #$pr; nothing posted"
   # The first line is the previous record's head, or empty for the base; then each commit
   # the head reaches and that head does not, in GitHub's order. Reach is followed through
   # the parents among the pull request's own commits, so a merge counts as any commit.
@@ -221,6 +308,6 @@ build_record_command() {
     die "could not read pull request #$pr; nothing posted"
   fi
   [ "$tmp" = "$head" ] || die "the head of #$pr moved from $head to $tmp; nothing posted" 3
-  url=$(gh_own_post pr comment "$pr" --body-file "$body") || die "could not post the build record on #$pr"
+  url=$(pr_comment_add "$repo" "$pr" "$me" "$body") || die "could not post the build record on #$pr"
   printf 'posted the build record of %s on #%s (%s commits, built by %s): %s\n' "$head" "$pr" "$count" "$list" "$url"
 }
