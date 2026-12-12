@@ -1,7 +1,7 @@
 #!/usr/bin/env -S -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin /bin/bash --noprofile --norc
 # shellcheck shell=bash
 # mentat-git: the git commands an agent's sandbox may run outside the sandbox, on a
-# repository whose main checkout ~/.config/mentat/git-repos lists, without the sandbox
+# repository directly in the folder ~/.config/mentat/checkouts-folder names, without the sandbox
 # writing its git directory. This is a boundary a sandbox crosses, unlike Mentat's hooks
 # (docs/adr/0018-mentat-git-is-a-boundary-a-sandbox-crosses.md).
 #   mentat-git commit <worktree> --tree <id> --base <commit>  Commits the tree <id> that the
@@ -18,9 +18,9 @@
 #     it says, committed with the index left as it was), 64 usage. lib/mentat-git.sh says
 #     what it refuses.
 #   mentat-git worktree <branch> [--agent <name>] [--resume]  Makes <repository>/.claude/worktrees/<name> (<name> the
-#     branch with each / made -), <repository> the one listed main checkout that is the
-#     current folder or holds it, found by its path alone (refused when none or more than
-#     one does), on a new branch with no upstream from origin's default branch as last
+#     branch with each / made -), <repository> the checkout (a direct child of the folder
+#     ~/.config/mentat/checkouts-folder names) that is the current folder or holds it, found by its path alone (refused when none
+#     does, or it is that folder), on a new branch with no upstream from origin's default branch as last
 #     fetched (no fetch), or with --resume on the branch when it is a local branch checked
 #     out nowhere. An existing branch with no --resume is the lock another run holds. It refuses main,
 #     master and origin's default branch, an invalid name, a branch checked out elsewhere,
@@ -43,7 +43,7 @@
 #     <name>, offered to https github.com alone and never printed; with no such item it
 #     fetches without one. It refuses another origin, a url rewrite of it, an HTTP header or
 #     cookie file in the repository's config and an invalid name. 0 fetched, 1 refused or failed (a missing, rejected or expired token on a private
-#     repository named by its Keychain item), 4 refused by ~/.config/mentat/git-repos (not on it, or no usable entry; its last line tells the
+#     repository named by its Keychain item), 4 refused by ~/.config/mentat/checkouts-folder (the current folder is in no checkout in its folder, or the file has no usable entry; its last line tells the
 #     lead to stop the item and tell the maintainer), 64 usage.
 #   mentat-git merge <worktree> --agent <name> --head <commit>  Merges origin's default branch
 #     as last fetched into the worktree's branch, for a worktree checked as push checks it,
@@ -80,13 +80,13 @@
 #     worktree's branch, fast-forward only, at <commit> (refused if it moved), to origin's
 #     github.com repository when the worktree (checked as commit checks it) was made by
 #     worktree --agent <name> for that branch, no other agent owns the branch, the repository
-#     is in ~/.config/mentat/publish-repos and the branch is not origin's default branch as
+#     is one github.com reports the publisher token can push to and the branch is not origin's default branch as
 #     github.com reports it; through the public-text check and Mentat's pre-push hook, with
 #     the token in the Keychain item of service mentat-publish-github, which needs the
 #     workflow scope for a change to a workflow file. lib/mentat-git.sh says what it refuses.
 #     0 pushed, 1 refused or failed (nothing sent), 64 usage.
 #   mentat-git pr create <branch> --agent <name> --title <title> [--draft] [--empty-body] [--dry-run]
-#     In the same repository as worktree, with the same list and token, opens a pull request (a
+#     In the same repository as worktree, with the same push permission check and token, opens a pull request (a
 #     draft with --draft) from <branch>, a local branch no other agent owns (its worktree may be
 #     gone), into origin's default branch as github.com reports it, unless one is open from
 #     that branch already; the body on standard input (65536 bytes at most, empty only with
@@ -94,7 +94,7 @@
 #     failed (nothing sent), 64 usage.
 #   mentat-git pr edit <N> --agent <name> [--title <title>] [--body] | pr ready|close|comment
 #     <N> --agent <name> | pr reply <N> <comment id> --agent <name>  In the same repository as
-#     worktree, with the same list, token and checks, edits open pull request N's title or body,
+#     worktree, with the same push permission check, token and checks, edits open pull request N's title or body,
 #     marks it ready with the owner's review requested (none for an organization), closes it without merging,
 #     or comments or replies in a review thread on it, a body, comment or reply on standard
 #     input (65536 bytes at most); N's head must be a branch of the repository, not its default,
@@ -103,7 +103,7 @@
 #     <name> --head <commit> <name>... | wait-merge <N>... --agent <name>  In the same repository
 #     as worktree, run mentat ci, mentat build-record and mentat wait-merge, with their output and
 #     exits, reading with the read-only token cleanup uses; the rerun and the record write with
-#     pr comment's list, token and checks on N, the record through the public-text check. A
+#     pr comment's push permission check, token and checks on N, the record through the public-text check. A
 #     refused rerun exits 10; the wait exits 3 after six hours with each pull request open.
 #   mentat-git pr view|issue view <N or URL> --agent <name> --json <fields>  In the same
 #     repository, prints those fields of its own pull request or issue N, read with that token.
@@ -132,7 +132,7 @@
 #     --first runs mentat second-opinion --first's mode.
 # The line above starts it with no environment but a fixed PATH, before any shell or
 # startup file runs, so nothing the caller sets takes effect: not PATH, HOME, TMPDIR,
-# BASH_ENV, exported shell functions or GIT_ variables. It reads its lists from the
+# BASH_ENV, exported shell functions or GIT_ variables. It reads its settings files from the
 # account's own home folder, never $HOME.
 set -uo pipefail
 

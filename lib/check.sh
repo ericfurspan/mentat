@@ -224,6 +224,30 @@ c_review_settings() {
     c_warn "~/.config/mentat/reviewer-settings is no longer read: move its settings into ~/.config/mentat/config.json (docs/settings.md)"
   fi
 }
+# mentat-git's checkouts folder: ~/.config/mentat/checkouts-folder read by mentat-git's own
+# reader (lib/checkouts-folder.sh), a warning when it would refuse every repository and
+# nothing when it is missing (only a sandboxed agent needs it); its folder is not printed.
+# And a warning for each old list file, which nothing reads now.
+c_checkouts_folder() {
+  # shellcheck disable=SC2088 # The paths as the user writes them.
+  local label='~/.config/mentat/checkouts-folder' bad="" rc=0
+  cf_read "$HOME" || rc=$?
+  # shellcheck disable=SC2154 # cf_folder and cf_why are set by cf_read.
+  case "$rc" in
+    0) cf_folder_path "$cf_folder" || bad=$cf_why ;;
+    1) bad="it $cf_why" ;;
+  esac
+  if [ -n "$bad" ]; then c_warn "$label cannot be used ($bad), so mentat-git refuses every repository (docs/settings.md)"
+  elif [ "$rc" = 0 ]; then c_ok "$label names one folder, whose checkouts mentat-git works in"; fi
+  if [ -e "$HOME/.config/mentat/git-repos" ] || [ -L "$HOME/.config/mentat/git-repos" ]; then
+    # shellcheck disable=SC2088 # The path as the user writes it.
+    c_warn "~/.config/mentat/git-repos is no longer read: name the one folder your checkouts are in in $label (docs/settings.md)"
+  fi
+  if [ -e "$HOME/.config/mentat/publish-repos" ] || [ -L "$HOME/.config/mentat/publish-repos" ]; then
+    # shellcheck disable=SC2088 # The path as the user writes it.
+    c_warn "~/.config/mentat/publish-repos is no longer read: mentat-git writes only to a repository GitHub reports the publisher token can push to (docs/settings.md)"
+  fi
+}
 check() {
   local repo tool v d list_ok=""
   [ $# -eq 0 ] || die "usage: mentat check" 64
@@ -233,6 +257,7 @@ check() {
   [ "$check_problems" = 0 ] || c_finish
   c_review_tools
   c_review_settings
+  c_checkouts_folder
   # Only the git hooks need gitleaks: with them in use, c_git_hooks reports a missing one as a problem.
   if command -v gitleaks >/dev/null 2>&1; then
     v=$(gitleaks version 2>/dev/null | head -n 1)

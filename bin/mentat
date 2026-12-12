@@ -301,7 +301,7 @@ while [ -L "$src" ]; do
   case "$src" in /*) ;; *) src="$dir/$src" ;; esac
 done
 root=$(cd -P "$(dirname "$src")/.." && pwd) || exit 1
-for lib in shared publish-check review git-hooks check status build-record worktree takeover wait-merge gate-hint spec; do
+for lib in shared publish-check review git-hooks checkouts-folder check status build-record worktree takeover wait-merge gate-hint spec; do
   if [ ! -f "$root/lib/$lib.sh" ]; then
     printf 'mentat: missing %s\n' "$root/lib/$lib.sh" >&2
     exit 1
