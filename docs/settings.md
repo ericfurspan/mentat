@@ -53,19 +53,3 @@ Mentat reads from a repository's `AGENTS.md`:
 - A `## Code Review Rules` section, the rules reviewers apply.
 
 Moving a backlog to Linear: [steps](../plugins/mentat-linear/skills/linear/SKILL.md#moving-to-linear).
-
-## Module commands
-
-- `/mentat-linear:triage [project ... | all] | <id> ... | brainstorm <text or link>`: any backlog's Inbox triage (`mentat-linear`).
-
-## Breaking changes
-
-- `/mentat-lead:orchestrate`, `mentat state` and `MENTAT_READY_LIMIT` are removed: each session is one you started and talk to directly. Let running orchestrated work (an orchestrator, an implementation session it started, or a session that owns an open pull request's review or after-merge steps) finish before updating. A leftover state store (`mentat/state.json` in the git common directory) and orchestrate-notes.md are not read: move their live entries into the tracker, then delete them.
-- retro is removed.
-- Mentat turns its git hooks on for agents' `git` itself. To switch from a hand-made setup, remove its Mentat `GIT_CONFIG_*` entries from your settings, renumber the remaining `GIT_CONFIG_KEY_`/`VALUE_` pairs from 0 with no gaps, set `GIT_CONFIG_COUNT` to their number, and delete the copy of `git-hooks/` only once every session started before that has ended.
-- The outside reviewers are listed in `~/.config/mentat/config.json`, as `"MENTAT_REVIEWERS": [...]`, for every repository, and each one's command is set there too ([Outside reviewers](reviewers.md#moving-from-earlier-versions)). A list committed in a repository's `.claude/settings.json` only narrows it, read whether or not that file turns the module on; a repository that sent nothing out by committing no list needs `"env": {"MENTAT_REVIEWERS": "off"}`. `MENTAT_ANTIGRAVITY_RUNNER` and the reviewer it ran are removed.
-- `~/.config/mentat/reviewer-settings` is no longer read, and `mentat check` warns while it exists: move its settings into `~/.config/mentat/config.json` as JSON ([the settings file](#the-settings-file)), then delete it. Reviewer settings set in your environment are ignored: set them in that file.
-- Planning is an interview, a draft outside the repository and one outside review (`skills/plan/SKILL.md`): the plan checker, the proposal check and the fast track are removed, and `MENTAT_PLAN_CHECK_MODEL` is retired and ignored if still set. An agreed item now waits in Todo until you ask for it to be implemented.
-- `MENTAT_FIRST_REVIEW_MODEL` and `MENTAT_REVIEW_ROUNDS` are retired and ignored if still set: every local Claude review uses `MENTAT_REVIEW_MODEL`, and the review budget is fixed at 3 distinct reviewed heads per pull request.
-- `MENTAT_PUBLISH_REPOS` and `MENTAT_PUBLISH_KEYCHAIN_SERVICE` are retired and ignored if still set: no repository allowlist is read, and a custom Keychain item name is no longer supported (`mentat-git` always reads `mentat-publish-github`).
-- `~/.config/mentat/git-repos` and `~/.config/mentat/publish-repos` are no longer read, and `mentat check` warns while either exists: put the one folder your checkouts are in into `MENTAT_CHECKOUTS_FOLDER` in `~/.config/mentat/config.json` ([Other choices](#other-choices)), then delete both. `mentat-git` now works in every repository directly in that folder, and `mentat-git` writes only to a repository GitHub reports the publisher token can push to.

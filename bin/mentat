@@ -190,8 +190,7 @@
 #     none listed or on with a listed one not available or skipped, when agents' git does not use Mentat's git hooks (saying why), the private word list is unreadable, the
 #     list misses a private repository this account can reach, by count only, the Mentat
 #     plugin is installed at different versions, jq is not on mentat-git's fixed PATH (read
-#     from bin/mentat-git's first line), ~/.config/mentat/reviewer-settings, no longer read,
-#     exists, an old checkouts-folder, private-words or warn-kept-branches file is still read or
+#     from bin/mentat-git's first line), an old checkouts-folder, private-words or warn-kept-branches file is still read or
 #     sits beside its key in ~/.config/mentat/config.json, or, with MENTAT_WARN_KEPT_BRANCHES
 #     true (else ~/.config/mentat/warn-kept-branches present), the repository keeps head
 #     branches after merge.

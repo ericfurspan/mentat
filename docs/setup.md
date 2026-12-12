@@ -18,7 +18,7 @@ GitHub does not let you approve your own pull request, so if your repository req
 
 ## Updates and removal
 
-Read the [breaking changes](settings.md#breaking-changes) first. Update at the scope you installed at:
+Read the [changelog](../CHANGELOG.md) for breaking changes first. Update at the scope you installed at:
 
 ```bash
 claude plugin marketplace update mentat

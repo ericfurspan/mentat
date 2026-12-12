@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrade notes
 
 - One settings file: the old `~/.config/mentat/checkouts-folder`, `~/.config/mentat/private-words` and `~/.config/mentat/warn-kept-branches` files still work while their keys are unset. To move, set `MENTAT_CHECKOUTS_FOLDER`, `MENTAT_PRIVATE_WORDS` and `MENTAT_WARN_KEPT_BRANCHES` in `~/.config/mentat/config.json` ([the settings file](docs/settings.md#the-settings-file)), then delete the old files; `mentat check` warns while one is still read or sits beside its key.
+- Inbox triage: `/mentat-linear:triage` is removed (see Removed below); settle Inbox items in chat.
 - Codex and Antigravity installs: if you installed Mentat into Codex or Antigravity from this repository, remove that install; Mentat installs as a Claude Code plugin (see Removed below).
 
 ### Changed
@@ -21,22 +22,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking:** Inbox triage (`/mentat-linear:triage`), which ran one maintainer's own channel readers; the Inbox stage and its outcomes stay ([0048](docs/adr/0048-inbox-triage-leaves-mentat.md)). ([#683](https://github.com/ericfurspan/mentat/pull/683))
+- The pre-1.0 upgrade sections of the settings and reviewers pages, and `mentat check`'s warnings for the no-longer-read `reviewer-settings`, `git-repos` and `publish-repos` files. ([#683](https://github.com/ericfurspan/mentat/pull/683))
+- **Breaking:** The grill skill (`mentat-lead:grill`); planning's own interview covers it ([0047](docs/adr/0047-the-grill-is-removed.md)). The glossary and its check. ([#682](https://github.com/ericfurspan/mentat/pull/682))
 - **Breaking:** The Codex and Antigravity plugin manifests and the Codex plugin catalog, which no Mentat code read; Mentat installs only as a Claude Code plugin. ([#677](https://github.com/ericfurspan/mentat/pull/677))
 
 ## [1.0.0] - 2026-12-12
 
 ### Upgrade notes
 
-One line per breaking change below; [Breaking changes](docs/settings.md#breaking-changes) in the settings page gives each step in full.
+One line per breaking change below, with its steps.
 
 - Planning command: type `/mentat:plan`; the old command is gone (see Removed below).
 - Planning: nothing to do; remove `MENTAT_PLAN_CHECK_MODEL` if you set it, as it is ignored.
-- Outside reviewers: list them, with each one's command, in `~/.config/mentat/config.json` ([Moving from earlier versions](docs/reviewers.md#moving-from-earlier-versions)); a repository that should send no diffs out commits `"env": {"MENTAT_REVIEWERS": "off"}` in `.claude/settings.json` on origin's default branch before its next outside review, since a setting on any other branch, a pull request's included, does not count.
+- Outside reviewers: list them, with each one's command, in `~/.config/mentat/config.json` (a list committed in a repository's `.claude/settings.json` now only narrows it); a repository that should send no diffs out commits `"env": {"MENTAT_REVIEWERS": "off"}` in `.claude/settings.json` on origin's default branch before its next outside review, since a setting on any other branch, a pull request's included, does not count.
 - Review settings: move what `~/.config/mentat/reviewer-settings` held into `~/.config/mentat/config.json` as JSON, then delete the old file.
-- Repository lists: put the absolute path of the one folder your checkouts are in into `~/.config/mentat/checkouts-folder`, then delete `~/.config/mentat/git-repos` and `~/.config/mentat/publish-repos`; `mentat check` warns while either exists. The agent account needs push access to each repository it writes to.
-- Git hooks: remove a hand-made setup's Mentat `GIT_CONFIG_*` entries from your settings, as the settings page says; Mentat turns its git hooks on for agents itself.
+- Repository lists: put the absolute path of the one folder your checkouts are in into `~/.config/mentat/checkouts-folder`, then delete `~/.config/mentat/git-repos` and `~/.config/mentat/publish-repos` if they exist. The agent account needs push access to each repository it writes to.
+- Git hooks: Mentat turns its git hooks on for agents itself. Remove a hand-made setup's Mentat `GIT_CONFIG_*` entries from your settings, renumber the remaining `GIT_CONFIG_KEY_`/`VALUE_` pairs from 0 with no gaps, set `GIT_CONFIG_COUNT` to their number, and delete your copy of `git-hooks/` once every session started before then has ended.
 - Orchestrator: let orchestrated work finish before updating, then move any live entries of its leftover store into your tracker.
-- Antigravity reviewer adapter: remove `MENTAT_ANTIGRAVITY_RUNNER`; to keep its runner, list `antigravity` and set `MENTAT_REVIEWER_ANTIGRAVITY_COMMAND` to it ([Moving from earlier versions](docs/reviewers.md#moving-from-earlier-versions)).
+- Antigravity reviewer adapter: remove `MENTAT_ANTIGRAVITY_RUNNER`; to keep its runner, list `antigravity` and set `MENTAT_REVIEWER_ANTIGRAVITY_COMMAND` to it.
 - Sandboxed pushes and pull requests: use `mentat-git push` and `mentat-git pr` in place of the removed command (see Removed below).
 
 ### Added

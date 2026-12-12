@@ -24,7 +24,7 @@ Readers accept older `Agent records` comments and separate legacy comments (`Spe
 
 ## Decision lines
 
-A decisions line records the maintainer's answer, or a call made without them marked "made without the maintainer": question, answer, date and unchosen options. On external trackers it is an append-only `Decisions:` comment; with GitHub issues, a line in the body's `## Decisions`. Triage outcomes are recorded as triage and the adapter say. A line is only rewritten to correct it; evidence goes to an attachment or the pull request, and the line points to it. A line recording the maintainer's answer removes its decision from any open decision section, and the wait mark when it blocked the work (`SKILL.md` "Marking a wait").
+A decisions line records the maintainer's answer, or a call made without them marked "made without the maintainer": question, answer, date and unchosen options. On external trackers it is an append-only `Decisions:` comment; with GitHub issues, a line in the body's `## Decisions`. Inbox outcomes are recorded as the adapter says. A line is only rewritten to correct it; evidence goes to an attachment or the pull request, and the line points to it. A line recording the maintainer's answer removes its decision from any open decision section, and the wait mark when it blocked the work (`SKILL.md` "Marking a wait").
 
 An objection of the maintainer's to an item's design, plan or pull request is one decisions line, each objection its own clause in their terms (a question included), never replaced by a reviewer's or the session's reasons. An option they did not choose is not by itself an objection.
 

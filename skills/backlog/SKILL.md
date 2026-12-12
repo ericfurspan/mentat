@@ -24,7 +24,7 @@ Reach an external tracker with its tools, by the name AGENTS.md gives. Without t
 
 ## Stages
 
-- Inbox: undecided ideas, not items yet. Triage (`/mentat-linear:triage`), or the maintainer in chat, accepts, closes, merges or defers each, written as the adapter says.
+- Inbox: undecided ideas, not items yet. The maintainer, in chat, accepts, closes, merges or defers each, written as the adapter says.
 - Backlog: accepted, not committed; also parked items and items holding only a decision for the maintainer.
 - Todo: agreed with a spec. Only the maintainer's final yes in `mentat:plan` moves an item here.
 - In Progress: a branch or pull request exists.
@@ -40,7 +40,7 @@ A manual step only the maintainer can do goes at the top of its item, else right
 
 ## Ending a session
 
-Before a turn ends while the session holds a Ready, held or blocked pull request of its own, start the wait `../build/helpers.md` "After merge" gives, where that applies. In a session running `mentat-linear:triage`, `mentat:plan`, `mentat:build`, `mentat:review` or `mentat-lead:lead`, the turn that resolves the handoff ends with a last line telling the maintainer whether to keep the session open, naming what it waits for (its own open pull request, a session it started with unfinished work, an item it will start, a kept branch or worktree, or a pending cleanup), or that they can close it. Skip the line on a turn ending with a question or a "Hold #N" line, or while its implementer, review or test run is still running.
+Before a turn ends while the session holds a Ready, held or blocked pull request of its own, start the wait `../build/helpers.md` "After merge" gives, where that applies. In a session running `mentat:plan`, `mentat:build`, `mentat:review` or `mentat-lead:lead`, the turn that resolves the handoff ends with a last line telling the maintainer whether to keep the session open, naming what it waits for (its own open pull request, a session it started with unfinished work, an item it will start, a kept branch or worktree, or a pending cleanup), or that they can close it. Skip the line on a turn ending with a question or a "Hold #N" line, or while its implementer, review or test run is still running.
 
 ## Blocked-by links
 
