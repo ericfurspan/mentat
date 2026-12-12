@@ -1,8 +1,0 @@
-{
-  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
-  "name": "mentat-lead",
-  "description": "Mentat module: the grill, which asks the maintainer's open decisions one at a time, and lead, which leads, hands over or takes over a repository's agreed work.",
-  "author": { "name": "ericfurspan" },
-  "repository": "https://github.com/ericfurspan/mentat",
-  "license": "MIT"
-}
