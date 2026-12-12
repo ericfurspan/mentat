@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** The orchestrator, with its state command and its ready-limit setting. ([#559](https://github.com/ericfurspan/mentat/pull/559))
 - **Breaking:** The plan checker agent and the `MENTAT_PLAN_CHECK_MODEL` setting. ([#669](https://github.com/ericfurspan/mentat/pull/669))
 - **Breaking:** The Antigravity reviewer adapter and the `MENTAT_ANTIGRAVITY_RUNNER` setting. ([#668](https://github.com/ericfurspan/mentat/pull/668))
+- **Breaking:** The `mentat publish` command. A sandboxed agent pushes and writes pull requests with `mentat-git push` and `mentat-git pr`.
 
 ### Fixed
 
