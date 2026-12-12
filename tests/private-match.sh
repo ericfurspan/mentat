@@ -220,10 +220,28 @@ bad_key() { # <label> <settings file text>
 bad_key "MENTAT_PRIVATE_WORDS a string" '{"MENTAT_PRIVATE_WORDS": "StubPlainWord"}'
 bad_key "MENTAT_PRIVATE_WORDS holding a number" '{"MENTAT_PRIVATE_WORDS": ["StubPlainWord", 1]}'
 bad_key "MENTAT_PRIVATE_WORDS holding a control character" '{"MENTAT_PRIVATE_WORDS": ["Stub\nPlainWord"]}'
+bad_key "MENTAT_PRIVATE_WORDS holding a control character other than a tab" '{"MENTAT_PRIVATE_WORDS": ["Stub\u0007PlainWord"]}'
 bad_key "a settings file that is not JSON" '{"MENTAT_PRIVATE_WORDS": ['
 bad_key "a settings file that is not one object" '["StubPlainWord"]'
 bad_key "MENTAT_PRIVATE_WORDS set twice, the second empty" '{"MENTAT_PRIVATE_WORDS": ["StubPlainWord"], "MENTAT_PRIVATE_WORDS": []}'
 bad_key "another key set twice" '{"MENTAT_REVIEW_MODEL": "opus", "MENTAT_REVIEW_MODEL": "opus"}'
+rm -f "$cfg"
+# A list moved line for line from the old file into MENTAT_PRIVATE_WORDS, tabs and all: a tab in
+# a # line, in a word, in an exact: word or alone on a line reads the same from either.
+mv "$HOME/.config/mentat/private-words" "$root/old-words"
+printf '#\tstubtabcomment\nStub\tTabWord\nexact:Stub\tTabExact\n\t\n' >"$HOME/.config/mentat/private-words"
+tab_rows() { # <source>
+  row "$1: a word holding a tab, in another case" name name "$(printf 'about stub\ttabword here')"
+  row "$1: an exact: word holding a tab, in its case" name name "$(printf 'about Stub\tTabExact here')"
+  row "$1: an exact: word holding a tab, in another case" none none "$(printf 'about stub\ttabexact here')"
+  row "$1: a word only on a # line holding a tab" none none "about stubtabcomment here"
+  row "$1: a line that is only a tab is skipped" none none "$(printf 'about\tnothing here')"
+}
+tab_rows "an old file with tabs"
+jq -R . "$HOME/.config/mentat/private-words" | jq -s '{MENTAT_PRIVATE_WORDS: .}' >"$cfg"
+rm "$HOME/.config/mentat/private-words"
+tab_rows "the same lines moved into MENTAT_PRIVATE_WORDS"
+mv "$root/old-words" "$HOME/.config/mentat/private-words"
 rm -f "$cfg"
 # An old file that cannot be read, with no settings file, is no list either.
 chmod 000 "$HOME/.config/mentat/private-words"

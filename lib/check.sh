@@ -243,9 +243,9 @@ c_old_file() {
 # mentat-git's checkouts folder: MENTAT_CHECKOUTS_FOLDER, else ~/.config/mentat/checkouts-folder,
 # read by mentat-git's own reader (lib/checkouts-folder.sh), a warning when it would refuse
 # every repository and nothing when both are missing (only a sandboxed agent needs it); its
-# folder is not printed. The old file read is a warning naming the key to move it to; beside
-# the key, a warning to delete it (c_old_file). And a warning for each old list file, which
-# nothing reads now.
+# folder is not printed. The old file read, usable or not, is a warning naming the key to move
+# it to; beside the key, a warning to delete it (c_old_file). And a warning for each old list
+# file, which nothing reads now.
 c_checkouts_folder() {
   local label bad="" rc=0 from folder same=""
   cf_read "$HOME" || rc=$?
@@ -261,6 +261,9 @@ c_checkouts_folder() {
   if [ "$from" = file ] && [ "$rc" = 0 ] && [ -z "$bad" ]; then
     # shellcheck disable=SC2088 # The path as the user writes it.
     c_warn "~/.config/mentat/checkouts-folder is still read, as MENTAT_CHECKOUTS_FOLDER is not set: move its folder into MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
+  elif [ "$from" = file ] && [ "$rc" != 2 ]; then
+    # shellcheck disable=SC2088 # The path as the user writes it.
+    c_warn "~/.config/mentat/checkouts-folder is still read, as MENTAT_CHECKOUTS_FOLDER is not set: name the one folder your checkouts are in as MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
   elif [ "$from" = key ] && [ "$rc" = 0 ]; then
     if cf_read_file "$HOME" && [ "$cf_folder" = "$folder" ]; then same=yes; fi
     c_old_file checkouts-folder MENTAT_CHECKOUTS_FOLDER "$same"
@@ -275,9 +278,10 @@ c_checkouts_folder() {
   fi
 }
 # The private word list (private_words): an OK line when readable, setting list_ok, a warning
-# when its source cannot be read, nothing when there is none. The old file read is a warning
-# naming the key to move it to; beside the key, a warning to delete it (c_old_file), the two
-# the same when they hold the same lines but blank and # ones. Never prints a word.
+# when its source cannot be read, nothing when there is none. The old file read, readable or
+# not, is a warning naming the key to move it to; beside the key, a warning to delete it
+# (c_old_file), the two the same when they hold the same lines but blank and # ones. Never
+# prints a word.
 list_ok=""
 c_word_list() {
   local rc=0 key same=""
@@ -294,7 +298,7 @@ c_word_list() {
       fi
       ;;
   esac
-  if [ "$pw_from" = file ] && [ "$rc" = 0 ]; then
+  if [ "$pw_from" = file ]; then
     # shellcheck disable=SC2088 # The path as the user writes it.
     c_warn "~/.config/mentat/private-words is still read, as MENTAT_PRIVATE_WORDS is not set: move its lines into MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json, one string each, then delete it (docs/settings.md)"
   elif [ "$pw_from" = key ] && [ "$rc" = 0 ]; then

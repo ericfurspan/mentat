@@ -17,8 +17,9 @@
 # the file is a symlink, in a folder that resolves anywhere but <home>'s own .config/mentat,
 # unreadable, over 65536 bytes, holds a NUL byte, jq is missing, it is not one JSON object, it
 # sets any key twice (counted in jq's stream and named, as lib/review.sh's review_config does), or the
-# key's value is not of that kind or holds a control character: a file it cannot read may set
-# the key, so the caller fails closed. mc_why never holds a value.
+# key's value is not of that kind or holds a control character (a tab is allowed in a string of
+# an array, so each string still prints as one line): a file it cannot read may set the key, so
+# the caller fails closed. mc_why never holds a value.
 mc_value="" mc_subject="" mc_why=""
 mentat_config_value() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
@@ -39,6 +40,8 @@ mentat_config_value() {
   command -v jq >/dev/null 2>&1 || { mc_why="cannot be read, as jq is not installed"; return 2; }
   if ! out=$(jq -nr --stream --arg k "$2" --arg kind "$3" '
     def plain: type == "string" and (test("[[:cntrl:]]") | not);
+    # An entry of a list: a tab is allowed, as a line of an old list file may hold one.
+    def entry: type == "string" and (gsub("\t"; "") | test("[[:cntrl:]]") | not);
     # A key as written when it is safe to print, else its place among the keys ($i from 0), as
     # lib/review.sh'"'"'s review_config names it.
     def named($i):
@@ -58,7 +61,7 @@ mentat_config_value() {
           else $o[0][$k] as $v
             | if $kind == "boolean" then (if ($v | type) == "boolean" then "set", $v else "kind" end)
               elif $kind == "string" then (if $v | plain then "set", $v else "kind" end)
-              elif ($v | type) == "array" and all($v[]; plain) then "set", $v[]
+              elif ($v | type) == "array" and all($v[]; entry) then "set", $v[]
               else "kind" end
           end
       end' <"$f" 2>&1); then
@@ -76,7 +79,7 @@ mentat_config_value() {
   case "$3" in
     boolean) mc_why="is not true or false" ;;
     string) mc_why="is not a string (without a control character)" ;;
-    *) mc_why="is not an array of strings (none holding a control character)" ;;
+    *) mc_why="is not an array of strings (none holding a control character but a tab)" ;;
   esac
   return 2
 }

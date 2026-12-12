@@ -1625,7 +1625,7 @@ nrun "" review 5 --agent codex
 check "review settings: MENTAT_CHECKOUTS_FOLDER, MENTAT_PRIVATE_WORDS and MENTAT_WARN_KEPT_BRANCHES beside the review's settings are taken" '[ "$rc" = 0 ] && [ "$(arg --model)" = sonnet ]'
 # The word list is read first, as review's own posting needs it.
 scase_early=yes
-fcase '{"MENTAT_PRIVATE_WORDS": "invented-secret"}' "a word list that is a string" "MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings (none holding a control character)"
+fcase '{"MENTAT_PRIVATE_WORDS": "invented-secret"}' "a word list that is a string" "MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings (none holding a control character but a tab)"
 scase_early=""
 fcase '{"MENTAT_WARN_KEPT_BRANCHES": "invented-secret"}' "a kept-branches switch that is a string" "MENTAT_WARN_KEPT_BRANCHES in ~/.config/mentat/config.json is not true or false"
 scase 'jq -n --arg p "$base/other tools/none" "{MENTAT_CLAUDE_PATH: \$p}" >"$settings"' "a claude path that is no runnable file" "MENTAT_CLAUDE_PATH in ~/.config/mentat/config.json is not a runnable file"

@@ -40,7 +40,8 @@ review_timeout() {
 review_config_core='"MENTAT_REVIEW_MODEL": "model", "MENTAT_REVIEW_TIMEOUT_SECONDS": "seconds", "MENTAT_CLAUDE_PATH": "path", "MENTAT_REVIEWERS": "names", "drafts_dir": "path"'
 # The keys mentat-git and mentat check read on their own (lib/public-text-match.sh's
 # mentat_config_value): checked here with the rest of the file, never set from here. Words are an
-# array of strings, none holding a control character; a switch is true or false.
+# array of strings, none holding a control character but a tab (as a line of the old word file
+# may); a switch is true or false.
 review_config_core="$review_config_core"', "MENTAT_CHECKOUTS_FOLDER": "path", "MENTAT_PRIVATE_WORDS": "words", "MENTAT_WARN_KEPT_BRANCHES": "switch"'
 review_config_read=""
 # Mentat's own folder, whose plugins/mentat-reviewers is the module beside this code.
@@ -93,7 +94,8 @@ review_config() {
     return 1
   fi
   # Prints "ok", a KEY=value line for each key the file sets and an end line, or a reason word
-  # and the key it names. The values hold no control character, so each is one line.
+  # and the key it names. The values hold no control character but a word's tab, so each is one
+  # line.
   if ! out=$(jq -nr --stream --argjson kinds "{$kinds}" '
     # A key as written when it is safe to print, else its place among the keys ($i from 0).
     def named($i):
@@ -111,7 +113,7 @@ review_config() {
         elif $kind == "names" then
           (if ($v | type) == "array" and all($v[]; type == "string" and test("\\A[a-z0-9-]+\\z")) then empty else "names" end)
         elif $kind == "words" then
-          (if ($v | type) == "array" and all($v[]; type == "string" and (test("[[:cntrl:]]") | not)) then empty else "words" end)
+          (if ($v | type) == "array" and all($v[]; type == "string" and (gsub("\t"; "") | test("[[:cntrl:]]") | not)) then empty else "words" end)
         elif $kind == "switch" then (if ($v | type) == "boolean" then empty else "switch" end)
         elif ($v | type) != "string" then $kind
         elif ($v | test("[[:cntrl:]]")) then "control"
@@ -173,7 +175,7 @@ review_config() {
     model) config_why="$key in $label is not a model name (a string of letters, digits and ._:/@[]-, not starting with -)" ;;
     path) config_why="$key in $label is not an absolute path (a string; ~ is not expanded)" ;;
     names) config_why="$key in $label is not an array of names (each lowercase letters, digits and hyphens)" ;;
-    words) config_why="$key in $label is not an array of strings (none holding a control character)" ;;
+    words) config_why="$key in $label is not an array of strings (none holding a control character but a tab)" ;;
     switch) config_why="$key in $label is not true or false" ;;
     *) config_why="$label could not be read" ;;
   esac
