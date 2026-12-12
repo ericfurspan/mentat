@@ -333,11 +333,12 @@ gt_req() {
 }
 
 # gt_write_check <URL> [body file]: the token write path's checks, before a write with the
-# publish token is sent: GitHub reports the publish token can push to the repository it
-# writes (from the URL, or for GraphQL the one the command named), the title and body in the JSON body pass the
-# strict public-text check, and a comment does not start with a reserved heading.
+# publish token is sent: the title and body in the JSON body pass the strict public-text
+# check, a comment does not start with a reserved heading, and last, after every other read
+# and right before the write, GitHub reports the publish token can push to the repository it
+# writes (from the URL, or for GraphQL the one the command named).
 gt_write_check() {
-  local repo text first k
+  local repo
   if [[ $1 =~ ^https://api\.github\.com/repos/([^/?]+/[^/?]+)([/?]|$) ]]; then
     repo=${BASH_REMATCH[1]}
   elif [ "$1" = https://api.github.com/graphql ] && [ -n "${gt_owner:-}" ]; then
@@ -345,17 +346,24 @@ gt_write_check() {
   else
     gt_fail "the tokens write only to a repository's own endpoints; nothing sent"
   fi
+  [ -z "${2:-}" ] || gt_write_text "$1" "$repo" "$2"
   gt_can_push "$repo"
-  [ -n "${2:-}" ] || return 0
+}
+
+# gt_write_text <URL> <owner/name> <body file>: the checks of the request body for
+# gt_write_check: the strict public-text check of its title and body, and a comment's
+# reserved headings.
+gt_write_text() {
+  local text first k
   for k in title body; do
-    text=$(jq -r --arg k "$k" 'if type == "object" and (.[$k] | type) == "string" then .[$k] + "x" else empty end' "$2") ||
+    text=$(jq -r --arg k "$k" 'if type == "object" and (.[$k] | type) == "string" then .[$k] + "x" else empty end' "$3") ||
       gt_fail "could not read the request to check it; nothing sent"
     [ -n "$text" ] || continue
-    gt_public "$repo" "the $k" "${text%x}"
+    gt_public "$2" "the $k" "${text%x}"
   done
   [ -z "$gt_own_post" ] || return 0
   case "$1" in */issues/[0-9]*/comments | */issues/comments/[0-9]* | */pulls/[0-9]*/comments/[0-9]*/replies) ;; *) return 0 ;; esac
-  first=$(jq -r '.body // ""' "$2" | awk '{ sub(/\r$/, ""); sub(/^[ \t]+/, "") } /[^[:space:]]/ { print; exit }')
+  first=$(jq -r '.body // ""' "$3" | awk '{ sub(/\r$/, ""); sub(/^[ \t]+/, "") } /[^[:space:]]/ { print; exit }')
   case "$first" in
     "## Local "* | "## Outside "* | "## Mentat review"* | "## Build record "*)
       gt_fail "the comment starts with a heading reserved for Mentat's reviews and build records; nothing sent" ;;

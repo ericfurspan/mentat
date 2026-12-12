@@ -66,7 +66,10 @@ body=""
 api=https://api.github.com repo=$api/repos/example-org/example-repo
 code=200 link="" extra="" reply='{}'
 # The publish token can push to the repositories below that report it; the read token cannot.
-push=false; [ "$auth" != publish ] || push=true
+push=false; [ "$auth" != publish ] || [ -f "$STUB/no-push" ] || push=true
+# While $STUB/revoke-on-read exists, the publish token loses push when the read token reads a
+# repository (as the public-text check does).
+[ ! -f "$STUB/revoke-on-read" ] || [ "$auth $method" != "read GET" ] || case "$url" in "$api"/repos/*/*/*) ;; "$api"/repos/*) : >"$STUB/no-push" ;; esac
 case "$method $url" in
   "GET $api/user") extra='X-OAuth-Scopes: repo, workflow' reply='{"login":"publisher-example"}' ;;
   "GET $repo") reply='{"full_name":"example-org/example-repo","name":"example-repo","private":false,"default_branch":"main","html_url":"https://github.com/example-org/example-repo","owner":{"login":"example-org","node_id":"O_1"},"permissions":{"push":'"$push"'}}' ;;
@@ -320,13 +323,20 @@ rc=$(tok api repos/other-org/other-repo/issues/5/comments)
 check "reads need no push permission" '[ "$rc" = 1 ] && requests_are "GET https://api.github.com/repos/other-org/other-repo/issues/5/comments read"'
 printf 'Mentions StubPrivateWord here.\n' >"$root/private body"
 rc=$(tok issue comment 5 --body-file "$root/private body")
-check "the token write path refuses a private word in a body for a public repository, sends nothing" \
-  '[ "$rc" = 1 ] && no_write && requests_are "$pg
-GET https://api.github.com/repos/example-org/example-repo read" && grep -q "the body for a public repository holds a configured private name" "$root/err"'
+check "the token write path refuses a private word in a body for a public repository before it reads push permission, sends nothing" \
+  '[ "$rc" = 1 ] && no_write && requests_are "GET https://api.github.com/repos/example-org/example-repo read" && grep -q "the body for a public repository holds a configured private name" "$root/err"'
 rc=$(tok pr create --title "Fix in $acct/x" --body-file "$root/body file" --head feat/example)
 check "the token write path refuses the account home's path in a title, sends nothing" '[ "$rc" = 1 ] && no_write && grep -q "the title for a public repository holds a local path" "$root/err"'
 rc=$(tok issue comment 5 -R private-org/private-repo --body-file "$root/private body")
 check "a private word passes for a private repository" '[ "$rc" = 0 ] && grep -q "^POST https://api.github.com/repos/private-org/private-repo/issues/5/comments publish" "$STUB/requests"'
+# Push permission is read after every other read, right before the write: lost while the
+# public-text check reads the repository, the write is refused, nothing sent.
+: >"$STUB/revoke-on-read"
+rc=$(tok issue comment 5 -R private-org/private-repo --body-file "$root/private body")
+rm -f "$STUB/revoke-on-read" "$STUB/no-push"
+check "push permission lost while the public-text check reads the repository refuses the write, nothing sent" \
+  '[ "$rc" = 1 ] && no_write && requests_are "GET https://api.github.com/repos/private-org/private-repo read
+GET https://api.github.com/repos/private-org/private-repo publish" && grep -q "GitHub reports the publish token cannot push to private-org/private-repo" "$root/err"'
 chmod 000 "$acct/.config/mentat/private-words"
 rc=$(tok issue comment 5 --body-file "$root/body file")
 chmod 644 "$acct/.config/mentat/private-words"
