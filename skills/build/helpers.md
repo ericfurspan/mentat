@@ -66,6 +66,8 @@ Wait for an implementer the host's subagent list still shows running; if that li
 
 An item taken over (`mentat-lead:lead` "Taking over") is this session's own: its hand-over record stands for this session's record, its branch is no lock against it, and its rounds, kept branches, held place, blocked or Ready pull request, waits and after-merge steps are this session's, in the tracker's order. A pull request the take-over read found merged gets `../review/after-ready.md`'s after-merge steps, starting no held item; one closed without merging keeps its branch.
 
+An item of this session's whose `Now:` line, at any read, names a takeover by another session later than this session's own start or take-over of it is no longer this session's: stop work on it, push nothing more to its branch, and tell the maintainer.
+
 ## Unfinished
 
 A worktree is unfinished with uncommitted changes, unpushed commits, or an unfinished round. Never reset, stash, clean or force-remove it. When its round is finished and it is clean, go on with the step it waited for. While it waits on the maintainer, keep it. Otherwise continue the same implementer where the host still knows it; where not, commit its work as it stands (`git -C <path> add -A`, then `git -C <path> commit` with a subject saying an earlier implementer stopped), remove the worktree once `git -C <path> status --porcelain --ignored` prints nothing, and start a fresh implementer told what stopped. With ignored files left, keep and list the worktree until the maintainer says to drop them. A refused step keeps and lists the worktree.
