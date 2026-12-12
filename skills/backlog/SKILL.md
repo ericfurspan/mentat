@@ -11,7 +11,7 @@ The backlog is the external tracker AGENTS.md names, else the repository's GitHu
 An item's description holds, in order, after any wait block:
 
 - The problem: what is wrong or missing, whom it affects and where it came from, naming no status the tracker already shows.
-- The outcome wanted, with testable acceptance criteria once known (an agreed spec's Done checks).
+- The outcome wanted, with testable acceptance criteria until a spec is agreed; from then the spec's Done checks are the criteria.
 - A "Decision for the maintainer" section while one is open (`mentat:plan` "Decisions").
 - One `Now:` line: where the item stands and its next step, replaced in place. A hand-over record goes there, as `mentat-lead:lead` says; a session rewriting the line of an item it took over, in a hand-over too, keeps its `taken over by <name> at <date, time>` clause at the start.
 - One links line.
@@ -61,7 +61,7 @@ Where the adapter says. The spec stays byte for byte as agreed; only an agreed c
 When the maintainer's final yes in `mentat:plan` passes `mentat spec check`:
 
 1. For a new idea (a `new-<slug>.md` draft), write the item's exact title as the draft's title line (`# <title>`), create the item under it unless a retry finds an open item with that exact title, and rename the draft `<item id>.md`. A retry reuses what an earlier try wrote.
-2. Reviewers read the spec in public, so before writing it on either tracker, check the text `mentat spec check` printed against `records.md` "Public records": it names neither the workspace nor the item; text that fails goes back to the maintainer as a Change (`mentat:plan` step 5). Write it unchanged as the spec, after the item's blocked-by links.
+2. Reviewers read the spec in public, so before writing it on either tracker, check the text `mentat spec check` printed against `records.md` "Public records": it names neither the workspace nor the item; text that fails goes back to the maintainer as a Change (`mentat:plan` step 5). Write it unchanged as the spec, after the item's blocked-by links, and remove the description's acceptance criteria with it.
 3. Read the spec back from the tracker into a temporary file and run `mentat fingerprint <file>`. Record that fingerprint in the agent records, citing the agreement, with `; waits` after it; the maintainer's later word to implement the item removes `; waits`. Record beside it, as its own record, the fingerprint shown with the final yes. Record both again when an agreed change of scope rewrites the spec.
 4. Move the item to Todo on a first agreement. It moves to In Progress when its branch exists and to Done when its last open pull request merges; link each pull request from the item.
 
@@ -69,7 +69,7 @@ Scope triage merged into a Todo item joins its spec only once agreed through `me
 
 ## Titles
 
-A title is an imperative verb phrase naming the change, never the symptom: "Keep drafts on resume", not "Drafts lost on resume". When the spec or plan changes so the title no longer fits, the same write rewrites the title.
+A title is an imperative verb phrase naming the change, never the symptom: "Keep drafts on resume", not "Drafts lost on resume". Accepting an Inbox entry rewrites its title to fit. When the spec or plan changes so the title no longer fits, the same write rewrites the title.
 
 ## Filing
 
