@@ -4,7 +4,7 @@
 # Behavior tests for `mentat publish` (push, pr, edit, ready, comment), with a temporary
 # home, stub word list, stub security/curl/gitleaks, a failing gh stub (must never be
 # called), and a local bare git remote reached through a git wrapper that turns the
-# allowlisted repository's GitHub URL into the bare repository's path for push and
+# checked repository's GitHub URL into the bare repository's path for push and
 # ls-remote (mentat publish refuses git's own url rewrites).
 # Prints PASS/FAIL per case; exits 1 on any FAIL.
 set -uo pipefail
@@ -20,7 +20,6 @@ export HOME="$root/stub home" STUB="$root/stub" TMPDIR="$root/tmp"
 export GIT_CONFIG_GLOBAL="$root/gitconfig" GIT_CONFIG_NOSYSTEM=1
 : >"$GIT_CONFIG_GLOBAL"
 LIST="$HOME/.config/mentat/private-words"
-ALLOWLIST="$HOME/.config/mentat/publish-repos"
 TOKEN="stub-publish-secret-token-9876543210"
 mkdir -p "$STUB" "$root/bin" "$TMPDIR" "$HOME/.config/mentat" "$root/bare/example-org" "$root/files with spaces"
 
@@ -126,13 +125,18 @@ case "$method:$url" in
   GET:https://api.github.com/repos/example-org/example-repo)
     if [ -f "$STUB/repo_fail" ]; then
       code=500 resp='{"message":"internal error"}'
-    elif [ -f "$STUB/repo_private" ]; then
-      resp='{"private":true,"default_branch":"main","owner":{"login":"example-owner","type":"User"}}'
     else
-      resp='{"private":false,"default_branch":"main","owner":{"login":"example-owner","type":"User"}}'
+      # The token can push to it, unless $STUB/no_push exists.
+      push=true; [ ! -f "$STUB/no_push" ] || push=false
+      private=false; [ ! -f "$STUB/repo_private" ] || private=true
+      resp='{"private":'$private',"default_branch":"main","owner":{"login":"example-owner","type":"User"},"permissions":{"pull":true,"push":'$push'}}'
+      # While $STUB/revoke_after_repo_read exists, the token loses push after this read.
+      [ ! -f "$STUB/revoke_after_repo_read" ] || touch "$STUB/no_push"
     fi
     ;;
   GET:https://api.github.com/repos/example-org/example-repo/pulls\?state=open*)
+    # While $STUB/revoke_on_list_read exists, the token loses push when open pull requests are listed.
+    [ ! -f "$STUB/revoke_on_list_read" ] || touch "$STUB/no_push"
     if [ -f "$STUB/race_pr" ]; then
       if [ -f "$STUB/race_seen" ]; then
         resp=$(cat "$STUB/race_pr")
@@ -147,6 +151,8 @@ case "$method:$url" in
     fi
     ;;
   POST:https://api.github.com/repos/example-org/example-repo/pulls)
+    # While $STUB/revoke_on_create exists, the token loses push when a pull request is created.
+    [ ! -f "$STUB/revoke_on_create" ] || touch "$STUB/no_push"
     if [ -f "$STUB/race_pr" ]; then
       code=422
       resp='{"message":"Validation Failed","errors":[{"message":"A pull request already exists"}]}'
@@ -169,6 +175,8 @@ case "$method:$url" in
     fi
     ;;
   GET:https://api.github.com/repos/example-org/example-repo/pulls/*)
+    # While $STUB/revoke_on_pull_read exists, the token loses push when a pull request is read.
+    [ ! -f "$STUB/revoke_on_pull_read" ] || touch "$STUB/no_push"
     if [ -f "$STUB/pr_404" ]; then
       code=404 resp='{"message":"Not Found"}'
     elif [ -f "$STUB/pr_json" ]; then
@@ -178,6 +186,8 @@ case "$method:$url" in
     fi
     ;;
   POST:https://api.github.com/graphql)
+    # While $STUB/revoke_on_ready exists, the token loses push when a pull request is marked ready.
+    [ ! -f "$STUB/revoke_on_ready" ] || touch "$STUB/no_push"
     if [ -f "$STUB/graphql_fail" ]; then
       resp='{"errors":[{"message":"failed to mark ready"}]}'
     else
@@ -203,7 +213,7 @@ exit 0
 STUBEOF
 chmod +x "$root/bin/curl"
 
-# Wrapper git: for push and ls-remote, turns the allowlisted repository's GitHub URL
+# Wrapper git: for push and ls-remote, turns the checked repository's GitHub URL
 # into the local bare repository's path, and refuses any other github.com URL so no
 # check reaches the network. Like a private repository, the routed URL answers only a
 # caller whose git config (its -c options and GIT_CONFIG_PARAMETERS) gives the stub
@@ -312,8 +322,6 @@ reset_stubs() {
   rm -f "$STUB"/*
   printf '# comment\n\nStubSecretName\nexact:StubExactName\n' >"$LIST"
   chmod 600 "$LIST"
-  printf 'example-org/example-repo\n' >"$ALLOWLIST"
-  chmod 600 "$ALLOWLIST"
 }
 reset_stubs
 
@@ -338,48 +346,32 @@ for args in "" "bogus" "push" "push feat/test-branch" "push --worktree x" "pr --
   check "usage error exits 64: mentat publish ${args:-<none>}" '[ "$rc" = 64 ]'
 done
 
-# --- Allowlist enforcement (fails closed) ---
-reset_stubs
-rm -f "$ALLOWLIST"
+# --- The push permission (fails closed): GitHub, read with the publisher token, must report
+# that token can push to the repository origin names. ---
+# no_write: no request but a read reached GitHub, and nothing was pushed.
+no_write() { ! grep -qv '^GET	' "$STUB/curl_calls" 2>/dev/null && ! git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/test-branch; }
+cannot_push() { [ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && grep -qE "^GET	https://api.github.com/repos/example-org/example-repo	yes$" "$STUB/curl_calls" && no_write; }
+reset_stubs; touch "$STUB/no_push"
+out=$("$mentat" publish push feat/test-branch --worktree "$wt" 2>&1); rc=$?
+check "push refuses a repository the publisher token cannot push to, pushing nothing" 'cannot_push'
+reset_stubs; touch "$STUB/no_push"
 out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
-check "push refuses when publish-repos file is missing" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out" && ! grep -q "MENTAT_PUBLISH_REPOS" <<<"$out"'
-
-reset_stubs
-chmod 000 "$ALLOWLIST"
-out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
-chmod 600 "$ALLOWLIST"
-check "pr refuses when publish-repos file is unreadable" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out" && ! grep -q "MENTAT_PUBLISH_REPOS" <<<"$out"'
-
-: >"$ALLOWLIST"
-out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
-check "pr refuses when publish-repos file is empty" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out" && ! grep -q "MENTAT_PUBLISH_REPOS" <<<"$out"'
-
-printf '# comment\n\n   \n' >"$ALLOWLIST"
-out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
-check "pr refuses when publish-repos file has only comments and blank lines" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out"'
-
-printf 'other-org/other-repo\n' >"$ALLOWLIST"
-out=$("$mentat" publish edit 42 --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
-check "edit refuses unlisted repository" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out" && ! grep -q "MENTAT_PUBLISH_REPOS" <<<"$out"'
-
-out=$(MENTAT_PUBLISH_REPOS="example-org/example-repo" "$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
-check "push ignores MENTAT_PUBLISH_REPOS override when file does not list repository" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out" && ! grep -q "MENTAT_PUBLISH_REPOS" <<<"$out"'
-
-printf 'example-org/*\n' >"$ALLOWLIST"
-out=$("$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
-check "ready refuses wildcard in publish-repos file" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out"'
-
-printf 'other-org/repo, example-org/example-repo\n' >"$ALLOWLIST"
-out=$("$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
-check "ready refuses comma-separated entries on one line in publish-repos file" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out"'
-
-printf 'e\0x\0a\0m\0p\0l\0e\0-\0o\0r\0g\0/\0e\0x\0a\0m\0p\0l\0e\0-\0r\0e\0p\0o\0\n\0' >"$ALLOWLIST"
-out=$("$mentat" publish push feat/test-branch --worktree "$wt" --dry-run 2>&1); rc=$?
-check "push refuses NUL bytes (such as UTF-16LE) in publish-repos file" '[ "$rc" = 1 ] && grep -qF "~/.config/mentat/publish-repos" <<<"$out"'
-
-printf '# allowed repositories\n\nother-org/repo\nEXAMPLE-ORG/EXAMPLE-REPO\n' >"$ALLOWLIST"
-out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" --dry-run 2>&1); rc=$?
-check "allowlist ignores comments and blank lines and matches case-insensitively" '[ "$rc" = 0 ]'
+check "push --dry-run refuses a repository the publisher token cannot push to" 'cannot_push'
+reset_stubs; touch "$STUB/no_push"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "pr refuses a repository the publisher token cannot push to, sending nothing" 'cannot_push'
+reset_stubs; touch "$STUB/no_push"
+out=$("$mentat" publish edit 42 --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "edit refuses a repository the publisher token cannot push to, sending nothing" 'cannot_push'
+reset_stubs; touch "$STUB/no_push"
+out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
+check "ready refuses a repository the publisher token cannot push to, sending nothing" 'cannot_push'
+reset_stubs; touch "$STUB/no_push"
+out=$(MENTAT_PUBLISH_REPOS="example-org/example-repo" "$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "comment refuses a repository the publisher token cannot push to, MENTAT_PUBLISH_REPOS ignored" 'cannot_push && ! grep -q "MENTAT_PUBLISH_REPOS" <<<"$out"'
+reset_stubs; touch "$STUB/repo_fail"
+out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "comment refuses when the repository's permissions cannot be read" '[ "$rc" = 1 ] && grep -qF "could not read repository example-org/example-repo" <<<"$out" && no_write'
 
 # --- mentat publish push ---
 reset_stubs
@@ -594,6 +586,17 @@ out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
 check "ready skips GraphQL when non-draft and skips owner request for Organization" \
   '[ "$rc" = 0 ] && ! grep -q "graphql" "$STUB/curl_calls" && ! grep -q "requested_reviewers" "$STUB/curl_calls"'
 
+# Push permission is read again right before each write ready sends: lost while the pull
+# request is read, nothing is sent; lost when it is marked ready, the review is not requested.
+reset_stubs; touch "$STUB/revoke_on_pull_read"
+out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
+check "ready refuses to mark ready when push permission is lost while the pull request is read, sending nothing" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && ! grep -q "^POST" "$STUB/curl_calls"'
+reset_stubs; touch "$STUB/revoke_on_ready"
+out=$("$mentat" publish ready 42 --worktree "$wt" 2>&1); rc=$?
+check "ready refuses the review request when push permission is lost after marking ready, requesting no review" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && grep -qE "^POST	https://api.github.com/graphql	yes$" "$STUB/curl_calls" && ! grep -q "requested_reviewers" "$STUB/curl_calls"'
+
 # --- mentat publish comment ---
 for heading in "## Local Claude review of abc: clean" "## Outside review of abc: spec fingerprint none" "## Mentat review of abc" $'\n\n## Local Claude review' $'  \r\n  ## Outside review' $'\n## Mentat review'; do
   reset_stubs
@@ -633,6 +636,18 @@ out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" 2>&1)
 check "comment posts via REST API and never leaks token" \
   '[ "$rc" = 0 ] && grep -q "commented on pull request #42" <<<"$out" && grep -qE "^POST	https://api.github.com/repos/example-org/example-repo/issues/42/comments	yes$" "$STUB/curl_calls" && ! grep -qF "$TOKEN" "$STUB/curl_argv" && ! grep -qF "$TOKEN" <<<"$out"'
 
+# Push permission is read again right before the comment is posted, never taken from an earlier
+# read: lost after the repository was read for the public-text check, or while the pull request
+# was read, the comment is refused, nothing posted.
+reset_stubs; touch "$STUB/repo_private" "$STUB/revoke_after_repo_read"
+out=$("$mentat" publish comment 42 --body-file "$body_exact" --worktree "$wt" 2>&1); rc=$?
+check "comment refuses when push permission is lost after an earlier read of the repository, posting nothing" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && [ "$(grep -c "^GET	https://api.github.com/repos/example-org/example-repo	yes$" "$STUB/curl_calls")" = 2 ] && ! grep -q "^POST" "$STUB/curl_calls"'
+reset_stubs; touch "$STUB/revoke_on_pull_read"
+out=$("$mentat" publish comment 42 --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "comment refuses when push permission is lost while the pull request is read, posting nothing" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && ! grep -q "^POST" "$STUB/curl_calls"'
+
 # --- Regression checks for Codex review findings ---
 reset_stubs
 # 1. Missing or non-executable Mentat pre-push hook fails closed on REAL push (not only --dry-run).
@@ -660,7 +675,7 @@ extra_bare="$root/bare-extra.git"
 git init -q --bare -b main "$extra_bare"
 git -C "$wt_nohook" remote set-url --add --push origin "$extra_bare"
 out=$("$mentat" publish push feat/nohook-real --worktree "$wt_nohook" 2>&1); rc=$?
-check "real push ignores extra remote.origin.pushurl and pushes only to allowlisted repo" \
+check "real push ignores extra remote.origin.pushurl and pushes only to the checked repo" \
   '[ "$rc" = 0 ] && git --git-dir="$bare" show-ref --verify --quiet refs/heads/feat/nohook-real && ! git --git-dir="$extra_bare" show-ref --verify --quiet refs/heads/feat/nohook-real'
 
 # 3. bash -x never leaks the Keychain token to stdout or stderr.
@@ -695,18 +710,30 @@ out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --bo
 chmod 600 "$LIST"
 check "pr fails closed on unreadable private-words even when repo is private" '[ "$rc" = 1 ] && grep -qi "unreadable" <<<"$out" && [ ! -f "$STUB/curl_calls" ]'
 
-# 7. Allowlist rejects malformed owner with dot even when mixed with valid entry.
-reset_stubs
-printf 'example.org/repo\nexample-org/example-repo\n' >"$ALLOWLIST"
-out=$("$mentat" publish ready 42 --worktree "$wt" --dry-run 2>&1); rc=$?
-check "allowlist rejects malformed owner segment containing dot" '[ "$rc" = 1 ] && grep -qi "invalid entry" <<<"$out" && grep -qF "~/.config/mentat/publish-repos" <<<"$out"'
-
 # 8. pr reconciles race condition when POST returns 422 after concurrent creation.
 reset_stubs
 printf '[{"number":88,"head":{"ref":"feat/test-branch"},"base":{"ref":"main"},"html_url":"https://github.com/example-org/example-repo/pull/88"}]\n' >"$STUB/race_pr"
 out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
 check "pr reconciles 422 race by updating concurrently created open PR" \
   '[ "$rc" = 0 ] && grep -q "updated pull request #88" <<<"$out" && grep -qE "^PATCH	https://api.github.com/repos/example-org/example-repo/pulls/88	yes$" "$STUB/curl_calls"'
+
+# Push permission is read again right before each write pr sends, never taken from an earlier
+# read: lost while open pull requests are listed, the create or the update is refused; lost
+# when the create is answered 422, the update that follows is refused.
+reset_stubs; touch "$STUB/revoke_on_list_read"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "pr refuses the create when push permission is lost while open pull requests are listed, sending nothing" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && ! grep -qE "^(POST|PATCH)	" "$STUB/curl_calls"'
+reset_stubs; touch "$STUB/revoke_on_list_read"
+printf '[{"number":77,"head":{"ref":"feat/test-branch"},"base":{"ref":"main"},"html_url":"https://github.com/example-org/example-repo/pull/77"}]\n' >"$STUB/existing_pr"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "pr refuses the update when push permission is lost while open pull requests are listed, sending nothing" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && ! grep -qE "^(POST|PATCH)	" "$STUB/curl_calls"'
+reset_stubs; touch "$STUB/revoke_on_create"
+printf '[{"number":88,"head":{"ref":"feat/test-branch"},"base":{"ref":"main"},"html_url":"https://github.com/example-org/example-repo/pull/88"}]\n' >"$STUB/race_pr"
+out=$("$mentat" publish pr --head feat/test-branch --title-file "$title_ok" --body-file "$body_ok" --worktree "$wt" 2>&1); rc=$?
+check "pr refuses the update after a 422 when push permission is lost meanwhile, sending no update" \
+  '[ "$rc" = 1 ] && grep -qF "cannot push to example-org/example-repo" <<<"$out" && ! grep -qE "^PATCH	" "$STUB/curl_calls"'
 
 # 9. comment refuses regular issue numbers (GET /pulls/<N> returns 404).
 reset_stubs

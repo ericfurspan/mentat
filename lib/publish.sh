@@ -10,7 +10,6 @@
 . "${BASH_SOURCE[0]%/*}/github.sh" || return 1
 
 PRIVATE_WORDS="$HOME/.config/mentat/private-words"
-PUBLISH_REPOS="$HOME/.config/mentat/publish-repos"
 PUBLISH_KEYCHAIN_SERVICE="mentat-publish-github"
 
 # Prints the category of the first hit in text $1, or returns 1 with none. Each line
@@ -79,6 +78,7 @@ pub_dry_run=no
 pub_repo_read=no
 pub_private=""
 pub_default_branch=""
+pub_can_push=""
 
 publish_cleanup() {
   if [ -n "${pub_tmp:-}" ]; then
@@ -228,58 +228,22 @@ publish_resolve_repo() {
   pub_owner=$owner pub_repo="$owner/$name"
 }
 
-# Enforces ~/.config/mentat/publish-repos (fails closed when missing, unreadable, empty,
-# invalid or unlisted).
-publish_check_allowlist() {
-  local repo=$1 want_lc raw raw_bytes clean_bytes entry entry_lc o r count=0 matched=no cr=$'\r'
-  # shellcheck disable=SC2088 # Display path in user-facing error messages, not expanded
-  local allow_label='~/.config/mentat/publish-repos'
-  [ -n "${HOME:-}" ] || die "$allow_label cannot be read because HOME is unset; mentat publish refuses every repository" 1
-  { [ -e "$PUBLISH_REPOS" ] || [ -L "$PUBLISH_REPOS" ]; } ||
-    die "$allow_label is missing; mentat publish refuses every repository until an allowlist is configured" 1
-  [ -f "$PUBLISH_REPOS" ] && [ -r "$PUBLISH_REPOS" ] ||
-    die "$allow_label is unreadable; mentat publish refuses every repository" 1
-  raw_bytes=$(wc -c <"$PUBLISH_REPOS" 2>/dev/null) ||
-    die "$allow_label is unreadable; mentat publish refuses every repository" 1
-  clean_bytes=$(LC_ALL=C tr -d '\0' <"$PUBLISH_REPOS" 2>/dev/null | wc -c) ||
-    die "$allow_label is unreadable; mentat publish refuses every repository" 1
-  [ "${raw_bytes//[[:space:]]/}" = "${clean_bytes//[[:space:]]/}" ] ||
-    die "$allow_label contains NUL bytes; use exact owner/repo names" 1
-  raw=$(cat "$PUBLISH_REPOS" 2>/dev/null && printf x) ||
-    die "$allow_label is unreadable; mentat publish refuses every repository" 1
-  raw=${raw%x}
-  want_lc=$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')
-  while IFS= read -r entry || [ -n "$entry" ]; do
-    entry=${entry%"$cr"}
-    case "$entry" in
-      *[![:space:]]*) ;;
-      *) continue ;;
-    esac
-    case "$entry" in
-      '#'*) continue ;;
-    esac
-    count=$((count + 1))
-    case "$entry" in
-      */*/* | */ | /*) die "$allow_label contains an invalid entry ($entry); use exact owner/repo names" 1 ;;
-      */*) o=${entry%%/*} r=${entry#*/} ;;
-      *) die "$allow_label contains an invalid entry ($entry); use exact owner/repo names" 1 ;;
-    esac
-    if ! publish_valid_owner "$o" || ! publish_valid_repo_name "$r"; then
-      die "$allow_label contains an invalid entry ($entry); use exact owner/repo names" 1
-    fi
-    entry_lc=$(printf '%s' "$entry" | tr '[:upper:]' '[:lower:]')
-    if [ "$entry_lc" = "$want_lc" ]; then matched=yes; fi
-  done <<<"$raw"
-  [ "$count" -gt 0 ] || die "$allow_label is empty; mentat publish refuses every repository until an allowlist is configured" 1
-  [ "$matched" = yes ] || die "repository $repo is not in $allow_label; nothing published" 1
+# Refuses unless GitHub, read again now with the publisher token (publish_read_repo fresh),
+# reports that token can push to repository $pub_repo, so mentat publish writes only where the
+# publishing account may now, never to another's repository a checkout's origin names.
+publish_check_push() {
+  publish_read_repo fresh
+  [ "$pub_can_push" = true ] ||
+    die "GitHub reports the publisher token from Keychain service $PUBLISH_KEYCHAIN_SERVICE cannot push to $pub_repo; nothing published" 1
 }
 
-# Reads repository $pub_repo with the publisher token, once, into pub_private ("true"
-# only when GitHub says so) and pub_default_branch. A real run and its dry run both
-# make this read, so a missing or rejected token or an unreadable repository fails
+# publish_read_repo [fresh]: reads repository $pub_repo with the publisher token, once unless
+# given fresh, into pub_private ("true" only when GitHub says so), pub_default_branch and
+# pub_can_push ("true" only when GitHub reports the token can push to it). A real run and its
+# dry run both make this read, so a missing or rejected token or an unreadable repository fails
 # both alike.
 publish_read_repo() {
-  [ "$pub_repo_read" != yes ] || return 0
+  [ "${1:-}" = fresh ] || [ "$pub_repo_read" != yes ] || return 0
   if ! publish_api GET "https://api.github.com/repos/$pub_repo"; then
     [ "$pub_http_code" != 401 ] ||
       die "GitHub rejected the publisher token from Keychain service $PUBLISH_KEYCHAIN_SERVICE ($pub_api_err); nothing published" 1
@@ -287,6 +251,7 @@ publish_read_repo() {
   fi
   pub_private=$(jq -r 'if type == "object" and .private == true then "true" else "false" end' "$pub_resp_file" 2>/dev/null) || pub_private=""
   pub_default_branch=$(jq -r 'if type == "object" and (.default_branch | type) == "string" then .default_branch else empty end' "$pub_resp_file" 2>/dev/null) || pub_default_branch=""
+  pub_can_push=$(jq -r 'if type == "object" and .permissions.push == true then "true" else "false" end' "$pub_resp_file" 2>/dev/null) || pub_can_push=""
   pub_repo_read=yes
 }
 
@@ -416,7 +381,6 @@ publish_push() {
   pub_dry_run=$dry_run
 
   publish_resolve_repo "$wt_arg"
-  publish_check_allowlist "$pub_repo"
   publish_resolve_hooks_dir
 
   # Refuse a dirty worktree (staged, unstaged, or untracked, ignoring showUntrackedFiles),
@@ -445,7 +409,7 @@ publish_push() {
   publish_check_no_rewrite "https://github.com/$pub_repo.git"
   publish_check_no_config_hooks
   # The real push and its dry run share every read and check below, with the token.
-  publish_read_repo
+  publish_check_push
   publish_check_text "branch name" "$branch"
 
   helper="!$(printf %q "$pub_tmp/cred-helper")"
@@ -499,10 +463,10 @@ publish_push() {
     return 0
   fi
 
-  # Push the pinned commit $lsha directly to the allowlisted GitHub URL (never to
+  # Push the pinned commit $lsha directly to the checked GitHub URL (never to
   # remote "origin", whose pushurl config may hold extra destinations), with no tags,
   # which push.followTags would otherwise add, and no submodules, which
-  # push.recurseSubmodules would push to remotes the allowlist never checked (or, set
+  # push.recurseSubmodules would push to remotes the push permission check never checked (or, set
   # to "only", push instead of the branch).
   if ! GIT_TERMINAL_PROMPT=0 MENTAT_PUBLISH_PUSH=1 git -C "$pub_wt" \
     -c credential.helper= \
@@ -537,7 +501,6 @@ publish_pr() {
   pub_dry_run=$dry_run
 
   publish_resolve_repo "$wt_arg"
-  publish_check_allowlist "$pub_repo"
   publish_read_title "$title_file"
   publish_read_body "$body_file"
 
@@ -554,7 +517,9 @@ publish_pr() {
 
   publish_check_text "pull request title" "$pub_title"
   publish_check_text "pull request body" "$pub_body"
-  publish_read_repo
+  # First, so a rejected token or a repository it cannot push to is named before any other read;
+  # read again right before each write.
+  publish_check_push
 
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing published" 1
   head_q=$(jq -rn --arg v "$pub_owner:$head" '$v | @uri') || die "could not encode head branch" 1
@@ -584,6 +549,7 @@ publish_pr() {
   fi
 
   if [ -n "$existing_num" ]; then
+    publish_check_push
     if ! publish_api PATCH "https://api.github.com/repos/$pub_repo/pulls/$existing_num" "$payload"; then
       die "could not update pull request #$existing_num in $pub_repo ($pub_api_err)" 1
     fi
@@ -592,6 +558,7 @@ publish_pr() {
     return 0
   fi
 
+  publish_check_push
   if ! publish_api POST "https://api.github.com/repos/$pub_repo/pulls" "$payload"; then
     if [ "$pub_http_code" = 422 ] &&
       publish_api GET "https://api.github.com/repos/$pub_repo/pulls?state=open&head=$head_q&per_page=100"; then
@@ -599,6 +566,7 @@ publish_pr() {
         '([.[] | select(.head.ref == $h and .base.ref == $b)] | first | .number) // empty' "$pub_resp_file" 2>/dev/null)
       if [ -n "$existing_num" ]; then
         payload=$(jq -n --arg t "$pub_title" --arg b "$pub_body" '{title: $t, body: $b}') || die "could not build update payload" 1
+        publish_check_push
         if ! publish_api PATCH "https://api.github.com/repos/$pub_repo/pulls/$existing_num" "$payload"; then
           die "could not update pull request #$existing_num in $pub_repo ($pub_api_err)" 1
         fi
@@ -634,7 +602,6 @@ publish_edit() {
   pub_dry_run=$dry_run
 
   publish_resolve_repo "$wt_arg"
-  publish_check_allowlist "$pub_repo"
   if [ -n "$title_file" ]; then
     publish_read_title "$title_file"
     publish_check_text "pull request title" "$pub_title"
@@ -643,7 +610,7 @@ publish_edit() {
     publish_read_body "$body_file"
     publish_check_text "pull request body" "$pub_body"
   fi
-  publish_read_repo
+  publish_check_push
 
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing published" 1
   if [ -n "$title_file" ] && [ -n "$body_file" ]; then
@@ -683,8 +650,9 @@ publish_ready() {
   pub_dry_run=$dry_run
 
   publish_resolve_repo "$wt_arg"
-  publish_check_allowlist "$pub_repo"
-  publish_read_repo
+  # First, so a rejected token or a repository it cannot push to is named before any other read;
+  # read again right before each write.
+  publish_check_push
 
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing published" 1
   if ! publish_api GET "https://api.github.com/repos/$pub_repo/pulls/$pr"; then
@@ -753,6 +721,7 @@ publish_ready() {
   fi
 
   if [ "$draft" = true ]; then
+    publish_check_push
     if ! publish_api POST "https://api.github.com/graphql" "$gql_payload"; then
       die "could not mark pull request #$pr ready for review ($pub_api_err)" 1
     fi
@@ -763,6 +732,7 @@ publish_ready() {
     [ "$is_draft" = false ] || die "pull request #$pr is still draft after markPullRequestReadyForReview" 1
   fi
   if [ "$need_req" = yes ]; then
+    publish_check_push
     if ! publish_api POST "https://api.github.com/repos/$pub_repo/pulls/$pr/requested_reviewers" "$req_payload"; then
       die "could not request review from $owner on pull request #$pr ($pub_api_err)" 1
     fi
@@ -790,7 +760,6 @@ publish_comment() {
   pub_dry_run=$dry_run
 
   publish_resolve_repo "$wt_arg"
-  publish_check_allowlist "$pub_repo"
   publish_read_body "$body_file" nonblank
 
   # Refuse any body whose first non-empty line starts with a reserved Mentat review or build
@@ -804,7 +773,8 @@ publish_comment() {
   esac
 
   publish_check_text "comment body" "$pub_body"
-  publish_read_repo
+  # First, so a rejected token or a repository it cannot push to is named before any other read.
+  publish_check_push
 
   command -v jq >/dev/null 2>&1 || die "jq is not installed; nothing published" 1
   # Confirm $pr is an actual pull request (not a plain issue) before posting to the shared issues comments endpoint.
@@ -813,6 +783,8 @@ publish_comment() {
   fi
 
   payload=$(jq -n --arg b "$pub_body" '{body: $b}') || die "could not build comment payload" 1
+  # Read right before the post, after every other read, so push access lost meanwhile counts.
+  publish_check_push
 
   if [ "$dry_run" = yes ]; then
     printf 'dry-run: would comment on pull request #%s in %s; nothing sent\n' "$pr" "$pub_repo"

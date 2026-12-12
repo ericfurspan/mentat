@@ -31,16 +31,17 @@ wait_merge_args() {
 # 64 on usage errors: no number, or an argument that is not a positive whole number without
 # leading zeros. A repeated number is read once a round.
 wait_merge_command() {
-  local a prs=() seen=" " i n now json rc auth state login reply done_lines worst="" worst_err="" start
+  local a prs=() seen=" " i n now json rc auth state login done_lines worst="" worst_err="" start
   local fail_since=() last_err=()
   wait_merge_args "$@"
   for a in "$@"; do
     case "$seen" in *" $a "*) continue ;; esac
     seen="$seen$a " prs+=("$a")
   done
-  reply=$(mktemp) || die "could not make a temporary file" 1
-  # shellcheck disable=SC2064 # the path is fixed now
-  trap "rm -f '$reply'" EXIT
+  # A global, as the trap expands it when it runs, after this function's locals are gone; its
+  # path, in TMPDIR, can hold a checkout's name.
+  wait_merge_reply=$(mktemp) || die "could not make a temporary file" 1
+  trap 'rm -f "$wait_merge_reply"' EXIT
   for i in "${!prs[@]}"; do fail_since[i]="" last_err[i]=""; done
   start=$(date -u +%s)
 
@@ -48,7 +49,7 @@ wait_merge_command() {
     done_lines="" worst="" auth=""
     for i in "${!prs[@]}"; do
       n=${prs[i]} state="" login=""
-      json=$(gh_call pr view "$n" --json state,mergedBy 2>"$reply")
+      json=$(gh_call pr view "$n" --json state,mergedBy 2>"$wait_merge_reply")
       rc=$?
       # gh's exit 4, "authentication required" (gh help exit-codes): no retry signs it in.
       if [ "$rc" = 4 ]; then auth=yes; continue; fi
@@ -60,12 +61,12 @@ wait_merge_command() {
           MERGED) [ -n "$login" ] || state="" ;;
           *) state="" ;;
         esac
-        [ -n "$state" ] || printf 'gh gave no usable state: %s\n' "$(printf '%s' "$json" | head -c 200)" >"$reply"
+        [ -n "$state" ] || printf 'gh gave no usable state: %s\n' "$(printf '%s' "$json" | head -c 200)" >"$wait_merge_reply"
       fi
       if [ -z "$state" ]; then
         now=$(date -u +%s)
         [ -n "${fail_since[i]}" ] || fail_since[i]=$now
-        last_err[i]=$(tr '\n' ' ' <"$reply" | sed 's/ *$//')
+        last_err[i]=$(tr '\n' ' ' <"$wait_merge_reply" | sed 's/ *$//')
         [ -n "${last_err[i]}" ] || last_err[i]="gh exited non-zero with no message"
         if [ -z "$worst" ] && [ $((now - fail_since[i])) -ge "$WAIT_MERGE_LIMIT_SECONDS" ]; then
           worst=$n worst_err=${last_err[i]}
