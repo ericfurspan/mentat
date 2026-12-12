@@ -22,12 +22,6 @@ The tracker's own link from an agreed item to each item it waits on before it ca
 
 Avoid: start wait
 
-## forward
-
-To pass a message, answer or write from one session on to another session or to the maintainer, word for word where the sending file says so.
-
-Avoid: relay
-
 ## implement
 
 To carry out an agreed item: make its change, test it, get it reviewed and open its pull request.

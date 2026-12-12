@@ -10,7 +10,7 @@ When they want the work in #N and it is still open, end its merge wait (`mentat:
 
 No hold is needed for a question, after #N merged or closed, or for work apart from #N, which goes in its own pull request.
 
-The session that asked a Hold records its answer, objections included (forwarded or not), and a session that hears an unasked objection at a close without merging records it, each as one decisions line on the item (`../backlog/records.md` "Decision lines").
+The session that asked a Hold records its answer, objections included, and a session that hears an unasked objection at a close without merging records it, each as one decisions line on the item (`../backlog/records.md` "Decision lines").
 
 ## Closed without merging
 
