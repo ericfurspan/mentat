@@ -1831,7 +1831,9 @@ mg_publish_push() {
   # The pinned commit, to the explicit URL (no remote's pushurl), with no tags or submodules;
   # no + on the refspec, so github.com takes a fast-forward alone. git's output to standard error.
   # git's errors are kept to tell github.com's workflow refusal, which a token whose replies
-  # name no scopes (a fine-grained token's) meets only here.
+  # name no scopes (a fine-grained token's) meets only here. Push permission is read again
+  # first, right before the push, so access lost since the first read counts.
+  mg_can_push
   if ! mg_git push --no-follow-tags --recurse-submodules=no "$url" "$lsha:refs/heads/$mg_branch" >&2 2>"$mg_tmp/push-errors"; then
     cat "$mg_tmp/push-errors" >&2
     ! grep -q 'to create or update workflow' "$mg_tmp/push-errors" || mg_workflow_refused "$wf"

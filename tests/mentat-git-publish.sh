@@ -401,6 +401,11 @@ check "11c push: a repository github.com reports the publisher token cannot push
 start ': >"$ps/no-push"'
 prun "" push "$wt" --agent codex --dry-run
 check "11c push: a dry run refuses it the same way" 'prefused "can push to invented-owner/invented-repo" && no_git_write'
+# Push permission is read again right before git pushes: lost after the first read, the push is
+# refused, nothing pushed.
+start ': >"$ps/revoke-push"'
+prun "" push "$wt" --agent codex
+check "11c push: push permission lost after the first read is read again right before the push, which is refused, nothing pushed" 'prefused "can push to invented-owner/invented-repo" && [ "$(grep -c "^publish GET https://api.github.com/repos/invented-owner/invented-repo\$" "$ps/auth-by")" = 2 ] && ! grep -qE "(^| )push( |$)" "$ps/argv"'
 start 'git -C "$repo" worktree add -q -b feat/plain "$repo/.claude/worktrees/plain"'
 prun "" push "$repo/.claude/worktrees/plain" --agent codex
 check "11c push: a worktree with no agent record is refused, nothing sent" 'prefused "has no record of the agent it was made for" && untouched'
