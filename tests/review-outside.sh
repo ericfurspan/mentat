@@ -620,12 +620,33 @@ check "fallback: none available, the chosen one runs and does not finish, so no 
 HG=$(git -C "$root/seed" rev-parse guard)
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run 11)
 check "guardrail path: a change to hooks/no-merge gets every eligible reviewer, in parallel, the rule printed and posted" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && [ -f "$STUB/alpha.together" ] && [ "$(first_line)" = "## Outside review of $HG: spec fingerprint none, reviewers alpha, beta" ] && said "Outside reviewers chosen by the guardrail path hooks/no-merge: alpha, beta" && grep -qxF -- "- Reviewers chosen by: the guardrail path hooks/no-merge" "$STUB/comment"'
+# tests/run and the reviewers module's own code are guardrail paths too: #12 alone would get
+# alpha and #13 alone beta, so each runs both only through the guardrail rule.
+guard_change() { # <branch> <pull request number> <file>
+  (cd "$root/seed" && git checkout -q -b "$1" main && mkdir -p "$(dirname "$3")" && echo changed >"$3" && git add "$3" && git commit -qm "$1" &&
+    git push -q "$root/origin.git" HEAD:refs/pull/"$2"/head && git checkout -q main)
+}
+guard_change guard-tests 12 tests/run
+HT=$(git -C "$root/seed" rev-parse guard-tests)
+reset; echo "$HT" >"$STUB/head"; rc=$(run 12)
+check "guardrail path: a change to tests/run alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path tests/run: alpha, beta"'
+guard_change guard-adapter 13 plugins/mentat-reviewers/lib/adapter.sh
+HA=$(git -C "$root/seed" rev-parse guard-adapter)
+reset; echo "$HA" >"$STUB/head"; rc=$(run 13)
+check "guardrail path: a change to plugins/mentat-reviewers/lib/adapter.sh alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path plugins/mentat-reviewers/lib/adapter.sh: alpha, beta"'
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" alpha "$HG"; rc=$(run 11)
 check "guardrail path: a reviewer that implemented the head still never starts, its row saying so" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && row "alpha: builder (built ${HG:0:7})" && row "beta: clean"'
 reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run --all 7)
 check "--all: every eligible reviewer on a change the guardrail paths miss, the rule printed and posted" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && heading "alpha, beta" && said "Outside reviewers chosen by --all: alpha, beta" && grep -qxF -- "- Reviewers chosen by: --all" "$STUB/comment"'
 reset; rc=$(cd "$root/work" && "$mentat" review --all 7 >"$STUB/out" 2>"$STUB/err"; echo $?)
 check "--all without --outside, or given twice, is a usage error (exit 64); nothing runs" '[ "$rc" = 64 ] && no_tool_ran && [ "$(run --all --all 7)" = 64 ] && no_tool_ran'
+# An older core, whose review_args never sets all_given, handing over to this module: the module
+# runs as without --all, rotation choosing one reviewer, rather than stopping on the unset name.
+older="$root/older"
+mkdir -p "$older" && cp -R "$copy/bin" "$copy/lib" "$older/" &&
+  sed 's/outside_given=no all_given=no /outside_given=no /' "$copy/lib/shared.sh" >"$older/lib/shared.sh" || exit 1
+reset; rc=$(cd "$root/work" && MENTAT_ROOT="$older" "$copy/plugins/mentat-reviewers/bin/mentat-review-outside" 7 >"$STUB/out" 2>"$STUB/err"; echo $?)
+check "an older core that never sets all_given: the module reviews by rotation, beta alone for #7" '! grep -q "all_given=no" "$older/lib/shared.sh" && [ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewer chosen by rotation for #7: beta"'
 
 # Second opinion: every listed, available reviewer, in parallel; 0 with a verdict, 1 with
 # none, 6 with none listed and nothing sent.

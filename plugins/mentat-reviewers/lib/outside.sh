@@ -8,9 +8,12 @@
 OUTSIDE_USAGE="usage: mentat review --outside [--all] [--request <file>] [--require-ci] <pull request number>"
 
 # The paths whose change gets every eligible reviewer, the one list of them: the guardrails
-# AGENTS.md's Code Review Rules name and the code that chooses and runs the reviewers. One
-# ending in / is a folder, with all it holds; any other is one file.
-OUTSIDE_GUARDRAIL_PATHS="hooks/ git-hooks/ bin/mentat-git lib/mentat-git.sh .github/workflows/ plugins/mentat-public-text/hooks/ lib/review.sh lib/shared.sh plugins/mentat-reviewers/lib/outside.sh"
+# AGENTS.md's Code Review Rules name (the test command, the hooks, the git hooks, the
+# workflows, the public-text module), mentat and mentat-git with every library mentat-git
+# sources or that enforces a check, and this module, whose adapters set each reviewer's
+# sandbox and what it may read. One ending in / is a folder, with all it holds; any other is
+# one file.
+OUTSIDE_GUARDRAIL_PATHS="tests/run hooks/ git-hooks/ .github/workflows/ bin/ plugins/mentat-public-text/ plugins/mentat-reviewers/ lib/mentat-git.sh lib/shared.sh lib/github.sh lib/public-text-match.sh lib/checkouts-folder.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh lib/review.sh lib/publish-check.sh lib/git-hooks.sh"
 
 # outside_guardrail_hit <file>: prints the first path in <file>, NUL-separated as git diff -z
 # gives them, that OUTSIDE_GUARDRAIL_PATHS names; returns 1 when none is.
@@ -38,7 +41,8 @@ outside_guardrail_hit() {
 # same while the list, the builders and what is available stay the same.
 outside_choose() {
   local listed=() k i n first="" passed="" hit
-  if [ "$all_given" = yes ]; then chosen_by="--all"; return 0; fi
+  # An older core's review_args never sets all_given; without it, the run is as without --all.
+  if [ "${all_given:-no}" = yes ]; then chosen_by="--all"; return 0; fi
   git -C "$top" diff --no-ext-diff --no-textconv --no-renames --name-only -z "$mb" "$head" >"$tmp/paths" ||
     not_reviewed "could not list the files $mb..$head changes"
   if hit=$(outside_guardrail_hit "$tmp/paths"); then chosen_by="the guardrail path $hit"; return 0; fi

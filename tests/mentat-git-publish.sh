@@ -1729,11 +1729,11 @@ check "11i review --outside: the chosen reviewer whose command is missing is pas
 rstart 'oset; printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"off\"}}" >"$ps/settings"; mkdir -p "$wt/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$wt/.claude/settings.json"'
 nrun "" review --outside 5 --agent codex
 check "11i review --outside: off committed on github.com, a list in the worktree: off, exit 6, nothing run or posted" '[ "$rc" = 6 ] && grep -q "outside reviewers are off in this repository" "$tmp/out" && [ ! -e "$ps/codex.args" ] && [ ! -e "$ps/wren.args" ] && no_writes && no_token && no_temp'
-rstart 'oset; printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"wren\"}}" >"$ps/settings"'
+rstart 'oset; printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$ps/settings"'
 nrun "" review --outside 5 --agent codex
-check "11i review --outside: a list committed on github.com keeps only those of the file names: wren reviews, Codex never runs" '[ "$rc" = 0 ] && [ ! -e "$ps/codex.args" ] && [ -e "$ps/wren.args" ] && outside_posted "reviewers wren
+check "11i review --outside: a list committed on github.com keeps only those of the file names: Codex reviews, wren, whom rotation picks for #5 on the file's list, never runs" '[ "$rc" = 0 ] && [ -e "$ps/codex.args" ] && [ ! -e "$ps/wren.args" ] && outside_posted "reviewers codex
 
-- wren: clean"'
+- codex: clean"'
 rstart 'oset; rm -f "$settings"; mkdir -p "$wt/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$wt/.claude/settings.json"'
 nrun "" review --outside 5 --agent codex
 check "11i review --outside: no settings file in the account home, a list in the worktree: none listed, exit 6, nothing run or posted" '[ "$rc" = 6 ] && grep -q "none listed" "$tmp/out" && [ ! -e "$ps/codex.args" ] && no_writes && no_token && no_temp'
