@@ -35,11 +35,11 @@ Then start Claude Code there and ask for a change.
 
 ## How it works
 
-**Plan.** Claude interviews you one question at a time, drafts a short spec outside the repository, when you want one or a real doubt needs it, gets a second opinion from the first listed outside reviewer, other than the model leading, that answers, and asks you to confirm, change or drop each open point. On your yes, Claude records it in your tracker, GitHub issue #42 by default, where it waits until you ask for it or type `/mentat:build`. A small change skips the spec; review still runs.
+**Plan.** Claude interviews you one question at a time and drafts a short spec outside the repository. When you ask, or a real doubt needs it, it gets a second opinion from the first listed outside reviewer, other than the model leading, that answers (`mentat-reviewers`). It asks you to confirm, change or drop each open point, then for one final yes. On your yes, Claude records it in your tracker, GitHub issue #42 by default, where it waits until you ask for it or type `/mentat:build`. A small change skips the spec; review still runs.
 
 **Implement and review.** An implementer agent makes the change in its own git worktree, leaving the main checkout untouched. Claude opens pull request #43 (or splits the work into several, or groups small items into one, when that reviews better), and a fresh agent that did not implement its newest changes reviews it: Claude or an outside reviewer, whichever is eligible; with no outside reviewer on, a fresh Claude session reviews even changes Claude implemented, as a weaker review. The main session picks the findings worth fixing, an implementer fixes them, and the review runs again, until nothing blocking is left or three versions of the pull request have been reviewed.
 
-**Ship.** When the pull request is ready, Claude reports `🔔 Ready to merge: #43 (#42)`. Merge it on GitHub, which closes issue #42. Mentat's rules forbid agents to merge. After the merge, tell Claude, and it deletes the branch. Making each new item's branch also removes any session's merged, idle, clean worktrees in `.claude/worktrees/` and their branches; `mentat worktree sweep --list` says what stays and why.
+**Ship.** When the pull request is ready, Claude reports `🔔 Ready to merge: #43 (#42)`. Merge it on GitHub, which closes issue #42. Mentat's rules forbid agents to merge. After the merge, tell Claude, or let its merge wait see it, and it deletes the branch and its clean worktree. Making each new item's branch also removes any session's merged, idle, clean worktrees in `.claude/worktrees/` and their branches; `mentat worktree sweep --list` says what stays and why.
 
 ## Optional modules
 
