@@ -317,14 +317,21 @@ mg_die() {
 # ~/.config/mentat/checkouts-folder in the account's own home names, whose direct children are
 # the repositories mentat-git works in
 # (docs/adr/0041-mentat-git-works-in-the-children-of-one-checkouts-folder.md), read by
-# lib/checkouts-folder.sh's cf_read, as mentat check reads it. Fails closed (exits) on every
-# file cf_read cannot use.
+# lib/checkouts-folder.sh's cf_read and cf_folder_path, as mentat check reads it. Fails closed
+# (exits) on every file cf_read cannot use and a folder named through a symlink.
 mg_folder=""
 mg_checkouts() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
-  local label='~/.config/mentat/checkouts-folder'
+  local label='~/.config/mentat/checkouts-folder' rc=0
   mg_folder=""
-  if cf_read "$1"; then mg_folder=$cf_folder; return 0; fi
+  if cf_read "$1"; then
+    # A folder named through a symlink holds no physical path mentat-git compares; one that is
+    # no folder holds none either, and each path is refused as outside it.
+    cf_folder_path "$cf_folder" || rc=$?
+    [ "$rc" != 1 ] || mg_die "$label: $cf_why, so mentat-git refuses every repository; nothing changed" "$mg_unlisted"
+    mg_folder=$cf_folder
+    return 0
+  fi
   case "$cf_why" in
     "is missing" | "names no folder")
       mg_die "$label $cf_why, so mentat-git refuses every repository; nothing changed" "$mg_unlisted" ;;

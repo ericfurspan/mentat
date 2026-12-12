@@ -234,7 +234,7 @@ c_checkouts_folder() {
   cf_read "$HOME" || rc=$?
   # shellcheck disable=SC2154 # cf_folder and cf_why are set by cf_read.
   case "$rc" in
-    0) [ -d "$cf_folder" ] || bad="the folder it names is not a folder" ;;
+    0) cf_folder_path "$cf_folder" || bad=$cf_why ;;
     1) bad="it $cf_why" ;;
   esac
   if [ -n "$bad" ]; then c_warn "$label cannot be used ($bad), so mentat-git refuses every repository (docs/settings.md)"

@@ -45,6 +45,18 @@ cf_read() {
   return 0
 }
 
+# cf_folder_path <folder>: whether mentat-git can find checkouts in the folder cf_read gave,
+# whose children it compares with physical paths: 0 when it is a folder whose path has no
+# symlink; 1, with cf_why, when it has one on its path; 2, with cf_why, when it is no folder
+# (no path is under it, so mentat-git refuses every one there anyway).
+cf_folder_path() {
+  local p
+  if ! p=$(cf_resolve "$1"); then cf_why="the folder it names is not a folder"; return 2; fi
+  [ "$p" != "$1" ] || return 0
+  cf_why="the folder it names has a symlink on its path"
+  return 1
+}
+
 # cf_resolve <absolute path>: prints the physical folder the path names; returns 1 when it
 # cannot be entered.
 cf_resolve() {

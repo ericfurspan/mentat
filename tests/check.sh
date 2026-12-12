@@ -462,10 +462,10 @@ rm -f "$HOME/.config/mentat/reviewer-settings"
 # it), one OK line when usable, never printing its folder, a warning when mentat-git would
 # refuse every repository; and the two old list files, no longer read, a warning each.
 CF="$HOME/.config/mentat/checkouts-folder" CF_OK="OK: ~/.config/mentat/checkouts-folder names one folder, whose checkouts mentat-git works in"
-mkdir -p "$root/checkouts with space"
+mkdir -p "$root/checkouts with space" && cf_dir=$(cd -P "$root/checkouts with space" && pwd -P) || exit 1
 reset; rc=$(run)
 check "no checkouts folder file: no line about it and no warning" '[ "$rc" = 0 ] && ! grep -q "checkouts-folder" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
-printf '# invented\n\n%s/\n' "$root/checkouts with space" >"$CF"
+printf '# invented\n\n%s/\n' "$cf_dir" >"$CF"
 reset; rc=$(run)
 check "a usable checkouts folder file: one OK line, not naming the folder, no warning" '[ "$rc" = 0 ] && grep -qxF "$CF_OK" "$STUB/out" && ! grep -qF "checkouts with space" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
 cfwarn() { # <file contents> <why>
@@ -478,6 +478,10 @@ cfwarn $'# none\n' "it names no folder"
 cfwarn "$root/checkouts with space"$'\n'"$root"$'\n' "it names more than one folder, and it takes one"
 cfwarn $'relative/folder\n' "it holds an entry that is not a plain absolute path"
 cfwarn "$root/no such folder"$'\n' "the folder it names is not a folder"
+# A folder named through a symlink, itself or one above it, which mentat-git refuses too.
+ln -s "$cf_dir" "$cf_dir.link" && ln -s "${cf_dir%/*}" "$root/parent link" || exit 1
+cfwarn "$cf_dir.link"$'\n' "the folder it names has a symlink on its path"
+cfwarn "$root/parent link/checkouts with space"$'\n' "the folder it names has a symlink on its path"
 rm -f "$CF" && ln -s "$root/elsewhere" "$CF"
 reset; rc=$(run)
 check "a checkouts folder file that is a symlink: one warning, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/checkouts-folder cannot be used (it is a symlink), so mentat-git refuses every repository (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
@@ -486,7 +490,7 @@ rm -f "$CF"
 # it, and check says so as mentat-git does.
 CF_PARENT="WARN: ~/.config/mentat/checkouts-folder cannot be used (it is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered), so mentat-git refuses every repository (docs/settings.md)"
 for linked in .config .config/mentat; do
-  printf '%s\n' "$root/checkouts with space" >"$CF"
+  printf '%s\n' "$cf_dir" >"$CF"
   mv "$HOME/$linked" "$root/linked aside" && ln -s "$root/linked aside" "$HOME/$linked" || exit 1
   reset; rc=$(run)
   check "a usable checkouts folder file under a symlinked ~/$linked: one warning that mentat-git refuses every repository, exit 0" '[ "$rc" = 0 ] && grep -qxF "$CF_PARENT" "$STUB/out" && ! grep -qF "$CF_OK" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'

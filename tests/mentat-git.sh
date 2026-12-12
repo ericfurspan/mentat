@@ -1001,7 +1001,7 @@ wform 'mkdir "$tmp/away"' "a folder outside the checkouts folder (3c)" "the curr
 wform 'mkdir "$tmp/r 2"' "a folder whose path only starts with the checkouts folder's (3c)" "is in no checkout in the folder" "$tmp/r 2"
 wform : "the checkouts folder itself (3d)" "the current folder $tmp/r is the folder ~/.config/mentat/checkouts-folder names, not a checkout in it" "$tmp/r"
 wform 'mkdir "$tmp/r/away"' "a folder in the checkouts folder with no .git of its own" "away/.git is not the repository's own git folder" "$tmp/r/away"
-wform 'rm -f "$tmp/folder link" && ln -s "$tmp/r" "$tmp/folder link" && printf "%s\n" "$tmp/folder link" >"$home/.config/mentat/checkouts-folder"' "a checkout through a symlink the file names" "is in no checkout in the folder" "$tmp/folder link/main repo"
+wform 'rm -f "$tmp/folder link" && ln -s "$tmp/r" "$tmp/folder link" && printf "%s\n" "$tmp/folder link" >"$home/.config/mentat/checkouts-folder"' "a checkout through a symlink the file names" "checkouts-folder: the folder it names has a symlink on its path, so mentat-git refuses every repository" "$tmp/folder link/main repo"
 # A .git in the current folder naming the repository's records, or linking to its git folder,
 # is never read.
 wform 'mkdir "$tmp/r/away" && printf "gitdir: %s\n" "$gitdir" >"$tmp/r/away/.git"' "a folder in the checkouts folder whose .git file names a checkout's records" "away/.git is not the repository's own git folder" "$tmp/r/away"
