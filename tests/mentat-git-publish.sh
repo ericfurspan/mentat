@@ -1541,10 +1541,12 @@ check "review: a pull request whose branch another agent owns is refused, nothin
 rstart :
 for a in "" "5" "--agent codex" "05 --agent codex" "5 6 --agent codex" "5 --agent codex --agent codex" "5 --agent codex --outside --outside" \
   "--outside --agent codex" "--outside 5" "--outside 05 --agent codex" "5 --agent codex --outside --request $tmp/stdin" \
-  "5 --agent codex --request $tmp/stdin" "5 --agent codex --request --request" "5 --agent codex --require-ci --require-ci" "5 --agent"; do
+  "5 --agent codex --request $tmp/stdin" "5 --agent codex --request --request" "5 --agent codex --require-ci --require-ci" "5 --agent" \
+  "5 --agent codex --all" "5 --agent codex --outside --all --all" "5 --agent codex --outside --all=yes" "5 --agent codex --outside --all codex" \
+  "5 --agent codex --outside --invented-flag"; do
   # shellcheck disable=SC2086 # Each case is its words.
   nrun "" review $a
-  check "usage: review ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git review \[--outside\] <number> --agent <name> \[--request\] \[--require-ci\] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
+  check "usage: review ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git review \[--outside \[--all\]\] <number> --agent <name> \[--request\] \[--require-ci\] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
 done
 
 # The settings, from ~/.config/mentat/config.json in the account's own home alone, read as data
@@ -1700,6 +1702,11 @@ oset() {
   jq -n --arg w "$wren_cmd" '{MENTAT_REVIEWERS: ["codex", "wren"], MENTAT_REVIEWER_WREN_COMMAND: $w, MENTAT_CODEX_MODEL: "from-account"}' >"$settings"
   rm -f "$ps/codex."* "$ps/wren."*
 }
+# oset_codex: oset with wren listed first, so pull request 5 (5 modulo 2 is 1) gets Codex alone.
+oset_codex() {
+  oset
+  jq '.MENTAT_REVIEWERS = ["wren", "codex"]' "$settings" >"$settings.new" && mv "$settings.new" "$settings"
+}
 # has_opt <word>: Codex got the word as one of its arguments.
 has_opt() { grep -qxF -- "$1" "$ps/codex.args"; }
 # tool_env_clean <file>: the tool ran with the account's home for its sign-in, a temporary folder
@@ -1714,14 +1721,28 @@ outside_posted() {
     wrote POST issues/5/comments ".body | contains($(jq -n --arg t "$1" '$t'))"
 }
 
+# One reviewer per pull request through mentat-git too: pull request 5 of codex and wren gets
+# wren (5 modulo 2 is 1), and with wren listed first, Codex.
 rstart oset
 nrun "" review --outside 5 --agent codex
-check "11i review --outside: through mentat-git, the account's settings file's list runs: Codex and wren, a command reviewer, review pull request 5's head, and one comment records the run, exit 0, as mentat review --outside does" '[ "$rc" = 0 ] && [ "$(tail -n 1 "$tmp/stdout")" = "The outside review found no blocking findings on $head: https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && outside_posted "## Outside review of $head: spec fingerprint none, reviewers codex, wren
+check "11i review --outside: through mentat-git, the account's settings file's list chooses one: wren, a command reviewer, reviews pull request 5's head, and one comment records the run, exit 0, as mentat review --outside does" '[ "$rc" = 0 ] && [ "$(tail -n 1 "$tmp/stdout")" = "The outside review found no blocking findings on $head: https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && grep -qxF "Outside reviewer chosen by rotation for #5: wren" "$tmp/stdout" && [ ! -e "$ps/codex.args" ] && outside_posted "## Outside review of $head: spec fingerprint none, reviewers wren
 
-- codex: clean
 - wren: clean
 "'
 check "11i review --outside: wren's command ran on the question and a checkout in the git directory, with the account home and nothing of the gate or the caller, and its model header is recorded" '[ "$(sed -n 1p "$ps/wren.args")" = --question ] && sed -n 3p "$ps/wren.args" | grep -q "^$common/mentat-git\.[^/]*/" && tool_env_clean "$ps/wren.env" && outside_posted "- Model: wren-stub-1"'
+check "11i review --outside: for wren too, the head and base are fetched over https with the read-only token, into refs removed after" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && [ -z "$(git -C "$repo" for-each-ref refs/mentat)" ]'
+check "11i review --outside: for wren too, the push permission checks, the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
+publish GET https://api.github.com/user
+publish GET $api
+publish POST $api/issues/5/comments"'
+check "11i review --outside: wren's run is recorded in the gate's own cache folder in the git directory, not a home's" 'grep -q " ok invented-owner/invented-repo#5 " "$cache/reviewer-failures-wren" && [ ! -e "$home/.cache" ]'
+check "11i review --outside: for wren too, the tokens are in no argument, environment, output or file in the git directory, nothing temporary left" 'no_token && no_temp && ! grep -rqF -e "$tok_ok" -e "$tok_read" "$ps/wren.args"'
+rstart oset_codex
+nrun "" review --outside 5 --agent codex
+check "11i review --outside: through mentat-git, with wren listed first, Codex reviews pull request 5's head alone" '[ "$rc" = 0 ] && [ ! -e "$ps/wren.args" ] && outside_posted "## Outside review of $head: spec fingerprint none, reviewers codex
+
+- codex: clean
+"'
 check "review --outside: Codex runs read-only as mentat review --outside runs it, on the model the account's settings file names" 'has_opt --ignore-user-config && has_opt --ignore-rules && has_opt --strict-config && has_opt --model=from-account && has_opt "approval_policy=\"never\"" && grep -qF "commit $head" "$ps/codex.prompt"'
 check "review --outside: Codex reads a checkout of the head in a temporary folder in the git directory, the link a plain file" 'grep -q "^$common/mentat-git\.[^/]*/" "$ps/codex.pwd" && [ ! -s "$ps/codex.links" ] && [ "$(cat "$ps/codex.link")" = ../outside ]'
 check "review --outside: in Codex's checkout, git reads the pull request's head as HEAD in a work tree, and no worktree record is left" '[ "$(cat "$ps/codex.head")" = "$head" ] && [ "$(cat "$ps/codex.inwt")" = true ] && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
@@ -1734,18 +1755,21 @@ publish POST $api/issues/5/comments"'
 check "review --outside: Codex's run is recorded in the gate's own cache folder in the git directory, not a home's" 'grep -q " ok invented-owner/invented-repo#5 " "$cache/reviewer-failures-codex" && [ ! -e "$home/.cache" ]'
 check "review --outside: the tokens are in no argument, environment, output or file in the git directory, nothing temporary left" 'no_token && no_temp && ! grep -rqF -e "$tok_ok" -e "$tok_read" "$ps/codex.args"'
 
-# The exit-8 rule and the per-reviewer rows stay: a reviewer that built the head's round never
-# starts and its row says so; with every listed reviewer the builder, nothing runs or is posted.
-rstart 'oset; built codex'
+# The exit-8 rule stays: the chosen reviewer having built the head's round never starts and the
+# next one reviews; with every listed reviewer the builder, nothing runs or is posted.
+rstart 'oset; built wren'
 nrun "" review --outside 5 --agent codex
-check "11i review --outside: a reviewer that built the head's round never starts, its row saying so, the others' rows following" '[ "$rc" = 0 ] && [ ! -e "$ps/codex.args" ] && [ -e "$ps/wren.args" ] && outside_posted "- codex: builder (built ${head:0:7})
-- wren: clean"'
+check "11i review --outside: the chosen reviewer that built the head's round never starts, and the next one reviews alone" '[ "$rc" = 0 ] && [ -e "$ps/codex.args" ] && [ ! -e "$ps/wren.args" ] && grep -qxF "Outside reviewer chosen by rotation for #5, passing over wren (built this round): codex" "$tmp/stdout" && outside_posted "reviewers codex
+
+- codex: clean"'
 rstart 'oset; built "codex, wren"'
 nrun "" review --outside 5 --agent codex
 check "11i review --outside: a head whose round every listed reviewer built exits 8, no reviewer run and nothing posted" '[ "$rc" = 8 ] && grep -q "^mentat: not run: codex built" "$tmp/out" && [ ! -e "$ps/codex.args" ] && [ ! -e "$ps/wren.args" ] && no_writes && no_token && no_temp'
 rstart 'oset; jq -n --arg w "$base/no wren here" "{MENTAT_REVIEWERS: [\"codex\", \"wren\"], MENTAT_REVIEWER_WREN_COMMAND: \$w}" >"$settings"'
 nrun "" review --outside 5 --agent codex
-check "11i review --outside: a listed command that is missing does not finish, naming the key, never the path" '[ "$rc" = 0 ] && outside_posted "- wren: did not finish (MENTAT_REVIEWER_WREN_COMMAND does not name an executable file)" && ! grep -qF "no wren here" "$tmp/stdout" "$tmp/out" "$ps/writes"'
+check "11i review --outside: the chosen reviewer whose command is missing is passed over as not available, never naming the path, and the next one reviews" '[ "$rc" = 0 ] && grep -qxF "Outside reviewer chosen by rotation for #5, passing over wren (not available): codex" "$tmp/stdout" && outside_posted "reviewers codex
+
+- codex: clean" && ! grep -qF "no wren here" "$tmp/stdout" "$tmp/out" "$ps/writes"'
 
 # The reviewer list is the account's settings file's, narrowed only by the default branch on
 # github.com: the worktree's own .claude/settings.json does not count, and github.com's off or
@@ -1753,19 +1777,19 @@ check "11i review --outside: a listed command that is missing does not finish, n
 rstart 'oset; printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"off\"}}" >"$ps/settings"; mkdir -p "$wt/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$wt/.claude/settings.json"'
 nrun "" review --outside 5 --agent codex
 check "11i review --outside: off committed on github.com, a list in the worktree: off, exit 6, nothing run or posted" '[ "$rc" = 6 ] && grep -q "outside reviewers are off in this repository" "$tmp/out" && [ ! -e "$ps/codex.args" ] && [ ! -e "$ps/wren.args" ] && no_writes && no_token && no_temp'
-rstart 'oset; printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"wren\"}}" >"$ps/settings"'
+rstart 'oset; printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$ps/settings"'
 nrun "" review --outside 5 --agent codex
-check "11i review --outside: a list committed on github.com keeps only those of the file names: wren reviews, Codex never runs" '[ "$rc" = 0 ] && [ ! -e "$ps/codex.args" ] && [ -e "$ps/wren.args" ] && outside_posted "reviewers wren
+check "11i review --outside: a list committed on github.com keeps only those of the file names: Codex reviews, wren, whom rotation picks for #5 on the file's list, never runs" '[ "$rc" = 0 ] && [ -e "$ps/codex.args" ] && [ ! -e "$ps/wren.args" ] && outside_posted "reviewers codex
 
-- wren: clean"'
+- codex: clean"'
 rstart 'oset; rm -f "$settings"; mkdir -p "$wt/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$wt/.claude/settings.json"'
 nrun "" review --outside 5 --agent codex
 check "11i review --outside: no settings file in the account home, a list in the worktree: none listed, exit 6, nothing run or posted" '[ "$rc" = 6 ] && grep -q "none listed" "$tmp/out" && [ ! -e "$ps/codex.args" ] && no_writes && no_token && no_temp'
 
 # --request and --require-ci, as the local step takes them.
-rstart oset
+rstart oset_codex
 nrun $'Invented spec.\n' review --outside 5 --agent codex --request
-check "review --outside --request: the spec on standard input is fingerprinted into the posted review and given to the reviewer" '[ "$rc" = 0 ] && outside_posted "spec fingerprint $spec_fp, reviewers codex, wren" && grep -qF "Invented spec." "$ps/codex.prompt"'
+check "review --outside --request: the spec on standard input is fingerprinted into the posted review and given to the reviewer" '[ "$rc" = 0 ] && outside_posted "spec fingerprint $spec_fp, reviewers codex" && grep -qF "Invented spec." "$ps/codex.prompt"'
 rstart oset
 nrun "$(head -c 65537 /dev/zero | tr '\0' a)" review --outside 5 --agent codex --request
 check "review --outside --request: a spec over 65536 bytes is refused before anything but the push permission is read" 'grefused 1 "the spec on standard input is longer than 65536 bytes; nothing changed" && push_read_only && [ ! -e "$ps/codex.args" ]'
@@ -1775,6 +1799,15 @@ check "review --outside --request: a blank spec is refused before anything but t
 rstart 'oset; rm -f "$ps/checks-$head"'
 crun review --outside 5 --agent codex --require-ci
 check "review --outside --require-ci: with no CI check on the head, it exits 4, no reviewer run and nothing posted" '[ "$rc" = 4 ] && [ ! -e "$ps/codex.args" ] && no_writes && no_token'
+# --all, a flag with no value, passes on to the outside review: every eligible reviewer runs,
+# not rotation's one, and the comment names the rule.
+rstart oset
+nrun "" review --outside --all 5 --agent codex
+check "review --outside --all: through mentat-git, every eligible reviewer, Codex and wren, reviews pull request 5's head, chosen by --all, in one comment" '[ "$rc" = 0 ] && [ -e "$ps/codex.args" ] && [ -e "$ps/wren.args" ] && grep -qxF "Outside reviewers chosen by --all: codex, wren" "$tmp/stdout" && outside_posted "## Outside review of $head: spec fingerprint none, reviewers codex, wren
+
+- codex: clean
+- wren: clean
+" && outside_posted "- Reviewers chosen by: --all" && no_token && no_temp'
 
 # Refusals, before any reviewer runs: the repository one the publisher token cannot push to, the folder
 # outside the checkouts folder, a closed pull request, one from a fork, one on a branch another agent
@@ -1809,14 +1842,14 @@ check "review --outside: with no reviewers module beside mentat-git, the step is
 # The caller's environment and the worktree's files never set the outside reviewers' settings:
 # through the entry copy with each in its environment and in the worktree's .claude/settings.json,
 # and the account's file listing codex and wren but setting neither's other keys, Codex runs on
-# its own default model and wren has no command.
+# its own default model and wren, with no command, is passed over as not available.
 rstart 'oset; printf "{\"MENTAT_REVIEWERS\": [\"codex\", \"wren\"]}\n" >"$settings"
   mkdir -p "$wt/.claude" && jq -n --arg w "$wren_cmd" "{env: {MENTAT_CODEX_MODEL: \"from-worktree\", MENTAT_REVIEWER_WREN_COMMAND: \$w, MENTAT_REVIEWER_CODEX_COMMAND: \"/invented/worktree-codex\"}}" >"$wt/.claude/settings.json"'
 rm -rf "$tmp/caller home" "$tmp/caller tmp" && mkdir -p "$tmp/caller home" "$tmp/caller tmp"
 (cd "$wt" && exec env MENTAT_CODEX_MODEL=from-caller MENTAT_REVIEWER_WREN_COMMAND="$wren_cmd" MENTAT_REVIEWER_CODEX_COMMAND=/invented/caller-codex MENTAT_REVIEWERS=codex \
   HOME="$tmp/caller home" TMPDIR="$tmp/caller tmp" XDG_CACHE_HOME="$tmp/caller home/.cache" CODEX_HOME="$tmp/caller home" "$base/entry/bin/mentat-git" review --outside 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
-check "12 review --outside: through the entry, the caller's environment and the worktree's settings are ignored, the account's file read" '[ "$rc" = 0 ] && ! grep -q "^--model" "$ps/codex.args" && outside_posted "reviewers codex, wren" && outside_posted "- wren: did not finish (MENTAT_REVIEWER_WREN_COMMAND is not set in ~/.config/mentat/config.json)" && [ ! -e "$ps/wren.args" ] && tool_env_clean "$ps/codex.env" && ! grep -q "^CODEX_HOME=" "$ps/codex.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && no_token && no_temp'
+check "12 review --outside: through the entry, the caller's environment and the worktree's settings are ignored, the account's file read" '[ "$rc" = 0 ] && ! grep -q "^--model" "$ps/codex.args" && grep -qxF "Outside reviewer chosen by rotation for #5, passing over wren (not available): codex" "$tmp/stdout" && outside_posted "reviewers codex" && [ ! -e "$ps/wren.args" ] && tool_env_clean "$ps/codex.env" && ! grep -q "^CODEX_HOME=" "$ps/codex.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && no_token && no_temp'
 
 # --- second-opinion: second opinions on an idea, through the gate ---
 # ostart <setup> [settings]: gstart, then one more commit, a symlink out of the checkout and

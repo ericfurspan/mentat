@@ -624,7 +624,7 @@ rc=$("$mentat" review 7x >/dev/null 2>&1; echo $?)
 check "bad pull request number is a usage error (exit 64)" '[ "$rc" = 64 ]'
 # The retired second name of the plain review is refused like any unknown option, and runs nothing.
 reset; rc=$(cd "$root/work" && "$mentat" review --local 7 >"$STUB/out" 2>&1; echo $?)
-check "--local is a usage error (exit 64) that prints the usage line, and Claude does not run, nothing is read or posted" '[ "$rc" = 64 ] && [ "$(cat "$STUB/out")" = "mentat: usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number>" ] && [ ! -f "$STUB/prompt" ] && [ ! -f "$STUB/calls" ] && ! posted'
+check "--local is a usage error (exit 64) that prints the usage line, and Claude does not run, nothing is read or posted" '[ "$rc" = 64 ] && [ "$(cat "$STUB/out")" = "mentat: usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number>" ] && [ ! -f "$STUB/prompt" ] && [ ! -f "$STUB/calls" ] && ! posted'
 
 # With no mode flag, mentat review is the Claude review.
 reset; rc=$(cd "$root/work" && "$mentat" review 7 >"$STUB/out" 2>&1; echo $?)
