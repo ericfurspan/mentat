@@ -1002,6 +1002,12 @@ check "3e: through the entry, a checkouts folder file with an invalid entry refu
 estart :
 erun "$wt" fetch --agent codex
 check "3f: through the entry, from an agent worktree of a checkout, the checkout is fetched" 'efetched "$repo"'
+# 3f counts only the checkout's own worktrees: a linked worktree of another repository at an
+# agent worktree's path is refused with exit 4, neither repository fetched into.
+estart 'rm -rf "$tmp/foreign" && git init -q -b main "$tmp/foreign" && git -C "$tmp/foreign" commit -q --allow-empty -m foreign &&
+  git -C "$tmp/foreign" config remote.origin.url "$url" && git -C "$tmp/foreign" worktree add -q -b feat/f "$repo/.claude/worktrees/foreign"'
+erun "$repo/.claude/worktrees/foreign" fetch --agent codex
+check "3f: through the entry, a linked worktree of another repository at an agent worktree's path is refused with exit 4, neither repository fetched into" 'eunlisted "$repo/.claude/worktrees/foreign, which holds the current folder, is not an agent worktree of the checkout $repo" && [ -z "$(git -C "$tmp/foreign" for-each-ref refs/remotes)" ]'
 estart 'git init -q -b main "$tmp/r/sandbox made" && git -C "$tmp/r/sandbox made" config remote.origin.url "$url"'
 erun "$tmp/r/sandbox made" fetch --agent codex
 check "3g: through the entry, a checkout whose .git a sandbox made is fetched" 'efetched "$tmp/r/sandbox made"'

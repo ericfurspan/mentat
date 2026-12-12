@@ -337,7 +337,8 @@ mg_checkouts() {
 # (exits) the checkouts folder itself, a folder outside it, and a folder in a repository nested
 # in the checkout: one where the folder, or one above it below the checkout, has a .git of its
 # own (a folder, file or anything else), but for the .git file of the checkout's agent worktree
-# <checkout>/.claude/worktrees/<name>, a regular file (mg_target checks a worktree itself).
+# <checkout>/.claude/worktrees/<name>, a regular file that names a worktree record of the
+# checkout itself (mg_own_worktree; mg_target checks a worktree itself further).
 mg_found=""
 mg_checkout_holding() {
   local rest d
@@ -356,12 +357,32 @@ mg_checkout_holding() {
     if [ -e "$d/.git" ] || [ -L "$d/.git" ]; then
       case "$d" in
         "$mg_found"/.claude/worktrees/*/*) ;;
-        "$mg_found"/.claude/worktrees/?*) if [ -f "$d/.git" ] && [ ! -L "$d/.git" ]; then d=${d%/*}; continue; fi ;;
+        "$mg_found"/.claude/worktrees/?*)
+          if [ -f "$d/.git" ] && [ ! -L "$d/.git" ]; then
+            mg_own_worktree "$mg_found" "$d" ||
+              mg_die "$d, which holds the current folder, is not an agent worktree of the checkout $mg_found (its .git names no worktree record of that checkout that names it back), which mentat-git refuses; nothing changed" "$mg_unlisted"
+            d=${d%/*}
+            continue
+          fi ;;
       esac
       mg_die "the current folder $2 is in a repository nested in the checkout $mg_found ($d has a .git of its own), which mentat-git refuses; nothing changed" "$mg_unlisted"
     fi
     d=${d%/*}
   done
+}
+
+# mg_own_worktree <checkout> <worktree folder>: whether the folder's .git file names a worktree
+# record directly in the checkout's .git/worktrees, as mg_target finds it, whose gitdir names the
+# folder back; so a linked worktree of another repository placed there is not taken for one.
+mg_own_worktree() {
+  local line p d
+  line=$(mg_first_line "$2/.git") || return 1
+  case "$line" in "gitdir: "?*) p=${line#gitdir: } ;; *) return 1 ;; esac
+  d=$(mg_resolve "$2" "$p") || return 1
+  case "$d" in "$1/.git/worktrees/"*/*) return 1 ;; "$1/.git/worktrees/"?*) ;; *) return 1 ;; esac
+  line=$(mg_first_line "$d/gitdir") || return 1
+  case "$line" in /*) p=$line ;; *) p=$d/$line ;; esac
+  [ "${p##*/}" = .git ] && [ "$(mg_resolve / "${p%/*}")" = "$2" ]
 }
 
 # mg_resolve <base folder> <path>: prints the physical folder <path> names, relative to
