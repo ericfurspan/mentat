@@ -40,6 +40,17 @@ else
   printf '%s\n' "$gone"
 fi
 
+# The publish command is removed (mentat-git push and pr replace it): no file but the decision
+# records in docs/adr/ and CHANGELOG.md names it.
+sub=publish
+gone=$(git grep -n -I -F --untracked -e "$cmd $sub" -- . ':!docs/adr/' ':!CHANGELOG.md')
+if [ -z "$gone" ]; then
+  pass "no file but docs/adr/ and CHANGELOG.md names the removed publish command"
+else
+  fail "files name the removed publish command:"
+  printf '%s\n' "$gone"
+fi
+
 # skill_path <owner> <file>: the path of <file> in the folder of the skill <owner> (mentat:<skill> or mentat-<module>:<skill>).
 skill_path() {
   case $1 in

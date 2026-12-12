@@ -12,7 +12,7 @@
 # is set below each time this file is sourced, so the environment cannot preset it; only a
 # caller's github_use_tokens selects the tokens.
 #
-# The token write path takes mentat publish's checks: each write goes only to a repository
+# The token write path takes mentat-git's publish checks: each write goes only to a repository
 # that <account home>/.config/mentat/publish-repos names (missing, unreadable or invalid
 # refuses every one); a title or body sent passes the strict public-text check with that
 # home's private word list, a hit passing only when GitHub reports the repository private;
@@ -386,7 +386,7 @@ gt_listed() {
 }
 
 # gt_public <owner/name> <what> <text>: the strict public-text check, with the account
-# home's private word list, as mentat publish runs it: a hit passes only when GitHub, read
+# home's private word list, as mentat-git push runs it: a hit passes only when GitHub, read
 # with the read token, reports the repository private.
 gt_public() {
   local hit rc=0

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The publish check's matcher (private_text in lib/publish.sh) and the mentat-public-text
+# The publish check's matcher (private_text in lib/publish-check.sh) and the mentat-public-text
 # module's hook, run over the same text with a temporary home and a stub word list. Each
 # row gives the outcome expected from each side: a local path, a private name or none.
 # Rows where the two differ name the deliberate difference; any other drift fails. The
@@ -18,7 +18,7 @@ mkdir -p "$HOME/.config/mentat"
 printf '# stubcommentword\n\nStubPlainWord\nexact:StubExactWord\n' >"$HOME/.config/mentat/private-words"
 
 # shellcheck source=/dev/null
-. "$root_dir/lib/publish.sh"
+. "$root_dir/lib/publish-check.sh"
 
 # Shared strict matcher: core's copy and the mentat-public-text plugin's copy stay identical.
 if [ -f "$root_dir/lib/public-text-match.sh" ] && [ -f "$root_dir/plugins/mentat-public-text/hooks/lib/match.sh" ] &&

@@ -100,7 +100,7 @@
 #     in the account's own home lists that repository. Both that list and
 #     ~/.config/mentat/private-words there are read first, and either missing refuses. The
 #     branch name and outgoing commit messages pass the strict public-text check, and the push
-#     Mentat's pre-push hook. The token is the publisher token of mentat publish, in the
+#     Mentat's pre-push hook. The token is the publisher token, in the
 #     Keychain item of service mentat-publish-github, which a helper reads at each request and
 #     gives git through its pipe. A push whose outgoing commits change a file under
 #     .github/workflows is refused when the token lacks the workflow scope: read through the
@@ -1448,7 +1448,7 @@ mg_valid_agent() {
 
 # mg_origin: sets mg_slug to origin's github.com repository (owner/name), from origin's URL
 # in the repository's config read as data, taking https://github.com/, ssh://git@github.com/
-# and git@github.com: URLs as mentat publish does. Refuses any other origin, and a
+# and git@github.com: URLs. Refuses any other origin, and a
 # url.<base>.insteadOf or pushInsteadOf in the repository's config whose base starts the
 # https URL fetched, as git would rewrite even that explicit URL, or origin's URL as configured.
 mg_slug=""
@@ -1592,7 +1592,7 @@ mg_fetch_helper() {
 }
 
 # --- push and pull request writes ---
-# It pushes an agent's branch with the publisher token of mentat publish, so it crosses the
+# It pushes an agent's branch with the publisher token, so it crosses the
 # same boundary as the rest (docs/adr/0021-mentat-git-publish-crosses-the-same-boundary.md):
 # its lists come from the account's own home, its worktree, agent and branch from the git
 # directory, and its token reaches git and curl only through a pipe. The public-text check
@@ -1712,8 +1712,8 @@ mg_read_repo() {
   mg_repo_read=yes
 }
 
-# mg_public <what> <text>: the strict public-text check, with the account's own home, as
-# mentat publish makes it: a hit passes only when GitHub reports the repository private.
+# mg_public <what> <text>: the strict public-text check, with the account's own home: a
+# hit passes only when GitHub reports the repository private.
 mg_public() {
   local hit rc=0
   hit=$(public_text_match "$mg_home" "$2" strict) || rc=$?
@@ -2105,7 +2105,7 @@ mg_publish() {
 # transport alone, its reads with the agent's read-only token and its one write (a job's rerun
 # or a build record) with the publisher token, to a repository on the publish allowlist.
 
-# held_comment, which mentat build-record runs before posting (lib/publish.sh's, for gh): here
+# held_comment, which mentat build-record runs before posting (lib/publish-check.sh's, for gh): here
 # the transport's write path makes the strict public-text check on the record, refusing a hit.
 held_comment() { return 1; }
 # build_record_tmp, the file mentat build-record writes the record to before posting it: here in

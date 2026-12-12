@@ -33,7 +33,7 @@ reviewers_doc=docs/reviewers.md
 # itself, or only its tests set them.
 internal="MENTAT_ROOT bin/mentat sets it for the reviewers module's entries, which find the shared code by it
 MENTAT_OWN_HOOK git-hooks/own-hook.sh sets it for the hooks it runs, so a hook does not run itself again
-MENTAT_PUBLISH_PUSH lib/publish.sh and lib/mentat-git.sh set it for Mentat's pre-push hook, which then refuses a push whose remote refs it cannot read
+MENTAT_PUBLISH_PUSH lib/mentat-git.sh sets it for Mentat's pre-push hook, which then refuses a push whose remote refs it cannot read
 MENTAT_GIT_HOOKS_DIR only tests set it, to point at a copy of the git hooks
 MENTAT_SCAN_IN_TMP lib/mentat-git.sh sets it, so git-hooks/scan runs gitleaks outside the worktree
 MENTAT_GIT_COMMON lib/mentat-git.sh sets it, so git-hooks/own-hook.sh skips the hooks it lists without reading a worktree's files

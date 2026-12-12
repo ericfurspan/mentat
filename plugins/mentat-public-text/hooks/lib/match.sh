@@ -3,7 +3,7 @@
 # a bounded path, or any /Users/<name>/ or /home/<name>/ other than shared folders, CI
 # runners and placeholders) and configured private words from that home's
 # .config/mentat/private-words.
-# Shared by lib/publish.sh, lib/mentat-git.sh and plugins/mentat-public-text/hooks/public-text
+# Shared by lib/github.sh, lib/mentat-git.sh and plugins/mentat-public-text/hooks/public-text
 # (which keeps an identical copy at plugins/mentat-public-text/hooks/lib/match.sh so the
 # module plugin works standalone; tests/private-match.sh checks the two stay identical).
 
