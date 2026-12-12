@@ -95,6 +95,15 @@ for a; do case "\$a" in ls-remote | push | fetch) sub=\$a; break ;; esac; done
 case " \$* " in *" $url "*) ;; *) sub="" ;; esac
 [ -n "\$sub" ] || exec "\$real" "\$@"
 env >>"\$ps/env"
+# While \$ps/inject-config exists, a sandbox that made the checkout writes settings off the safe
+# list into its config after mentat-git's checks, here as git starts. A probe then asks git, in
+# the environment mentat-git gives it, what it sees of them, and runs a status, which would run
+# the fsmonitor program.
+if [ -f "\$ps/inject-config" ]; then
+  printf '[core]\n\tfsmonitor = %s\n[http]\n\tproxy = http://127.0.0.1:9\n\tsslVerify = false\n' $(printf '%q' "$base/mark") >>"\$GIT_DIR/config"
+  { "\$real" config --get core.fsmonitor; "\$real" config --get http.proxy; "\$real" config --get http.sslverify; } >>"\$ps/probe" 2>/dev/null
+  "\$real" status --porcelain >/dev/null 2>&1
+fi
 cfg=() args=() prev=""
 for a; do
   [ "\$prev" != -c ] || cfg+=(-c "\$a")
@@ -263,7 +272,7 @@ prog=$base/mark
 pfresh() {
   rm -rf "$tmp/r" "$marker" "$ps/remote.git"
   rm -f "$ps/argv" "$ps/env" "$ps/security.log" "$ps/offered-elsewhere" "$ps/github-offer" "$ps/curl.args" \
-    "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" "$ps/no-push" "$ps/revoke-push" \
+    "$ps/curl-auth" "$ps/requests" "$ps/posted.json" "$ps/kill" "$ps/kill-push" "$ps/gitleaks.log" "$ps/pid" "$ps/no-push" "$ps/revoke-push" "$ps/inject-config" "$ps/probe" \
     "$ps/scopes" "$ps/reject-workflow" "$ps/writes" "$ps/org" "$ps/read-item" "$ps/read-accepted" "$ps/auth-by" \
     "$ps/gql-pr" "$ps/gql-issue" "$ps/checks-"* "$ps/job-"* "$ps/run-jobs" "$ps/tip" "$ps/head-sha" "$ps/commits5" "$ps/comments5" "$ps/stall" "$ps/diff5" "$ps/pull5-later" "$ps/pull5-read" "$ps/settings"
   repo="$tmp/r/main repo" home="$tmp/r/account home"
@@ -1013,6 +1022,13 @@ check "3f: through the entry, a linked worktree of another repository at an agen
 estart 'git init -q -b main "$tmp/r/sandbox made" && git -C "$tmp/r/sandbox made" config remote.origin.url "$url"'
 erun "$tmp/r/sandbox made" fetch --agent codex
 check "3g: through the entry, a checkout whose .git a sandbox made is fetched" 'efetched "$tmp/r/sandbox made"'
+# Done check 3: settings off the safe list (core.fsmonitor, http.proxy, http.sslVerify) that a
+# sandbox writes into the config of a checkout it made, after mentat-git checked it and before
+# git runs, have no effect: git, in the environment mentat-git gives it, sees none of them, and
+# a git status there runs no fsmonitor program.
+estart 'git init -q -b main "$tmp/r/sandbox made" && git -C "$tmp/r/sandbox made" config remote.origin.url "$url" && : >"$ps/inject-config"'
+erun "$tmp/r/sandbox made" fetch --agent codex
+check "3 (step 4): through the entry, core.fsmonitor, http.proxy and http.sslVerify written to a sandbox-made checkout's config after the checks have no effect" 'efetched "$tmp/r/sandbox made" && grep -q "proxy = http://127.0.0.1:9" "$tmp/r/sandbox made/.git/config" && [ -e "$ps/probe" ] && [ ! -s "$ps/probe" ] && no_marker'
 # 3g's boundary: a git folder that sends git outside it, here to a repository outside the
 # checkouts folder whose config would run a program, is refused, nothing fetched into either.
 # redirected <setup, the sandbox-made git folder as $g> <what>

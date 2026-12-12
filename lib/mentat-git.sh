@@ -544,6 +544,11 @@ mg_env() {
   export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
   export GIT_DIR=$mg_gitdir GIT_WORK_TREE=.
   export GIT_TERMINAL_PROMPT=0 GIT_NO_LAZY_FETCH=1
+  # git's common directory is the run's own copy (mg_shadow), so git, its hooks and every git
+  # they start read the repository's settings only from mentat-git's copy of the safe ones.
+  mg_shadow_dir
+  export GIT_COMMON_DIR=$mg_shadow
+  mg_shadow_config
   # Each of Mentat's hooks counts as already entered here, so none chains to the
   # repository's own hook (git-hooks/own-hook.sh).
   MENTAT_OWN_HOOK=""
@@ -553,6 +558,111 @@ mg_env() {
   # So no hook reads a file in a folder the sandbox can write to find the git folder or a
   # hook (git-hooks/own-hook.sh).
   export MENTAT_OWN_HOOK MENTAT_GIT_COMMON=$mg_common
+}
+
+# --- the repository's settings, as git reads them here ---
+# A sandbox that made a checkout can rewrite its .git/config (and a worktree's config.worktree)
+# at any time, so between mentat-git's check of it and git's use. So git never reads them: its
+# common directory (GIT_COMMON_DIR, which git, its hooks and every git they start read the
+# repository's config from, and which outranks a commondir file) is mg_shadow, a folder of the
+# run's own in mg_tmp. There config is mentat-git's copy holding only the keys on a fixed list
+# of safe ones (mg_safe_key), taken from one snapshot of the repository's config (mg_snap); every
+# other key, program-running, http.* (a proxy or TLS setting), include or url rewrite, has no
+# effect. The rest of a common directory is links to the repository's own, which git still
+# reads and writes: its objects, refs, packed refs, logs, worktree records, shallow file and
+# HEAD. Of info, only a copy of its exclude file is there, so git reads no grafts or attributes
+# file from it; hooks, remotes, branches and rr-cache are left out, so git reads none of them. extensions.worktreeConfig is not copied, so git reads
+# no worktree's config.worktree either; mg_git gives git the core.symlinks false that
+# mentat-git's worktrees keep there.
+mg_shadow=""
+# The snapshots of the repository's config and of the worktree's config.worktree that the
+# checks read (mg_check_repo, mg_origin, mg_no_http_credential, mg_setting); a missing file has
+# none.
+mg_cfg_repo="" mg_cfg_wt=""
+# The largest config file mentat-git copies, in bytes.
+mg_config_max=1048576
+
+# mg_shadow_dir: makes mg_shadow in the run's temporary folder, its entries linked to the
+# repository's git directory as above.
+mg_shadow_dir() {
+  local f
+  mg_shadow=$mg_tmp/common mg_cfg_repo=$mg_tmp/repo-config mg_cfg_wt=$mg_tmp/worktree-config
+  mkdir -- "$mg_shadow" || mg_die "could not make a folder in $mg_tmp; nothing changed"
+  for f in HEAD objects refs packed-refs logs worktrees shallow reftable; do
+    ln -s -- "$mg_common/$f" "$mg_shadow/$f" || mg_die "could not make a folder in $mg_tmp; nothing changed"
+  done
+  : >"$mg_shadow/config" || mg_die "could not write the repository's settings in $mg_tmp; nothing changed"
+  # The repository's own ignore list, info/exclude, as a copy when it is a regular file of its
+  # own; else none, so its files count as untracked (a remove then keeps the worktree).
+  mkdir -- "$mg_shadow/info" || mg_die "could not make a folder in $mg_tmp; nothing changed"
+  mg_snap "$mg_common/info/exclude" "$mg_shadow/info/exclude" || rm -f -- "$mg_shadow/info/exclude"
+}
+
+# mg_snap <file> <copy>: copies the file, when there is one, to <copy>, read only through one
+# opened descriptor that is that same regular file with one link (as mg_dotgit_line reads .git),
+# at most mg_config_max bytes. With no file, <copy> is removed. Returns 1 for anything else.
+mg_snap() {
+  local named opened size
+  rm -f -- "$2"
+  { [ -e "$1" ] || [ -L "$1" ]; } || return 0
+  named=$(stat -f '%d %i %HT %l' -- "$1" 2>/dev/null) || return 1
+  case "$named" in *' Regular File 1') ;; *) return 1 ;; esac
+  # shellcheck disable=SC2094 # The file is only read: through the descriptor, and stat on its name.
+  {
+    opened=$(stat -f '%d %i %HT %l' <&3) && [ "$opened" = "$named" ] &&
+      head -c $((mg_config_max + 1)) <&3 >"$2"
+  } 2>/dev/null 3<"$1" || return 1
+  size=$(wc -c <"$2") && [ "$size" -le "$mg_config_max" ]
+}
+
+# mg_safe_key <key>: whether the key, as git config --list names it, is on the fixed list of
+# safe ones git may read here: the repository's format and extensions (but worktreeConfig, so no
+# config.worktree is read, and partialClone, which fetches by itself), each remote's URLs and
+# fetch lines, and each branch's remote and merge.
+mg_safe_key() {
+  case "$1" in
+    extensions.worktreeconfig | extensions.partialclone) return 1 ;;
+    core.repositoryformatversion | extensions.?* | remote.?*.url | remote.?*.pushurl | remote.?*.fetch | \
+      branch.?*.remote | branch.?*.merge) return 0 ;;
+  esac
+  return 1
+}
+
+# mg_shadow_config: takes one snapshot of the repository's config, and of the worktree's
+# config.worktree when the run is in an agent worktree, into mg_cfg_repo and mg_cfg_wt, which
+# mentat-git's checks then read, and writes mg_shadow's config from the repository's snapshot,
+# its safe keys alone. Refuses (exits) a config that is not a regular file of its own.
+mg_shadow_config() {
+  local entry key value cfg=$mg_shadow/config
+  mg_snap "$mg_common/config" "$mg_cfg_repo" ||
+    mg_die "$mg_common/config is not a regular file of its own (a symlink, a hard link, another kind of file, over $mg_config_max bytes, or swapped while it was read); nothing changed"
+  rm -f -- "$mg_cfg_wt"
+  if [ "$mg_gitdir" != "$mg_common" ]; then
+    mg_snap "$mg_gitdir/config.worktree" "$mg_cfg_wt" ||
+      mg_die "$mg_gitdir/config.worktree is not a regular file of its own (a symlink, a hard link, another kind of file, over $mg_config_max bytes, or swapped while it was read); nothing changed"
+  fi
+  : >"$cfg.new" || mg_die "could not write the repository's settings in $mg_tmp; nothing changed"
+  if [ -f "$mg_cfg_repo" ]; then
+    git config --file "$mg_cfg_repo" --no-includes -z --list >"$mg_tmp/repo-entries" 2>/dev/null ||
+      mg_die "could not read $mg_common/config; nothing changed"
+    while IFS= read -r -d '' entry; do
+      key=${entry%%$'\n'*}
+      case "$entry" in *$'\n'*) value=${entry#*$'\n'} ;; *) value=true ;; esac
+      mg_safe_key "$key" || continue
+      git config --file "$cfg.new" --add "$key" "$value" ||
+        mg_die "could not copy $key from $mg_common/config; nothing changed"
+    done <"$mg_tmp/repo-entries"
+  fi
+  mv -f -- "$cfg.new" "$cfg" || mg_die "could not write the repository's settings in $mg_tmp; nothing changed"
+}
+
+# mg_cfg_name <file>: prints the file a snapshot was taken of, for messages; another file as is.
+mg_cfg_name() {
+  case "$1" in
+    "$mg_cfg_repo") printf '%s' "$mg_common/config" ;;
+    "$mg_cfg_wt") printf '%s' "$mg_gitdir/config.worktree" ;;
+    *) printf '%s' "$1" ;;
+  esac
 }
 
 # mg_config <file> <key> [--type=path]: sets mg_val to the last value of <key> in the
@@ -568,7 +678,7 @@ mg_config() {
   case "$rc" in
     0) mg_val=$v ;;
     1) return 1 ;;
-    *) mg_die "could not read the git config $1; nothing changed" ;;
+    *) mg_die "could not read the git config $(mg_cfg_name "$1"); nothing changed" ;;
   esac
 }
 
@@ -625,10 +735,13 @@ mg_check_repo() {
   fi
   ! mg_own_hooks "$mg_common/hooks" ||
     mg_die "the repository has git hooks of its own in $mg_common/hooks, which mentat-git does not run; nothing changed"
-  for f in "$mg_common/config" "$mg_gitdir/config.worktree"; do
+  # The settings checked are the snapshot git's own copy is written from, taken again here for
+  # the worktree this check is for.
+  mg_shadow_config
+  for f in "$mg_cfg_repo" "$mg_cfg_wt"; do
     [ -f "$f" ] || continue
     entries=$(git config --file "$f" --no-includes -z --list 2>/dev/null | tr '\0\n' '\n\t') ||
-      mg_die "could not read $f; nothing changed"
+      mg_die "could not read $(mg_cfg_name "$f"); nothing changed"
     while IFS= read -r entry; do
       [ -n "$entry" ] || continue
       key=${entry%%$'\t'*}
@@ -662,8 +775,12 @@ mg_check_repo() {
 # options a subcommand adds in mg_args (for commit, the folder git starts in and the identity).
 mg_args=()
 mg_git() {
+  # In an agent worktree, the core.symlinks false its config.worktree holds, which git does not
+  # read here (mg_shadow).
+  local links=()
+  [ -z "$mg_gitdir" ] || [ "$mg_gitdir" = "$mg_common" ] || links=(-c core.symlinks=false)
   git -c "core.hooksPath=$mg_hooks" -c core.fsmonitor=false -c commit.gpgSign=false \
-    -c gc.auto=0 -c maintenance.auto=false ${mg_args[@]+"${mg_args[@]}"} "$@"
+    -c gc.auto=0 -c maintenance.auto=false ${links[@]+"${links[@]}"} ${mg_args[@]+"${mg_args[@]}"} "$@"
 }
 
 # mg_setting <account home> <key> [--type=path]: sets mg_val to <key> from this
@@ -672,8 +789,8 @@ mg_git() {
 # each read as data with no includes; ~ in a path is the account home. 0 found, 1 not.
 mg_setting() {
   local f out="" found=1 home_was=$HOME
-  ! mg_config "$mg_gitdir/config.worktree" "$2" ${3:+"$3"} || return 0
-  ! mg_config "$mg_common/config" "$2" ${3:+"$3"} || return 0
+  ! mg_config "$mg_cfg_wt" "$2" ${3:+"$3"} || return 0
+  ! mg_config "$mg_cfg_repo" "$2" ${3:+"$3"} || return 0
   HOME=$1
   for f in "$1/.config/git/config" "$1/.gitconfig"; do
     if mg_config "$f" "$2" ${3:+"$3"}; then out=$mg_val found=0; fi
@@ -1120,6 +1237,9 @@ mg_put() {
   # git's own output and the hooks' go to standard error; standard output is the caller's. A
   # committed symlink is checked out as a plain file holding its target (core.symlinks
   # false), so nothing outside the sandbox that reads the worktree follows one out of it.
+  # git makes its records folder through mg_shadow's link to it only when the folder is there.
+  { [ -z "$mg_new_records" ] || mkdir -- "$mg_common/worktrees"; } ||
+    mg_die "could not make $mg_common/worktrees; nothing made"
   mg_git -c core.symlinks=false worktree add -q ${5:+"$5"} -- "$mg_new_tmpwt" "$rev" >&2 ||
     mg_die "git could not make the worktree $where; nothing made"
   mg_record_of "$mg_new_tmpwt"
@@ -1146,7 +1266,7 @@ mg_put() {
   fi
   # git reads a worktree's own config only with extensions.worktreeConfig in the repository's,
   # set before the worktree is in place, so a failure here unmakes it.
-  if ! mg_config "$mg_common/config" extensions.worktreeconfig --type=bool || [ "$mg_val" != true ]; then
+  if ! mg_config "$mg_cfg_repo" extensions.worktreeconfig --type=bool || [ "$mg_val" != true ]; then
     git config --file "$mg_common/config" extensions.worktreeConfig true ||
       mg_die "could not set extensions.worktreeConfig in $mg_common/config for the worktree $where; nothing made"
   fi
@@ -1460,10 +1580,12 @@ mg_after_merge() {
     mg_die "pull request #$n's head is $head_oid, but branch $branch is at $tip; nothing changed"
 
   # The worktree on the branch, if any, from git's list.
+  # git lists the main checkout first, by the common directory it reads (mg_shadow), so the
+  # first entry counts as $repo.
   list=$(mg_git worktree list --porcelain) || mg_die "git could not list the worktrees; nothing changed"
   while IFS= read -r l; do
     case "$l" in
-      "worktree "*) path=${l#worktree } ;;
+      "worktree "*) if [ -z "$path" ]; then path=$repo; else path=${l#worktree }; fi ;;
       "branch "*) [ "${l#branch }" != "refs/heads/$branch" ] || wt=$path ;;
     esac
   done <<<"$list"
@@ -1520,9 +1642,9 @@ mg_slug=""
 # How a refusal from here on ends: what was not done.
 mg_nothing="nothing fetched"
 mg_origin() {
-  local url rest owner name f entries entry bad
+  local url rest owner name f n entries entry bad
   mg_slug=""
-  if mg_config "$mg_gitdir/config.worktree" remote.origin.url || mg_config "$mg_common/config" remote.origin.url; then
+  if mg_config "$mg_cfg_wt" remote.origin.url || mg_config "$mg_cfg_repo" remote.origin.url; then
     url=$mg_val
   else
     mg_die "the repository has no origin URL; $mg_nothing"
@@ -1542,17 +1664,18 @@ mg_origin() {
   case "$owner" in '' | -* | *- | *[!A-Za-z0-9-]*) mg_die "$bad" ;; esac
   case "$name" in '' | . | .. | *[!A-Za-z0-9._-]*) mg_die "$bad" ;; esac
   mg_slug=$owner/$name
-  for f in "$mg_common/config" "$mg_gitdir/config.worktree"; do
+  for f in "$mg_cfg_repo" "$mg_cfg_wt"; do
     [ -f "$f" ] || continue
+    n=$(mg_cfg_name "$f")
     entries=$(git config --file "$f" --no-includes -z --get-regexp '^url\..*\.(insteadof|pushinsteadof)$' 2>/dev/null | tr '\0\n' '\n\t')
-    case "$?" in 0 | 1) ;; *) mg_die "could not read $f; $mg_nothing" ;; esac
+    case "$?" in 0 | 1) ;; *) mg_die "could not read $n; $mg_nothing" ;; esac
     while IFS= read -r entry; do
       [ -n "$entry" ] || continue
       case "https://github.com/$mg_slug.git" in "${entry#*$'\t'}"*)
-        mg_die "the repository's config rewrites https://github.com/$mg_slug.git with a url.<base>.insteadOf or pushInsteadOf in $f; $mg_nothing" ;;
+        mg_die "the repository's config rewrites https://github.com/$mg_slug.git with a url.<base>.insteadOf or pushInsteadOf in $n; $mg_nothing" ;;
       esac
       case "$url" in "${entry#*$'\t'}"*)
-        mg_die "the repository's config rewrites origin's URL with a url.<base>.insteadOf or pushInsteadOf in $f; $mg_nothing" ;;
+        mg_die "the repository's config rewrites origin's URL with a url.<base>.insteadOf or pushInsteadOf in $n; $mg_nothing" ;;
       esac
     done <<<"$entries"
   done
@@ -1562,15 +1685,16 @@ mg_origin() {
 # plain or for a URL, which git would send to github.com beside the token; refused rather
 # than cleared, as a header for a URL may outrank one reset on the command line.
 mg_no_http_credential() {
-  local f entries entry
-  for f in "$mg_common/config" "$mg_gitdir/config.worktree"; do
+  local f n entries entry
+  for f in "$mg_cfg_repo" "$mg_cfg_wt"; do
     [ -f "$f" ] || continue
+    n=$(mg_cfg_name "$f")
     entries=$(git config --file "$f" --no-includes -z --get-regexp '^http\.(.*\.)?(extraheader|cookiefile)$' 2>/dev/null | tr '\0\n' '\n\t')
-    case "$?" in 0 | 1) ;; *) mg_die "could not read $f; $mg_nothing" ;; esac
+    case "$?" in 0 | 1) ;; *) mg_die "could not read $n; $mg_nothing" ;; esac
     while IFS= read -r entry; do
       case "${entry%%$'\t'*}" in
-        *.extraheader) mg_die "the repository's config sets an HTTP header (http.extraHeader) in $f, which mentat-git refuses; $mg_nothing" ;;
-        *.cookiefile) mg_die "the repository's config sets an HTTP cookie file (http.cookieFile) in $f, which mentat-git refuses; $mg_nothing" ;;
+        *.extraheader) mg_die "the repository's config sets an HTTP header (http.extraHeader) in $n, which mentat-git refuses; $mg_nothing" ;;
+        *.cookiefile) mg_die "the repository's config sets an HTTP cookie file (http.cookieFile) in $n, which mentat-git refuses; $mg_nothing" ;;
       esac
     done <<<"$entries"
   done
@@ -2334,10 +2458,11 @@ review_checkout() {
   local c=${2:-$head} gd=$1.git
   # Its own git directory beside it, as a linked worktree's is but under no worktrees folder,
   # so git there reads the commit as HEAD in a work tree and no worktree record is made: HEAD
-  # the commit, commondir the repository's, the index the checkout's; the folder's .git file
-  # names it. All of it is in the run's temporary folder, removed with it.
+  # the commit, commondir the run's copy of the repository's (mg_shadow), so any git there
+  # reads only its safe settings, the index the checkout's; the folder's .git file names it.
+  # All of it is in the run's temporary folder, removed with it.
   c=$(mg_git rev-parse --verify -q "$c^{commit}") && mkdir -- "$1" "$gd" &&
-    printf '%s\n' "$c" >"$gd/HEAD" && printf '%s\n' "$mg_common" >"$gd/commondir" &&
+    printf '%s\n' "$c" >"$gd/HEAD" && printf '%s\n' "$mg_shadow" >"$gd/commondir" &&
     GIT_INDEX_FILE=$gd/index mg_git read-tree "$c" &&
     GIT_INDEX_FILE=$gd/index GIT_WORK_TREE=$1 mg_git -c core.symlinks=false checkout-index -a -q &&
     printf 'gitdir: %s\n' "$gd" >"$1/.git"

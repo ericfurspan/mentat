@@ -1854,6 +1854,19 @@ rmrun
 run_path=$tmp/stub:$fixed
 held=$(sed -n 's/^.*could not be put back: it is in \(.*\)$/\1/p' "$tmp/out")
 check "y: a dirty worktree whose name was taken while it was held is left where it was held, named, nothing of it removed" '[ "$rc" = 1 ] && [ -n "$held" ] && [ -f "$held/new file.txt" ] && [ -f "$held/mine.txt" ] && [ -f "$wt/planted" ] && [ -e "$gitdir" ]'
+# Git reads the repository's settings only from mentat-git's own copy of the safe ones: a clean
+# filter written into the checkout's config after mentat-git checked it, as git status starts
+# (as a sandbox that made the checkout could), runs nothing, though the status must hash a file
+# the worktree's committed .gitattributes gives that filter.
+rfresh
+printf '*.txt filter=m\n' >"$wt/.gitattributes" && git -C "$wt" add .gitattributes && git -C "$wt" commit -q -m attrs &&
+  touch -t 200001010000 "$wt/mine.txt" || exit 1
+at_git status "printf '[filter \"m\"]\\n\\tclean = %s\\n' $(printf '%q' "$prog") >>$(printf '%q' "$common/config")"
+: >"$tmp/pid"
+run_path=$tmp/term:$tmp/stub:$fixed
+rmrun
+run_path=$tmp/stub:$fixed
+check "y: a clean filter written to the checkout's config after the checks, at remove's git status, runs nothing, and the clean worktree is removed" 'removed "$wt" "$gitdir" && no_marker && grep -q "clean = " "$common/config"'
 rm -rf "$tmp/term"
 
 # What git would open or follow in the held folder, planted by a sandbox: an ignore or
