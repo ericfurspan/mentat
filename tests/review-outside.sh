@@ -620,8 +620,10 @@ check "fallback: none available, the chosen one runs and does not finish, so no 
 HG=$(git -C "$root/seed" rev-parse guard)
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run 11)
 check "guardrail path: a change to hooks/no-merge gets every eligible reviewer, in parallel, the rule printed and posted" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && [ -f "$STUB/alpha.together" ] && [ "$(first_line)" = "## Outside review of $HG: spec fingerprint none, reviewers alpha, beta" ] && said "Outside reviewers chosen by the guardrail path hooks/no-merge: alpha, beta" && grep -qxF -- "- Reviewers chosen by: the guardrail path hooks/no-merge" "$STUB/comment"'
-# tests/run and the reviewers module's own code are guardrail paths too: #12 alone would get
-# alpha and #13 alone beta, so each runs both only through the guardrail rule.
+# Only access, token and sandbox paths get every reviewer: tests/run alone is not one, so #12
+# gets alpha by rotation (12 mod 2 is 0). The reviewer sandbox adapters and a library mentat-git
+# sources are: #13 alone would get beta and #14 alpha, so each runs both only through the
+# guardrail rule.
 guard_change() { # <branch> <pull request number> <file>
   (cd "$root/seed" && git checkout -q -b "$1" main && mkdir -p "$(dirname "$3")" && echo changed >"$3" && git add "$3" && git commit -qm "$1" &&
     git push -q "$root/origin.git" HEAD:refs/pull/"$2"/head && git checkout -q main)
@@ -629,11 +631,15 @@ guard_change() { # <branch> <pull request number> <file>
 guard_change guard-tests 12 tests/run
 HT=$(git -C "$root/seed" rev-parse guard-tests)
 reset; echo "$HT" >"$STUB/head"; rc=$(run 12)
-check "guardrail path: a change to tests/run alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path tests/run: alpha, beta"'
-guard_change guard-adapter 13 plugins/mentat-reviewers/lib/adapter.sh
+check "not a guardrail path: a change to tests/run alone gets one reviewer by rotation" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by rotation for #12: alpha"'
+guard_change guard-adapter 13 plugins/mentat-reviewers/adapters/codex.sh
 HA=$(git -C "$root/seed" rev-parse guard-adapter)
 reset; echo "$HA" >"$STUB/head"; rc=$(run 13)
-check "guardrail path: a change to plugins/mentat-reviewers/lib/adapter.sh alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path plugins/mentat-reviewers/lib/adapter.sh: alpha, beta"'
+check "guardrail path: a change to plugins/mentat-reviewers/adapters/codex.sh alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path plugins/mentat-reviewers/adapters/codex.sh: alpha, beta"'
+guard_change guard-sourced 14 lib/wait-merge.sh
+HS=$(git -C "$root/seed" rev-parse guard-sourced)
+reset; echo "$HS" >"$STUB/head"; rc=$(run 14)
+check "guardrail path: a change to lib/wait-merge.sh, which mentat-git sources, alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/wait-merge.sh: alpha, beta"'
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" alpha "$HG"; rc=$(run 11)
 check "guardrail path: a reviewer that implemented the head still never starts, its row saying so" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && row "alpha: builder (built ${HG:0:7})" && row "beta: clean"'
 reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run --all 7)

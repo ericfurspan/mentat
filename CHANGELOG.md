@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `mentat review --outside` runs one outside reviewer per pull request, taking turns by pull request number, and every eligible one when the change touches a guardrail path or with the new `--all`; it prints which rule chose.
+- `mentat review --outside` runs one outside reviewer per pull request, taking turns by pull request number, and every eligible one when the change is security-sensitive (it touches access, tokens or the sandbox) or with the new `--all`; it prints which rule chose.
 
 ## [1.0.0] - 2026-12-12
 

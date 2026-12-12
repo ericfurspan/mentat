@@ -7,13 +7,15 @@
 
 OUTSIDE_USAGE="usage: mentat review --outside [--all] [--request <file>] [--require-ci] <pull request number>"
 
-# The paths whose change gets every eligible reviewer, the one list of them: the guardrails
-# AGENTS.md's Code Review Rules name (the test command, the hooks, the git hooks, the
-# workflows, the public-text module), mentat and mentat-git with every library mentat-git
-# sources or that enforces a check, and this module, whose adapters set each reviewer's
-# sandbox and what it may read. One ending in / is a folder, with all it holds; any other is
+# The paths whose change gets every eligible reviewer, the one list of them: one outside
+# reviewer per pull request, both only for security-sensitive changes (access, tokens,
+# sandbox). Access: who can push, merge or skip checks (the hooks, the git hooks, the
+# workflows). Tokens: the secret scan (the git hooks), the token transport (lib/github.sh)
+# and the reviewers' credential deny lists (the adapters). Sandbox: mentat-git and every file
+# it sources, the reviewers module's libraries it loads among them, and the adapters, which
+# set each reviewer's sandbox. One ending in / is a folder, with all it holds; any other is
 # one file.
-OUTSIDE_GUARDRAIL_PATHS="tests/run hooks/ git-hooks/ .github/workflows/ bin/ plugins/mentat-public-text/ plugins/mentat-reviewers/ lib/mentat-git.sh lib/shared.sh lib/github.sh lib/public-text-match.sh lib/checkouts-folder.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh lib/review.sh lib/publish-check.sh lib/git-hooks.sh"
+OUTSIDE_GUARDRAIL_PATHS="hooks/ git-hooks/ .github/workflows/ lib/github.sh bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/checkouts-folder.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh lib/review.sh plugins/mentat-reviewers/adapters/ plugins/mentat-reviewers/lib/adapter.sh plugins/mentat-reviewers/lib/outside.sh plugins/mentat-reviewers/lib/second-opinion.sh"
 
 # outside_guardrail_hit <file>: prints the first path in <file>, NUL-separated as git diff -z
 # gives them, that OUTSIDE_GUARDRAIL_PATHS names; returns 1 when none is.
