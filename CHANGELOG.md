@@ -54,7 +54,7 @@ One line per breaking change below; [Breaking changes](docs/settings.md#breaking
 - Outside reviewers share one schedule and one time limit. ([#536](https://github.com/ericfurspan/mentat/pull/536))
 - The rules, skills and agent prompts are much shorter, and keep only what no hook, test or command enforces. ([#536](https://github.com/ericfurspan/mentat/pull/536), [#546](https://github.com/ericfurspan/mentat/pull/546), [#538](https://github.com/ericfurspan/mentat/pull/538), [#671](https://github.com/ericfurspan/mentat/pull/671))
 - A review exits clean when only non-blocking findings remain, and each pull request gets at most 3 reviewed heads before it stops for you. ([#587](https://github.com/ericfurspan/mentat/pull/587))
-- A pull request is Ready after one finished review of its final head by a reviewer that did not implement it. ([#671](https://github.com/ericfurspan/mentat/pull/671))
+- A pull request is Ready after one finished review of its final head by a reviewer that did not implement it; with outside reviewers off or none listed, Claude's review of its own changes counts instead, as a weaker review the Ready message names. ([#671](https://github.com/ericfurspan/mentat/pull/671))
 - Small or related agreed items can share one pull request when you ask, and on an external tracker each agent record is its own append-only comment. ([#662](https://github.com/ericfurspan/mentat/pull/662))
 - Items that change the same files can be implemented side by side, and Ready pull requests are tested together. ([#586](https://github.com/ericfurspan/mentat/pull/586))
 - Mentat no longer asks you to run manual checks. ([#595](https://github.com/ericfurspan/mentat/pull/595))
