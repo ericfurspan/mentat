@@ -8,7 +8,7 @@
 - `hooks/`: session-start and merge (`no-merge`) hooks. Session start also turns the git hooks on for agents' `git` through Claude Code's session env file (`hooks/lib/git-env.sh`).
 - `git-hooks/`: git hooks for agents' `git`, on when `gitleaks` and `jq` are installed and no other hooks path is set ([setup](setup.md#git-hooks)).
 - `bin/mentat` and `lib/`: the `mentat` command, which runs reviews and checks that always give the same answer.
-- `plugins/`: optional modules: `mentat-reviewers`, `mentat-public-text`, `mentat-linear` and `mentat-lead` (the `grill` and `lead` skills).
+- `plugins/`: optional modules: `mentat-reviewers`, `mentat-public-text`, `mentat-linear` and `mentat-lead` (the `lead` skill).
 
 ## The loop
 

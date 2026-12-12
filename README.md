@@ -15,8 +15,8 @@
 
 Coding agents write fast, but you still own what lands. Mentat keeps three promises:
 
-- **You approve the plan before any code.** Claude interviews you and writes a short spec; nothing is implemented until you say yes.
-- **A model that didn't write a change reviews it.** The review runs in a fresh session, and Mentat records which agent made each commit so none reviews its own work.
+- **You approve the plan before any code.** For any change that needs a spec, Claude interviews you and writes it; nothing is implemented until you say yes.
+- **A model that didn't write a change reviews it.** Mentat records which agent made each commit, and an outside reviewer you list (`mentat-reviewers`) reviews what Claude wrote. With none listed, a fresh Claude session reviews instead, as a weaker check.
 - **Only you merge.** Agents open and fix pull requests; merging stays with you.
 
 ![Mentat's workflow, described below.](docs/images/mentat-loop.svg#gh-light-mode-only)![Mentat's workflow, described below.](docs/images/mentat-loop-dark.svg#gh-dark-mode-only)
@@ -54,8 +54,8 @@ Then start Claude Code there and ask for a change.
 Prompts carry the workflow, but these rules hold in code:
 
 - **No agent merges.** A hook denies merge commands, merge API calls and merge tools, and denies when it can't tell.
-- **No secrets get out.** Git hooks refuse likely secrets in agents' commits and pushes, and agents' pushes to a remote's default branch.
-- **No self-review.** The review command refuses a reviewer that wrote the newest changes, and stops after three reviewed versions.
+- **Secret scans and branch protection.** Once `gitleaks` is installed ([setup](docs/setup.md#git-hooks)), git hooks refuse agents' commits and pushes that hold a likely secret, and agents' pushes to a remote's default branch.
+- **No outside self-review.** The review command refuses an outside reviewer that wrote the newest changes, and stops after three reviewed versions.
 - **One gate out of the sandbox.** A sandboxed agent commits, pushes and opens pull requests only through `mentat-git`, which never merges.
 
 The hooks catch mistakes; `mentat-git` is the security boundary. [Invariants](docs/invariants.md) lists every rule, where it lives and how it's checked.
