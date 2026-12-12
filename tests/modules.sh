@@ -124,11 +124,16 @@ for e in mentat-review-outside mentat-reviewer-list mentat-second-opinion; do
   check "$e without MENTAT_ROOT exits 64 and says it needs it" '[ "$rc" = 64 ] && grep -q "^$e: needs MENTAT_ROOT" <<<"$out"'
 done
 
-# An entry run with a core of another version, one that lacks a library the entry names, exits 1
-# saying core and the module differ and how to update both.
-mkdir "$tmp/older" && cp -R bin lib "$tmp/older/" && rm "$tmp/older/lib/review.sh" || exit 1
-out=$(MENTAT_ROOT="$tmp/older" PATH="$sys" plugins/mentat-reviewers/bin/mentat-reviewer-list 2>&1); rc=$?
-check "an entry whose core lacks a listed library exits 1 naming it and the update of core and the module" '[ "$rc" = 1 ] && [ "$out" = "mentat: missing $tmp/older/lib/review.sh: Mentat core and the mentat-reviewers module are different versions. Update both: run claude plugin marketplace update mentat, then claude plugin update mentat@mentat and claude plugin update mentat-reviewers@mentat, each with --scope set to where it is installed." ]'
+# An older core, one that ships without the module folder and without a library this module's
+# entries name (publish-check, which its bin/mentat then does not load), hands review --outside
+# to this checkout's mentat-review-outside on PATH, which exits 1 before any read, saying core
+# and the module differ, how to update both and to start a new session.
+mkdir "$tmp/older" && cp -R bin lib "$tmp/older/" && rm "$tmp/older/lib/publish-check.sh" \
+  && sed 's/ publish-check / /' bin/mentat >"$tmp/older/bin/mentat" || exit 1
+older=$(cd -P "$tmp/older" && pwd) || exit 1
+check "the older core's bin/mentat loads no publish-check library" '! grep -q publish-check "$older/bin/mentat"'
+out=$(PATH="$PWD/plugins/mentat-reviewers/bin:$sys" "$older/bin/mentat" review --outside 7 2>&1); rc=$?
+check "review --outside with an older core that lacks a library the module names exits 1 naming it, the update of core and the module, and a new session" '[ "$rc" = 1 ] && [ "$out" = "mentat: missing $older/lib/publish-check.sh: Mentat core and the mentat-reviewers module are different versions. Update both: run claude plugin marketplace update mentat, then claude plugin update mentat@mentat and claude plugin update mentat-reviewers@mentat, each with --scope set to where it is installed, then start a new session: a running session keeps the version it loaded until it restarts." ]'
 
 # The removed orchestrator state command is a usage error: bin/mentat prints its own usage line,
 # which does not name it, and exits 64. The command word is held in a variable, so this file
