@@ -2144,4 +2144,10 @@ before=$(wstate)
 (cd "$repo" && exec "$entry" fetch --agent "../codex") </dev/null >"$tmp/out" 2>&1; rc=$?
 check "o: the entry file refuses an invalid agent name, nothing changed" '[ "$rc" = 1 ] && grep -q "^mentat-git: ../codex is not a valid agent name" "$tmp/out" && [ "$(wstate)" = "$before" ]'
 
+# docs/settings.md's checkouts-folder entry says there is no default, and to name only a folder
+# no sandbox can write, holding only checkouts whose git folders no sandbox can write.
+gdoc=$(grep '^- `~/.config/mentat/checkouts-folder`:' "$root/docs/settings.md")
+check "h: docs/settings.md's checkouts-folder entry says there is no default" '[ -n "$gdoc" ] && case "$gdoc" in *"there is no default"*) true ;; *) false ;; esac'
+check "h: docs/settings.md's checkouts-folder entry says to name only a folder, and checkouts, no sandbox can write" 'case "$gdoc" in *"name only a folder no sandbox can write, holding only checkouts whose git folders no sandbox can write"*) true ;; *) false ;; esac'
+
 [ "$failures" -eq 0 ] || exit 1
