@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- Codex and Antigravity installs: if you installed Mentat into Codex or Antigravity from this repository, remove that install; Mentat installs as a Claude Code plugin (see Removed below).
+
 ### Changed
 
 - Backlog items follow common tracker practice: an imperative title naming the change, never the symptom, and a description giving the problem and whom it affects, the outcome wanted and, once known, testable acceptance criteria.
+
+### Removed
+
+- **Breaking:** The Codex and Antigravity plugin manifests and the Codex plugin catalog, which no Mentat code read; Mentat installs only as a Claude Code plugin. ([#677](https://github.com/ericfurspan/mentat/pull/677))
 
 ## [1.0.0] - 2026-12-12
 
