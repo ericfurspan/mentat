@@ -8,10 +8,11 @@ The backlog is the external tracker AGENTS.md names, else the repository's GitHu
 
 ## Item shape
 
-An item's description holds, in order:
+An item's description holds, in order, after any wait block:
 
-- An opening sentence: what the item is (bug, proposal, follow-up or question) and where it came from. It names no status the tracker already shows.
-- The wait block, while steps wait on the maintainer, and a "Decision for the maintainer" section while one is open (`mentat:plan` "Decisions").
+- The problem: what is wrong or missing, whom it affects and where it came from, naming no status the tracker already shows.
+- The outcome wanted, with testable acceptance criteria once known (an agreed spec's Done checks).
+- A "Decision for the maintainer" section while one is open (`mentat:plan` "Decisions").
 - One `Now:` line: where the item stands and its next step, replaced in place. A hand-over record goes there, as `mentat-lead:lead` says; a session rewriting the line of an item it took over, in a hand-over too, keeps its `taken over by <name> at <date, time>` clause at the start.
 - One links line.
 
@@ -68,7 +69,7 @@ Scope triage merged into a Todo item joins its spec only once agreed through `me
 
 ## Titles
 
-When the spec or plan changes so the title no longer fits, the same write rewrites the title.
+A title is an imperative verb phrase naming the change, never the symptom: "Keep drafts on resume", not "Drafts lost on resume". When the spec or plan changes so the title no longer fits, the same write rewrites the title.
 
 ## Filing
 
