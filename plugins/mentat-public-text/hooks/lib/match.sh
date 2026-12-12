@@ -15,7 +15,8 @@
 # line of its own) when the file sets the key; 3 when there is no file or it does not set the
 # key; 2, with mc_subject (the file, or the key in it) and mc_why (what is wrong with it), when
 # the file is a symlink, in a folder that resolves anywhere but <home>'s own .config/mentat,
-# unreadable, over 65536 bytes, holds a NUL byte, jq is missing, it is not one JSON object, or the
+# unreadable, over 65536 bytes, holds a NUL byte, jq is missing, it is not one JSON object, it
+# sets any key twice (counted in jq's stream and named, as lib/review.sh's review_config does), or the
 # key's value is not of that kind or holds a control character: a file it cannot read may set
 # the key, so the caller fails closed. mc_why never holds a value.
 mc_value="" mc_subject="" mc_why=""
@@ -36,16 +37,31 @@ mentat_config_value() {
     return 2
   fi
   command -v jq >/dev/null 2>&1 || { mc_why="cannot be read, as jq is not installed"; return 2; }
-  if ! out=$(jq -rs --arg k "$2" --arg kind "$3" '
+  if ! out=$(jq -nr --stream --arg k "$2" --arg kind "$3" '
     def plain: type == "string" and (test("[[:cntrl:]]") | not);
-    if length != 1 or (.[0] | type) != "object" then "object"
-    elif (.[0] | has($k)) | not then "absent"
-    else .[0][$k] as $v
-      | if $kind == "boolean" then (if ($v | type) == "boolean" then "set", $v else "kind" end)
-        elif $kind == "string" then (if $v | plain then "set", $v else "kind" end)
-        elif ($v | type) == "array" and all($v[]; plain) then "set", $v[]
-        else "kind" end
-    end' <"$f" 2>&1); then
+    # A key as written when it is safe to print, else its place among the keys ($i from 0), as
+    # lib/review.sh'"'"'s review_config names it.
+    def named($i):
+      if test("\\A[A-Za-z0-9_.-]{1,64}\\z") then .
+      else ($i + 1) as $n
+        | "the \($n)\(if ($n % 100) >= 11 and ($n % 100) <= 13 then "th" else (["th", "st", "nd", "rd"][$n % 10] // "th") end) key"
+      end;
+    [inputs] as $e
+    | [fromstream($e[])] as $o
+    | if ($o | length) != 1 or ($o[0] | type) != "object" then "object"
+      else
+        # One event per key as written: a value with no parts, or the end of one with parts.
+        [$e[] | select((length == 2 and (.[0] | length) == 1) or (length == 1 and (.[0] | length) == 2)) | .[0][0]] as $keys
+        | ([$keys | group_by(.)[] | select(length > 1) | .[0]] | first) as $twice
+        | if $twice != null then "twice", ($twice | named([$keys | to_entries[] | select(.value == $twice) | .key] | first))
+          elif ($o[0] | has($k)) | not then "absent"
+          else $o[0][$k] as $v
+            | if $kind == "boolean" then (if ($v | type) == "boolean" then "set", $v else "kind" end)
+              elif $kind == "string" then (if $v | plain then "set", $v else "kind" end)
+              elif ($v | type) == "array" and all($v[]; plain) then "set", $v[]
+              else "kind" end
+          end
+      end' <"$f" 2>&1); then
     # jq's line and column, as lib/review.sh's review_config names them, never the text.
     mc_why="is not valid JSON$(printf '%s\n' "$out" | sed -n 's/^.* at line \([0-9][0-9]*\), column \([0-9][0-9]*\).*$/ (at line \1, column \2)/p' | head -n 1)"
     return 2
@@ -54,6 +70,7 @@ mentat_config_value() {
     set) mc_value=${out#set} mc_value=${mc_value#$'\n'}; return 0 ;;
     absent) return 3 ;;
     object) mc_why="is not one JSON object"; return 2 ;;
+    twice) mc_why="sets ${out#twice$'\n'} twice"; return 2 ;;
   esac
   mc_subject="$2 in $label"
   case "$3" in
@@ -71,16 +88,22 @@ mentat_config_value() {
 # skipped. Sets pw_list to the lines and pw_from to key or file; returns 0 when read, 3 when
 # neither is there, and 2, with pw_why naming the source and never a word, when the source it
 # would read cannot be: the settings file as mentat_config_value refuses it, or an old file
-# that is not a readable regular file.
-pw_list="" pw_from="" pw_why=""
-# shellcheck disable=SC2034 # pw_from and pw_why are for its callers.
+# that is not a readable regular file. When the settings file is refused, the old file is still
+# read into pw_list when it can be, with pw_old set, so no check blocks less than the old file
+# alone would.
+pw_list="" pw_from="" pw_why="" pw_old=""
+# shellcheck disable=SC2034 # pw_from, pw_why and pw_old are for its callers.
 private_words() {
   local rc=0 file=$1/.config/mentat/private-words
-  pw_list="" pw_from="" pw_why=""
+  pw_list="" pw_from="" pw_why="" pw_old=""
   mentat_config_value "$1" MENTAT_PRIVATE_WORDS strings || rc=$?
   case "$rc" in
     0) pw_from=key pw_list=$mc_value; return 0 ;;
-    2) pw_from=key pw_why="$mc_subject $mc_why"; return 2 ;;
+    2)
+      pw_from=key pw_why="$mc_subject $mc_why"
+      if [ -f "$file" ] && [ -r "$file" ] && pw_list=$(cat -- "$file" 2>/dev/null); then pw_old=1; else pw_list=""; fi
+      return 2
+      ;;
   esac
   { [ -e "$file" ] || [ -L "$file" ]; } || return 3
   pw_from='file'
@@ -97,9 +120,9 @@ private_words() {
 # and returns 0, or returns 1 with no hit. <home> is the home folder whose path counts as
 # local and whose word list is read (private_words): the caller's HOME, or for mentat-git the
 # account's own home. HOME itself is never read here.
-# When $3 is "strict" and the word list's source is there but cannot be read (private_words
-# returns 2), prints "an unreadable private word list" and returns 2; otherwise such a list
-# counts as empty.
+# When the word list's source is there but cannot be read (private_words returns 2), prints "an
+# unreadable private word list" and returns 2: with $3 "strict", before any word is matched;
+# otherwise only when no old file was read in its place (pw_old) and nothing in that file hits.
 # Here-strings for the text, not pipes: under pipefail, grep -q stopping early on long text
 # would read as no hit. Pipes for the list, which grep and sed read whole. Matches in the
 # caller's locale.
@@ -123,6 +146,9 @@ public_text_match() {
   if { [ -n "$words" ] && grep -aiqF -e "$words" <<<"$text"; } ||
     { [ -n "$exact" ] && grep -aqFw -e "$exact" <<<"$text"; }; then
     printf 'a configured private name'; return 0
+  fi
+  if [ "$rc" = 2 ] && [ -z "$pw_old" ]; then
+    printf 'an unreadable private word list'; return 2
   fi
   return 1
 }

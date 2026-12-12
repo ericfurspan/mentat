@@ -218,7 +218,7 @@ reset; WORDS=null; settings; rc=$(run)
 check "no private word list prints nothing about it and warns of nothing" '[ "$rc" = 0 ] && ! grep -q "private word list" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ] && ! grep -qF "$HOME" "$STUB/out"'
 check "no private word list skips the private repository lookup" '[ -f "$STUB/calls" ] && ! grep -q "user/repos" "$STUB/calls"'
 reset; echo stubword >"$LIST"; chmod 000 "$LIST"; rc=$(run); rm -f "$LIST"; WORDS='["stubword"]'; settings
-check "an unreadable private word list warns, still exit 0, and prints no home path" '[ "$rc" = 0 ] && grep -qx "WARN: the private word list ~/.config/mentat/private-words is unreadable: the publish check looks only for the home path" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && ! grep -qF "$HOME" "$STUB/out"'
+check "an unreadable private word list warns, still exit 0, and prints no home path" '[ "$rc" = 0 ] && grep -qx "WARN: the private word list ~/.config/mentat/private-words is unreadable: until it is fixed, the public-text checks refuse or hold text for a public repository" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && ! grep -qF "$HOME" "$STUB/out"'
 check "an unreadable private word list skips the comparison" '! grep -q "user/repos" "$STUB/calls"'
 ALL_MATCH="OK: the private word list has every private repository this account can reach"
 no_name() { ! grep -qi -e stubword -e stubkept -e stubmissing -e stubleakedrepo -e stubother -e stubreponame -e stubexact -e stubplain "$STUB/out"; }
@@ -236,7 +236,7 @@ reset; rc=$(run)
 check "the old word list file beside another MENTAT_PRIVATE_WORDS: the key is compared, one warning that the file differs and is not read" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/private-words differs from MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json, which is read in its place: delete it (docs/settings.md)" "$STUB/out" && grep -qxF "$ALL_MATCH" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && no_name'
 WORDS='"stubword"'; settings
 reset; rc=$(run)
-check "a MENTAT_PRIVATE_WORDS that is a string: one warning that the list cannot be read, naming the key, never the old file's or its value; no comparison" '[ "$rc" = 0 ] && grep -qxF "WARN: the private word list MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings (none holding a control character): the publish check looks only for the home path" "$STUB/out" && ! grep -q "user/repos" "$STUB/calls" && ! grep -q "private-words" "$STUB/out" && no_name'
+check "a MENTAT_PRIVATE_WORDS that is a string: one warning that the list cannot be read, naming the key and that the old file is read in its place, never the old file's name or its value; no comparison" '[ "$rc" = 0 ] && grep -qxF "WARN: the private word list MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings (none holding a control character): until it is fixed, mentat-git refuses text for a public repository and the other public-text checks read only the old word file" "$STUB/out" && ! grep -q "user/repos" "$STUB/calls" && ! grep -q "private-words" "$STUB/out" && no_name'
 rm -f "$LIST"; WORDS='["stubword"]'; settings
 
 # The kept-branches switch: MENTAT_WARN_KEPT_BRANCHES, else the old file, with a warning naming

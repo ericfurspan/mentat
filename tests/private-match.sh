@@ -174,13 +174,13 @@ row "from the settings file: a word only on a # entry" none none "about stubcomm
 row "from the settings file: the old file's word is not read" none none "about StubPlainWord here"
 printf '{"MENTAT_REVIEW_MODEL": "opus"}\n' >"$cfg"
 row "a settings file without the key: the old file's word" name name "about StubPlainWord here"
-# A settings file that sets the key badly, or cannot be read as one JSON object, may hold the
-# list: the strict check refuses (2), whatever the old file holds; the others read no words, as
-# for an unreadable old file.
-bad_key() { # <label> <settings file text>
+# A settings file that sets the key badly, sets a key twice, or cannot be read as one JSON
+# object, may hold the list: the strict check refuses (2), with or without a hit, whatever the
+# old file holds; the others still read the old file, so they never block less than it alone,
+# and with no old file they refuse or hold the text (the publish check a hit, the others 2).
+strict_two() { # <label> <text>
   local out status
-  printf '%s' "$2" >"$cfg"
-  out=$(public_text_match "$HOME" "about nothing here" strict)
+  out=$(public_text_match "$HOME" "$2" strict)
   status=$?
   if [ "$status" = 2 ] && [ "$out" = "an unreadable private word list" ]; then
     printf 'PASS: private-match %s: the strict check returns 2\n' "$1"
@@ -188,13 +188,46 @@ bad_key() { # <label> <settings file text>
     printf 'FAIL: private-match %s: the strict check returns 2: status %s, %s\n' "$1" "$status" "$out"
     failures=$((failures + 1))
   fi
-  row "$1: the old file's word is not read" none none "about StubPlainWord here"
+}
+# no_list <label>: with no word list that can be read, the publish check holds (a hit naming
+# the unreadable list), the non-strict matcher returns 2, and the hook refuses, naming the list.
+no_list() {
+  local p s h hs
+  p=$(private_text "about nothing here")
+  s=$(public_text_match "$HOME" "about nothing here")
+  hs=$?
+  h=$(jq -n '{hook_event_name: "PreToolUse", tool_name: "mcp__github__add_issue_comment",
+    tool_input: {owner: "stubowner", repo: "stubrepo", issue_number: 1, body: "about nothing here"}}' | "$hook" 2>/dev/null |
+    jq -r '.hookSpecificOutput | select(.permissionDecision == "deny") | .permissionDecisionReason' 2>/dev/null)
+  if [ "$p" = "an unreadable private word list" ] && [ "$hs" = 2 ] && [ "$s" = "an unreadable private word list" ] &&
+    case "$h" in "Mentat: the private word list could not be read ("*) true ;; *) false ;; esac; then
+    printf 'PASS: private-match %s: the publish check holds, the matcher returns 2 and the hook refuses\n' "$1"
+  else
+    printf 'FAIL: private-match %s: the publish check holds, the matcher returns 2 and the hook refuses: publish %s, matcher %s %s, hook %s\n' "$1" "$p" "$hs" "$s" "$h"
+    failures=$((failures + 1))
+  fi
+}
+bad_key() { # <label> <settings file text>
+  printf '%s' "$2" >"$cfg"
+  strict_two "$1" "about nothing here"
+  strict_two "$1, with the old file's word" "about StubPlainWord here"
+  row "$1: the old file's word is still read" name name "about StubPlainWord here"
+  row "$1: text with no hit" none none "about nothing here"
+  mv "$HOME/.config/mentat/private-words" "$root/old-words"
+  no_list "$1, with no old file"
+  mv "$root/old-words" "$HOME/.config/mentat/private-words"
 }
 bad_key "MENTAT_PRIVATE_WORDS a string" '{"MENTAT_PRIVATE_WORDS": "StubPlainWord"}'
 bad_key "MENTAT_PRIVATE_WORDS holding a number" '{"MENTAT_PRIVATE_WORDS": ["StubPlainWord", 1]}'
 bad_key "MENTAT_PRIVATE_WORDS holding a control character" '{"MENTAT_PRIVATE_WORDS": ["Stub\nPlainWord"]}'
 bad_key "a settings file that is not JSON" '{"MENTAT_PRIVATE_WORDS": ['
 bad_key "a settings file that is not one object" '["StubPlainWord"]'
+bad_key "MENTAT_PRIVATE_WORDS set twice, the second empty" '{"MENTAT_PRIVATE_WORDS": ["StubPlainWord"], "MENTAT_PRIVATE_WORDS": []}'
+bad_key "another key set twice" '{"MENTAT_REVIEW_MODEL": "opus", "MENTAT_REVIEW_MODEL": "opus"}'
 rm -f "$cfg"
+# An old file that cannot be read, with no settings file, is no list either.
+chmod 000 "$HOME/.config/mentat/private-words"
+no_list "an unreadable old file and no settings file"
+chmod 600 "$HOME/.config/mentat/private-words"
 
 [ "$failures" = 0 ]

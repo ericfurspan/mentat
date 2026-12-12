@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The checkouts folder, the private word list and the kept-branches switch can be set in `~/.config/mentat/config.json`, as `MENTAT_CHECKOUTS_FOLDER`, `MENTAT_PRIVATE_WORDS` and `MENTAT_WARN_KEPT_BRANCHES`, which win over the old files. A settings file `mentat-git` cannot read now refuses its steps rather than fall back to the old files.
+- The checkouts folder, the private word list and the kept-branches switch can be set in `~/.config/mentat/config.json`, as `MENTAT_CHECKOUTS_FOLDER`, `MENTAT_PRIVATE_WORDS` and `MENTAT_WARN_KEPT_BRANCHES`, which win over the old files. A settings file `mentat-git` cannot read now refuses its steps rather than fall back to the old files. When it cannot read the settings file, the publish check and the `mentat-public-text` hook still read `~/.config/mentat/private-words`; with no word list they can read, the hook now refuses a listed write and the publish check holds the comment, where an unreadable list used to count as empty.
 
 ## [1.0.0] - 2026-12-12
 

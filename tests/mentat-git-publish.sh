@@ -1592,9 +1592,11 @@ fcase() {
 scase_early=yes
 fcase $'{"MENTAT_REVIEW_MODEL": "invented-secret",\n "MENTAT_CODEX_MODEL": tru}' "text that is not JSON" "config.json is not valid JSON (at line 2, column 27)"
 fcase '["invented-secret"]' "an array" "config.json is not one JSON object"
+# A key set twice may set the private word list, which mentat-git reads first.
+fcase '{"MENTAT_REVIEW_MODEL": "opus", "MENTAT_REVIEW_MODEL": "invented-secret"}' "a key set twice" "config.json sets MENTAT_REVIEW_MODEL twice"
+fcase '{"MENTAT_CODEX_MODEL": "a", "MENTAT_CODEX_MODEL": "invented-secret"}' "an outside reviewer's key set twice" "config.json sets MENTAT_CODEX_MODEL twice"
 scase_early=""
 fcase '{"MENTAT_REVIEW_MODELS": "invented-secret"}' "an unknown key" "config.json holds MENTAT_REVIEW_MODELS, which is not a Mentat setting"
-fcase '{"MENTAT_REVIEW_MODEL": "opus", "MENTAT_REVIEW_MODEL": "invented-secret"}' "a key set twice" "config.json sets MENTAT_REVIEW_MODEL twice"
 fcase '{"MENTAT_REVIEW_TIMEOUT_SECONDS": ""}' "an empty time limit" "MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/config.json must be a whole number of 1 or more"
 fcase '{"MENTAT_REVIEW_TIMEOUT_SECONDS": 0}' "a time limit of 0" "MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/config.json must be a whole number of 1 or more"
 fcase '{"MENTAT_REVIEW_MODEL": "--invented-secret"}' "a model that is an option" "MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json is not a model name"
@@ -1607,7 +1609,6 @@ fcase '{"MENTAT_REVIEWER_WREN_COMMAND": "invented-secret"}' "a relative reviewer
 fcase '{"MENTAT_REVIEWER_wren_COMMAND": "/invented-secret"}' "a command key with lowercase letters" "config.json holds MENTAT_REVIEWER_wren_COMMAND, which is not a Mentat setting"
 fcase '{"MENTAT_CODEX_MODEL": ["invented-secret"]}' "an outside reviewer's model that is a list" "MENTAT_CODEX_MODEL in ~/.config/mentat/config.json is not a model name"
 fcase '{"MENTAT_ANTIGRAVITY_RUNNER": "/invented-secret"}' "an outside reviewer's key the reviewers module once named" "config.json holds MENTAT_ANTIGRAVITY_RUNNER, which is not a Mentat setting"
-fcase '{"MENTAT_CODEX_MODEL": "a", "MENTAT_CODEX_MODEL": "invented-secret"}' "an outside reviewer's key set twice" "config.json sets MENTAT_CODEX_MODEL twice"
 # The outside reviewers' key is taken beside the local review's in the one file; the local
 # review uses its own.
 rstart 'printf "{\"MENTAT_CODEX_MODEL\": \"invented-model\", \"MENTAT_REVIEW_MODEL\": \"sonnet\"}\n" >"$settings"'

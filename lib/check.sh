@@ -285,7 +285,14 @@ c_word_list() {
   # shellcheck disable=SC2154 # pw_list, pw_from and pw_why are set by private_words.
   case "$rc" in
     0) c_ok "the private word list is readable"; list_ok=1 ;;
-    2) c_warn "the private word list $pw_why: the publish check looks only for the home path" ;;
+    2)
+      # shellcheck disable=SC2154 # pw_old is set by private_words.
+      if [ -n "$pw_old" ]; then
+        c_warn "the private word list $pw_why: until it is fixed, mentat-git refuses text for a public repository and the other public-text checks read only the old word file"
+      else
+        c_warn "the private word list $pw_why: until it is fixed, the public-text checks refuse or hold text for a public repository"
+      fi
+      ;;
   esac
   if [ "$pw_from" = file ] && [ "$rc" = 0 ]; then
     # shellcheck disable=SC2088 # The path as the user writes it.

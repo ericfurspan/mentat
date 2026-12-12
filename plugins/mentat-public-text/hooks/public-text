@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PreToolUse hook: denies GitHub text an agent is about to publish when it holds a word
 # from the private word list (MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json, else
-# ~/.config/mentat/private-words) or a local home path, or when it cannot read that
+# ~/.config/mentat/private-words, which is still read when the settings file cannot be) or a
+# local home path, or when no word list can be read, or when it cannot read that
 # text from the command alone. It never asks. Turning the module on in a repository is
 # what says that repository's text is public.
 # For Bash it reads the command as the shell would and checks only gh writes: pr create,
@@ -71,6 +72,20 @@ private_text() {
   public_text_match "$home" "$1"
 }
 deny() { refuse "this text for a public repository holds $1, so it was not published. Take it out of the text, or of the file the text comes from."; }
+# check_text <text>: denies text with a hit, and text when no word list can be read (the
+# matcher's status 2), naming why, never a word.
+check_text() {
+  local hit rc=0
+  hit=$(private_text "$1") || rc=$?
+  case "$rc" in
+    0) deny "$hit" ;;
+    2)
+      private_words "$home" || :
+      # shellcheck disable=SC2154 # pw_why is set by private_words.
+      refuse "the private word list could not be read ($pw_why), so this text for a public repository was not checked or published. Fix MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json or ~/.config/mentat/private-words, then retry."
+      ;;
+  esac
+}
 # unread_deny <class>: denies a gh write whose text the hook cannot read, saying how to
 # retry.
 unread_deny() {
@@ -98,8 +113,8 @@ if [[ $tool =~ $mcp_writes ]]; then
   text=$(printf '%s' "$input" | jq -r '[.tool_input | paths(type == "string") as $p
     | select(($p | last) as $k | $k != "owner" and $k != "repo") | getpath($p)] | join("\n")' 2>/dev/null) ||
     allow "could not read the tool input"
-  hit=$(private_text "$text") || exit 0
-  deny "$hit"
+  check_text "$text"
+  exit 0
 fi
 [ "$tool" = Bash ] || exit 0
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || allow "could not read the command"
@@ -674,7 +689,7 @@ gh_write() {
     [ -z "$q_unknown" ] && [ -z "$over" ] && ! [[ $pub$got =~ $re_mutation ]]; then
     return 0
   fi
-  if hit=$(private_text "$pub$got"); then deny "$hit"; fi
+  check_text "$pub$got"
   [ -z "$why" ] || unread_deny "$why"
   [ -z "$over" ] || note "a file over 1 MB feeds a gh write"
 }
