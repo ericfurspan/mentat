@@ -437,6 +437,23 @@ gcase 'chmod 000 "$home/.config/mentat/private-words"' "an unreadable word list"
 start ': >"$home/.config/mentat/private-words"'
 prun "" push "$wt" --agent codex
 check "11g push: an empty word list is allowed" '[ "$rc" = 0 ] && [ -n "$(remote_head feat/x)" ]'
+# The list as MENTAT_PRIVATE_WORDS in the account home's settings file: read in the old file's
+# place, which is then not read; set badly, or in a settings file that cannot be read, it is
+# refused before anything else, whatever the old file holds.
+wcfg='$home/.config/mentat/config.json'
+start "rm \"\$home/.config/mentat/private-words\" && printf '{\"MENTAT_PRIVATE_WORDS\": []}\n' >\"$wcfg\""
+prun "" push "$wt" --agent codex
+check "11g push: an empty MENTAT_PRIVATE_WORDS with no old file is allowed" '[ "$rc" = 0 ] && [ -n "$(remote_head feat/x)" ]'
+start "rm \"\$home/.config/mentat/private-words\" \"\$ps/private\" && printf '{\"MENTAT_PRIVATE_WORDS\": [\"StubKeyWord\"]}\n' >\"$wcfg\" && git -C \"\$wt\" commit -q --allow-empty -m 'about stubkeyword'"
+prun "" push "$wt" --agent codex
+check "11f push: a word of MENTAT_PRIVATE_WORDS in an outgoing commit message, for a public repository, is refused, nothing sent" 'prefused "the outgoing commit messages for a public repository holds a configured private name"'
+start "rm \"\$ps/private\" && printf '{\"MENTAT_PRIVATE_WORDS\": [\"StubKeyWord\"]}\n' >\"$wcfg\" && git -C \"\$wt\" commit -q --allow-empty -m 'about StubPrivateWord'"
+lsha=$(git -C "$wt" rev-parse HEAD)
+prun "" push "$wt" --agent codex
+check "11f push: with MENTAT_PRIVATE_WORDS set, the old file's word is not read" '[ "$rc" = 0 ] && [ "$(remote_head feat/x)" = "$lsha" ]'
+gcase "printf '{\"MENTAT_PRIVATE_WORDS\": \"StubPrivateWord\"}\n' >\"$wcfg\"" "a MENTAT_PRIVATE_WORDS that is a string" "MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings"
+# shellcheck disable=SC2088 # The path as mentat-git names it.
+gcase "printf '{\"MENTAT_PRIVATE_WORDS\": [\n' >\"$wcfg\"" "a settings file that is not JSON" "~/.config/mentat/config.json is not valid JSON"
 
 # 11h. No Keychain item, or one holding no token: fails naming the item, nothing sent.
 start 'rm "$ps/item"'
@@ -890,7 +907,7 @@ hostile() {
     rm -f "$marker"; rm -rf "$tmp/hostile tmp"; mkdir -p "$tmp/hostile tmp"
     (cd "$repo" && exec "$tmp/launch" "$kind" "$entry" "$marker" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@") >"$tmp/out" 2>&1
     rc=$?
-    check "11b $sub: with a hostile $kind, the entry file ends in the word list's or checkouts folder's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/private-words is (missing|unreadable)|~/.config/mentat/checkouts-folder (is missing|names no folder|names more than one folder|is a symlink;|is not in the account home|is unreadable|holds an entry)|repository .* is not a checkout directly in the folder|the current folder .* (is in no checkout in the folder|is the folder ~/.config/mentat/checkouts-folder names))" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+    check "11b $sub: with a hostile $kind, the entry file ends in the word list's or checkouts folder's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/private-words is (missing|unreadable)|~/.config/mentat/checkouts-folder (is missing|names no folder|names more than one folder|is a symlink;|is not in the account home|is unreadable|holds an entry)|((MENTAT_CHECKOUTS_FOLDER|MENTAT_PRIVATE_WORDS) in )?~/.config/mentat/config.json (is|cannot)|repository .* is not a checkout directly in the folder|the current folder .* (is in no checkout in the folder|is the folder (~/.config/mentat/checkouts-folder|MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json) names))" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
     check "11b $sub: with a hostile $kind, no effect: no marker, no temporary file, nothing sent or changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$(pstate)" = "$before" ] && nothing_sent && untouched'
   done
 }
@@ -1549,11 +1566,18 @@ rstart 'printf "MENTAT_REVIEW_MODEL=--invented\nnot a setting\n" >"$home/.config
 nrun "" review 5 --agent codex
 check "review settings: an old reviewer-settings file is not read, and no settings file leaves every default" '[ "$rc" = 0 ] && [ "$(cat "$ps/claude.which")" = path ] && [ "$(arg --model)" = opus ]'
 # Refusals: before anything but the push permission is read from github.com, nothing run.
+# A fault in the whole file (scase_early set) is refused earlier still, before anything is read
+# from github.com: the checkouts folder, read first, may be set there.
+scase_early=""
 scase() { # <file setup> <what> <message>
   local why=$3
   rstart "$1"
   nrun "" review 5 --agent codex
-  check "review settings: $2 is refused before anything but the push permission is read" 'grefused 1 "$why" && push_read_only && [ ! -e "$ps/claude.args" ]'
+  if [ -n "$scase_early" ]; then
+    check "review settings: $2 is refused before anything is read from github.com" 'grefused 1 "$why" && [ ! -e "$ps/requests" ] && [ ! -e "$ps/claude.args" ]'
+  else
+    check "review settings: $2 is refused before anything but the push permission is read" 'grefused 1 "$why" && push_read_only && [ ! -e "$ps/claude.args" ]'
+  fi
 }
 # fcase <file text> <what> <message>: as scase, for a fault in the file, which mentat, reading the
 # same file as its home's, refuses with the same reason; neither names a value (each invented
@@ -1565,10 +1589,14 @@ fcase() {
   gate_why=$(sed -n 's/^mentat-git: \(.*\); [^;]*$/\1/p' "$tmp/out") mentat_why=$(sed -n 's/^mentat: \(.*\); no reviewer ran$/\1/p' "$tmp/mentat.out")
   check "review settings: $2 is refused by mentat too, with the same reason, and neither names a value" '[ -n "$gate_why" ] && [ "$gate_why" = "$mentat_why" ] && ! grep -q invented-secret "$tmp/out" "$tmp/mentat.out"'
 }
+scase_early=yes
 fcase $'{"MENTAT_REVIEW_MODEL": "invented-secret",\n "MENTAT_CODEX_MODEL": tru}' "text that is not JSON" "config.json is not valid JSON (at line 2, column 27)"
 fcase '["invented-secret"]' "an array" "config.json is not one JSON object"
-fcase '{"MENTAT_REVIEW_MODELS": "invented-secret"}' "an unknown key" "config.json holds MENTAT_REVIEW_MODELS, which is not a Mentat setting"
+# A key set twice may set the private word list, which mentat-git reads first.
 fcase '{"MENTAT_REVIEW_MODEL": "opus", "MENTAT_REVIEW_MODEL": "invented-secret"}' "a key set twice" "config.json sets MENTAT_REVIEW_MODEL twice"
+fcase '{"MENTAT_CODEX_MODEL": "a", "MENTAT_CODEX_MODEL": "invented-secret"}' "an outside reviewer's key set twice" "config.json sets MENTAT_CODEX_MODEL twice"
+scase_early=""
+fcase '{"MENTAT_REVIEW_MODELS": "invented-secret"}' "an unknown key" "config.json holds MENTAT_REVIEW_MODELS, which is not a Mentat setting"
 fcase '{"MENTAT_REVIEW_TIMEOUT_SECONDS": ""}' "an empty time limit" "MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/config.json must be a whole number of 1 or more"
 fcase '{"MENTAT_REVIEW_TIMEOUT_SECONDS": 0}' "a time limit of 0" "MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/config.json must be a whole number of 1 or more"
 fcase '{"MENTAT_REVIEW_MODEL": "--invented-secret"}' "a model that is an option" "MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json is not a model name"
@@ -1581,7 +1609,6 @@ fcase '{"MENTAT_REVIEWER_WREN_COMMAND": "invented-secret"}' "a relative reviewer
 fcase '{"MENTAT_REVIEWER_wren_COMMAND": "/invented-secret"}' "a command key with lowercase letters" "config.json holds MENTAT_REVIEWER_wren_COMMAND, which is not a Mentat setting"
 fcase '{"MENTAT_CODEX_MODEL": ["invented-secret"]}' "an outside reviewer's model that is a list" "MENTAT_CODEX_MODEL in ~/.config/mentat/config.json is not a model name"
 fcase '{"MENTAT_ANTIGRAVITY_RUNNER": "/invented-secret"}' "an outside reviewer's key the reviewers module once named" "config.json holds MENTAT_ANTIGRAVITY_RUNNER, which is not a Mentat setting"
-fcase '{"MENTAT_CODEX_MODEL": "a", "MENTAT_CODEX_MODEL": "invented-secret"}' "an outside reviewer's key set twice" "config.json sets MENTAT_CODEX_MODEL twice"
 # The outside reviewers' key is taken beside the local review's in the one file; the local
 # review uses its own.
 rstart 'printf "{\"MENTAT_CODEX_MODEL\": \"invented-model\", \"MENTAT_REVIEW_MODEL\": \"sonnet\"}\n" >"$settings"'
@@ -1591,10 +1618,22 @@ check "review settings: the outside reviewer's key is taken beside the local rev
 rstart 'printf "{\"drafts_dir\": \"/invented/drafts\", \"MENTAT_REVIEW_MODEL\": \"sonnet\"}\n" >"$settings"'
 nrun "" review 5 --agent codex
 check "review settings: a drafts_dir beside the review's settings is taken" '[ "$rc" = 0 ] && [ "$(arg --model)" = sonnet ]'
+# The checkouts folder, the word list and the kept-branches switch share the file too: the
+# review takes them, and refuses one with a value of the wrong type.
+rstart 'jq -n --arg f "$tmp/r" "{MENTAT_CHECKOUTS_FOLDER: \$f, MENTAT_PRIVATE_WORDS: [\"StubPrivateWord\"], MENTAT_WARN_KEPT_BRANCHES: true, MENTAT_REVIEW_MODEL: \"sonnet\"}" >"$settings"'
+nrun "" review 5 --agent codex
+check "review settings: MENTAT_CHECKOUTS_FOLDER, MENTAT_PRIVATE_WORDS and MENTAT_WARN_KEPT_BRANCHES beside the review's settings are taken" '[ "$rc" = 0 ] && [ "$(arg --model)" = sonnet ]'
+# The word list is read first, as review's own posting needs it.
+scase_early=yes
+fcase '{"MENTAT_PRIVATE_WORDS": "invented-secret"}' "a word list that is a string" "MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings (none holding a control character)"
+scase_early=""
+fcase '{"MENTAT_WARN_KEPT_BRANCHES": "invented-secret"}' "a kept-branches switch that is a string" "MENTAT_WARN_KEPT_BRANCHES in ~/.config/mentat/config.json is not true or false"
 scase 'jq -n --arg p "$base/other tools/none" "{MENTAT_CLAUDE_PATH: \$p}" >"$settings"' "a claude path that is no runnable file" "MENTAT_CLAUDE_PATH in ~/.config/mentat/config.json is not a runnable file"
 check "review settings: a claude path that is no runnable file is named by its key, not its value" '! grep -q "other tools" "$tmp/out"'
+scase_early=yes
 scase 'printf "{}\n" >"$base/elsewhere" && ln -s "$base/elsewhere" "$settings"' "a file that is a symlink" "config.json is a symlink"
 scase 'mkdir "$settings"' "a folder" "config.json is unreadable"
+scase_early=""
 rm -f "$base/elsewhere"
 # The caller's environment and the repository's own files never set them: through the entry
 # copy with each setting in its environment, a .claude/settings.json in the worktree and on

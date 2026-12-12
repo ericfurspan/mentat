@@ -604,6 +604,19 @@ reset; rm "$LIST"
 check "a missing list: a word is allowed with no output, a home path is still denied" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ "$(decision "gh pr comment 7 --body \"at /Users/stubperson/x\"")" = deny ]'
 reset; : >"$LIST"
 check "an empty list: a word is allowed, a home path is still denied" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ "$(decision "gh pr comment 7 --body \"at /home/stubperson/x\"")" = deny ]'
+# A settings file that cannot be read never blocks less than the old file alone: the old file is
+# still read, and with no list that can be read at all a listed write is refused, naming the list.
+CFG="$HOME/.config/mentat/config.json"
+no_list="Mentat: the private word list could not be read ("
+reset; printf '{"MENTAT_PRIVATE_WORDS": [' >"$CFG"
+check "a settings file that is not JSON: the old file's word is still denied, text with no hit allowed" '[ "$(reason "gh pr comment 7 --body \"about stubcodename\"")" = "$word_hit" ] && [ -z "$(output "gh pr comment 7 --body \"about nothing\"" 2>&1)" ]'
+reset; rm "$LIST"; printf '{"MENTAT_PRIVATE_WORDS": [' >"$CFG"
+check "a settings file that is not JSON and no old file: a listed write is refused, naming the list, a read allowed" 'case "$(reason "gh pr comment 7 --body \"about nothing\"")" in "$no_list"*"config.json is not valid JSON"*) true ;; *) false ;; esac && [ -z "$(output "gh pr view 7" 2>&1)" ]'
+reset; rm "$LIST"; printf '{"MENTAT_PRIVATE_WORDS": ["stubcodename"], "MENTAT_PRIVATE_WORDS": []}' >"$CFG"
+check "MENTAT_PRIVATE_WORDS set twice and no old file: a listed write is refused, naming the key set twice" 'case "$(reason "gh pr comment 7 --body \"about stubcodename\"")" in "$no_list"*"sets MENTAT_PRIVATE_WORDS twice"*) true ;; *) false ;; esac'
+reset; rm -f "$CFG"; chmod 000 "$LIST"
+check "an unreadable old file and no settings file: a listed write is refused" 'case "$(reason "gh pr comment 7 --body \"about nothing\"")" in "$no_list"*) true ;; *) false ;; esac'
+chmod 600 "$LIST"
 reset; printf 'exact:StubExact\n' >"$LIST"
 check "a marked entry is denied only in its case and as a whole word" '[ "$(decision "gh pr comment 7 --body \"about StubExact\"")" = deny ] && [ -z "$(decision "gh pr comment 7 --body \"about stubexact\"")" ] && [ -z "$(decision "gh pr comment 7 --body \"about StubExacts\"")" ]'
 reset

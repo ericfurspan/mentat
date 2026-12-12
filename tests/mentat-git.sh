@@ -532,6 +532,40 @@ home="$tmp/r/link/account home"
 run "m"
 check "d: an account home under a symlinked folder reads its checkouts folder file" '[ "$rc" = 0 ] && in_head f.txt'
 
+# The folder as MENTAT_CHECKOUTS_FOLDER in the account home's settings file: read in the old
+# file's place, which is then not read; an empty string is unset, so the old file is read; set
+# badly, or in a settings file that cannot be read, it refuses every repository, whatever the
+# old file names.
+kcfg=.config/mentat/config.json
+kcase() { # <settings file JSON, $f the folder> <old file text or -> <what> <expected: commits or the refusal>
+  local why=$4
+  fresh; printf 'x\n' >"$wt/f.txt"
+  jq -n --arg f "$tmp/r" "$1" >"$home/$kcfg" || exit 1
+  if [ "$2" = - ]; then rm -f "$home/$cf"; else printf '%s\n' "$2" >"$home/$cf"; fi
+  before=$(state)
+  run "m"
+  if [ "$why" = commits ]; then
+    check "d: $3 commits" '[ "$rc" = 0 ] && in_head f.txt'
+  else
+    check "d (3e): $3 refuses" 'refused "$why"'
+  fi
+}
+kcase '{MENTAT_CHECKOUTS_FOLDER: $f}' - "MENTAT_CHECKOUTS_FOLDER naming the folder, with no old file," commits
+kcase '{MENTAT_CHECKOUTS_FOLDER: ($f + "/")}' "$tmp/other" "MENTAT_CHECKOUTS_FOLDER naming the folder with a trailing slash, the old file naming another," commits
+kcase '{MENTAT_CHECKOUTS_FOLDER: ($f + "/../other")}' "$tmp/r" "MENTAT_CHECKOUTS_FOLDER naming a path through .., the old file naming the folder," "MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json is not a plain absolute path"
+kcase '{MENTAT_CHECKOUTS_FOLDER: ($f + "/other")}' "$tmp/r" "MENTAT_CHECKOUTS_FOLDER naming another folder, the old file naming the folder," "is not a checkout directly in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names"
+kcase '{MENTAT_CHECKOUTS_FOLDER: ""}' "$tmp/r" "an empty MENTAT_CHECKOUTS_FOLDER, the old file naming the folder," commits
+# shellcheck disable=SC2088 # The path as mentat-git names it.
+kcase '{MENTAT_CHECKOUTS_FOLDER: ""}' - "an empty MENTAT_CHECKOUTS_FOLDER with no old file" "~/.config/mentat/checkouts-folder is missing"
+kcase '{MENTAT_CHECKOUTS_FOLDER: [$f]}' "$tmp/r" "a MENTAT_CHECKOUTS_FOLDER that is a list, the old file naming the folder," "MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json is not a string"
+kcase '{MENTAT_REVIEW_MODEL: "opus"}' "$tmp/r" "a settings file without the key, the old file naming the folder," commits
+fresh; printf 'x\n' >"$wt/f.txt"; printf '{"MENTAT_CHECKOUTS_FOLDER": \n' >"$home/$kcfg"; before=$(state)
+run "m"
+check "d (3e): a settings file that is not JSON refuses, the old file naming the folder" 'refused "~/.config/mentat/config.json is not valid JSON"'
+fresh; printf 'x\n' >"$wt/f.txt"; jq -n --arg f "$tmp/r" '{MENTAT_CHECKOUTS_FOLDER: $f}' >"$tmp/r/elsewhere.json" && ln -s "$tmp/r/elsewhere.json" "$home/$kcfg" || exit 1
+before=$(state); run "m"
+check "d (3e): a settings file that is a symlink refuses" 'refused "~/.config/mentat/config.json is a symlink"'
+
 fresh; printf 'x\n' >"$wt/f.txt"
 git -C "$repo" worktree add -q -b feat/other "$repo/.claude/worktrees/other"
 other=$(cat "$repo/.claude/worktrees/other/.git")
@@ -2055,7 +2089,7 @@ done
 # folder), with no marker and nothing changed, though the caller's HOME names a file whose
 # folder does hold it.
 # shellcheck disable=SC2088 # A pattern of mentat-git's messages, which name the path so.
-cf_refusal='~/.config/mentat/checkouts-folder (is missing|names no folder|names more than one folder|is a symlink;|is not in the account home|is unreadable|holds an entry)|repository .* is not a checkout directly in the folder|the current folder .* (is in no checkout in the folder|is the folder ~/.config/mentat/checkouts-folder names)'
+cf_refusal='~/.config/mentat/checkouts-folder (is missing|names no folder|names more than one folder|is a symlink;|is not in the account home|is unreadable|holds an entry)|(MENTAT_CHECKOUTS_FOLDER in )?~/.config/mentat/config.json (is|cannot)|repository .* is not a checkout directly in the folder|the current folder .* (is in no checkout in the folder|is the folder (~/.config/mentat/checkouts-folder|MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json) names)'
 fresh; printf 'x\n' >"$wt/f.txt"
 mkdir -p "$tmp/hostile bin" "$tmp/hostile tmp"
 for c in git gitleaks jq security bash env sh dirname readlink cat head tr cmp mktemp find id grep sed; do
@@ -2144,9 +2178,9 @@ before=$(wstate)
 (cd "$repo" && exec "$entry" fetch --agent "../codex") </dev/null >"$tmp/out" 2>&1; rc=$?
 check "o: the entry file refuses an invalid agent name, nothing changed" '[ "$rc" = 1 ] && grep -q "^mentat-git: ../codex is not a valid agent name" "$tmp/out" && [ "$(wstate)" = "$before" ]'
 
-# docs/settings.md's checkouts-folder entry says there is no default, and to name only a folder
+# docs/settings.md's checkouts folder entry says there is no default, and to name only a folder
 # no sandbox can write, holding only checkouts whose git folders no sandbox can write.
-gdoc=$(grep '^- `~/.config/mentat/checkouts-folder`:' "$root/docs/settings.md")
+gdoc=$(grep '^- The checkouts folder, `MENTAT_CHECKOUTS_FOLDER`' "$root/docs/settings.md")
 check "h: docs/settings.md's checkouts-folder entry says there is no default" '[ -n "$gdoc" ] && case "$gdoc" in *"there is no default"*) true ;; *) false ;; esac'
 check "h: docs/settings.md's checkouts-folder entry says to name only a folder, and checkouts, no sandbox can write" 'case "$gdoc" in *"name only a folder no sandbox can write, holding only checkouts whose git folders no sandbox can write"*) true ;; *) false ;; esac'
 

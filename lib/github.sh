@@ -398,7 +398,7 @@ gt_public() {
   case "$rc" in
     0) ;;
     1) return 0 ;;
-    2) gt_fail "$2 could not be checked, as ~/.config/mentat/private-words is unreadable; nothing sent" ;;
+    2) private_words "$gh_home" || :; gt_fail "$2 could not be checked, as ${pw_why:-the private word list is unreadable}; nothing sent" ;;
     *) gt_fail "$2 could not be checked (the public-text check failed); nothing sent" ;;
   esac
   gt_req read GET "https://api.github.com/repos/$1"

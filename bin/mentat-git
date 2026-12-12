@@ -1,7 +1,8 @@
 #!/usr/bin/env -S -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin /bin/bash --noprofile --norc
 # shellcheck shell=bash
 # mentat-git: the git commands an agent's sandbox may run outside the sandbox, on a
-# repository directly in the folder ~/.config/mentat/checkouts-folder names, without the sandbox
+# repository directly in the checkouts folder (MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json,
+# else ~/.config/mentat/checkouts-folder), without the sandbox
 # writing its git directory. This is a boundary a sandbox crosses, unlike Mentat's hooks
 # (docs/adr/0018-mentat-git-is-a-boundary-a-sandbox-crosses.md).
 #   mentat-git commit <worktree> --tree <id> --base <commit>  Commits the tree <id> that the
@@ -19,7 +20,7 @@
 #     what it refuses.
 #   mentat-git worktree <branch> [--agent <name>] [--resume]  Makes <repository>/.claude/worktrees/<name> (<name> the
 #     branch with each / made -), <repository> the checkout (a direct child of the folder
-#     ~/.config/mentat/checkouts-folder names) that is the current folder or holds it, found by its path alone (refused when none
+#     checkouts folder) that is the current folder or holds it, found by its path alone (refused when none
 #     does, or it is that folder), on a new branch with no upstream from origin's default branch as last
 #     fetched (no fetch), or with --resume on the branch when it is a local branch checked
 #     out nowhere. An existing branch with no --resume is the lock another run holds. It refuses main,
@@ -43,7 +44,7 @@
 #     <name>, offered to https github.com alone and never printed; with no such item it
 #     fetches without one. It refuses another origin, a url rewrite of it, an HTTP header or
 #     cookie file in the repository's config and an invalid name. 0 fetched, 1 refused or failed (a missing, rejected or expired token on a private
-#     repository named by its Keychain item), 4 refused by ~/.config/mentat/checkouts-folder (the current folder is in no checkout in its folder, or the file has no usable entry; its last line tells the
+#     repository named by its Keychain item), 4 refused by the checkouts folder (the current folder is in no checkout in it, or its setting has no usable entry; its last line tells the
 #     lead to stop the item and tell the maintainer), 64 usage.
 #   mentat-git merge <worktree> --agent <name> --head <commit>  Merges origin's default branch
 #     as last fetched into the worktree's branch, for a worktree checked as push checks it,
