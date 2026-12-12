@@ -5,8 +5,8 @@
 # marketplace entry, the marketplace lists the core plugin and the four modules, the
 # modules' descriptions stay short, this repository's committed settings turn on
 # the modules it uses and list its outside reviewers, and bin/mentat hands the reviewers
-# module's commands to its entries and reads the removed orchestrator state command as a
-# usage error. Prints PASS/FAIL per case; exits 1 on any FAIL.
+# module's commands to its entries, which name a core of another version, and reads the
+# removed orchestrator state command as a usage error. Prints PASS/FAIL per case; exits 1 on any FAIL.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -123,6 +123,17 @@ for e in mentat-review-outside mentat-reviewer-list mentat-second-opinion; do
   out=$(env -u MENTAT_ROOT "plugins/mentat-reviewers/bin/$e" 7 2>&1); rc=$?
   check "$e without MENTAT_ROOT exits 64 and says it needs it" '[ "$rc" = 64 ] && grep -q "^$e: needs MENTAT_ROOT" <<<"$out"'
 done
+
+# An older core, one that ships without the module folder and without a library this module's
+# entries name (publish-check, which its bin/mentat then does not load), hands review --outside
+# to this checkout's mentat-review-outside on PATH, which exits 1 before any read, saying core
+# and the module differ, how to update both and to start a new session.
+mkdir "$tmp/older" && cp -R bin lib "$tmp/older/" && rm "$tmp/older/lib/publish-check.sh" \
+  && sed 's/ publish-check / /' bin/mentat >"$tmp/older/bin/mentat" || exit 1
+older=$(cd -P "$tmp/older" && pwd) || exit 1
+check "the older core's bin/mentat loads no publish-check library" '! grep -q publish-check "$older/bin/mentat"'
+out=$(PATH="$PWD/plugins/mentat-reviewers/bin:$sys" "$older/bin/mentat" review --outside 7 2>&1); rc=$?
+check "review --outside with an older core that lacks a library the module names exits 1 naming it, the update of core and the module, and a new session" '[ "$rc" = 1 ] && [ "$out" = "mentat: missing $older/lib/publish-check.sh: Mentat core and the mentat-reviewers module are different versions. Update both: run claude plugin marketplace update mentat, then claude plugin update mentat@mentat and claude plugin update mentat-reviewers@mentat, each with --scope set to where it is installed, then start a new session: a running session keeps the version it loaded until it restarts." ]'
 
 # The removed orchestrator state command is a usage error: bin/mentat prints its own usage line,
 # which does not name it, and exits 64. The command word is held in a variable, so this file
