@@ -38,6 +38,10 @@ review_timeout() {
 # 999999999) or names (an array of reviewer names, each lowercase letters, digits and hyphens).
 # drafts_dir, the folder of planning drafts, is read only by mentat spec check (lib/spec.sh).
 review_config_core='"MENTAT_REVIEW_MODEL": "model", "MENTAT_REVIEW_TIMEOUT_SECONDS": "seconds", "MENTAT_CLAUDE_PATH": "path", "MENTAT_REVIEWERS": "names", "drafts_dir": "path"'
+# The keys mentat-git and mentat check read on their own (lib/public-text-match.sh's
+# mentat_config_value): checked here with the rest of the file, never set from here. Words are an
+# array of strings, none holding a control character; a switch is true or false.
+review_config_core="$review_config_core"', "MENTAT_CHECKOUTS_FOLDER": "path", "MENTAT_PRIVATE_WORDS": "words", "MENTAT_WARN_KEPT_BRANCHES": "switch"'
 review_config_read=""
 # Mentat's own folder, whose plugins/mentat-reviewers is the module beside this code.
 review_core=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -106,6 +110,9 @@ review_config() {
           (if ($v | type) == "number" and $v == ($v | floor) and $v >= 1 and $v <= 999999999 then empty else "seconds" end)
         elif $kind == "names" then
           (if ($v | type) == "array" and all($v[]; type == "string" and test("\\A[a-z0-9-]+\\z")) then empty else "names" end)
+        elif $kind == "words" then
+          (if ($v | type) == "array" and all($v[]; type == "string" and (test("[[:cntrl:]]") | not)) then empty else "words" end)
+        elif $kind == "switch" then (if ($v | type) == "boolean" then empty else "switch" end)
         elif ($v | type) != "string" then $kind
         elif ($v | test("[[:cntrl:]]")) then "control"
         elif $kind == "model" then (if $v | test("\\A([A-Za-z0-9._:/@\\[\\]][A-Za-z0-9._:/@\\[\\]-]*)?\\z") then empty else "model" end)
@@ -145,6 +152,7 @@ review_config() {
             MENTAT_CLAUDE_PATH) config_claude_path=$value ;;
             MENTAT_REVIEWERS) config_reviewers=$value ;;
             drafts_dir) config_drafts_dir=$value ;;
+            MENTAT_CHECKOUTS_FOLDER | MENTAT_PRIVATE_WORDS | MENTAT_WARN_KEPT_BRANCHES) ;;
             *)
               why=""
               for i in "${!config_names[@]}"; do
@@ -165,6 +173,8 @@ review_config() {
     model) config_why="$key in $label is not a model name (a string of letters, digits and ._:/@[]-, not starting with -)" ;;
     path) config_why="$key in $label is not an absolute path (a string; ~ is not expanded)" ;;
     names) config_why="$key in $label is not an array of names (each lowercase letters, digits and hyphens)" ;;
+    words) config_why="$key in $label is not an array of strings (none holding a control character)" ;;
+    switch) config_why="$key in $label is not true or false" ;;
     *) config_why="$label could not be read" ;;
   esac
   return 1

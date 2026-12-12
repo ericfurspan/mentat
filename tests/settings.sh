@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # docs/settings.md and the code agree on Mentat's settings. Every MENTAT_* name the code names
 # is a listed setting or an internal name below; every listed setting is read somewhere, by
-# an expansion, by `printenv <name>` in a skill, or by jq as `.env.<name>` of a repository's
-# settings file; an empty value counts as unset (no
+# an expansion, by `printenv <name>` in a skill, by jq as `.env.<name>` of a repository's
+# settings file, or as a key of the home's settings file by
+# `mentat_config_value <home> <name>` (lib/public-text-match.sh); an empty value counts as unset (no
 # ${NAME-...} or ${NAME=...}); and each listed default is the code's. A default in code is the
 # value after ":-" in its one ${NAME:-value} expansion, or, when that value is another
 # variable ($VAR or ${VAR}), the literal that variable is assigned; or the backticked value a
@@ -102,8 +103,9 @@ done <<<"$listed"
 if [ -z "$both" ]; then pass "no internal name is listed as a setting"; else fail "$doc lists internal names:$both"; fi
 
 while IFS= read -r n; do
-  # Read somewhere: an expansion, printenv by name, or jq reading a settings file's env.
-  if grep -qE "\\\$\\{?$n([^A-Z0-9_]|\$)|printenv $n([^A-Z0-9_]|\$)|\\.env\\.$n([^A-Z0-9_]|\$)" <<<"$code"; then
+  # Read somewhere: an expansion, printenv by name, jq reading a settings file's env, or the
+  # home's settings file's reader taking it as its key.
+  if grep -qE "\\\$\\{?$n([^A-Z0-9_]|\$)|printenv $n([^A-Z0-9_]|\$)|\\.env\\.$n([^A-Z0-9_]|\$)|mentat_config_value \"[^\"]*\" $n([^A-Z0-9_]|\$)" <<<"$code"; then
     pass "$n is read in the code"
   else
     fail "$n is listed in $doc but read nowhere in the code"

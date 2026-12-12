@@ -162,4 +162,39 @@ else
   failures=$((failures + 1))
 fi
 
+# The list from MENTAT_PRIVATE_WORDS in the settings file: each string is one line of the old
+# file, # entries and exact: as there, read by all three in the file's place, which is then not
+# read. A settings file without the key leaves the old file read.
+cfg="$HOME/.config/mentat/config.json"
+printf '{"MENTAT_PRIVATE_WORDS": ["# stubcommentkeyword", "", "StubKeyWord", "exact:StubKeyExact"]}\n' >"$cfg"
+row "from the settings file: a plain word in another case" name name "about stubkeyword here"
+row "from the settings file: an exact: word in its case" name name "about StubKeyExact here"
+row "from the settings file: an exact: word in another case" none none "about stubkeyexact here"
+row "from the settings file: a word only on a # entry" none none "about stubcommentkeyword here"
+row "from the settings file: the old file's word is not read" none none "about StubPlainWord here"
+printf '{"MENTAT_REVIEW_MODEL": "opus"}\n' >"$cfg"
+row "a settings file without the key: the old file's word" name name "about StubPlainWord here"
+# A settings file that sets the key badly, or cannot be read as one JSON object, may hold the
+# list: the strict check refuses (2), whatever the old file holds; the others read no words, as
+# for an unreadable old file.
+bad_key() { # <label> <settings file text>
+  local out status
+  printf '%s' "$2" >"$cfg"
+  out=$(public_text_match "$HOME" "about nothing here" strict)
+  status=$?
+  if [ "$status" = 2 ] && [ "$out" = "an unreadable private word list" ]; then
+    printf 'PASS: private-match %s: the strict check returns 2\n' "$1"
+  else
+    printf 'FAIL: private-match %s: the strict check returns 2: status %s, %s\n' "$1" "$status" "$out"
+    failures=$((failures + 1))
+  fi
+  row "$1: the old file's word is not read" none none "about StubPlainWord here"
+}
+bad_key "MENTAT_PRIVATE_WORDS a string" '{"MENTAT_PRIVATE_WORDS": "StubPlainWord"}'
+bad_key "MENTAT_PRIVATE_WORDS holding a number" '{"MENTAT_PRIVATE_WORDS": ["StubPlainWord", 1]}'
+bad_key "MENTAT_PRIVATE_WORDS holding a control character" '{"MENTAT_PRIVATE_WORDS": ["Stub\nPlainWord"]}'
+bad_key "a settings file that is not JSON" '{"MENTAT_PRIVATE_WORDS": ['
+bad_key "a settings file that is not one object" '["StubPlainWord"]'
+rm -f "$cfg"
+
 [ "$failures" = 0 ]

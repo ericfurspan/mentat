@@ -26,7 +26,8 @@
 #     fetched, or with --resume on the branch when it is a local branch checked out nowhere,
 #     through
 #     Mentat's own git hooks; <repository> is the checkout (a direct child of the folder
-#     ~/.config/mentat/checkouts-folder names) that is the current folder or holds it, found by path alone. A committed symlink is checked out as
+#     MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, else ~/.config/mentat/checkouts-folder,
+#     names) that is the current folder or holds it, found by path alone. A committed symlink is checked out as
 #     a plain file holding its target, the worktree's own config keeping core.symlinks false
 #     (with extensions.worktreeConfig set in the repository's config). With --agent, the worktree's own
 #     record in the git directory names the agent and the branch it was made for, which
@@ -47,8 +48,8 @@
 #     item of service mentat-read-github and account <name>, which its own credential helper
 #     gives to https github.com alone; with no such item it fetches without one. 0 fetched;
 #     1 refused or failed (a line names the item when github.com wants a credential); 4 refused
-#     by ~/.config/mentat/checkouts-folder (the current folder is in no checkout in its
-#     folder, or the file has no usable entry),
+#     by the checkouts folder (the current folder is in no checkout in it, or its setting has
+#     no usable entry),
 #     so a lead tells that refusal from a failed fetch; 64 usage.
 #   merge <worktree> --agent <name> --head <commit>  Merges origin's default branch as last
 #     fetched into the branch of <worktree>, an agent worktree checked as commit checks it
@@ -100,7 +101,9 @@
 #     never origin's default branch as github.com reports it, when github.com, read with the
 #     publisher token, reports that token can push to that repository (.permissions.push of
 #     GET repos/<owner>/<name>), so a clone of another's repository is refused.
-#     ~/.config/mentat/private-words in the account's own home is read first, and missing refuses. The
+#     The private word list in the account's own home (MENTAT_PRIVATE_WORDS in
+#     ~/.config/mentat/config.json, else ~/.config/mentat/private-words) is read first, and
+#     missing or unreadable refuses. The
 #     branch name and outgoing commit messages pass the strict public-text check, and the push
 #     Mentat's pre-push hook. The token is the publisher token, in the
 #     Keychain item of service mentat-publish-github, which a helper reads at each request and
@@ -204,7 +207,7 @@ mg_hooks=$mg_root/git-hooks/hooks
 . "$mg_root/lib/public-text-match.sh" || return 1
 # shellcheck source=lib/github.sh
 . "$mg_root/lib/github.sh" || return 1
-# The reader of ~/.config/mentat/checkouts-folder, shared with mentat check.
+# The reader of the checkouts folder, shared with mentat check.
 # shellcheck source=lib/checkouts-folder.sh
 . "$mg_root/lib/checkouts-folder.sh" || return 1
 # Mentat's own ci, build-record and wait-merge, which those steps run through the transport.
@@ -300,8 +303,8 @@ mg_cleanup() {
 }
 # The exit of a refusal: 1, or 10 for ci --rerun, as mentat ci refuses a rerun.
 mg_fail=1
-# The exit of a refusal by ~/.config/mentat/checkouts-folder (the repository is not a checkout
-# in its folder, or the file has no usable entry): empty for mg_fail's, or 4 for fetch, so a
+# The exit of a refusal by the checkouts folder (the repository is not a checkout in it, or
+# its setting has no usable entry): empty for mg_fail's, or 4 for fetch, so a
 # lead tells it from a failed fetch.
 mg_unlisted=""
 mg_die() {
@@ -313,18 +316,22 @@ mg_die() {
   exit "${2:-$mg_fail}"
 }
 
-# mg_checkouts <account home>: sets mg_folder to the one folder that
-# ~/.config/mentat/checkouts-folder in the account's own home names, whose direct children are
-# the repositories mentat-git works in
-# (docs/adr/0041-mentat-git-works-in-the-children-of-one-checkouts-folder.md), read by
-# lib/checkouts-folder.sh's cf_read and cf_folder_path, as mentat check reads it. Fails closed
-# (exits) on every file cf_read cannot use and a folder named through a symlink.
-mg_folder=""
+# mg_checkouts <account home>: sets mg_folder to the one folder that MENTAT_CHECKOUTS_FOLDER in
+# ~/.config/mentat/config.json, else ~/.config/mentat/checkouts-folder, in the account's own home
+# names, whose direct children are the repositories mentat-git works in
+# (docs/adr/0041-mentat-git-works-in-the-children-of-one-checkouts-folder.md), and mg_cf_label to
+# the one read, read by lib/checkouts-folder.sh's cf_read and cf_folder_path, as mentat check
+# reads it. Fails closed (exits) on every source cf_read cannot use and a folder named through a
+# symlink.
+mg_folder="" mg_cf_label=""
 mg_checkouts() {
-  # shellcheck disable=SC2088 # The path as the user writes it, for messages.
-  local label='~/.config/mentat/checkouts-folder' rc=0
+  local label rc=0
   mg_folder=""
-  if cf_read "$1"; then
+  cf_read "$1" || rc=$?
+  # shellcheck disable=SC2154 # cf_label is set by cf_read.
+  label=$cf_label mg_cf_label=$cf_label
+  if [ "$rc" = 0 ]; then
+    rc=0
     # A folder named through a symlink holds no physical path mentat-git compares; one that is
     # no folder holds none either, and each path is refused as outside it.
     cf_folder_path "$cf_folder" || rc=$?
@@ -333,7 +340,7 @@ mg_checkouts() {
     return 0
   fi
   case "$cf_why" in
-    "is missing" | "names no folder")
+    "is missing"* | "names no folder")
       mg_die "$label $cf_why, so mentat-git refuses every repository; nothing changed" "$mg_unlisted" ;;
   esac
   mg_die "$label $cf_why${cf_entry:+ ($cf_entry)}; nothing changed" "$mg_unlisted"
@@ -354,9 +361,9 @@ mg_checkout_holding() {
   mg_checkouts "$1"
   case "$2" in
     "$mg_folder")
-      mg_die "the current folder $2 is the folder ~/.config/mentat/checkouts-folder names, not a checkout in it; nothing changed" "$mg_unlisted" ;;
+      mg_die "the current folder $2 is the folder $mg_cf_label names, not a checkout in it; nothing changed" "$mg_unlisted" ;;
     "$mg_folder"/?*) ;;
-    *) mg_die "the current folder $2 is in no checkout in the folder ~/.config/mentat/checkouts-folder names ($mg_folder); nothing changed" "$mg_unlisted" ;;
+    *) mg_die "the current folder $2 is in no checkout in the folder $mg_cf_label names ($mg_folder); nothing changed" "$mg_unlisted" ;;
   esac
   rest=${2#"$mg_folder"/}
   mg_found=$mg_folder/${rest%%/*}
@@ -450,7 +457,7 @@ mg_repo() {
   child=${2#"$mg_folder"/}
   case "$2" in "$mg_folder"/?*) ;; *) child="" ;; esac
   case "$child" in '' | . | .. | */*)
-    mg_die "repository $2 is not a checkout directly in the folder ~/.config/mentat/checkouts-folder names ($mg_folder); nothing changed" ;;
+    mg_die "repository $2 is not a checkout directly in the folder $mg_cf_label names ($mg_folder); nothing changed" ;;
   esac
   cd -P -- "$2" 2>/dev/null && [ "$(pwd -P)" = "$2" ] ||
     mg_die "the path to $2 has a symlink or cannot be entered; nothing changed"
@@ -1654,16 +1661,19 @@ mg_repo_read="" mg_private="" mg_default_branch=""
 mg_body_max=65536 mg_title_max=256 mg_body=""
 
 # mg_publish_lists <account home>: checks the private word list in the account's own home
-# (never $HOME), before anything else: no git runs, no other list is read and no temporary
-# file is made. Refuses (exits) when it is missing or unreadable; an empty one is allowed.
+# (never $HOME; lib/public-text-match.sh's private_words), before anything else: no git runs, no
+# other list is read and no temporary file is made. Refuses (exits) when it is missing or its
+# source cannot be read (a settings file that cannot be read included, as it may set the list);
+# an empty one is allowed.
 mg_publish_lists() {
-  # shellcheck disable=SC2088 # The path as the user writes it, for messages.
-  local words=$1/.config/mentat/private-words wlabel='~/.config/mentat/private-words'
-  { [ -e "$words" ] || [ -L "$words" ]; } ||
-    mg_die "$wlabel is missing in the account's home, so the public-text check cannot run (an empty file is enough); nothing sent"
-  if ! { [ -f "$words" ] && [ -r "$words" ] && head -c 1 "$words" >/dev/null 2>&1; }; then
-    mg_die "$wlabel is unreadable; nothing sent"
-  fi
+  local rc=0
+  private_words "$1" || rc=$?
+  # shellcheck disable=SC2154,SC2088 # pw_why is set by private_words; the paths as the user writes them.
+  case "$rc" in
+    0) ;;
+    3) mg_die "~/.config/mentat/private-words is missing in the account's home and MENTAT_PRIVATE_WORDS is not set in ~/.config/mentat/config.json, so the public-text check cannot run (an empty list is enough); nothing sent" ;;
+    *) mg_die "$pw_why; nothing sent" ;;
+  esac
 }
 
 # mg_can_push: refuses unless github.com, read through the transport with the publisher token
@@ -1756,7 +1766,7 @@ mg_public() {
   case "$rc" in
     0) ;;
     1) return 0 ;;
-    2) mg_die "$1 could not be checked, as ~/.config/mentat/private-words is unreadable; nothing sent" ;;
+    2) private_words "$mg_home" || :; mg_die "$1 could not be checked, as ${pw_why:-the private word list is unreadable}; nothing sent" ;;
     *) mg_die "$1 could not be checked (the public-text check failed); nothing sent" ;;
   esac
   mg_read_repo

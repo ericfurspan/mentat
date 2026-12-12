@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook: denies GitHub text an agent is about to publish when it holds a word
-# from ~/.config/mentat/private-words or a local home path, or when it cannot read that
+# from the private word list (MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json, else
+# ~/.config/mentat/private-words) or a local home path, or when it cannot read that
 # text from the command alone. It never asks. Turning the module on in a repository is
 # what says that repository's text is public.
 # For Bash it reads the command as the shell would and checks only gh writes: pr create,

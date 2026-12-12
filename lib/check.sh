@@ -5,10 +5,11 @@
 # read whether outside reviewers are on here (reviewers_state in lib/shared.sh), it fetches
 # origin's default branch into a temporary ref of its own, deleted after; fetched objects
 # and an empty ref folder may stay. It looks only for
-# what Mentat itself needs, plus, only when ~/.config/mentat/warn-kept-branches
-# exists, one repository setting, whether merged head branches are deleted, which
+# what Mentat itself needs, plus, only when the kept-branches switch is on
+# (c_kept_branches_switch), one repository setting, whether merged head branches are deleted, which
 # it warns about and never changes. The rest of the repository's settings (rulesets, required approvals, merge methods) are the
-# owner's and are not read. When the private word list is readable, it also reads the
+# owner's and are not read. When the private word list (private_words in
+# lib/public-text-match.sh) is readable, it also reads the
 # names of the private repositories the signed-in account can reach, as owner,
 # organization member or collaborator, to compare them with the list, and prints only
 # how many are missing. With no list, it says nothing about it.
@@ -19,7 +20,6 @@
 # the reason when it does not, reading the global and system git config's core.hooksPath
 # for that; when it uses a copy of them, a missing or changed file, or a missing gitleaks
 # or jq, is a problem.
-KEPT_BRANCHES_FILE="$HOME/.config/mentat/warn-kept-branches"
 check_problems=0 check_warnings=0
 c_ok() { printf 'OK: %s\n' "$1"; }
 c_problem() { printf 'PROBLEM: %s\n' "$1"; check_problems=$((check_problems + 1)); }
@@ -33,19 +33,26 @@ c_finish() {
 # Warns with a count, never a name, for each private repository the word list does not
 # cover, as the publish check matches it: a repository is covered when it equals a whole
 # line without exact:, ignoring case, or the rest of an exact: line, in that case. Blank
-# lines and # lines cover nothing. Success with no output means no private
-# repositories, not a failed lookup. Pipes, not here-strings: bash 3.2 writes a
-# here-string to a temporary file. grep exits 1 when it keeps no line and above 1 on an
-# error.
+# lines and # lines cover nothing. The list is read again after the lookup. Success with no
+# output means no private repositories, not a failed lookup. Pipes, not here-strings: bash
+# 3.2 writes a here-string to a temporary file. grep exits 1 when it keeps no line and
+# above 1 on an error. The command the warning prints reads the list where it was read.
 c_word_list_covers_repos() {
-  local names plain exact left="" missing=0 rc=0
+  # shellcheck disable=SC2088 # The paths as the user writes them.
+  local names plain exact left="" missing=0 rc=0 src='~/.config/mentat/private-words'
   names=$(gh_call api -X GET 'user/repos?affiliation=owner,organization_member,collaborator&visibility=private&per_page=100' --paginate --jq '.[].name' 2>/dev/null) || rc=2
   if [ "$rc" = 0 ] && [ -n "$names" ]; then
-    plain=$(grep -v -e '^[[:space:]]*$' -e '^#' -e '^exact:' "$PRIVATE_WORDS" 2>/dev/null) || [ $? = 1 ] || rc=2
+    private_words "$HOME" || rc=2
+  fi
+  # shellcheck disable=SC2154 # pw_list and pw_from are set by private_words.
+  if [ "$rc" = 0 ] && [ -n "$names" ]; then
+    plain=$(printf '%s\n' "$pw_list" | grep -v -e '^[[:space:]]*$' -e '^#' -e '^exact:') || [ $? = 1 ] || rc=2
   fi
   if [ "$rc" = 0 ] && [ -n "$names" ]; then
-    exact=$(sed -n 's/^exact:\(..*\)$/\1/p' "$PRIVATE_WORDS" 2>/dev/null) || rc=2
+    exact=$(printf '%s\n' "$pw_list" | sed -n 's/^exact:\(..*\)$/\1/p') || rc=2
   fi
+  # shellcheck disable=SC2154 # pw_from is set by private_words.
+  [ "$pw_from" != key ] || src="<(jq -r '.MENTAT_PRIVATE_WORDS[]' ~/.config/mentat/config.json)"
   if [ "$rc" = 0 ] && [ -n "$names" ]; then
     left=$(printf '%s\n' "$names" | grep -vixF -e "$plain" 2>/dev/null) || [ $? = 1 ] || rc=2
   fi
@@ -55,7 +62,7 @@ c_word_list_covers_repos() {
   if [ "$rc" -gt 1 ]; then
     c_warn "could not compare the private word list with your private repositories"
   elif [ "$missing" -gt 0 ]; then
-    c_warn "$missing private repository name(s) are not whole lines of the private word list; to list them, run: gh api -X GET 'user/repos?affiliation=owner,organization_member,collaborator&visibility=private&per_page=100' --paginate --jq '.[].name' | grep -vixF -f <(grep -v -e '^[[:space:]]*\$' -e '^#' -e '^exact:' ~/.config/mentat/private-words) | grep -vxF -f <(sed -n 's/^exact:\(..*\)\$/\1/p' ~/.config/mentat/private-words)"
+    c_warn "$missing private repository name(s) are not whole lines of the private word list; to list them, run: gh api -X GET 'user/repos?affiliation=owner,organization_member,collaborator&visibility=private&per_page=100' --paginate --jq '.[].name' | grep -vixF -f <(grep -v -e '^[[:space:]]*\$' -e '^#' -e '^exact:' $src) | grep -vxF -f <(sed -n 's/^exact:\(..*\)\$/\1/p' $src)"
   else
     c_ok "the private word list has every private repository this account can reach"
   fi
@@ -224,32 +231,96 @@ c_review_settings() {
     c_warn "~/.config/mentat/reviewer-settings is no longer read: move its settings into ~/.config/mentat/config.json (docs/settings.md)"
   fi
 }
-# mentat-git's checkouts folder: ~/.config/mentat/checkouts-folder read by mentat-git's own
-# reader (lib/checkouts-folder.sh), a warning when it would refuse every repository and
-# nothing when it is missing (only a sandboxed agent needs it); its folder is not printed.
-# And a warning for each old list file, which nothing reads now.
-c_checkouts_folder() {
+# c_old_file <old file> <key> <same>: a warning for an old settings file beside the key read
+# in its place, whether it says the same (<same> yes) or not. Says nothing with no old file.
+c_old_file() {
   # shellcheck disable=SC2088 # The paths as the user writes them.
-  local label='~/.config/mentat/checkouts-folder' bad="" rc=0
+  local old="~/.config/mentat/$1" key="$2 in ~/.config/mentat/config.json"
+  { [ -e "$HOME/.config/mentat/$1" ] || [ -L "$HOME/.config/mentat/$1" ]; } || return 0
+  if [ "$3" = yes ]; then c_warn "$old is not read, as $key is set: delete it (docs/settings.md)"
+  else c_warn "$old differs from $key, which is read in its place: delete it (docs/settings.md)"; fi
+}
+# mentat-git's checkouts folder: MENTAT_CHECKOUTS_FOLDER, else ~/.config/mentat/checkouts-folder,
+# read by mentat-git's own reader (lib/checkouts-folder.sh), a warning when it would refuse
+# every repository and nothing when both are missing (only a sandboxed agent needs it); its
+# folder is not printed. The old file read is a warning naming the key to move it to; beside
+# the key, a warning to delete it (c_old_file). And a warning for each old list file, which
+# nothing reads now.
+c_checkouts_folder() {
+  local label bad="" rc=0 from folder same=""
   cf_read "$HOME" || rc=$?
-  # shellcheck disable=SC2154 # cf_folder and cf_why are set by cf_read.
+  # shellcheck disable=SC2154 # cf_folder, cf_why, cf_label and cf_from are set by cf_read.
+  label=$cf_label from=$cf_from folder=$cf_folder
+  # shellcheck disable=SC2154 # cf_why is set by cf_read and cf_folder_path.
   case "$rc" in
     0) cf_folder_path "$cf_folder" || bad=$cf_why ;;
     1) bad="it $cf_why" ;;
   esac
   if [ -n "$bad" ]; then c_warn "$label cannot be used ($bad), so mentat-git refuses every repository (docs/settings.md)"
   elif [ "$rc" = 0 ]; then c_ok "$label names one folder, whose checkouts mentat-git works in"; fi
+  if [ "$from" = file ] && [ "$rc" = 0 ] && [ -z "$bad" ]; then
+    # shellcheck disable=SC2088 # The path as the user writes it.
+    c_warn "~/.config/mentat/checkouts-folder is still read, as MENTAT_CHECKOUTS_FOLDER is not set: move its folder into MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
+  elif [ "$from" = key ] && [ "$rc" = 0 ]; then
+    if cf_read_file "$HOME" && [ "$cf_folder" = "$folder" ]; then same=yes; fi
+    c_old_file checkouts-folder MENTAT_CHECKOUTS_FOLDER "$same"
+  fi
   if [ -e "$HOME/.config/mentat/git-repos" ] || [ -L "$HOME/.config/mentat/git-repos" ]; then
     # shellcheck disable=SC2088 # The path as the user writes it.
-    c_warn "~/.config/mentat/git-repos is no longer read: name the one folder your checkouts are in in $label (docs/settings.md)"
+    c_warn "~/.config/mentat/git-repos is no longer read: name the one folder your checkouts are in as MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json (docs/settings.md)"
   fi
   if [ -e "$HOME/.config/mentat/publish-repos" ] || [ -L "$HOME/.config/mentat/publish-repos" ]; then
     # shellcheck disable=SC2088 # The path as the user writes it.
     c_warn "~/.config/mentat/publish-repos is no longer read: mentat-git writes only to a repository GitHub reports the publisher token can push to (docs/settings.md)"
   fi
 }
+# The private word list (private_words): an OK line when readable, setting list_ok, a warning
+# when its source cannot be read, nothing when there is none. The old file read is a warning
+# naming the key to move it to; beside the key, a warning to delete it (c_old_file), the two
+# the same when they hold the same lines but blank and # ones. Never prints a word.
+list_ok=""
+c_word_list() {
+  local rc=0 key same=""
+  private_words "$HOME" || rc=$?
+  # shellcheck disable=SC2154 # pw_list, pw_from and pw_why are set by private_words.
+  case "$rc" in
+    0) c_ok "the private word list is readable"; list_ok=1 ;;
+    2) c_warn "the private word list $pw_why: the publish check looks only for the home path" ;;
+  esac
+  if [ "$pw_from" = file ] && [ "$rc" = 0 ]; then
+    # shellcheck disable=SC2088 # The path as the user writes it.
+    c_warn "~/.config/mentat/private-words is still read, as MENTAT_PRIVATE_WORDS is not set: move its lines into MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json, one string each, then delete it (docs/settings.md)"
+  elif [ "$pw_from" = key ] && [ "$rc" = 0 ]; then
+    key=$(printf '%s\n' "$pw_list" | grep -v -e '^[[:space:]]*$' -e '^#')
+    [ "$(grep -v -e '^[[:space:]]*$' -e '^#' "$HOME/.config/mentat/private-words" 2>/dev/null)" != "$key" ] || same=yes
+    c_old_file private-words MENTAT_PRIVATE_WORDS "$same"
+  fi
+}
+# The kept-branches switch: MENTAT_WARN_KEPT_BRANCHES (true or false), else whether
+# ~/.config/mentat/warn-kept-branches exists, which is then a warning naming the key; beside the
+# key, a warning to delete it (c_old_file). Sets kept_on to yes when on; a key it cannot read is
+# a warning, and off.
+kept_on=""
+c_kept_branches_switch() {
+  local rc=0
+  kept_on=""
+  mentat_config_value "$HOME" MENTAT_WARN_KEPT_BRANCHES boolean || rc=$?
+  # shellcheck disable=SC2154 # mc_value, mc_subject and mc_why are set by mentat_config_value.
+  case "$rc" in
+    0)
+      [ "$mc_value" != true ] || kept_on=yes
+      c_old_file warn-kept-branches MENTAT_WARN_KEPT_BRANCHES "$kept_on" ;;
+    2) c_warn "$mc_subject $mc_why, so check does not read whether merged head branches are deleted (docs/settings.md)" ;;
+    *)
+      if [ -e "$HOME/.config/mentat/warn-kept-branches" ]; then
+        kept_on=yes
+        # shellcheck disable=SC2088 # The path as the user writes it.
+        c_warn "~/.config/mentat/warn-kept-branches is still read, as MENTAT_WARN_KEPT_BRANCHES is not set: set MENTAT_WARN_KEPT_BRANCHES to true in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
+      fi ;;
+  esac
+}
 check() {
-  local repo tool v d list_ok=""
+  local repo tool v d
   [ $# -eq 0 ] || die "usage: mentat check" 64
   for tool in git gh jq; do
     if command -v "$tool" >/dev/null 2>&1; then c_ok "$tool is installed"; else c_problem "$tool is not installed"; fi
@@ -258,6 +329,7 @@ check() {
   c_review_tools
   c_review_settings
   c_checkouts_folder
+  c_kept_branches_switch
   # Only the git hooks need gitleaks: with them in use, c_git_hooks reports a missing one as a problem.
   if command -v gitleaks >/dev/null 2>&1; then
     v=$(gitleaks version 2>/dev/null | head -n 1)
@@ -269,9 +341,7 @@ check() {
   c_modules
   c_reviewers
   # The publish check still looks for the home path without the list. No list is not a warning.
-  if [ ! -e "$PRIVATE_WORDS" ]; then :
-  elif [ -f "$PRIVATE_WORDS" ] && [ -r "$PRIVATE_WORDS" ]; then c_ok "the private word list is readable"; list_ok=1
-  else c_warn "the private word list ~/.config/mentat/private-words is unreadable: the publish check looks only for the home path"; fi
+  c_word_list
   # Exit status only: gh auth status can print token details.
   if gh auth status >/dev/null 2>&1; then c_ok "gh is signed in"; else c_problem "gh is not signed in here: run gh auth login, or give gh a token another way, such as GH_TOKEN"; c_finish; fi
   [ -z "$list_ok" ] || c_word_list_covers_repos
@@ -279,7 +349,7 @@ check() {
   [ -n "$repo" ] || { c_problem "could not tell which GitHub repository this is; run mentat check inside a checkout of it"; c_finish; }
   if gh_call api -X GET "repos/$repo" --jq .full_name >/dev/null 2>&1; then c_ok "$repo is readable"
   else c_problem "could not read $repo"; c_finish; fi
-  [ -e "$KEPT_BRANCHES_FILE" ] || c_finish
+  [ "$kept_on" = yes ] || c_finish
   d=$(gh_call api -X GET "repos/$repo" --jq .delete_branch_on_merge 2>/dev/null) || d=""
   case "$d" in
     true) c_ok "merged head branches are deleted" ;;

@@ -7,15 +7,14 @@
 # shellcheck source=lib/github.sh
 . "${BASH_SOURCE[0]%/*}/github.sh" || return 1
 
-PRIVATE_WORDS="$HOME/.config/mentat/private-words"
-
 # Prints the category of the first hit in text $1, or returns 1 with none. Each line
-# of the word list is a fixed string, ignoring case. A line starting with exact:
+# of the word list (private_words in lib/public-text-match.sh, read from $HOME) is a fixed
+# string, ignoring case. A line starting with exact:
 # matches the rest only in that case and as a whole word, bounded by a character
 # that is not a letter, digit or underscore or by the text's edge, so one whose
 # first or last character is not a letter, digit or underscore can miss. Blank
 # lines, lines starting with # and a line that is only exact: are skipped. A missing
-# or unreadable list counts as empty. Here-strings, not pipes: under pipefail,
+# list, or one whose source cannot be read, counts as empty. Here-strings for the text, not pipes: under pipefail,
 # grep -q stopping early on long text would read as no hit.
 # For local paths it matches only this machine's home, ignoring case, as a substring
 # anywhere in the text. It differs from the mentat-public-text hook's matcher in two
@@ -26,8 +25,10 @@ PRIVATE_WORDS="$HOME/.config/mentat/private-words"
 private_text() {
   local words exact
   if grep -aiqF -e "$HOME" <<<"$1"; then printf 'a local path'; return 0; fi
-  words=$(grep -v -e '^[[:space:]]*$' -e '^#' -e '^exact:' "$PRIVATE_WORDS" 2>/dev/null)
-  exact=$(sed -n 's/^exact:\(..*\)$/\1/p' "$PRIVATE_WORDS" 2>/dev/null)
+  private_words "$HOME" || :
+  # shellcheck disable=SC2154 # pw_list is set by private_words.
+  words=$(printf '%s\n' "$pw_list" | grep -v -e '^[[:space:]]*$' -e '^#' -e '^exact:')
+  exact=$(printf '%s\n' "$pw_list" | sed -n 's/^exact:\(..*\)$/\1/p')
   if { [ -n "$words" ] && grep -aiqF -e "$words" <<<"$1"; } ||
     { [ -n "$exact" ] && grep -aqFw -e "$exact" <<<"$1"; }; then
     printf 'a configured private name'; return 0

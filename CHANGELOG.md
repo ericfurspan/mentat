@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- One settings file: the old `~/.config/mentat/checkouts-folder`, `~/.config/mentat/private-words` and `~/.config/mentat/warn-kept-branches` files still work while their keys are unset. To move, set `MENTAT_CHECKOUTS_FOLDER`, `MENTAT_PRIVATE_WORDS` and `MENTAT_WARN_KEPT_BRANCHES` in `~/.config/mentat/config.json` ([the settings file](docs/settings.md#the-settings-file)), then delete the old files; `mentat check` warns while one is still read or sits beside its key.
+
+### Changed
+
+- The checkouts folder, the private word list and the kept-branches switch can be set in `~/.config/mentat/config.json`, as `MENTAT_CHECKOUTS_FOLDER`, `MENTAT_PRIVATE_WORDS` and `MENTAT_WARN_KEPT_BRANCHES`, which win over the old files. A settings file `mentat-git` cannot read now refuses its steps rather than fall back to the old files.
+
 ## [1.0.0] - 2026-12-12
 
 ### Upgrade notes
