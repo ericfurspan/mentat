@@ -45,8 +45,9 @@
 #     pull request's number modulo the list's length, in list order, else the next after it
 #     that did not build the round and is available, so consecutive pull requests alternate.
 #     Every eligible listed reviewer reviews it at once, in parallel, when the change touches
-#     a guardrail path (plugins/mentat-reviewers/lib/outside.sh OUTSIDE_GUARDRAIL_PATHS), or
-#     with --all. It prints the rule that chose and the comment names it. Each runs through
+#     an access, token or sandbox path (plugins/mentat-reviewers/lib/outside.sh
+#     OUTSIDE_GUARDRAIL_PATHS), or with --all. It prints the rule that chose and the comment
+#     names it. Each runs through
 #     the mentat-reviewers module, read-only, on a checkout made with the head's git hooks
 #     off. The list is MENTAT_REVIEWERS in ~/.config/mentat/config.json,
 #     narrowed by .claude/settings.json on origin's default branch, as mentat reviewers
