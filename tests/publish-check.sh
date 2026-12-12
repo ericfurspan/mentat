@@ -70,8 +70,17 @@ check "a last line with no trailing newline still matches" 'hits "about LastWord
 : >"$LIST"
 check "an empty list matches nothing" 'misses "about stubcodename" && misses "anything"'
 reset; chmod 000 "$LIST"
-check "an unreadable list counts as empty, prints nothing, and the home path still hits" '[ -z "$(private_text "about stubcodename" 2>&1)" ] && misses "about stubcodename" && [ "$(private_text "at $HOME/x")" = "a local path" ]'
+check "an unreadable list holds any text, the home path still hits first" '[ "$(private_text "about nothing" 2>&1)" = "an unreadable private word list" ] && [ "$(private_text "at $HOME/x")" = "a local path" ]'
+held=$(held_comment "about nothing" owner/repo); kept=${held##* }
+check "held_comment holds a comment while the list cannot be read, naming the list" 'case "$held" in "the private word list could not be read, so the comment was not checked or posted; the maintainer can read it at "*) true ;; *) false ;; esac && [ "$(cat "$kept")" = "about nothing" ]'
 chmod 600 "$LIST"
+# A settings file that cannot be read: the old file is still read, and with none the text is held.
+CFG="$HOME/.config/mentat/config.json"
+reset; printf '{"MENTAT_PRIVATE_WORDS": [' >"$CFG"
+check "a settings file that is not JSON: the old file still hits, and other text passes" 'hits "about stubcodename" && misses "about nothing"'
+rm "$LIST"
+check "a settings file that is not JSON and no old file: any text is held" '[ "$(private_text "about nothing")" = "an unreadable private word list" ]'
+rm -f "$CFG"
 reset
 
 [ "$failures" -eq 0 ]

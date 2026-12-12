@@ -7,10 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- One settings file: the old `~/.config/mentat/checkouts-folder`, `~/.config/mentat/private-words` and `~/.config/mentat/warn-kept-branches` files still work while their keys are unset. To move, set `MENTAT_CHECKOUTS_FOLDER`, `MENTAT_PRIVATE_WORDS` and `MENTAT_WARN_KEPT_BRANCHES` in `~/.config/mentat/config.json` ([the settings file](docs/settings.md#the-settings-file)), then delete the old files; `mentat check` warns while one is still read or sits beside its key.
+- Codex and Antigravity installs: if you installed Mentat into Codex or Antigravity from this repository, remove that install; Mentat installs as a Claude Code plugin (see Removed below).
+
 ### Changed
 
 - `mentat review --outside` runs one outside reviewer per pull request, taking turns by pull request number, and every eligible one when the change is security-sensitive (it touches access, tokens or the sandbox) or with the new `--all`, which `mentat-git review --outside` takes too; it prints which rule chose.
+- The checkouts folder, the private word list and the kept-branches switch can be set in `~/.config/mentat/config.json`, as `MENTAT_CHECKOUTS_FOLDER`, `MENTAT_PRIVATE_WORDS` and `MENTAT_WARN_KEPT_BRANCHES`, which win over the old files. When the settings file is invalid (malformed, a value of the wrong type, or a key set twice), `mentat-git` refuses its steps rather than fall back to the old files, while the publish check and the `mentat-public-text` hook still read an intact `~/.config/mentat/private-words`; with no word list they can read, the hook now refuses a listed write and the publish check holds the comment, where an unreadable list used to count as empty. A word in `MENTAT_PRIVATE_WORDS` may hold a tab, as a line of the old file may.
 - Backlog items follow common tracker practice: an imperative title naming the change, never the symptom, and a description giving the problem and whom it affects, the outcome wanted and, once known, testable acceptance criteria.
+
+### Removed
+
+- **Breaking:** The Codex and Antigravity plugin manifests and the Codex plugin catalog, which no Mentat code read; Mentat installs only as a Claude Code plugin. ([#677](https://github.com/ericfurspan/mentat/pull/677))
 
 ## [1.0.0] - 2026-12-12
 
