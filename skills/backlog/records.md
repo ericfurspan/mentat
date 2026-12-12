@@ -28,8 +28,6 @@ A decisions line records the maintainer's answer, or a call made without them ma
 
 An objection of the maintainer's to an item's design, plan or pull request is one decisions line, each objection its own clause in their terms (a question included), never replaced by a reviewer's or the session's reasons. An option they did not choose is not by itself an objection.
 
-A line or agreement record for a forwarded answer (`../build/forwarding.md`) says the session's starter forwarded it word for word; GitHub records say only "forwarded by its starter".
-
 ## Assumptions
 
 An unchecked assumption the spec rests on never goes in the spec. At agreement, those still standing are written in the agent records, none when none stand:

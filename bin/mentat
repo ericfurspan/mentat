@@ -260,9 +260,9 @@
 #     when no head is given, which writes no object). 0 every head merged or no head given,
 #     1 some left out, 2 a commit cannot be read or git failed (git 2.38 or later is
 #     needed; nothing on stdout), 64 usage.
-#   mentat takeover <branch> <head>  Checks a handed-over item's branch against its
-#     hand-over record, read-only, after the caller fetches origin with pruning (git fetch
-#     --prune origin, so a branch deleted there is missing here): never fetches, reads
+#   mentat takeover [--idle <minutes>] <branch> <head>  Checks a handed-over item's branch
+#     against its hand-over record, read-only, after the caller fetches origin with
+#     pruning (git fetch --prune origin, so a branch deleted there is missing here): never fetches, reads
 #     only refs/remotes/origin/<branch> and changes no ref or worktree. <head> is a full
 #     commit id. 0 origin/<branch> is at <head> and no worktree on the branch (from git
 #     worktree list --porcelain; status without .claude/worktrees, commits in
@@ -270,8 +270,9 @@
 #     or unpushed work, nor the local branch where no worktree has it; 1 not, printing every
 #     difference (origin's branch missing or at another commit, a worktree's folder gone,
 #     uncommitted changes, unpushed commits, or that they could not be compared because
-#     <head> is not in the repository),
-#     2 the repository cannot be read, 64 usage.
+#     <head> is not in the repository, and with --idle, origin's branch tip committed less
+#     than <minutes> ago by its committer date, or in the future), 2 the repository cannot
+#     be read, 64 usage (<minutes> is a whole number from 1 to 9999999).
 #   mentat wait-merge <PR>...  Waits, read-only, until any of the pull requests is no
 #     longer open: each round, about every 60 seconds, reads each once (gh pr view <N>
 #     --json state,mergedBy) and calls nothing else. A repeated number is read once.
@@ -394,6 +395,6 @@ case "${1:-}" in
     wait_merge_command "$@" ;;
   publish) shift; publish_command "$@" ;;
   pr | issue | api) github_command "$@" ;;
-  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--first] [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat spec dir | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover <branch> <head> | mentat wait-merge <pull request number>... | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run] | mentat pr|issue|api <gh arguments>" 64 ;;
+  *) die "usage: mentat review [--outside] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--first] [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat spec dir | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover [--idle <minutes>] <branch> <head> | mentat wait-merge <pull request number>... | mentat publish push <branch> --worktree <path> [--dry-run] | mentat publish pr --head <branch> --title-file <file> --body-file <file> [--draft] [--base <base>] [--worktree <path>] [--dry-run] | mentat publish edit <pull request number> [--title-file <file>] [--body-file <file>] [--worktree <path>] [--dry-run] | mentat publish ready <pull request number> [--worktree <path>] [--dry-run] | mentat publish comment <pull request number> --body-file <file> [--worktree <path>] [--dry-run] | mentat pr|issue|api <gh arguments>" 64 ;;
 esac
 exit

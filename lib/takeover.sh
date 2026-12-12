@@ -2,21 +2,30 @@
 # mentat takeover: checks a handed-over item's branch against its hand-over record, as the
 # mentat-lead module's lead skill uses it. Sourced by bin/mentat.
 
-takeover_usage="usage: mentat takeover <branch> <head>"
+takeover_usage="usage: mentat takeover [--idle <minutes>] <branch> <head>"
 
 # Prints one difference and counts it in the calling takeover_command's diffs.
 takeover_diff() { printf '%s\n' "$1"; diffs=$((diffs + 1)); }
 
-# mentat takeover <branch> <head>: read-only, after the caller fetches origin with pruning
+# mentat takeover [--idle <minutes>] <branch> <head>: read-only, after the caller fetches origin with pruning
 # (git fetch --prune origin), so a branch deleted there is missing here too. 0 when
 # origin/<branch> is at <head> (a full commit id) and no worktree on the branch, nor the
 # local branch where no worktree with a folder has it, holds uncommitted or unpushed work; 1, printing each
 # difference, when not; 2 when the repository cannot be read; 64 on usage errors. Reads only
 # refs/remotes/origin/<branch> as last fetched and never fetches; changes no ref or worktree.
 # With origin's branch missing, unpushed commits are counted beyond <head>, or said to be
-# beyond comparison where this repository lacks <head>.
+# beyond comparison where this repository lacks <head>. With --idle <minutes> (1 to 9999999),
+# origin's branch tip committed within that many minutes of now (its committer date, or one
+# in the future) is a difference too.
 takeover_command() {
   local branch head origin_ref origin_at="" base="" base_name list line path="" wt_b="" wt_path st tip n diffs=0 seen=0 gone=0 uncompared=0
+  local idle="" committed age
+  if [ "${1:-}" = --idle ]; then
+    [ $# -ge 2 ] || die "$takeover_usage" 64
+    case "$2" in '' | 0* | *[!0-9]* | ????????*) die "$takeover_usage (<minutes> is a whole number from 1 to 9999999)" 64 ;; esac
+    idle=$2
+    shift 2
+  fi
   [ $# -eq 2 ] || die "$takeover_usage" 64
   branch=$1 head=$2
   wt_hex "$head" || die "$takeover_usage (<head> is a full commit id)" 64
@@ -27,6 +36,15 @@ takeover_command() {
   if git show-ref --verify --quiet "$origin_ref"; then
     origin_at=$(git rev-parse --verify -q "$origin_ref^{commit}") || die "could not read $origin_ref" 2
     [ "$origin_at" = "$head" ] || takeover_diff "origin/$branch is at $origin_at, not $head"
+    if [ -n "$idle" ]; then
+      committed=$(git log -1 --format=%ct "$origin_at") || die "could not read $origin_ref" 2
+      age=$(($(date +%s) - committed))
+      if [ "$age" -lt 0 ]; then
+        takeover_diff "origin/$branch was committed in the future, within the idle period of $idle minute(s)"
+      elif [ "$age" -lt $((idle * 60)) ]; then
+        takeover_diff "origin/$branch was committed $((age / 60)) minute(s) ago, within the idle period of $idle minute(s)"
+      fi
+    fi
     base=$origin_at base_name="origin/$branch"
   else
     takeover_diff "origin/$branch is missing (fetch origin first; never pushed or deleted)"
