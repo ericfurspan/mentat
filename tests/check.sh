@@ -500,7 +500,7 @@ done
 printf '%s\n' "$root" >"$HOME/.config/mentat/git-repos"
 printf 'example-org/example-repo\n' >"$HOME/.config/mentat/publish-repos"
 reset; rc=$(run)
-check "old git-repos and publish-repos files: one warning each names it as no longer read, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/git-repos is no longer read: name the one folder your checkouts are in in ~/.config/mentat/checkouts-folder (docs/settings.md)" "$STUB/out" && grep -qxF "WARN: ~/.config/mentat/publish-repos is no longer read: mentat-git and mentat publish write only to a repository GitHub reports the publisher token can push to (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
+check "old git-repos and publish-repos files: one warning each names it as no longer read, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/git-repos is no longer read: name the one folder your checkouts are in in ~/.config/mentat/checkouts-folder (docs/settings.md)" "$STUB/out" && grep -qxF "WARN: ~/.config/mentat/publish-repos is no longer read: mentat-git writes only to a repository GitHub reports the publisher token can push to (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
 rm -f "$HOME/.config/mentat/git-repos" "$HOME/.config/mentat/publish-repos"
 
 rc=$("$mentat" check owner/repo >/dev/null 2>&1; echo $?)

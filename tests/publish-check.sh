@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for lib/publish.sh, with a temporary home, a stub word list and a
+# Behavior tests for lib/publish-check.sh, with a temporary home, a stub word list and a
 # stub gh. Prints PASS/FAIL per case; exits 1 on any FAIL.
 set -uo pipefail
 
 root_dir="$(cd "$(dirname "$0")/.." && pwd)"
 failures=0
-check() { if eval "$2"; then printf 'PASS: publish %s\n' "$1"; else printf 'FAIL: publish %s\n' "$1"; failures=$((failures + 1)); fi; }
+check() { if eval "$2"; then printf 'PASS: publish-check %s\n' "$1"; else printf 'FAIL: publish-check %s\n' "$1"; failures=$((failures + 1)); fi; }
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
@@ -30,7 +30,7 @@ looked_up() { [ -f "$STUB/calls" ]; }
 
 reset
 # shellcheck source=/dev/null
-. "$root_dir/lib/publish.sh"
+. "$root_dir/lib/publish-check.sh"
 # A newline right after the match lets grep -q stop early, which is what fails a pipe
 # under pipefail. On one long line grep reads to the end, and a pipe would pass.
 long=$(printf 'stubcodename\n%0100000d\n%0100000d' 0 0)

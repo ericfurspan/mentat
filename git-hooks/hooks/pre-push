@@ -11,7 +11,7 @@
 # Outgoing commits are those the repository pushed to lacks: not reachable from its refs
 # that ls-remote lists and this repository has, nor from the old value git sends. When
 # ls-remote fails, every commit reachable from what is pushed is scanned, except under
-# mentat publish push and mentat-git push, which set MENTAT_PUBLISH_PUSH for their
+# mentat-git push, which sets MENTAT_PUBLISH_PUSH for its
 # push and dry run: then the push is refused. The setting only adds that refusal.
 # Each commit is scanned on its own diff as text, root commits and files git treats as
 # binary included; a merge commit on what its resolution changed from git's own merge of
@@ -61,7 +61,7 @@ if advert=$(git ls-remote --symref "$dest" 2>/dev/null); then
   listed=1
 else
   [ -z "${MENTAT_PUBLISH_PUSH:-}" ] ||
-    refuse "could not read the refs of the repository pushed to, so the commits it lacks are unknown; mentat publish push does not scan the whole history instead."
+    refuse "could not read the refs of the repository pushed to, so the commits it lacks are unknown; mentat-git push does not scan the whole history instead."
   advert="" listed=""
 fi
 have=$(printf '%s\n' "$advert" | awk '$1 ~ /^[0-9a-f]+$/ && length($1) >= 40 { print $1 }' | sort -u |

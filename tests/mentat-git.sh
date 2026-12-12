@@ -1310,7 +1310,7 @@ check "l: no credential helper but mentat-git's own, and git reads neither the u
 # both network calls run with HOME in mentat-git's own temporary folder (the stand-in never
 # reaches libcurl, so this checks the environment those calls get).
 check "l: both network calls run with HOME in mentat-git's own temporary folder, never the account's home" '[ "$(grep -c "^HOME=" "$fs/env")" = 2 ] && ! grep "^HOME=" "$fs/env" | grep -qv "^HOME=$common/mentat-git\.[^/]*$"'
-# An SSH origin, as mentat publish takes it, is fetched over HTTPS.
+# An SSH origin is fetched over HTTPS.
 for u in git@github.com:invented-owner/invented-repo.git ssh://git@github.com/invented-owner/invented-repo; do
   ffresh "$u" private "$tok_ok"
   frun

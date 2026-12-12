@@ -531,7 +531,7 @@ prun "" push "$wt" --agent codex
 check "8 push (5, 11f): the account home's path in a commit message, for a public repository, is a local path, nothing sent" 'prefused "holds a local path"'
 start 'git -C "$wt" commit -q --allow-empty -m "about StubPrivateWord"'
 prun "" push "$wt" --agent codex
-check "8 push: a private word for a private repository passes, as mentat publish lets it" '[ "$rc" = 0 ] && [ -n "$(remote_head feat/x)" ]'
+check "8 push: a private word for a private repository passes" '[ "$rc" = 0 ] && [ -n "$(remote_head feat/x)" ]'
 
 # 11k. --dry-run: the same reads and checks, nothing sent.
 start :
@@ -620,7 +620,7 @@ fcase 'rm "$ps/private"' "a private word in the body, for a public repository" "
 fcase 'rm "$ps/private"' "the account home's path in the body, for a public repository" "the pull request body for a public repository holds a local path" "See $home/notes." --title "Add a change"
 pstart :
 prun "About StubPrivateWord." pr create feat/x --agent codex --title "Add a change"
-check "11f pr: a private word for a private repository passes, as mentat publish lets it" 'opened'
+check "11f pr: a private word for a private repository passes" 'opened'
 pstart :
 prun "$(head -c 65536 /dev/zero | tr '\0' a)" pr create feat/x --agent codex --title "Add a change"
 check "11f pr: a body of 65536 bytes is sent" 'opened'

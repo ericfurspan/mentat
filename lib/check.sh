@@ -245,7 +245,7 @@ c_checkouts_folder() {
   fi
   if [ -e "$HOME/.config/mentat/publish-repos" ] || [ -L "$HOME/.config/mentat/publish-repos" ]; then
     # shellcheck disable=SC2088 # The path as the user writes it.
-    c_warn "~/.config/mentat/publish-repos is no longer read: mentat-git and mentat publish write only to a repository GitHub reports the publisher token can push to (docs/settings.md)"
+    c_warn "~/.config/mentat/publish-repos is no longer read: mentat-git writes only to a repository GitHub reports the publisher token can push to (docs/settings.md)"
   fi
 }
 check() {

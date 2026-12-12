@@ -19,7 +19,7 @@ trap 'rm -rf "$base"' EXIT
 tmp="$base/with space"
 export STUB="$tmp/stub"
 export HOME="$tmp/home"
-unset XDG_CONFIG_HOME GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS MENTAT_OWN_HOOK MENTAT_GIT_HOOKS_DIR CLAUDE_ENV_FILE
+unset XDG_CONFIG_HOME GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS MENTAT_OWN_HOOK MENTAT_GIT_HOOKS_DIR MENTAT_PUBLISH_PUSH CLAUDE_ENV_FILE
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$tmp/gitconfig"
 mkdir -p "$STUB" "$tmp/bin" "$HOME" "$tmp/tmpdir"
 export TMPDIR="$tmp/tmpdir"
@@ -378,6 +378,22 @@ check "when the refs of the repository pushed to cannot be read, every commit re
 fetch_first="fetch the branches of the repository pushed to and push again"
 check "when the refs of the repository pushed to cannot be read, the refusal keeps its advice" \
   'grep -qF "Remove it from the branch" "$STUB/out" && ! grep -qF "$fetch_first" "$STUB/out"'
+# A remote that takes a push but whose refs the hook's ls-remote cannot read: its ext
+# command refuses upload-pack (what ls-remote runs) and serves receive-pack.
+cat >"$tmp/half-remote" <<'STUBEOF'
+#!/usr/bin/env bash
+[ "$1" != upload-pack ] || exit 1
+exec git "$1" "$2"
+STUBEOF
+chmod +x "$tmp/half-remote"
+half=$(printf 'ext::%s %%s %s' "$(printf '%s' "$tmp/half-remote" | sed -e 's/%/%%/g' -e 's/ /% /g')" "$(printf '%s' "$tmp/origin.git" | sed -e 's/%/%%/g' -e 's/ /% /g')")
+reset; A push -q "$half" feat/x:refs/heads/feat/half; rc=$?
+check "an ordinary git push whose ls-remote fails scans every commit reachable from the push" \
+  '[ "$rc" != 0 ] && [ -z "$(remote_head feat/half)" ] && grep -qF "stub-rule in kept.txt" "$STUB/out" && no_leak'
+reset; MENTAT_PUBLISH_PUSH=1 A push -q "$half" feat/x:refs/heads/feat/half; rc=$?
+check "under mentat-git push, a push whose ls-remote fails is refused naming the read, without a scan" \
+  '[ "$rc" != 0 ] && [ -z "$(remote_head feat/half)" ] && grep -qF "could not read the refs of the repository pushed to" "$STUB/out" &&
+    grep -qF "mentat-git push does not scan the whole history instead" "$STUB/out" && [ ! -e "$STUB/calls" ]'
 # A clone behind the repository pushed to, whose main moved on from history both share,
 # holding a flagged diff or a flagged message: the hit may be in commits already there,
 # so the refusal says to fetch first. behind <name> <diff|message>: $tmp/<name>.git, and
