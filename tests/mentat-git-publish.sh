@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
 # Behavior tests for mentat-git's GitHub steps, push, pr, ci, build-record, wait-merge, the
-# pr and issue views and review (bin/mentat-git and lib/mentat-git.sh), on real git
+# pr and issue views and review (bin/mentat-git, lib/mentat-git.sh and lib/mentat-git/), on real git
 # repositories at paths with spaces, under bash 3.2 (/bin/bash, the entry's own shell).
 # Neither the real Keychain nor the network is used: a security stub gives an invented token
 # for the item of service mentat-publish-github while $ps/item holds one, and an invented
@@ -904,7 +904,7 @@ for a in "pr merge 5 --agent codex" "pr merge 5 --agent codex --auto" "pr ready 
   nrun "Body." $a
   check "never a merge: ${a%% "$wt"*} prints the usage and exits 64, nothing sent" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: " "$tmp/out" && untouched'
 done
-check "never a merge: lib/mentat-git.sh sends no merge, auto-merge or admin request" '! grep -vE "^[[:space:]]*#" "$root/lib/mentat-git.sh" | grep -Ei "pr merge|pulls/[^ ]*/merge|automerge|auto-merge|--admin|mergePullRequest"'
+check "never a merge: lib/mentat-git.sh and lib/mentat-git/ send no merge, auto-merge or admin request" '! grep -hvE "^[[:space:]]*#" "$root/lib/mentat-git.sh" "$root"/lib/mentat-git/*.sh | grep -Ei "pr merge|pulls/[^ ]*/merge|automerge|auto-merge|--admin|mergePullRequest"'
 for a in "pr ready" "pr close five" "pr comment 05" "pr reply 5" "pr reply 5 x" "pr edit 5" "pr edit 5 --body --body" "pr comment 5 --title t" \
   "pr close 5 --dry-run" "pr reply 5 77 --body"; do
   # shellcheck disable=SC2086 # Each case is its words.

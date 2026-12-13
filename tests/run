@@ -383,7 +383,7 @@ else
 fi
 
 # Reviews that run at once in one checkout must not share its record of the last fetch.
-if grep -l FETCH_HEAD lib/*.sh plugins/mentat-reviewers/lib/*.sh; then
+if grep -l FETCH_HEAD lib/*.sh lib/*/*.sh plugins/mentat-reviewers/lib/*.sh; then
   fail "a script under lib/ or the reviewers module's lib/ reads FETCH_HEAD, which concurrent reviews in one checkout share"
 else
   pass "no script under lib/ or the reviewers module's lib/ reads FETCH_HEAD"
@@ -844,10 +844,11 @@ else
   fail "$workflow must pin gitleaks with a version and 64-hex SHA-256 checksum verified by shasum -a 256 -c"
 fi
 
-# Shell scripts pass shellcheck.
+# Shell scripts pass shellcheck, lib/mentat-git/ checked (-a -x) as lib/mentat-git.sh sources it,
+# where its names are defined.
 if command -v shellcheck >/dev/null 2>&1; then
   checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-command.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish-check.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/fingerprint.sh tests/spec.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-sweep.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh bin/mentat-stage tests/mentat-stage.sh)
-  if shellcheck "${checked[@]}"; then
+  if shellcheck -a -x "${checked[@]}"; then
     pass "shellcheck ${checked[*]}"
   else
     fail "shellcheck ${checked[*]}"
@@ -856,10 +857,11 @@ else
   fail "shellcheck not installed, shell scripts not checked"
 fi
 
-# mentat-git and its test pass shellcheck, its code given with its entry so the entry's source is followed.
+# mentat-git and its test pass shellcheck, its code given with its entry so the entry's source is followed,
+# and lib/mentat-git/ checked (-a -x) as lib/mentat-git.sh sources it.
 if command -v shellcheck >/dev/null 2>&1; then
   mg_checked=(bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh lib/checkouts-folder.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh lib/review.sh lib/ready.sh tests/mentat-git.sh tests/mentat-git-publish.sh)
-  if shellcheck "${mg_checked[@]}"; then pass "shellcheck ${mg_checked[*]}"; else fail "shellcheck ${mg_checked[*]}"; fi
+  if shellcheck -a -x "${mg_checked[@]}"; then pass "shellcheck ${mg_checked[*]}"; else fail "shellcheck ${mg_checked[*]}"; fi
 else
   fail "shellcheck not installed, bin/mentat-git, tests/mentat-git.sh and tests/mentat-git-publish.sh not checked"
 fi
