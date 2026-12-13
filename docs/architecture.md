@@ -2,29 +2,35 @@
 
 ## Parts
 
-- `rules.md`: core rules, which `hooks/session-start` prints into sessions where Mentat is on.
+- `rules.md`: the core rules, which `hooks/session-start` prints into each session where Mentat is on.
 - `skills/`: one skill per workflow step: `plan`, `backlog`, `build`, `pr` and `review`.
-- `agents/`: the implementer (`builder.md`).
-- `hooks/`: session-start and merge (`no-merge`) hooks. Session start also turns the git hooks on for agents' `git` through Claude Code's session env file (`hooks/lib/git-env.sh`).
+- `agents/builder.md`: the implementer.
+- `hooks/`: the session-start, merge (`no-merge`) and no-skipped-hooks hooks. Session start also turns the git hooks on for agents' `git`.
 - `git-hooks/`: git hooks for agents' `git`, on when `gitleaks` and `jq` are installed and no other hooks path is set ([setup](setup.md#git-hooks)).
-- `bin/mentat` and `lib/`: the `mentat` command, which runs reviews and checks that always give the same answer.
-- `plugins/`: optional modules: `mentat-reviewers`, `mentat-public-text`, `mentat-linear` and `mentat-lead` (the `lead` skill).
+- `bin/mentat` and `lib/`: the `mentat` command, which runs reviews and the checks that must always give the same answer.
+- `bin/mentat-git`: the one way a sandboxed agent commits, pushes and writes pull requests.
+- `plugins/`: the optional modules `mentat-reviewers`, `mentat-public-text`, `mentat-linear` and `mentat-lead`.
 
 ## The loop
 
-You plan a change with Claude (`/mentat:plan`): an interview, a draft outside the repository, a second opinion from another model when you want one or a real doubt needs it, and your answer to each open point; on your final yes, `mentat spec check` checks the draft against the fingerprint you saw and the spec goes on the item in your tracker (a GitHub issue by default), which waits in Todo until you start it. A small change needs no spec, and its review says when it does. An implementation session gives each item an implementer in its own worktree, groups or splits items into pull requests as review needs, and runs reviews within a fixed 3-head budget. After green CI, each head needs one finished review by a fresh-context agent that did not implement its newest changes: `mentat review` runs Claude, and with `mentat-reviewers` on, `mentat review --outside` runs one listed, available outside reviewer per pull request, taking turns by pull request number, and every such reviewer when the change touches access, tokens and credentials or the sandbox, or with `--all`, each only where no `mentat build-record` record names it for the commits since the last head such a reviewer finished on; the session runs whichever is eligible (with outside reviewers off or none listed, Claude reviews its own changes, as a weaker review). Reviews do full-diff Discovery on Head 1, after a spec change or for a missed reviewer, and deterministic Scoped Verification on Heads 2 and 3. Non-blocking findings stay in comments and exit clean; blocking findings are batched into one fix push or answered. A ready pull request gets a "Ready to merge" line; you merge it.
+You plan a change with Claude (`/mentat:plan`); on your final yes, `mentat spec check` checks the draft against the fingerprint you saw, and the spec waits on an item in your tracker until you start it. An implementation session gives each item an implementer in its own worktree and opens the pull request. After green CI, an agent that did not write the newest changes reviews each head: an outside reviewer from `mentat-reviewers`, or, with none listed, Claude in a fresh session as a weaker review. Blocking findings are fixed in one push or answered, within three reviewed heads; a ready pull request gets a "Ready to merge" line, and you merge it.
 
-## Code and prompts
+Prompts (`rules.md`, the skills and the agent file) carry the workflow; the table below is what code enforces. The hooks are nets for mistakes, not security boundaries: another command form can get past them. `mentat-git` runs outside an agent's sandbox, so it is a boundary: it starts with no environment, reads its settings from your account's own home, takes a commit as a staged tree it checks as a git server checks a push, and never merges ([0018](adr/0018-mentat-git-is-a-boundary-a-sandbox-crosses.md), [0022](adr/0022-mentat-git-commit-takes-a-staged-tree.md), [0044](adr/0044-mentat-git-replaces-mentat-publish.md)).
 
-Code enforces these, among others:
+## Guardrails
 
-- `hooks/no-merge` denies `gh pr merge`, merges and auto-merge through `gh api`, and MCP merge tools, and denies when it cannot decide.
-- The git hooks, where on, refuse a staged or pushed likely secret and a push updating a non-local remote's default branch.
-- The `mentat-public-text` hook denies a listed `gh` or GitHub MCP write holding a private word or home path.
-- `mentat review` enforces the 3-head review budget, waits for any CI on the head, then refuses when a `mentat build-record` record names Claude for the head's newest changes, before launching Claude headless in a temporary worktree with read tools only, enforces the blocking-only exit gate, and runs a publish check before posting.
-- `mentat spec check` refuses a planning draft with an open marker, in a git work tree or changed since the maintainer's yes. `mentat fingerprint` and `mentat worktree` compute spec fingerprints, make and check branches, check worktrees and merge heads for the combined test; `mentat takeover` checks a handed-over branch against its hand-over record; `mentat build-record` records on a pull request which agents made its newest commits, which `mentat status` counts and the review commands read so that no agent reviews changes it made; `mentat check` reports the setup.
-- `mentat-git`, which a sandboxed agent runs outside its sandbox, commits in an agent worktree, makes worktrees (a combined-test one with `mentat-git combine`), fetches, merges origin's default branch into an agent's branch from git objects alone with `mentat-git merge`, removes a worktree it made with `mentat-git remove`, cleans up after a merge with `mentat-git cleanup`, pushes an agent's branch at the head it expects with `mentat-git push`, and with `mentat-git pr` opens, edits, marks ready, closes, comments on and replies in review threads of its pull requests, never merging, starting with no environment and reading its lists from the account's own home. A commit takes two steps: inside its sandbox the agent runs `mentat-stage`, which stages every change on the worktree's `HEAD` with an index and objects of its own and writes the objects the repository lacks as a pack to the worktree's `.mentat-stage/stage.pack`, writing nothing in the git folder, and prints the arguments for the second step; then `mentat-git commit <worktree> --tree <id> --base <commit>` takes that pack as data, checks it as a git server checks a push and commits the tree, never reading the worktree's files. Unlike the hooks, it is a security boundary ([0018](adr/0018-mentat-git-is-a-boundary-a-sandbox-crosses.md), [0021](adr/0021-mentat-git-publish-crosses-the-same-boundary.md), [0022](adr/0022-mentat-git-commit-takes-a-staged-tree.md)).
-
-Prompts carry the workflow: `rules.md`, skills and agent files tell agents when a plan comes first, what goes to you, how to sort findings and when a pull request is ready. [invariants.md](invariants.md) lists each guardrail and rule, the file holding it and how it is checked.
-
-The hooks are nets for mistakes, not security boundaries: another command form can get past them.
+| Rule | Enforced by | Tested by |
+|---|---|---|
+| No agent merges or turns on auto-merge. | `hooks/no-merge`, which also denies when it cannot decide; `mentat-git pr` has no merge | `tests/no-merge.sh`, `tests/mentat-git-publish.sh` |
+| Agents' git hooks are not skipped. | `hooks/no-skipped-hooks` | `tests/no-skipped-hooks.sh` |
+| No likely secret is committed or pushed, and no agent push updates a remote's default branch. | `git-hooks/` | `tests/git-hooks.sh`, `tests/mentat-git.sh` |
+| A sandboxed agent writes to git and GitHub only through `mentat-git`, in its own worktree, on a repository its token can push to. | `bin/mentat-git`, `lib/mentat-git.sh`, `bin/mentat-stage` | `tests/mentat-git.sh`, `tests/mentat-git-publish.sh`, `tests/mentat-stage.sh` |
+| Public text holds no private word or home path. | the `mentat-public-text` hook, `lib/publish-check.sh`, `mentat-git push` and `pr` | `tests/public-text.sh`, `tests/publish-check.sh`, `tests/private-match.sh` |
+| No agent reviews changes it made. | `mentat build-record`, read by `mentat review` | `tests/build-record.sh`, `tests/review-local.sh`, `tests/review-outside.sh` |
+| A failed, timed-out, empty or INCOMPLETE review is not a pass; only blocking findings call for a fix push; review stops after three heads. | `lib/review.sh`, `lib/shared.sh` | `tests/review-local.sh`, `tests/review-outside.sh`, `tests/status.sh` |
+| A head not covered by the current spec's fingerprint needs another review. | `lib/review.sh`, `lib/status.sh` | `tests/fingerprint.sh`, `tests/status.sh` |
+| A planning draft with an open marker, in a git work tree or changed since your yes is refused. | `mentat spec check` (`lib/spec.sh`) | `tests/spec.sh` |
+| An implementer leaves the main checkout untouched, and a run's pull requests pass tested together. | `mentat worktree` (`lib/worktree.sh`) | `tests/worktree-check.sh`, `tests/worktree-merge.sh` |
+| The pull request description keeps the Status line and headings `mentat status` reads. | `lib/status.sh` | `tests/status.sh`, `tests/run` |
+| The rules' approval and never-do sections, which no `AGENTS.md` loosens, stay word for word. | `rules.md` | `tests/run`, against `tests/fixtures/rules-safety.md` |
+| CI declares its permissions and pins its actions. | `.github/workflows/tests.yml` | `tests/run` |
