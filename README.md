@@ -11,15 +11,18 @@
 
 **Mentat is a Claude Code workflow plugin for planning changes with Claude, implementing them in worktrees, reviewing pull requests, and merging them yourself.**
 
-## Why
-
-Coding agents write fast, but you still own what lands. Mentat keeps three promises:
-
-- **You approve the plan before any code.** For any change that needs a spec, Claude interviews you and writes it; nothing is implemented until you say yes.
-- **A model that didn't write a change reviews it.** Mentat records which agent made each commit, and an outside reviewer you list (`mentat-reviewers`) reviews what Claude wrote. With none listed, a fresh Claude session reviews instead, as a weaker check.
-- **Only you merge.** Agents open and fix pull requests; merging stays with you.
-
 ![How Mentat works: 1, you approve the plan; 2, an agent builds it; 3, another agent reviews it; 4, you merge.](docs/images/how-it-works.svg#gh-light-mode-only)![How Mentat works: 1, you approve the plan; 2, an agent builds it; 3, another agent reviews it; 4, you merge.](docs/images/how-it-works-dark.svg#gh-dark-mode-only)
+
+## Features
+
+- **Spec first.** Nothing is built until you approve a short spec.
+- **Isolated builds.** Each change gets its own git worktree.
+- **Cross-agent review.** A different agent reviews every PR.
+- **Second opinions.** Another model can check a plan first.
+- **You merge.** Agents open and fix PRs; a hook blocks merges.
+- **Secret scanning.** Hooks refuse commits holding a likely secret.
+- **One way out.** Sandboxed agents reach GitHub only via `mentat-git`.
+- **Your tracker.** GitHub issues, or Linear with a module.
 
 ## Requirements
 
