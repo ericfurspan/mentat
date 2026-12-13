@@ -47,7 +47,7 @@ In the session that ran the run, right before a message that would give Ready li
    - An already-Ready pull request that now conflicts or fails: the Hold question for it (`../review/after-ready.md`) in the same message, which then has no session line.
    - The base alone fails: the other candidates get Ready lines, and the message says the combined test could not run.
    - The combined commit fails but no single head does: no Ready lines now; tell the maintainer which test failed.
-5. Before writing a Status line, merge wait or Ready line, fetch and check that the base and every head are unchanged; else start again.
+5. Fetch and check that the base and every head are unchanged, else start again; then run `../review/ready-gate.md` step 2 on each passing head before writing its Status line, merge wait or Ready line.
 6. Each pull request tested gets a Test plan line naming the base and heads (`mentat:pr`).
 
 Ready pull requests are not tested again when others merge or the default branch moves.
