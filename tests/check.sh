@@ -241,14 +241,16 @@ check "a MENTAT_PRIVATE_WORDS that is a string, beside the old file: one warning
 rm -f "$LIST"; reset; rc=$(run); WORDS='["stubword"]'; settings
 check "a MENTAT_PRIVATE_WORDS that is a string: one warning, no comparison, and prints no home path" '[ "$rc" = 0 ] && grep -q "^WARN: the private word list MENTAT_PRIVATE_WORDS" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && ! grep -q "user/repos" "$STUB/calls" && ! grep -qF "$HOME" "$STUB/out"'
 
-# The kept-branches switch: MENTAT_WARN_KEPT_BRANCHES, else the old file, with a warning naming
-# the key; the key read in place of the file, with a warning to delete it.
+# The kept-branches switch: MENTAT_WARN_KEPT_BRANCHES alone. The old file is never read: while it
+# is there, one warning says so, naming the key to set while that is not set.
+K_GONE="WARN: ~/.config/mentat/warn-kept-branches is no longer read: set MENTAT_WARN_KEPT_BRANCHES to true in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
+K_DELETE="WARN: ~/.config/mentat/warn-kept-branches is no longer read: delete it (docs/settings.md)"
 reset; KEPT_ON=null; settings; touch "$KEPT" "$STUB/keeps_branches"; rc=$(run)
-check "only the old kept-branches file: the setting is read, with one warning naming the key to set" '[ "$rc" = 0 ] && grep -q "^WARN: merged head branches are kept after merge" "$STUB/out" && grep -qxF "WARN: ~/.config/mentat/warn-kept-branches is still read, as MENTAT_WARN_KEPT_BRANCHES is not set: set MENTAT_WARN_KEPT_BRANCHES to true in ~/.config/mentat/config.json, then delete it (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
+check "only the old kept-branches file: the check stays off, no branch setting read, one warning naming the key to set" '[ "$rc" = 0 ] && ! grep -q delete_branch_on_merge "$STUB/calls" && ! grep -q "head branches" "$STUB/out" && grep -qxF "$K_GONE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 reset; KEPT_ON=true; settings; touch "$STUB/keeps_branches"; rc=$(run)
-check "the old kept-branches file beside MENTAT_WARN_KEPT_BRANCHES true: the setting is read, one warning that the file is not read" '[ "$rc" = 0 ] && grep -q "^WARN: merged head branches are kept after merge" "$STUB/out" && grep -qxF "WARN: ~/.config/mentat/warn-kept-branches is not read, as MENTAT_WARN_KEPT_BRANCHES in ~/.config/mentat/config.json is set: delete it (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
+check "the old kept-branches file beside MENTAT_WARN_KEPT_BRANCHES true: the setting is read, one warning to delete the file" '[ "$rc" = 0 ] && grep -q "^WARN: merged head branches are kept after merge" "$STUB/out" && grep -qxF "$K_DELETE" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
 reset; KEPT_ON=false; settings; touch "$STUB/keeps_branches"; rc=$(run)
-check "the old kept-branches file beside MENTAT_WARN_KEPT_BRANCHES false: the key wins, no branch setting read, one warning that the file differs" '[ "$rc" = 0 ] && ! grep -q delete_branch_on_merge "$STUB/calls" && grep -qxF "WARN: ~/.config/mentat/warn-kept-branches differs from MENTAT_WARN_KEPT_BRANCHES in ~/.config/mentat/config.json, which is read in its place: delete it (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+check "the old kept-branches file beside MENTAT_WARN_KEPT_BRANCHES false: no branch setting read, one warning to delete the file" '[ "$rc" = 0 ] && ! grep -q delete_branch_on_merge "$STUB/calls" && grep -qxF "$K_DELETE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 reset; KEPT_ON='"yes"'; settings; touch "$STUB/keeps_branches"; rc=$(run)
 check "a MENTAT_WARN_KEPT_BRANCHES that is not true or false: no branch setting read, one warning naming the key" '[ "$rc" = 0 ] && ! grep -q delete_branch_on_merge "$STUB/calls" && grep -qxF "WARN: MENTAT_WARN_KEPT_BRANCHES in ~/.config/mentat/config.json is not true or false, so check does not read whether merged head branches are deleted (docs/settings.md)" "$STUB/out"'
 rm -f "$KEPT"; KEPT_ON=true; settings

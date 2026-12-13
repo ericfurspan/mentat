@@ -224,19 +224,10 @@ c_review_settings() {
   elif (PATH=$fixed; command -v jq >/dev/null 2>&1); then c_ok "jq is on mentat-git's fixed PATH, which reviews through mentat-git need"
   else c_warn "jq is not on mentat-git's fixed PATH ($fixed): mentat-git refuses every step, its reviews included"; fi
 }
-# c_old_file <old file> <key> <same>: a warning for an old settings file beside the key read
-# in its place, whether it says the same (<same> yes) or not. Says nothing with no old file.
-c_old_file() {
-  # shellcheck disable=SC2088 # The paths as the user writes them.
-  local old="~/.config/mentat/$1" key="$2 in ~/.config/mentat/config.json"
-  { [ -e "$HOME/.config/mentat/$1" ] || [ -L "$HOME/.config/mentat/$1" ]; } || return 0
-  if [ "$3" = yes ]; then c_warn "$old is not read, as $key is set: delete it (docs/settings.md)"
-  else c_warn "$old differs from $key, which is read in its place: delete it (docs/settings.md)"; fi
-}
-# c_gone_file <old file> <key> <kind>: a warning for an old settings file in ~/.config/mentat,
-# which nothing reads now: to set <key> (of that kind, as mentat_config_value reads it) in its
-# place, then delete it, or only to delete it when <key> is set. Reads only whether the old file
-# is there, never what it holds.
+# c_gone_file <old file> <key> <kind> [<value>]: a warning for an old settings file in
+# ~/.config/mentat, which nothing reads now: to set <key> (of that kind, as mentat_config_value
+# reads it; <value>, such as " to true", says to what) in its place, then delete it, or only to
+# delete it when <key> is set. Reads only whether the old file is there, never what it holds.
 c_gone_file() {
   # shellcheck disable=SC2088 # The paths as the user writes them.
   local old="~/.config/mentat/$1" rc=0
@@ -246,7 +237,7 @@ c_gone_file() {
   if [ "$rc" = 0 ] && { [ "$3" != string ] || [ -n "$mc_value" ]; }; then
     c_warn "$old is no longer read: delete it (docs/settings.md)"
   else
-    c_warn "$old is no longer read: set $2 in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
+    c_warn "$old is no longer read: set $2${4:-} in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
   fi
 }
 # mentat-git's checkouts folder: MENTAT_CHECKOUTS_FOLDER, read by mentat-git's own reader
@@ -281,10 +272,9 @@ c_word_list() {
   esac
   c_gone_file private-words MENTAT_PRIVATE_WORDS strings
 }
-# The kept-branches switch: MENTAT_WARN_KEPT_BRANCHES (true or false), else whether
-# ~/.config/mentat/warn-kept-branches exists, which is then a warning naming the key; beside the
-# key, a warning to delete it (c_old_file). Sets kept_on to yes when on; a key it cannot read is
-# a warning, and off.
+# The kept-branches switch: MENTAT_WARN_KEPT_BRANCHES, true or false. Sets kept_on to yes when
+# true; unset is off, and a key it cannot read is a warning, and off. And a warning for the old
+# ~/.config/mentat/warn-kept-branches while it is there (c_gone_file).
 kept_on=""
 c_kept_branches_switch() {
   local rc=0
@@ -292,17 +282,10 @@ c_kept_branches_switch() {
   mentat_config_value "$HOME" MENTAT_WARN_KEPT_BRANCHES boolean || rc=$?
   # shellcheck disable=SC2154 # mc_value, mc_subject and mc_why are set by mentat_config_value.
   case "$rc" in
-    0)
-      [ "$mc_value" != true ] || kept_on=yes
-      c_old_file warn-kept-branches MENTAT_WARN_KEPT_BRANCHES "$kept_on" ;;
+    0) [ "$mc_value" != true ] || kept_on=yes ;;
     2) c_warn "$mc_subject $mc_why, so check does not read whether merged head branches are deleted (docs/settings.md)" ;;
-    *)
-      if [ -e "$HOME/.config/mentat/warn-kept-branches" ]; then
-        kept_on=yes
-        # shellcheck disable=SC2088 # The path as the user writes it.
-        c_warn "~/.config/mentat/warn-kept-branches is still read, as MENTAT_WARN_KEPT_BRANCHES is not set: set MENTAT_WARN_KEPT_BRANCHES to true in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
-      fi ;;
   esac
+  c_gone_file warn-kept-branches MENTAT_WARN_KEPT_BRANCHES boolean " to true"
 }
 check() {
   local repo tool v d
