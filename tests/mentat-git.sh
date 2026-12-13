@@ -2189,7 +2189,7 @@ done
 before=$(wstate)
 (cd "$repo" && exec "$entry" fetch --agent "../codex") </dev/null >"$tmp/out" 2>&1; rc=$?
 check "o: the entry file refuses an invalid agent name, nothing changed" '[ "$rc" = 1 ] && grep -q "^mentat-git: ../codex is not a valid agent name" "$tmp/out" && [ "$(wstate)" = "$before" ]'
-# a. A copy of the install with one part file of lib/mentat-git/ or lib/shared/ missing: loading
+# a. A copy of the install with each part file of lib/mentat-git/ and lib/shared/ missing in turn: loading
 # lib/mentat-git.sh fails, so the entry file stops there (exit 1, its line naming that file)
 # before any command runs, never reaching the usage it prints for commit with no arguments,
 # as the whole copy does (exit 64).
@@ -2197,7 +2197,8 @@ inst="$tmp/install copy"
 mkdir -p "$inst" && cp -R "$root/bin" "$root/lib" "$root/git-hooks" "$inst/" || exit 1
 "$inst/bin/mentat-git" commit >"$tmp/out" 2>&1; rc=$?
 check "a: a whole copy of the install prints commit's usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: " "$tmp/out"'
-for part in mentat-git/core.sh mentat-git/review.sh shared/reviewers.sh shared/review.sh; do
+for part in "$inst"/lib/mentat-git/*.sh "$inst"/lib/shared/*.sh; do
+  part=${part#"$inst/lib/"}
   mv "$inst/lib/$part" "$inst/lib/$part.gone" || exit 1
   "$inst/bin/mentat-git" commit >"$tmp/out" 2>&1; rc=$?
   check "a: with lib/$part missing, the entry file exits 1 before any command runs" '[ "$rc" = 1 ] && grep -qF "$inst/lib/$part" "$tmp/out" && grep -qxF "mentat-git: missing $inst/lib/mentat-git.sh" "$tmp/out" && ! grep -q "usage: " "$tmp/out"'
