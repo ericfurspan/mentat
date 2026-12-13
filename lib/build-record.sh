@@ -119,7 +119,7 @@ pr_comment_stale() { [ -n "$(find "$1" -maxdepth 0 -mmin +10 2>/dev/null)" ]; }
 pr_comment_drop() { mv -- "$1" "$1.old.$$" 2>/dev/null && rmdir -- "$1.old.$$"; }
 pr_comment_check=""
 pr_comment_write() { # as pr_comment_add, under its lock
-  local raw state id out=$4.comment
+  local raw state id out=$4.comment gt_write_last=""
   raw=$(gh_call api --paginate "repos/$1/issues/$2/comments") || return 1
   state=$(jq -cs --arg me "$3" --rawfile t "$4" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PR_COMMENT_JQ"'
     [.[][] | select(.user.login == $me)] as $mine | [$mine[] | select(mentat)] as $own | ($own | last) as $c
@@ -130,8 +130,12 @@ pr_comment_write() { # as pr_comment_add, under its lock
   id=$(jq -r '.id // empty' <<<"$state") || return 1
   jq -j "$PR_COMMENT_JQ"' .legacy as $l | .entries | render($l)' <<<"$state" >"$out" || return 1
   # The caller's check right before the write, under the lock (mentat ready's head read): its
-  # failure ends the write with its status.
-  if [ -n "$pr_comment_check" ]; then "$pr_comment_check" || return; fi
+  # failure ends the write with its status. With the tokens it runs after the write's push
+  # permission read (gt_write_check), so it stays the last read.
+  if [ -n "$pr_comment_check" ]; then
+    # shellcheck disable=SC2034,SC2154 # gt_write_last read by gt_write_check; gh_backend set in lib/github.sh
+    if [ "$gh_backend" = tokens ]; then gt_write_last=$pr_comment_check; else "$pr_comment_check" || return; fi
+  fi
   if [[ $id =~ ^[0-9]+$ ]] && [ "$(($(wc -c <"$out")))" -le "$PR_COMMENT_MAX" ]; then
     gh_own_post api --method PATCH "repos/$1/issues/comments/$id" -F "body=@$out" --jq .html_url
   else

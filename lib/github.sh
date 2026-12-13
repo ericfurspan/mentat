@@ -42,6 +42,9 @@ gh_repo=""
 # The longest one request with the tokens may take, in seconds, so a stalled reply ends.
 gh_max_time=120
 gt_own_post=""
+# A function pr_comment_write sets for its write, run by gt_write_check after the push
+# permission read, as the last read before the write (mentat ready's head read).
+gt_write_last=""
 
 # github_use_tokens <read helper> <publish helper> <account home>: selects the token
 # backend, its writes checked with the private word list in the account home. 1 when either helper is
@@ -348,6 +351,7 @@ gt_write_check() {
   fi
   [ -z "${2:-}" ] || gt_write_text "$1" "$repo" "$2"
   gt_can_push "$repo"
+  [ -z "$gt_write_last" ] || "$gt_write_last" || exit
 }
 
 # gt_write_text <URL> <owner/name> <body file>: the checks of the request body for

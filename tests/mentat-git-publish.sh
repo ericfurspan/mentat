@@ -1425,6 +1425,9 @@ check "ready: the push permission checks, the account that posts and the post al
 publish GET https://api.github.com/user
 publish GET $api
 publish POST $api/issues/5/comments" && no_token && no_temp && [ ! -e "$common/mentat-comment-5.lock" ]'
+check "ready: the head is the last read before the write, after the push permission read" '[ "$(tail -n 3 "$ps/auth-by")" = "publish GET $api
+read POST https://api.github.com/graphql
+publish POST $api/issues/5/comments" ]'
 gstart "${claude_built/clean, spec fingerprint none/clean, spec fingerprint $spec_fp}"
 nrun $'Invented spec.\n' ready 5 --request --agent codex --head "$head"
 check "ready --request: the spec on standard input matching the head's review is recorded with its fingerprint" '[ "$rc" = 0 ] && wrote POST issues/5/comments "(.body | contains(\"\n## Ready check of $head: same-model, reviewers claude, spec fingerprint $spec_fp\n\"))"'
