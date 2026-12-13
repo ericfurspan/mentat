@@ -181,6 +181,8 @@ check "signed in, a failed ci prints no mentat-git line" '[ "$rc" != 0 ] && ! gr
 # A usage error names no step.
 run status
 check "a usage error (64) names no step" '[ "$rc" = 64 ] && ! grep -q mentat-git "$root/err"'
+run stats
+check "stats with no gh sign-in says mentat-git has no step for it yet" '[ "$rc" = 1 ] && [ "$(last)" = "mentat: gh is not signed in here, and mentat-git has no step for mentat stats yet" ]'
 # A command that writes the git directory alone names no step for a missing gh sign-in.
 run worktree branch feat/writable
 check "worktree branch where the git directory is writable names no step" '! grep -q mentat-git "$root/err"'
