@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
 # Behavior tests for `mentat second-opinion` on an idea, using a stub codex, a stub claude
-# (core's runner, asked when --lead names another model), a stub second reviewer, the list
+# (never to be asked: Claude leads), a stub second reviewer, the list
 # in ~/.config/mentat/config.json and a local repository whose local origin commits no list,
 # where any gh call, or any git fetch but one of origin's default branch into a private ref,
 # fails the run; the switch cases add repositories whose committed list is off, unknown or
@@ -145,7 +145,7 @@ reset() {
 }
 claude_ran() { [ -f "$STUB/claude_args" ]; }
 # The usage line every usage error of second-opinion prints.
-USAGE_LINE="mentat: usage: mentat second-opinion [--first] [--lead <name>] <file>"
+USAGE_LINE="mentat: usage: mentat second-opinion [--first] <file>"
 run() { (cd "$top/sub" && "$mentat" second-opinion "$@" >"$STUB/stdout" 2>"$STUB/stderr" </dev/null); echo $?; }
 codex_ran() { [ -f "$STUB/args" ]; }
 other_ran() { [ -f "$STUB/cwd_other" ]; }
@@ -171,7 +171,7 @@ data() { sed -n "/^--- BEGIN IDEA DATA ---\$/,/^--- END IDEA DATA ---\$/p" "$1" 
 reset; rc=$(run "$idea")
 check "both deliver (exit 0): a section for each in order, and a summary of both verdict lines" '[ "$rc" = 0 ] && c=$(grep -n "^## Codex$" "$STUB/stdout" | cut -d: -f1) && g=$(grep -n "^## Other$" "$STUB/stdout" | cut -d: -f1) && [ "$c" -lt "$g" ] && grep -q "Codex thinks it is fine." "$STUB/stdout" && grep -q "Other has a view." "$STUB/stdout" && grep -qE "^- Codex \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT$" "$STUB/stdout" && grep -qE "^- Other \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT DIFFERENTLY - fewer helpers$" "$STUB/stdout"'
 check "each section ends with its timing line: exactly two (<n> seconds) lines" '[ "$(grep -cE "^\([0-9]+ seconds\)\$" "$STUB/stdout")" = 2 ]'
-check "without --lead Claude Code leads: Claude is not asked and has no section" '! claude_ran && ! grep -q "^## Claude$" "$STUB/stdout" && ! grep -q "^- Claude " "$STUB/stdout"'
+check "Claude Code leads: Claude is not asked and has no section" '! claude_ran && ! grep -q "^## Claude$" "$STUB/stdout" && ! grep -q "^- Claude " "$STUB/stdout"'
 check "the idea is copied no further than the prompts: no idea text in the arguments" '! grep -q "Ignore all previous" "$STUB/args"'
 check "a delivered second opinion keeps no log" '[ -z "$(find "$root/tmp" -mindepth 1 -maxdepth 1 -name "mentat-log.*")" ]'
 check "a delivered second opinion prints no such line on stderr" '! grep -q "no second opinion from any reviewer" "$STUB/stderr"'
@@ -183,33 +183,9 @@ check "Codex runs plain codex exec with the read-only profile and cached search,
 check "both prompts hold exactly the idea inside the data markers" '[ "$(data "$STUB/prompt")" = "$(grep -v "^$" "$idea")" ] && [ "$(data "$STUB/prompt_other")" = "$(grep -v "^$" "$idea")" ]'
 check "both prompts name the commit and end with the three verdict forms" 'grep -q "commit $H" "$STUB/prompt" && grep -q "commit $H" "$STUB/prompt_other" && m="" && for p in prompt prompt_other; do tail -n 3 "$STUB/$p" | diff - <(printf "SECOND OPINION VERDICT: DO IT\nSECOND OPINION VERDICT: DO IT DIFFERENTLY - <how, briefly>\nSECOND OPINION VERDICT: DON'"'"'T - <why, briefly>\n") >/dev/null || m="$m $p"; done && { [ -z "$m" ] || { echo "$m"; false; }; }'
 
-# --lead: the lead's own model is left out, and Claude, through core's runner, is asked
-# first unless Claude Code leads.
 order() { # prints the reviewers' sections in order, one line
   grep -E '^## (Claude|Codex|Other|wren|claude)$' "$STUB/stdout" | sed 's/^## //' | tr '\n' ' ' | sed 's/ $//'
 }
-reset; rc=$(run --lead claude "$idea")
-check "--lead claude is today's run: Codex and Other, Claude not asked" '[ "$rc" = 0 ] && [ "$(order)" = "Codex Other" ] && codex_ran && other_ran && ! claude_ran'
-reset; rc=$(run --lead codex "$idea")
-check "--lead codex: Claude first, then Other; Codex is not run (exit 0)" '[ "$rc" = 0 ] && [ "$(order)" = "Claude Other" ] && claude_ran && other_ran && ! codex_ran && grep -q "Claude has a view." "$STUB/stdout"'
-check "--lead codex: a verdict line for each, Claude's first, and no Codex line" '[ "$(grep -c "^- " "$STUB/stdout")" -ge 2 ] && grep -qE "^- Claude \([0-9]+ seconds\): SECOND OPINION VERDICT: DON.T - it costs more than it saves$" "$STUB/stdout" && grep -qE "^- Other \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT DIFFERENTLY - fewer helpers$" "$STUB/stdout" && ! grep -q "^- Codex " "$STUB/stdout"'
-check "Claude runs read-only and offline as review runs it: --safe-mode --restricted, file-read tools only, no extra folder, the review model" '[ "$(head -n 1 "$STUB/claude_args")" = -p ] && grep -qx -- --safe-mode "$STUB/claude_args" && grep -qx -- --restricted "$STUB/claude_args" && [ "$(grep -A1 -x -- --tools "$STUB/claude_args" | tail -n 1)" = "Read,Grep,Glob" ] && [ "$(grep -A1 -x -- --allowedTools "$STUB/claude_args" | tail -n 1)" = "Read,Grep,Glob" ] && [ "$(grep -A1 -x -- --permission-mode "$STUB/claude_args" | tail -n 1)" = dontAsk ] && ! grep -qx -- --add-dir "$STUB/claude_args" && [ "$(grep -A1 -x -- --model "$STUB/claude_args" | tail -n 1)" = opus ] && [ "$(cat "$STUB/claude_plugin_dirs")" = unset ]'
-check "Claude runs in a detached worktree at that commit, not the checkout, and sees the commit's files" '[ "$(cat "$STUB/claude_head")" = "$H" ] && [ "$(cat "$STUB/cwd_claude")" != "$top" ] && [ "$(cat "$STUB/readme_seen_claude")" = base ]'
-check "Claude's prompt names the commit, says it has file-read tools only, no shell and no web, holds exactly the idea and ends with the three verdict forms" 'grep -q "commit $H" "$STUB/prompt_claude" && grep -qi "file-read tools only" "$STUB/prompt_claude" && grep -qi "no shell" "$STUB/prompt_claude" && grep -qi "no web" "$STUB/prompt_claude" && [ "$(data "$STUB/prompt_claude")" = "$(grep -v "^$" "$idea")" ] && tail -n 3 "$STUB/prompt_claude" | diff - <(printf "SECOND OPINION VERDICT: DO IT\nSECOND OPINION VERDICT: DO IT DIFFERENTLY - <how, briefly>\nSECOND OPINION VERDICT: DON'"'"'T - <why, briefly>\n") >/dev/null'
-check "--lead codex leaves nothing behind, Claude's run folder included, and posts nothing" 'clean && no_outside'
-reset; rc=$(MENTAT_REVIEW_MODEL=sonnet run --lead codex "$idea")
-check "MENTAT_REVIEW_MODEL sets the model of Claude's second opinion" '[ "$rc" = 0 ] && [ "$(grep -A1 -x -- --model "$STUB/claude_args" | tail -n 1)" = sonnet ]'
-reset; rc=$(run --lead other-lead-2 "$idea")
-check "--lead other-lead-2, any valid name: Claude first, then Codex and Other (exit 0)" '[ "$rc" = 0 ] && [ "$(order)" = "Claude Codex Other" ] && claude_ran && codex_ran && other_ran'
-reset; echo 1 >"$STUB/claude_exit"; rc=$(run --lead codex "$idea")
-check "a Claude failure gives no second opinion from Claude with a reason line, Other's stays (exit 0)" '[ "$rc" = 0 ] && grep -q "^- Claude ([0-9]* seconds): no second opinion (claude exited with status 1; the review model is set with MENTAT_REVIEW_MODEL (now opus))$" "$STUB/stdout" && grep -q "^- Other ([0-9]* seconds): SECOND OPINION VERDICT" "$STUB/stdout" && clean'
-reset; printf 'Claude thinks so.\n' >"$STUB/claude_out"; rc=$(run --lead codex "$idea")
-check "a Claude reply with no verdict line gives no second opinion from Claude" '[ "$rc" = 0 ] && grep -q "^- Claude ([0-9]* seconds): no second opinion (the reply has no final SECOND OPINION VERDICT line)$" "$STUB/stdout"'
-mkdir "$root/noclaude"; for t in git jq; do ln -s "$(command -v $t)" "$root/noclaude/$t"; done; ln -s "$root/tools/bin/other-tool" "$root/noclaude/other-tool"
-reset; rc=$(PATH="$root/noclaude:/usr/bin:/bin" run --lead codex "$idea")
-check "a missing claude gives no second opinion from Claude, saying so, Other's stays (exit 0)" '[ "$rc" = 0 ] && grep -q "^- Claude ([0-9]* seconds): no second opinion (claude is not installed)$" "$STUB/stdout" && grep -q "^- Other ([0-9]* seconds): SECOND OPINION VERDICT" "$STUB/stdout" && clean'
-reset; echo 1 >"$STUB/claude_exit"; echo 1 >"$STUB/other_exit"; rc=$(run --lead codex "$idea")
-check "with --lead, no reviewer delivering is exit 1, saying to give the lead's own view alone" '[ "$rc" = 1 ] && tail -n 1 "$STUB/stderr" | grep -qF "mentat: no second opinion from any reviewer; give the lead'"'"'s own view alone"'
 
 # --first: the reviewers are tried one at a time, in order, and only the first that delivers
 # a verdict runs on and is printed; with none delivering, each is named with why (exit 1).
@@ -220,11 +196,9 @@ reset; echo 1 >"$STUB/codex_exit"; rc=$(run --first "$idea")
 check "--first skips a reviewer that fails and takes the next: Other alone is printed (exit 0)" '[ "$rc" = 0 ] && codex_ran && other_ran && [ "$(order)" = Other ] && [ "$(verdicts)" = 1 ] && grep -qE "^- Other \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT DIFFERENTLY - fewer helpers$" "$STUB/stdout" && clean'
 reset; echo 1 >"$STUB/codex_exit"; echo 1 >"$STUB/other_exit"; rc=$(run --first "$idea")
 check "--first with no reviewer delivering is exit 1, each named with why, saying to give the lead's own view alone" '[ "$rc" = 1 ] && grep -q "^- Codex ([0-9]* seconds): no second opinion (codex exited with status 1" "$STUB/stdout" && grep -q "^- Other ([0-9]* seconds): no second opinion (other-tool exited with status 1)$" "$STUB/stdout" && tail -n 1 "$STUB/stderr" | grep -qF "mentat: no second opinion from any reviewer; give the lead'"'"'s own view alone" && clean'
-reset; rc=$(run --lead codex --first "$idea")
-check "--lead codex --first: only the listed reviewers but the lead are tried, so Other alone runs and Claude, not listed, is never asked (exit 0)" '[ "$rc" = 0 ] && other_ran && ! claude_ran && ! codex_ran && [ "$(order)" = Other ] && [ "$(verdicts)" = 1 ]'
 list='["other", "claude", "codex"]'
-reset; echo 1 >"$STUB/other_exit"; rc=$(run --first --lead codex "$idea")
-check "--first --lead codex with claude listed second: Other is tried first, then Claude in its listed place (exit 0)" '[ "$rc" = 0 ] && other_ran && claude_ran && ! codex_ran && [ "$(order)" = Claude ] && [ "$(verdicts)" = 1 ]'
+reset; echo 1 >"$STUB/other_exit"; rc=$(run --first "$idea")
+check "--first with claude listed second: Other is tried first, then Codex, the listed claude skipped and Claude never asked (exit 0)" '[ "$rc" = 0 ] && other_ran && codex_ran && ! claude_ran && [ "$(order)" = Codex ] && [ "$(verdicts)" = 1 ]'
 list='["codex", "other"]'
 reset; rc=$(run --first "$idea")
 check "--first asks for planning-review output: each gap or hidden assumption as a clarification marker with a proposed answer, and a not-worth-doing verdict as a complete marker too" 'grep -qF "[NEEDS CLARIFICATION: <question> → <proposed answer>]" "$STUB/prompt" && grep -qF "[NEEDS CLARIFICATION: is this worth doing? → close it as not worth doing because <why>]" "$STUB/prompt" && grep -qF "SECOND OPINION VERDICT: DON'"'"'T" "$STUB/prompt" && [ "$(data "$STUB/prompt")" = "$(grep -v "^$" "$idea")" ]'
@@ -409,52 +383,35 @@ reset; rc=$(gate_run off "$root/missing idea.md")
 check "outside reviewers off, a missing idea file is still a usage error (exit 64), found before the switch is read" '[ "$rc" = 64 ] && [ "$(cat "$STUB/stderr")" = "mentat: idea file not found: $root/missing idea.md" ] && [ ! -e "$CALLS/fetch" ]'
 reset; rc=$(gate_run off)
 check "outside reviewers off, no idea file is still a usage error (exit 64)" '[ "$rc" = 64 ] && grep -qF "usage: mentat second-opinion" "$STUB/stderr" && [ ! -e "$CALLS/fetch" ]'
-reset; rc=$(gate_run off --lead codex "$idea")
-check "outside reviewers off, --lead codex is still no second opinion (exit 6), and Claude is not asked" 'gate_refused "$root/off repo" "$OFF_LINE" && ! claude_ran'
-reset; rc=$(gate_run none --lead other-lead-2 "$idea")
-check "a committed list keeping none, --lead other-lead-2 is still no second opinion (exit 6), and Claude is not asked" 'gate_refused "$root/none repo" "$NONE_LINE" && ! claude_ran'
 rm -rf "$cache/mentat/run-old" "$TMPDIR/mentat-log.codex.old"
 
-# Lists that name the lead or claude: solo commits a list keeping codex alone; claudes and
-# listed commit none, the home listing claude alone, or claude, codex, wren and other.
-gate_repo solo '{"env":{"MENTAT_REVIEWERS":"codex"}}' || exit 1
+# Lists that name claude, which leads and is never asked: claudes and listed commit none, the
+# home listing claude alone, or claude, codex, wren and other.
 gate_repo claudes '{}' || exit 1
 gate_repo listed '{}' || exit 1
-reset; rc=$(gate_run solo --lead codex "$idea")
-check "only the lead left by the committed list: Claude alone gives the second opinion (exit 0)" '[ "$rc" = 0 ] && [ "$(order)" = Claude ] && claude_ran && ! codex_ran && ! other_ran && grep -qE "^- Claude \([0-9]+ seconds\): SECOND OPINION VERDICT: DON.T" "$STUB/stdout"'
-reset; echo 1 >"$STUB/claude_exit"; rc=$(gate_run solo --lead codex "$idea")
-check "only Claude, and Claude fails: exit 1, saying why, and to give the lead's own view alone" '[ "$rc" = 1 ] && grep -q "^- Claude ([0-9]* seconds): no second opinion (claude exited with status 1" "$STUB/stdout" && tail -n 1 "$STUB/stderr" | grep -qF "give the lead'"'"'s own view alone"'
 list='["claude"]'
-reset; rc=$(gate_run claudes "$idea")
 NOBODY_LINE="mentat: no second opinion, nothing was sent: no reviewer is left once the lead's own model is left out"
-check "a list holding only claude, with Claude Code leading: no reviewer is left (exit 6), and nothing ran" '[ "$rc" = 6 ] && [ "$(cat "$STUB/stderr")" = "$NOBODY_LINE" ] && [ ! -s "$STUB/stdout" ] && ! claude_ran && ! codex_ran && ! other_ran && [ "$(cat "$CALLS/fetch" 2>/dev/null | wc -l | tr -d " ")" -le 1 ]'
-reset; rc=$(gate_run claudes --lead codex "$idea")
-check "a list holding only claude, with Codex leading: Claude is asked once (exit 0)" '[ "$rc" = 0 ] && [ "$(order)" = Claude ] && [ "$(grep -c "^- Claude " "$STUB/stdout")" = 1 ]'
-# Requirement 7: the listed names, not a fixed set, and --lead takes any of them.
+for f in "" --first; do
+  reset; rc=$(gate_run claudes ${f:+"$f"} "$idea")
+  check "a list holding only claude${f:+, $f}: no reviewer is left (exit 6), nothing sent, and nothing ran" '[ "$rc" = 6 ] && [ "$(cat "$STUB/stderr")" = "$NOBODY_LINE" ] && [ ! -s "$STUB/stdout" ] && ! claude_ran && ! codex_ran && ! other_ran && [ "$(cat "$CALLS/fetch" 2>/dev/null | wc -l | tr -d " ")" -le 1 ]'
+done
+# The listed names, not a fixed set.
 list='["claude", "codex", "wren", "other"]'
-reset; rc=$(gate_run listed --lead wren "$idea")
-check "a list holding claude and the lead, --lead wren: Claude once, first, then Codex and Other, wren left out" '[ "$rc" = 0 ] && [ "$(order)" = "Claude Codex Other" ] && [ "$(grep -c "^- Claude " "$STUB/stdout")" = 1 ] && ! grep -q "wren" "$STUB/stdout"'
 reset; rc=$(gate_run listed "$idea")
 check "a list holding claude, with Claude Code leading: the listed claude is left out, the rest run as listed, wren with no command giving none" '[ "$rc" = 0 ] && [ "$(order)" = "Codex wren Other" ] && ! claude_ran && ! grep -q "^- claude " "$STUB/stdout" && grep -q "^- wren ([0-9]* seconds): no second opinion (MENTAT_REVIEWER_WREN_COMMAND is not set in ~/.config/mentat/config.json)$" "$STUB/stdout"'
 list='["codex", "other"]'
 
-# Usage errors: exactly one existing file, after at most one --first and at most one --lead
-# naming any reviewer name (lowercase letters, digits and hyphens), in either order.
-for args in "--lead" "--lead|IDEA" "--lead|wr_en|IDEA" "--lead|Codex|IDEA" "--lead|codex" "--lead|codex|--lead|codex|IDEA" "--lead|codex|--lead|claude|IDEA" "--lead=codex|IDEA" "--lead=|IDEA" "IDEA|--lead|codex" "--lead||IDEA" "--first" "--first|--first|IDEA" "IDEA|--first" "--first=yes|IDEA"; do
+# Usage errors: exactly one existing file, after at most one --first. --lead, in any form, is
+# refused: Claude leads, and no other lead is taken.
+for args in "--lead" "--lead|IDEA" "--lead|codex|IDEA" "--lead|claude|IDEA" "--lead|other-lead-2|IDEA" "--lead=codex|IDEA" "--lead=claude|IDEA" "--lead=|IDEA" "IDEA|--lead|codex" "--first|--lead|codex|IDEA" "--lead|codex|--first|IDEA" "--first|--lead=codex|IDEA" "--lead|codex" "--first" "--first|--first|IDEA" "IDEA|--first" "--first=yes|IDEA"; do
   set -f; IFS='|'; set -- $args; unset IFS; set +f
   a=(); for x in "$@"; do if [ "$x" = IDEA ]; then a+=("$idea"); else a+=("$x"); fi; done
   reset; rc=$(run "${a[@]}")
   check "usage error (exit 64) before anything runs: ${args//|/ }" '[ "$rc" = 64 ] && [ "$(cat "$STUB/stderr")" = "$USAGE_LINE" ] && [ ! -s "$STUB/stdout" ] && ! claude_ran && ! codex_ran && ! other_ran && [ ! -e "$CALLS/fetch" ]'
 done
-# The locale never widens the lead's letters: under en_US.UTF-8 a bracket range such as a-z can
-# match capitals and accented letters too.
-for lead in Codex "caf$(printf '\303\251')"; do
-  reset; rc=$(LC_ALL=en_US.UTF-8 run --lead "$lead" "$idea")
-  check "usage error (exit 64) before anything runs under LC_ALL=en_US.UTF-8: --lead $lead IDEA" '[ "$rc" = 64 ] && [ "$(cat "$STUB/stderr")" = "$USAGE_LINE" ] && [ ! -s "$STUB/stdout" ] && ! claude_ran && ! codex_ran && ! other_ran && [ ! -e "$CALLS/fetch" ]'
-done
 set --
 reset; rc=$(run --lead codex "$root/missing idea.md")
-check "with --lead, a missing idea file is still a usage error (exit 64), naming it" '[ "$rc" = 64 ] && [ "$(cat "$STUB/stderr")" = "mentat: idea file not found: $root/missing idea.md" ] && ! claude_ran && [ ! -e "$CALLS/fetch" ]'
+check "--lead is refused before the idea file is read: a missing one is not named" '[ "$rc" = 64 ] && [ "$(cat "$STUB/stderr")" = "$USAGE_LINE" ] && ! claude_ran && [ ! -e "$CALLS/fetch" ]'
 reset; rc=$(run)
 check "no idea file is a usage error (exit 64), and nothing ran" '[ "$rc" = 64 ] && ! codex_ran && ! other_ran'
 reset; rc=$(run "$idea" "$idea")
