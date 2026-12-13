@@ -19,7 +19,7 @@ Whenever the loop stops short of Ready, first rewrite the Status line (load `men
 
 `mentat reviewers` prints `reviewers: on` and a line per listed name, or `on, none listed`, `off` or `unknown - <reason>`. With `unknown` or `on, none listed`, no outside reviewer runs.
 
-`mentat status <N> [--request <file>]` prints the pull request's review state. Read the state from it, after a compaction or resume too. On resume, or after a same-head `MENTAT_REVIEWERS` change, skip a runner whose comment on this head already matches the spec fingerprint (and, for outside, the reviewers it chose). Status skips an INCOMPLETE local review: treat the head's latest local comment, if INCOMPLETE, as step 2's exit 1.
+`mentat status <N> [--request <file>]` prints the pull request's review state. Read the state from it, after a compaction or resume too. On resume, or after a same-head `MENTAT_REVIEWERS` change, skip a runner whose comment on this head already matches the spec fingerprint (for outside, whose combined `outside:` covers every reviewer it chose). Status skips an INCOMPLETE local review: treat the head's latest local comment, if INCOMPLETE, as step 2's exit 1.
 
 Send the maintainer a `mentat: tell the maintainer now:` line as soon as any run prints it. It holds up neither the loop nor Ready.
 

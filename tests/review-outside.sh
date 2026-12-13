@@ -460,6 +460,25 @@ claude_said "$H2" blocking
 rc=$(run 8)
 check "legacy findings included (situation t), other account and same-head comments excluded (situation q)" '[ "$rc" = 2 ] && grep -q "^mode review, head $H2, scope scoped, from $H\$" "$STUB/alpha.prompt" && grep -q "legacy blocker" "$STUB/alpha.prompt" && ! grep -q "intruder spoof" "$STUB/alpha.prompt" && ! grep -q "Local Claude review of $H2" "$STUB/alpha.prompt"'
 
+# Same-head blindness: a same-head comment with one reviewer finished blocking and another that
+# did not finish stays out of a fill's prior blocking data, while the earlier head's is in it.
+listing "alpha,beta"
+reset; echo '[]' >"$STUB/issue_comments.json"; echo "$H2" >"$STUB/head"
+outside_said "$H" none "alpha, beta" "- alpha: clean
+- beta: blocking
+
+- (blocking) README:1 first head bug"
+outside_said "$H2" none "alpha, beta" "- alpha: blocking
+- beta: did not finish (Beta is out of quota)
+
+<details><summary>Alpha</summary>
+
+- (blocking) README:1 same-head alpha bug
+REVIEW RESULT: BLOCKING
+</details>"
+rc=$(run --all 8)
+check "a same-head comment with a finished blocking review and a reviewer that did not finish is not in the fill's prior blocking data" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && grep -q "^mode review, head $H2, scope scoped, from $H\$" "$STUB/beta.prompt" && grep -q "first head bug" "$STUB/beta.prompt" && ! grep -q "same-head alpha bug" "$STUB/beta.prompt"'
+
 # Fallbacks (situation n): missing prev_head, not an ancestor (rebased), merge base moved (merged main).
 listing "alpha"
 reset; echo '[]' >"$STUB/issue_comments.json"; echo "$H2" >"$STUB/head"
@@ -498,8 +517,9 @@ reset; claude_said "$OLD" blocking; claude_said "$OLD2" blocking; claude_said "$
 check "3 distinct prior reviewed heads and passing CI: refused (exit 7) with the budget message, no reviewer run" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -qxF "mentat: #7 has used its 3 of 3 reviewed heads" "$STUB/err"'
 reset; rc=$(run 7); rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run 7)
 check "same head, same spec and same list after a completed outside review: refused (exit 7)" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -q "already has a completed outside review" "$STUB/err"'
-# A changed spec and a changed list on one head: allowed up to 2 completed outside reviews
-# on the same head; a third is refused (exit 7).
+# Up to 2 spec fingerprints with a completed outside review on one head; a third is refused
+# (exit 7). A rerun that fills a reviewer missing for a spec already reviewed there takes no
+# new slot, and runs and names only the missing reviewer.
 listing "beta"
 reset; printf 'Spec one.\n' >"$root/spec.md"; rc=$(run --request "$root/spec.md" 7)
 fp1=$("$mentat" fingerprint "$root/spec.md")
@@ -508,14 +528,21 @@ rm -f "$STUB/comment"; rc=$(run --request "$root/spec.md" 7)
 check "a changed spec on one head: a new comment with the new fingerprint" '[ "$rc" = 0 ] && heading beta "$fp2" && [ "$fp1" != "$fp2" ]'
 listing "alpha,beta"
 rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run --all --request "$root/spec.md" 7)
-check "a third completed outside review on the same head is refused (exit 7) even when the list changed" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -q "already has 2 completed outside reviews" "$STUB/err"'
-listing "beta"
-reset; rc=$(run --request "$root/spec.md" 7)
-listing "alpha,beta"
-rm -f "$STUB/comment"; rc=$(run --all --request "$root/spec.md" 7)
-check "a changed list on one head (second review on the head): a new comment with the new list" '[ "$rc" = 2 ] && heading "alpha, beta" "$fp2"'
+check "a changed list for a spec already reviewed on the head takes no new slot: only the missing reviewer runs and is named" '[ "$rc" = 2 ] && heading alpha "$fp2" && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && ! grep -q "^- beta:" "$STUB/comment"'
 out=$(cd "$root/work" && "$mentat" status 7 --request "$root/spec.md" 2>&1)
-check "status reads the latest outside comment on the head, with its spec and list" 'grep -qF "outside: posted on ${H:0:7} (alpha: blocking, beta: clean; spec fingerprint $fp2, spec matches; reviewers alpha, beta)" <<<"$out"'
+check "status combines the outside comments on the head with the latest one's spec, reviewers in the order they first appear" 'grep -qF "outside: posted on ${H:0:7} (beta: clean, alpha: blocking; spec fingerprint $fp2, spec matches; reviewers beta, alpha)" <<<"$out"'
+printf 'Spec three.\n' >"$root/spec.md"
+rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run --all --request "$root/spec.md" 7)
+check "a third spec with a completed outside review on the same head is refused (exit 7)" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -qF "already has completed outside reviews of $H for 2 spec fingerprints" "$STUB/err"'
+# A mixed result on the head, one reviewer finished and one not (out of quota, say): a rerun
+# on the same head and spec runs and names only the missing reviewer, and the next identical
+# run is refused (exit 7) with nothing run or posted.
+listing "alpha,beta"
+reset; outside_said "$H" none "alpha, beta" "- alpha: blocking
+- beta: did not finish (Beta is out of quota)"; rc=$(run --all 7)
+check "a mixed --all result on the head: the rerun runs and names only the missing reviewer" '[ "$rc" = 0 ] && posted && heading beta && row "beta: clean" && ! grep -q "^- alpha:" "$STUB/comment" && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewer chosen by --all, skipping alpha (finished on this head and spec): beta"'
+rm -f "$STUB/comment" "$STUB/tool_calls" "$STUB/calls"; rc=$(run --all 7)
+check "after the missing reviewer finished, the next identical run is refused (exit 7), running no reviewer and posting nothing" '[ "$rc" = 7 ] && ! posted && no_tool_ran && ! grep -q "^pr comment" "$STUB/calls" && grep -qF "already has a completed outside review of $H for spec fingerprint none and reviewers alpha,beta" "$STUB/err"'
 
 # Situation c: no list, no settings file, off, unknown: nothing runs or posts (exit 6).
 listing ""
@@ -592,6 +619,23 @@ jq --arg b "## Outside review of $H: spec fingerprint none, reviewers alpha, bet
 - beta: did not finish (timed out)" '. + [{user: {login: "agent-bot"}, body: $b}]' "$STUB/issue_comments.json" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
 rc=$(run --all 7)
 check "situation j: a same-head comment whose only finished reviewer is now ineligible is no coverage: the rerun runs within the cap" '[ "$rc" = 0 ] && posted && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ]'
+# A fill after an --all run with one finished reviewer, one that did not finish and one that
+# built the round: only the missing eligible reviewer runs, and the fill names it alone, the
+# builder's row already given on this head and spec not repeated.
+listing "alpha,beta,delta"
+reset; touch "$STUB/no_record"; built "$H" alpha "$H"
+outside_said "$H" none "alpha, beta, delta" "- alpha: builder (built ${H:0:7})
+- beta: clean
+- delta: did not finish (Delta is out of quota)"
+rc=$(run --all 7)
+check "a fill after a builder's row names only the missing eligible reviewer" '[ "$rc" = 0 ] && posted && heading delta && row "delta: clean" && ! grep -q "^- alpha:" "$STUB/comment" && ! grep -q "^- beta:" "$STUB/comment" && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 1 ] && said "Outside reviewer chosen by --all, skipping beta (finished on this head and spec): delta"'
+# A fill after a rotation run that finished one review, with no builder row before it: the
+# builder still gets no row; the fill names the missing eligible reviewer alone.
+reset; touch "$STUB/no_record"; built "$H" alpha "$H"
+outside_said "$H" none "beta" "- beta: clean"
+rc=$(run --all 7)
+check "a fill after a rotation run gives a builder no row, naming only the missing eligible reviewer" '[ "$rc" = 0 ] && posted && heading delta && row "delta: clean" && ! grep -q "^- alpha:" "$STUB/comment" && ! grep -q "^- beta:" "$STUB/comment" && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 1 ] && said "Outside reviewer chosen by --all, skipping beta (finished on this head and spec): delta"'
+listing "alpha,beta"
 reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' >"$STUB/check_runs.json"; rc=$(run --all 7)
 check "failed CI (exit 4) outranks no eligible reviewer" '[ "$rc" = 4 ] && ! posted && no_tool_ran'
 reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; for s in 1111111111111111111111111111111111111111 3333333333333333333333333333333333333333 4444444444444444444444444444444444444444; do claude_said "$s" blocking; done; rc=$(run --all 7)
