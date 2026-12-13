@@ -541,10 +541,12 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
   fail "shellcheck not installed, tests/ready.sh not checked"
 fi
-# A build run's own session records Ready only on a head the combined test passes.
+# A build run's own session records Ready only on a head the combined test passes, and a changed
+# planning draft needs a new yes.
 # shellcheck disable=SC2016
 for want in 'skills/review/ready-gate.md:in a `mentat:build` run'"'"'s own session, only once the head passes the combined test' \
-  'skills/build/helpers.md:then run `../review/ready-gate.md` step 2 on each passing head before writing'; do
+  'skills/build/helpers.md:then run `../review/ready-gate.md` step 2 on each passing head before writing' \
+  'skills/plan/SKILL.md:show the revised draft and its fingerprint and ask for a new yes, which publishing needs'; do
   if grep -qF -- "${want#*:}" "${want%%:*}"; then pass "${want%%:*} says: ${want#*:}"; else fail "${want%%:*} must say: ${want#*:}"; fi
 done
 
