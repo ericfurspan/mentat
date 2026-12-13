@@ -225,25 +225,22 @@ c_review_settings() {
   else c_warn "jq is not on mentat-git's fixed PATH ($fixed): mentat-git refuses every step, its reviews included"; fi
 }
 # c_gone_file <old file> <key> <kind> [<value>]: a warning for an old settings file in
-# ~/.config/mentat, which nothing reads now: to set <key> (of that kind, as mentat_config_value
-# reads it; <value>, such as " to true", says to what) in its place, then delete it, or only to
-# delete it when <key> is set. Reads only whether the old file is there, never what it holds.
+# ~/.config/mentat, which nothing reads now, while <key> (of that kind, as mentat_config_value
+# reads it) is unset: to set it (<value>, such as " to true", says to what), then delete the
+# file. Nothing once <key> is set. Reads only whether the old file is there, never what it holds.
 c_gone_file() {
   # shellcheck disable=SC2088 # The paths as the user writes them.
   local old="~/.config/mentat/$1" rc=0
   { [ -e "$HOME/.config/mentat/$1" ] || [ -L "$HOME/.config/mentat/$1" ]; } || return 0
   mentat_config_value "$HOME" "$2" "$3" || rc=$?
   # shellcheck disable=SC2154 # mc_value is set by mentat_config_value.
-  if [ "$rc" = 0 ] && { [ "$3" != string ] || [ -n "$mc_value" ]; }; then
-    c_warn "$old is no longer read: delete it (docs/settings.md)"
-  else
-    c_warn "$old is no longer read: set $2${4:-} in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
-  fi
+  [ "$rc" = 0 ] && { [ "$3" != string ] || [ -n "$mc_value" ]; } && return 0
+  c_warn "$old is no longer read: set $2${4:-} in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
 }
 # mentat-git's checkouts folder: MENTAT_CHECKOUTS_FOLDER, read by mentat-git's own reader
 # (lib/checkouts-folder.sh), a warning when it would refuse every repository and nothing when
 # it is not set (only a sandboxed agent needs it); its folder is not printed. And a warning for
-# the old ~/.config/mentat/checkouts-folder while it is there (c_gone_file).
+# the old ~/.config/mentat/checkouts-folder while it is there and the key is unset (c_gone_file).
 c_checkouts_folder() {
   local bad="" rc=0
   cf_read "$HOME" || rc=$?
@@ -259,8 +256,8 @@ c_checkouts_folder() {
 }
 # The private word list (private_words): an OK line when readable, setting list_ok, a warning
 # when the settings file that may hold it cannot be read, nothing when it is not set. And a
-# warning for the old ~/.config/mentat/private-words while it is there (c_gone_file). Never
-# prints a word.
+# warning for the old ~/.config/mentat/private-words while it is there and the key is unset
+# (c_gone_file). Never prints a word.
 list_ok=""
 c_word_list() {
   local rc=0
@@ -274,7 +271,7 @@ c_word_list() {
 }
 # The kept-branches switch: MENTAT_WARN_KEPT_BRANCHES, true or false. Sets kept_on to yes when
 # true; unset is off, and a key it cannot read is a warning, and off. And a warning for the old
-# ~/.config/mentat/warn-kept-branches while it is there (c_gone_file).
+# ~/.config/mentat/warn-kept-branches while it is there and the key is unset (c_gone_file).
 kept_on=""
 c_kept_branches_switch() {
   local rc=0

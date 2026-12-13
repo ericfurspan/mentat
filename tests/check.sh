@@ -221,20 +221,19 @@ check "no private word list skips the private repository lookup" '[ -f "$STUB/ca
 ALL_MATCH="OK: the private word list has every private repository this account can reach"
 no_name() { ! grep -qi -e stubword -e stubkept -e stubmissing -e stubleakedrepo -e stubother -e stubreponame -e stubexact -e stubplain "$STUB/out"; }
 # The old word list file is never read: while it is there, one warning says so, naming the key
-# to set while that is not set, never what the file holds. A MENTAT_PRIVATE_WORDS set badly is a
-# list that cannot be read: no comparison.
+# to set while that is not set, and nothing once it is set, never what the file holds. A
+# MENTAT_PRIVATE_WORDS set badly is a list that cannot be read: no comparison.
 W_GONE="WARN: ~/.config/mentat/private-words is no longer read: set MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
-W_DELETE="WARN: ~/.config/mentat/private-words is no longer read: delete it (docs/settings.md)"
 reset; WORDS=null; settings; echo stubword >"$LIST"; rc=$(run)
 check "only the old word list file: not read, so no list line and no comparison, with one warning naming the key to set" '[ "$rc" = 0 ] && ! grep -q "OK: the private word list" "$STUB/out" && ! grep -q "user/repos" "$STUB/calls" && grep -qxF "$W_GONE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && no_name'
 chmod 000 "$LIST"; reset; rc=$(run); chmod 600 "$LIST"
 check "an unreadable old word list file alone: the same one warning, as its text is never read" '[ "$rc" = 0 ] && grep -qxF "$W_GONE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 WORDS='["stubword"]'; settings; printf '# a comment\nstubother\n' >"$LIST"
 reset; rc=$(run)
-check "the old word list file beside MENTAT_PRIVATE_WORDS: the key is read and compared, one warning to delete the file" '[ "$rc" = 0 ] && grep -qx "OK: the private word list is readable" "$STUB/out" && grep -qxF "$ALL_MATCH" "$STUB/out" && grep -qxF "$W_DELETE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && no_name'
+check "the old word list file beside MENTAT_PRIVATE_WORDS: the key is read and compared, and no warning about the file" '[ "$rc" = 0 ] && grep -qx "OK: the private word list is readable" "$STUB/out" && grep -qxF "$ALL_MATCH" "$STUB/out" && ! grep -q "private-words" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ] && no_name'
 WORDS='[]'; settings
 reset; rc=$(run)
-check "the old word list file beside an empty MENTAT_PRIVATE_WORDS: the key is set, one warning to delete the file" '[ "$rc" = 0 ] && grep -qx "OK: the private word list is readable" "$STUB/out" && grep -qxF "$W_DELETE" "$STUB/out" && no_name'
+check "the old word list file beside an empty MENTAT_PRIVATE_WORDS: the key is set, so no warning about the file" '[ "$rc" = 0 ] && grep -qx "OK: the private word list is readable" "$STUB/out" && ! grep -q "private-words" "$STUB/out" && no_name'
 WORDS='"stubword"'; settings
 reset; rc=$(run)
 check "a MENTAT_PRIVATE_WORDS that is a string, beside the old file: one warning that the list cannot be read, naming the key, never the old file's name or a word, and one to set the key; no comparison" '[ "$rc" = 0 ] && grep -qxF "WARN: the private word list MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings (none holding a control character but a tab): until it is fixed, the public-text checks refuse or hold text for a public repository" "$STUB/out" && grep -qxF "$W_GONE" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ] && ! grep -q "user/repos" "$STUB/calls" && no_name'
@@ -242,15 +241,14 @@ rm -f "$LIST"; reset; rc=$(run); WORDS='["stubword"]'; settings
 check "a MENTAT_PRIVATE_WORDS that is a string: one warning, no comparison, and prints no home path" '[ "$rc" = 0 ] && grep -q "^WARN: the private word list MENTAT_PRIVATE_WORDS" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && ! grep -q "user/repos" "$STUB/calls" && ! grep -qF "$HOME" "$STUB/out"'
 
 # The kept-branches switch: MENTAT_WARN_KEPT_BRANCHES alone. The old file is never read: while it
-# is there, one warning says so, naming the key to set while that is not set.
+# is there, one warning says so, naming the key to set while that is not set, and none once it is.
 K_GONE="WARN: ~/.config/mentat/warn-kept-branches is no longer read: set MENTAT_WARN_KEPT_BRANCHES to true in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
-K_DELETE="WARN: ~/.config/mentat/warn-kept-branches is no longer read: delete it (docs/settings.md)"
 reset; KEPT_ON=null; settings; touch "$KEPT" "$STUB/keeps_branches"; rc=$(run)
 check "only the old kept-branches file: the check stays off, no branch setting read, one warning naming the key to set" '[ "$rc" = 0 ] && ! grep -q delete_branch_on_merge "$STUB/calls" && ! grep -q "head branches" "$STUB/out" && grep -qxF "$K_GONE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 reset; KEPT_ON=true; settings; touch "$STUB/keeps_branches"; rc=$(run)
-check "the old kept-branches file beside MENTAT_WARN_KEPT_BRANCHES true: the setting is read, one warning to delete the file" '[ "$rc" = 0 ] && grep -q "^WARN: merged head branches are kept after merge" "$STUB/out" && grep -qxF "$K_DELETE" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
+check "the old kept-branches file beside MENTAT_WARN_KEPT_BRANCHES true: the setting is read, and no warning about the file" '[ "$rc" = 0 ] && grep -q "^WARN: merged head branches are kept after merge" "$STUB/out" && ! grep -q "warn-kept-branches" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 reset; KEPT_ON=false; settings; touch "$STUB/keeps_branches"; rc=$(run)
-check "the old kept-branches file beside MENTAT_WARN_KEPT_BRANCHES false: no branch setting read, one warning to delete the file" '[ "$rc" = 0 ] && ! grep -q delete_branch_on_merge "$STUB/calls" && grep -qxF "$K_DELETE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+check "the old kept-branches file beside MENTAT_WARN_KEPT_BRANCHES false: no branch setting read, and no warning about the file" '[ "$rc" = 0 ] && ! grep -q delete_branch_on_merge "$STUB/calls" && ! grep -q "warn-kept-branches" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
 reset; KEPT_ON='"yes"'; settings; touch "$STUB/keeps_branches"; rc=$(run)
 check "a MENTAT_WARN_KEPT_BRANCHES that is not true or false: no branch setting read, one warning naming the key" '[ "$rc" = 0 ] && ! grep -q delete_branch_on_merge "$STUB/calls" && grep -qxF "WARN: MENTAT_WARN_KEPT_BRANCHES in ~/.config/mentat/config.json is not true or false, so check does not read whether merged head branches are deleted (docs/settings.md)" "$STUB/out"'
 rm -f "$KEPT"; KEPT_ON=true; settings
@@ -495,11 +493,11 @@ check "jq not on mentat-git's fixed PATH, though on this PATH: one warning namin
 # mentat-git's checkouts folder, MENTAT_CHECKOUTS_FOLDER: nothing said when it is not set (only
 # a sandboxed agent needs it), one OK line when usable, never printing its folder, a warning when
 # mentat-git would refuse every repository. The old ~/.config/mentat/checkouts-folder is never
-# read: while it is there, one warning says so, naming the key to set while that is not set.
+# read: while it is there, one warning says so, naming the key to set while that is not set, and
+# none once it is.
 CF="$HOME/.config/mentat/checkouts-folder"
 CF_KEY_OK="OK: MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names one folder, whose checkouts mentat-git works in"
 CF_GONE="WARN: ~/.config/mentat/checkouts-folder is no longer read: set MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
-CF_DELETE="WARN: ~/.config/mentat/checkouts-folder is no longer read: delete it (docs/settings.md)"
 mkdir -p "$root/checkouts with space" && cf_dir=$(cd -P "$root/checkouts with space" && pwd -P) || exit 1
 keyed() { jq --arg f "$1" '. + {MENTAT_CHECKOUTS_FOLDER: $f}' "$HOME/.config/mentat/config.json" >"$root/keyed.json" && mv "$root/keyed.json" "$HOME/.config/mentat/config.json"; }
 reset; rc=$(run)
@@ -522,7 +520,7 @@ reset; rc=$(run)
 check "an old checkouts folder file that is a dangling symlink: the same one warning" '[ "$rc" = 0 ] && grep -qxF "$CF_GONE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 rm -f "$CF"; printf '%s\n' "$root/stubotherfolder" >"$CF"; keyed "$cf_dir"
 reset; rc=$(run)
-check "the old checkouts folder file beside MENTAT_CHECKOUTS_FOLDER: the key is used, one warning to delete the file, not naming what it holds" '[ "$rc" = 0 ] && grep -qxF "$CF_KEY_OK" "$STUB/out" && grep -qxF "$CF_DELETE" "$STUB/out" && ! grep -q stubotherfolder "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+check "the old checkouts folder file beside MENTAT_CHECKOUTS_FOLDER: the key is used, and no warning about the file or what it holds" '[ "$rc" = 0 ] && grep -qxF "$CF_KEY_OK" "$STUB/out" && ! grep -q "checkouts-folder" "$STUB/out" && ! grep -q stubotherfolder "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
 rm -f "$CF"; keyed "relative/folder"
 reset; rc=$(run)
 check "a MENTAT_CHECKOUTS_FOLDER that is not an absolute path: one warning that mentat-git refuses every repository" '[ "$rc" = 0 ] && grep -qxF "WARN: MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json cannot be used (it is not a plain absolute path), so mentat-git refuses every repository (docs/settings.md)" "$STUB/out" && ! grep -q "relative/folder" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
