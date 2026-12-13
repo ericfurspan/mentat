@@ -660,6 +660,16 @@ guard_change guard-ready 17 lib/ready.sh
 HR=$(git -C "$root/seed" rev-parse guard-ready)
 reset; echo "$HR" >"$STUB/head"; rc=$(run 17)
 check "guardrail path: a change to lib/ready.sh, which mentat-git sources, alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/ready.sh: alpha, beta"'
+# A file in the library folders mentat-git sources, lib/mentat-git/ (#18 alone would get alpha)
+# and lib/shared/ (#19 alone would get beta).
+guard_change guard-mg-folder 18 lib/mentat-git/core.sh
+HF=$(git -C "$root/seed" rev-parse guard-mg-folder)
+reset; echo "$HF" >"$STUB/head"; rc=$(run 18)
+check "guardrail path: a change to lib/mentat-git/core.sh alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/mentat-git/core.sh: alpha, beta"'
+guard_change guard-shared-folder 19 lib/shared/ci.sh
+HD=$(git -C "$root/seed" rev-parse guard-shared-folder)
+reset; echo "$HD" >"$STUB/head"; rc=$(run 19)
+check "guardrail path: a change to lib/shared/ci.sh alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/shared/ci.sh: alpha, beta"'
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" alpha "$HG"; rc=$(run 11)
 check "guardrail path: a reviewer that implemented the head still never starts, its row saying so" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && row "alpha: builder (built ${HG:0:7})" && row "beta: clean"'
 reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run --all 7)
