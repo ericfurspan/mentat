@@ -54,7 +54,7 @@ internal_names=$(printf '%s\n' "$internal" | cut -d' ' -f1)
 
 # The code: scripts, hooks, skills, agents and rules, tracked or new, never tests or docs (a
 # module's README is its docs).
-code_files=$(git ls-files --cached --others --exclude-standard -- bin lib hooks git-hooks plugins skills agents rules.md ':!plugins/*/README.md' | sort -u)
+code_files=$(git ls-files --cached --others --exclude-standard -- bin lib hooks git-hooks plugins skills agents rules.md ':(exclude,glob)plugins/*/README.md' | sort -u)
 if [ -z "$code_files" ]; then
   fail "found no code files to scan"
   exit 1
