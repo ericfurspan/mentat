@@ -28,6 +28,7 @@ Prompts (`rules.md`, the skills and the agent file) carry the workflow; the tabl
 | Public text holds no private word or home path. | the `mentat-public-text` hook, `lib/publish-check.sh`, `mentat-git push` and `pr` | `tests/public-text.sh`, `tests/publish-check.sh`, `tests/private-match.sh` |
 | No agent reviews changes it made. | `mentat build-record`, read by `mentat review` | `tests/build-record.sh`, `tests/review-local.sh`, `tests/review-outside.sh` |
 | A failed, timed-out, empty or INCOMPLETE review is not a pass; only blocking findings call for a fix push; review stops after three heads. | `lib/review.sh`, `lib/shared.sh` | `tests/review-local.sh`, `tests/review-outside.sh`, `tests/status.sh` |
+| A pull request goes Ready only on an unmoved head with an eligible finished review, CI passed or none, an owner review not missing and the `## Decisions and Risks` section, each Ready check recorded in its Mentat comment. | `mentat ready` (`lib/ready.sh`), `mentat-git ready` | `tests/ready.sh`, `tests/mentat-git-publish.sh` |
 | A head not covered by the current spec's fingerprint needs another review. | `lib/review.sh`, `lib/status.sh` | `tests/fingerprint.sh`, `tests/status.sh` |
 | A planning draft with an open marker, in a git work tree or changed since your yes is refused. | `mentat spec check` (`lib/spec.sh`) | `tests/spec.sh` |
 | An implementer leaves the main checkout untouched, and a run's pull requests pass tested together. | `mentat worktree` (`lib/worktree.sh`) | `tests/worktree-check.sh`, `tests/worktree-merge.sh` |

@@ -1405,6 +1405,46 @@ gstart "$spec_review"
 nrun $' \n\n' status 5 --agent codex --request
 check "status --request: a blank spec is refused before anything is read" 'grefused 1 "the spec on standard input is missing or blank; nothing changed" && [ ! -e "$ps/requests" ]'
 
+# ready: mentat ready on pull request 5, read as status reads it and tied as build-record ties
+# it, its one entry added to the Mentat comment with the publisher token. With none listed,
+# Claude's review of the head counts, and with no build record it is a same-model review.
+gstart "$claude_review"
+nrun "" ready 5 --agent codex --head "$head"
+check "ready: records the Ready check of the head in a new Mentat comment, its line under the heading, exit 0" '[ "$rc" = 0 ] &&
+  [ "$(cat "$tmp/stdout")" = "Ready at ${head:0:7}: same-model review (Claude reviewed its own build): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] &&
+  wrote POST issues/5/comments "(.body | startswith(\"## Mentat review\n\nReady at ${head:0:7}: same-model review (Claude reviewed its own build)\n\")) and (.body | test(\"\n<!-- mentat entry 1 [0-9T:-]+Z -->\n## Ready check of $head: same-model, reviewers claude, spec fingerprint none\n\"))"'
+check "ready: the push permission checks, the account that posts and the post alone take the publisher token; nothing left in the git directory" 'wrote_only "publish GET $api
+publish GET https://api.github.com/user
+publish GET $api
+publish POST $api/issues/5/comments" && no_token && no_temp && [ ! -e "$common/mentat-comment-5.lock" ]'
+gstart "$spec_review"
+nrun $'Invented spec.\n' ready 5 --request --agent codex --head "$head"
+check "ready --request: the spec on standard input matching the head's review is recorded with its fingerprint" '[ "$rc" = 0 ] && wrote POST issues/5/comments "(.body | contains(\"\n## Ready check of $head: same-model, reviewers claude, spec fingerprint $spec_fp\n\"))"'
+gstart "$spec_review"
+nrun $'Another spec.\n' ready 5 --agent codex --head "$head" --request
+check "ready --request: a spec that is not the reviewed one is not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(cat "$tmp/stdout")" = "not ready: the review of ${head:0:7} is not of the agreed request (spec: differs (last review $spec_fp, file $other_fp))" ] && no_writes && no_token && no_temp'
+gstart :
+nrun "" ready 5 --agent codex --head "$head"
+check "ready: an unreviewed head is not ready (exit 2), saying why, nothing written" '[ "$rc" = 2 ] && [ "$(cat "$tmp/stdout")" = "not ready: no finished review by an eligible reviewer covers ${head:0:7} (head reviewed: no (no review yet))" ] && no_writes && no_token && no_temp'
+gstart "$claude_review"
+nrun "" ready 5 --agent codex --head "$parent"
+check "ready: a head that is not pull request 5's is not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(cat "$tmp/stdout")" = "not ready: the head of #5 is $head, not $parent" ] && no_writes && no_token'
+gstart "$claude_review; pull5 closed false feat/x invented-owner/invented-repo invented-agent"
+nrun "" ready 5 --agent codex --head "$head"
+check "ready: a pull request that is not open is refused, nothing written" 'grefused 1 "pull request #5 is not open (its state is closed)"'
+gstart "$claude_review"' && mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"$common/mentat-owners/feat/x"'
+nrun "" ready 5 --agent codex --head "$head"
+check "ready: a pull request whose branch another agent owns is refused, nothing written" 'grefused 1 "feat/x belongs to the agent antigravity"'
+gstart "$claude_review"
+prun "" ready 5 --agent codex --head "$head"
+check "ready: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+for a in "" "5" "5 --agent codex" "5 --head $head" "05 --agent codex --head $head" "5 6 --agent codex --head $head" "5 --agent codex --head ${head:0:7}" \
+  "5 --agent codex --head $head --head $head" "5 --agent codex --head $head --request $tmp/stdin" "5 --agent codex --head $head --request --request" "--agent codex --head $head"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "" ready $a
+  check "usage: ready ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -qF "mentat-git ready <number> --agent <name> --head <commit> [--request] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
+done
+
 
 # pr diff: the diff the pr skill reads, with the read-only token.
 gstart :

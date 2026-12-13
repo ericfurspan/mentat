@@ -57,6 +57,19 @@ gate_step() {
       shift
       if [ $# -eq 1 ]; then gate_cmd="mentat-git status $(gate_words "$1") $agent"
       elif [ $# -eq 3 ] && [ "$2" = --request ]; then gate_cmd="mentat-git status $(gate_words "$1") $agent --request < $(gate_quote "$3")"; fi ;;
+    ready)
+      # mentat ready's arguments, which ready_command checked: the spec goes on standard input.
+      gate_what="mentat ready"
+      shift
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --head) head=$2; shift 2 ;;
+          --request) file=$2; shift 2 ;;
+          *) n=$1; shift ;;
+        esac
+      done
+      gate_cmd="mentat-git ready $(gate_words "$n") $agent --head $(gate_words "$head")"
+      [ -z "$file" ] || gate_cmd="$gate_cmd --request < $(gate_quote "$file")" ;;
     review)
       # mentat review's arguments, which review_args checked.
       gate_what="mentat review"
