@@ -234,21 +234,37 @@ mg_usage="usage: mentat-git commit <worktree> --tree <id> --base <commit> (the m
 
 # The rest of mentat-git's code, by concern, each file beside this one by a fixed name.
 # shellcheck source=lib/mentat-git/core.sh
-. "$mg_root/lib/mentat-git/core.sh" || return 1
+. "$mg_root/lib/mentat-git/core.sh"
+# shellcheck disable=SC2181 # Checked apart, not with ||, so shellcheck lints the file as top-level code.
+[ "$?" = 0 ] || return 1
 # shellcheck source=lib/mentat-git/commit.sh
-. "$mg_root/lib/mentat-git/commit.sh" || return 1
+. "$mg_root/lib/mentat-git/commit.sh"
+# shellcheck disable=SC2181 # Checked apart, not with ||, so shellcheck lints the file as top-level code.
+[ "$?" = 0 ] || return 1
 # shellcheck source=lib/mentat-git/worktree.sh
-. "$mg_root/lib/mentat-git/worktree.sh" || return 1
+. "$mg_root/lib/mentat-git/worktree.sh"
+# shellcheck disable=SC2181 # Checked apart, not with ||, so shellcheck lints the file as top-level code.
+[ "$?" = 0 ] || return 1
 # shellcheck source=lib/mentat-git/remove.sh
-. "$mg_root/lib/mentat-git/remove.sh" || return 1
+. "$mg_root/lib/mentat-git/remove.sh"
+# shellcheck disable=SC2181 # Checked apart, not with ||, so shellcheck lints the file as top-level code.
+[ "$?" = 0 ] || return 1
 # shellcheck source=lib/mentat-git/fetch.sh
-. "$mg_root/lib/mentat-git/fetch.sh" || return 1
+. "$mg_root/lib/mentat-git/fetch.sh"
+# shellcheck disable=SC2181 # Checked apart, not with ||, so shellcheck lints the file as top-level code.
+[ "$?" = 0 ] || return 1
 # shellcheck source=lib/mentat-git/publish.sh
-. "$mg_root/lib/mentat-git/publish.sh" || return 1
+. "$mg_root/lib/mentat-git/publish.sh"
+# shellcheck disable=SC2181 # Checked apart, not with ||, so shellcheck lints the file as top-level code.
+[ "$?" = 0 ] || return 1
 # shellcheck source=lib/mentat-git/gh-steps.sh
-. "$mg_root/lib/mentat-git/gh-steps.sh" || return 1
+. "$mg_root/lib/mentat-git/gh-steps.sh"
+# shellcheck disable=SC2181 # Checked apart, not with ||, so shellcheck lints the file as top-level code.
+[ "$?" = 0 ] || return 1
 # shellcheck source=lib/mentat-git/review.sh
-. "$mg_root/lib/mentat-git/review.sh" || return 1
+. "$mg_root/lib/mentat-git/review.sh"
+# shellcheck disable=SC2181 # Checked apart, not with ||, so shellcheck lints the file as top-level code.
+[ "$?" = 0 ] || return 1
 
 mentat_git() {
   local home=$1 wt tree="" base="" branch agent="" resume="" n job="" req="" ci="" outside="" all="" first="" names=() model="" effort=""

@@ -4,7 +4,9 @@
 # and reading the pull request and its issues and the review criteria. Sourced by bin/mentat.
 
 # shellcheck source=lib/github.sh
-. "${BASH_SOURCE[0]%/*}/github.sh" || return 1
+. "${BASH_SOURCE[0]%/*}/github.sh"
+# shellcheck disable=SC2181 # Checked apart, not with ||, so shellcheck lints the file as top-level code.
+[ "$?" = 0 ] || return 1
 
 REVIEW_INTERVAL_SECONDS="${MENTAT_REVIEW_INTERVAL_SECONDS:-15}"
 CI_TIMEOUT_SECONDS="${MENTAT_CI_TIMEOUT_SECONDS:-1800}"
@@ -146,8 +148,14 @@ default_branch() { # $1 top level
 
 # The rest by concern, each file in lib/shared/ beside this one by a fixed name.
 # shellcheck source=lib/shared/reviewers.sh
-. "${BASH_SOURCE[0]%/*}/shared/reviewers.sh" || return 1
+. "${BASH_SOURCE[0]%/*}/shared/reviewers.sh"
+# shellcheck disable=SC2181 # Checked apart, not with ||, so shellcheck lints the file as top-level code.
+[ "$?" = 0 ] || return 1
 # shellcheck source=lib/shared/ci.sh
-. "${BASH_SOURCE[0]%/*}/shared/ci.sh" || return 1
+. "${BASH_SOURCE[0]%/*}/shared/ci.sh"
+# shellcheck disable=SC2181 # Checked apart, not with ||, so shellcheck lints the file as top-level code.
+[ "$?" = 0 ] || return 1
 # shellcheck source=lib/shared/review.sh
-. "${BASH_SOURCE[0]%/*}/shared/review.sh" || return 1
+. "${BASH_SOURCE[0]%/*}/shared/review.sh"
+# shellcheck disable=SC2181 # Checked apart, not with ||, so shellcheck lints the file as top-level code.
+[ "$?" = 0 ] || return 1
