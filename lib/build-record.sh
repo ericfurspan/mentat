@@ -117,6 +117,7 @@ pr_comment_add() {
 pr_comment_stale() { [ -n "$(find "$1" -maxdepth 0 -mmin +10 2>/dev/null)" ]; }
 # pr_comment_drop <folder>: removes the lock folder, moved first to a name of this write's own.
 pr_comment_drop() { mv -- "$1" "$1.old.$$" 2>/dev/null && rmdir -- "$1.old.$$"; }
+pr_comment_check=""
 pr_comment_write() { # as pr_comment_add, under its lock
   local raw state id out=$4.comment
   raw=$(gh_call api --paginate "repos/$1/issues/$2/comments") || return 1
@@ -128,6 +129,9 @@ pr_comment_write() { # as pr_comment_add, under its lock
          + [{n: (([$own[] | entries[].n] | max // 0) + 1), t: $now, at: $now, text: ($t | gsub("\r"; "") | trimr + "\n")}])}' <<<"$raw") || return 1
   id=$(jq -r '.id // empty' <<<"$state") || return 1
   jq -j "$PR_COMMENT_JQ"' .legacy as $l | .entries | render($l)' <<<"$state" >"$out" || return 1
+  # The caller's check right before the write, under the lock (mentat ready's head read): its
+  # failure ends the write with its status.
+  if [ -n "$pr_comment_check" ]; then "$pr_comment_check" || return; fi
   if [[ $id =~ ^[0-9]+$ ]] && [ "$(($(wc -c <"$out")))" -le "$PR_COMMENT_MAX" ]; then
     gh_own_post api --method PATCH "repos/$1/issues/comments/$id" -F "body=@$out" --jq .html_url
   else

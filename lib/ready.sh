@@ -20,8 +20,18 @@ ready_at() { gh_call pr view "$1" --json state,headRefOid | jq -r '"\(.state // 
 # reviewing its own build, which counts only with outside reviewers off or none listed).
 # 0 recorded, 1 a read or the write failed, 2 not ready (each failed condition printed on
 # standard output as "not ready: <why>", nothing written), 64 usage.
+# ready_unmoved, pr_comment_write's check for ready_command: pull request $pr still open at $want,
+# read now, else 2, saying so on file descriptor 3 (ready_command's standard output).
+ready_unmoved() {
+  local at
+  at=$(ready_at "$pr") || { printf 'mentat: could not read pull request #%s; nothing written\n' "$pr" >&2; return 1; }
+  [ "$at" != "OPEN $want" ] || return 0
+  printf 'not ready: the head of #%s moved from %s to %s during the check, or it was closed\n' "$pr" "$want" "${at#* }" >&3
+  return 2
+}
+
 ready_command() {
-  local pr="" want="" request_file="" given=no fp="" at why="" names="" strength kind sha a b c n r body url held
+  local pr="" want="" request_file="" given=no fp="" at why="" names="" strength kind sha a b c n r body url held pr_comment_check
   # shellcheck disable=SC2034 # set and read by status_state
   local repo me head comments commits lines round_lines round_own round_need round_head outside reviewed head_done head_fp ci spec owner calls built
   # shellcheck disable=SC2034 # set by status_heads
@@ -90,13 +100,16 @@ ready_command() {
   printf '## Ready check of %s: %s, reviewers %s, spec fingerprint %s\n' "$head" "$strength" "${names// /, }" "${fp:-none}" >"$body" ||
     die "could not write the Ready check; nothing written"
   if held=$(held_comment "$(cat "$body")" "$repo"); then die "$held"; fi
-  # The head read again right before the write, so a push during the check fails it.
-  at=$(ready_at "$pr") || die "could not read pull request #$pr; nothing written"
-  if [ "$at" != "OPEN $want" ]; then
-    printf 'not ready: the head of #%s moved from %s to %s during the check, or it was closed\n' "$pr" "$want" "${at#* }"
-    exit 2
-  fi
-  url=$(pr_comment_add "$repo" "$pr" "$me" "$body") || die "could not write the Ready check on #$pr"
+  # The head read again under the comment's lock, right before the write (ready_unmoved), so a
+  # push during the check, or while the write waits on another, fails it.
+  # shellcheck disable=SC2034 # read by pr_comment_write
+  pr_comment_check=ready_unmoved
+  { url=$(pr_comment_add "$repo" "$pr" "$me" "$body"); } 3>&1
+  case $? in
+    0) ;;
+    2) exit 2 ;;
+    *) die "could not write the Ready check on #$pr" ;;
+  esac
   if [ "$strength" = independent ]; then
     printf 'Ready at %s: independent review (%s): %s\n' "${head:0:7}" "${names// /, }" "$url"
   else

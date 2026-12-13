@@ -20,7 +20,8 @@ check() { if eval "$2"; then printf 'PASS: ready %s\n' "$1"; else printf 'FAIL: 
 
 # gh: pull request 7's head is $STUB/head; its state and head read (pr view --json
 # state,headRefOid) gives $STUB/state (OPEN when missing), and from the second such read on
-# $STUB/moved_head when it exists. Pull request N's comments are $STUB/comments-N and commits
+# $STUB/moved_head when it exists, which the second read of pull request 7's comments makes from
+# $STUB/move_on_comments_read when that exists. Pull request N's comments are $STUB/comments-N and commits
 # $STUB/commits-N; the head's check runs $STUB/checks; the owner's reads $STUB/pr; the
 # description $STUB/body; the merged pull requests $STUB/merged. pr comment adds the body to
 # pull request 7's comments as this account's, with the next id; api --method PATCH of a
@@ -38,7 +39,13 @@ case "$*" in
     h=$(cat "$STUB/head"); [ "$n" -gt 1 ] && [ -f "$STUB/moved_head" ] && h=$(cat "$STUB/moved_head")
     jq -n --arg s "$(cat "$STUB/state" 2>/dev/null || echo OPEN)" --arg h "$h" '{state: $s, headRefOid: $h}' ;;
   "pr view 7 --json headRefOid --jq .headRefOid") cat "$STUB/head" ;;
-  "api --paginate repos/owner/repo/issues/"*"/comments") n=${3#repos/owner/repo/issues/}; cat "$STUB/comments-${n%/comments}" ;;
+  "api --paginate repos/owner/repo/issues/"*"/comments")
+    n=${3#repos/owner/repo/issues/}; n=${n%/comments}
+    if [ "$n" = 7 ] && [ -f "$STUB/move_on_comments_read" ]; then
+      k=$(($(cat "$STUB/comment_reads" 2>/dev/null || echo 0) + 1)); echo "$k" >"$STUB/comment_reads"
+      [ "$k" -lt 2 ] || cp "$STUB/move_on_comments_read" "$STUB/moved_head"
+    fi
+    cat "$STUB/comments-$n" ;;
   "api --paginate repos/owner/repo/pulls/"*"/commits") n=${3#repos/owner/repo/pulls/}; cat "$STUB/commits-${n%/commits}" ;;
   "api --paginate repos/owner/repo/commits/$(cat "$STUB/head")/check-runs") cat "$STUB/checks" ;;
   "api repos/owner/repo --jq .owner.type") echo User ;;
@@ -151,7 +158,8 @@ reset; listed codex; built_by "$H" claude "$OLD" "$H"; outside "$H" none codex "
 check "an outside review of the head, CI passed: records an independent Ready check naming the reviewer (exit 0)" '[ "$rc" = 0 ] &&
   entry "## Ready check of $H: independent, reviewers codex, spec fingerprint none" && shown "Ready at 2222222: independent review (codex)" &&
   [ "$(out)" = "Ready at 2222222: independent review (codex): https://github.com/owner/repo/pull/7#issuecomment-3" ] && [ -z "$(ls -A "$GITDIR")" ] && [ ! -f "$STUB/unknown" ]'
-check "the head is read at the start and again right before the write" '[ "$(cat "$STUB/state_reads")" = 2 ]'
+check "the head is read at the start and again under the comment's lock, after the comments are read and right before the write" '[ "$(cat "$STUB/state_reads")" = 2 ] &&
+  [ "$(tail -n 3 "$STUB/calls" | sed "s/ --body-file .*//")" = "$(printf "api --paginate repos/owner/repo/issues/7/comments\npr view 7 --json state,headRefOid\npr comment 7")" ]'
 reset; listed codex; built_by "$H" claude "$OLD" "$H"; outside "$H" none codex "codex: clean"; checks; rc=$(run 7 --head "$H")
 check "a head on which no CI ran: passes, recording nothing more (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: independent, reviewers codex, spec fingerprint none"'
 reset; claude_local "$H" clean "$REQ_FP"; built_by "$H" other-agent "$OLD" "$H"; rc=$(run 7 --head "$H" --request "$root/work dir/agreed request.md")
@@ -164,19 +172,21 @@ reset; listed codex; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; 
 check "a review by a reviewer not eligible on the head (Claude, which built it, with Codex listed) does not count" '[ "$rc" = 2 ] && grep -qx "not ready: no finished review by an eligible reviewer covers 2222222 (head reviewed: no (no review yet))" "$STUB/out" && nothing_written'
 reset; claude_local "$H" clean; rc=$(run 7 --head "$OLD")
 check "a head moved before the check: not ready (exit 2), naming both commits, nothing else read or written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: the head of #7 is $H, not $OLD" ] && nothing_written && ! grep -q "comments" "$STUB/calls"'
-reset; claude_local "$H" clean; printf '%s\n' "$N" >"$STUB/moved_head"; rc=$(run 7 --head "$H")
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; printf '%s\n' "$N" >"$STUB/moved_head"; rc=$(run 7 --head "$H")
 check "a head moved during the check: not ready (exit 2) at the read right before the write, nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: the head of #7 moved from $H to $N during the check, or it was closed" ] && nothing_written'
-reset; claude_local "$H" clean; echo CLOSED >"$STUB/state"; rc=$(run 7 --head "$H")
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; printf '%s\n' "$N" >"$STUB/move_on_comments_read"; rc=$(run 7 --head "$H")
+check "a head moved while the comment is prepared under its lock: not ready (exit 2), nothing written, the lock released" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: the head of #7 moved from $H to $N during the check, or it was closed" ] && [ "$(cat "$STUB/comment_reads")" = 2 ] && nothing_written'
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; echo CLOSED >"$STUB/state"; rc=$(run 7 --head "$H")
 check "a pull request that is not open: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: pull request #7 is not open" ] && nothing_written'
-reset; claude_local "$H" clean; checks completed success completed failure; rc=$(run 7 --head "$H")
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; checks completed success completed failure; rc=$(run 7 --head "$H")
 check "failed CI on the head: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: CI failed on 2222222" ] && nothing_written'
-reset; claude_local "$H" clean; checks completed success in_progress -; rc=$(run 7 --head "$H")
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; checks completed success in_progress -; rc=$(run 7 --head "$H")
 check "CI still running on the head: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: CI is still running on 2222222" ] && nothing_written'
 reset; claude_local "$H" clean "$REQ_FP"; rc=$(run 7 --head "$H" --request "$root/work dir/other request.md")
 check "a review of another spec than --request: not ready (exit 2), with both fingerprints, nothing written" '[ "$rc" = 2 ] && grep -qx "not ready: the review of 2222222 is not of the agreed request (spec: differs (last review $REQ_FP, file [0-9a-f]*))" "$STUB/out" && [ "$(wc -l <"$STUB/out" | tr -d " ")" = 1 ] && nothing_written'
-reset; claude_local "$H" clean; echo '{"author": {"login": "mentat-bot"}, "reviews": [], "reviewRequests": []}' >"$STUB/pr"; rc=$(run 7 --head "$H")
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; echo '{"author": {"login": "mentat-bot"}, "reviews": [], "reviewRequests": []}' >"$STUB/pr"; rc=$(run 7 --head "$H")
 check "the owner review not requested: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: owner review: not requested" ] && nothing_written'
-reset; claude_local "$H" clean; printf '**Status:** In review\n\n## Summary\n\nA change.\n' >"$STUB/body"; rc=$(run 7 --head "$H")
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; printf '**Status:** In review\n\n## Summary\n\nA change.\n' >"$STUB/body"; rc=$(run 7 --head "$H")
 check "no Decisions and Risks section: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: the Decisions and Risks section is missing" ] && nothing_written'
 reset; checks completed failure; printf 'No sections.\n' >"$STUB/body"; rc=$(run 7 --head "$H")
 check "several failed conditions: each printed on its own line" '[ "$rc" = 2 ] && [ "$(grep -c "^not ready: " "$STUB/out")" = 3 ] && grep -q "^not ready: CI failed" "$STUB/out" && grep -q "^not ready: the Decisions and Risks section is missing" "$STUB/out" && nothing_written'
