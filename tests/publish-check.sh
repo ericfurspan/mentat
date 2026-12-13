@@ -71,8 +71,10 @@ reset
 check "a comment line and blank lines in the list match nothing, beside entries that do" 'misses "about # a comment names commentword" && misses "# a b" && hits "about stubcodename"'
 check "an entry with a space matches as a whole, not word by word" 'hits "say TWO WORDS here" && misses "two" && misses "words"'
 check "a last line with no trailing newline still matches" 'hits "about LastWord"'
-words ''
-check "an empty list matches nothing" 'misses "about stubcodename" && misses "anything"'
+# An empty list beside the old word list file holding that word: the old file is not read.
+words ''; printf 'StubCodename\n' >"$OLD"
+check "an empty list beside the old word list file matches nothing, the old file's word included" 'misses "about stubcodename" && misses "anything"'
+rm -f "$OLD"
 reset; chmod 000 "$CFG"
 check "an unreadable settings file holds any text, the home path still hits first" '[ "$(private_text "about nothing" 2>&1)" = "an unreadable private word list" ] && [ "$(private_text "at $HOME/x")" = "a local path" ]'
 held=$(held_comment "about nothing" owner/repo); kept=${held##* }

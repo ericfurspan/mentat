@@ -608,14 +608,16 @@ reset; rm "$CFG"
 check "no settings file: a word is allowed with no output, a home path is still denied" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ "$(decision "gh pr comment 7 --body \"at /Users/stubperson/x\"")" = deny ]'
 reset; printf '{}\n' >"$CFG"
 check "a settings file without MENTAT_PRIVATE_WORDS: a word is allowed with no output" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ]'
-reset; words ''
-check "an empty list: a word is allowed, a home path is still denied" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ "$(decision "gh pr comment 7 --body \"at /home/stubperson/x\"")" = deny ]'
-# The old word list file is never read: alone, beside a settings file without the key, and beside
-# one that cannot be read, where a listed write is refused, naming the list, through Bash and MCP.
 no_list="Mentat: the private word list could not be read ("
 mcp_reason() { mcp "$@" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty'; }
 old_word_body='{"owner": "o", "repo": "r", "body": "about stubcodename"}'
 no_hit_body='{"owner": "o", "repo": "r", "body": "about nothing"}'
+# An empty list beside the old word list file holding that word: the old file is not read.
+reset; words ''; printf 'StubCodename\n' >"$OLD"
+check "an empty list beside the old word list file: its word is allowed through Bash and MCP, a home path is still denied" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ -z "$(mcp mcp__github__add_issue_comment "$old_word_body" 2>&1)" ] && [ "$(decision "gh pr comment 7 --body \"at /home/stubperson/x\"")" = deny ]'
+rm -f "$OLD"
+# The old word list file is never read: alone, beside a settings file without the key, and beside
+# one that cannot be read, where a listed write is refused, naming the list, through Bash and MCP.
 reset; rm "$CFG"; printf 'StubCodename\n' >"$OLD"
 check "the old word list file alone is not read: its word is allowed through Bash and MCP" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ -z "$(mcp mcp__github__add_issue_comment "$old_word_body" 2>&1)" ]'
 reset; printf '{}\n' >"$CFG"
