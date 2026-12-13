@@ -160,9 +160,11 @@ case "$1 $2" in
     esac ;;
   "api user") echo agent-bot ;;
   "api repos/owner/repo") echo User ;;
-  "pr comment")
-    while [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$STUB/comment"; shift; done
-    jq --rawfile b "$STUB/comment" '. + [{user: {login: "agent-bot"}, body: $b}]' <<<"$(cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]')" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
+  "pr comment" | "api --method")
+    id=""; while [ $# -gt 0 ]; do case "$1" in --body-file) f=$2 ;; body=@*) f=${1#body=@} ;; repos/*/comments/*) id=${1##*/} ;; esac; shift; done
+    # $STUB/comment: the review, the entry the Mentat comment shows first, its sections folded again.
+    awk '/^<!-- mentat entry [0-9]+( [0-9T:-]+Z)? -->$/ && !s { s = 1; next } s && /^<details><summary>History \(/ { exit } s { sub(/^<details open>/, "<details>"); a[n++] = $0 } END { while (n > 0 && a[n - 1] == "") n--; for (i = 0; i < n; i++) print a[i] }' "$f" >"$STUB/comment"
+    jq --rawfile b "$f" --arg id "$id" 'if $id == "" then . + [{id: (length + 1), user: {login: "agent-bot"}, body: $b}] else map(if .id == ($id | tonumber) then .body = $b else . end) end' <<<"$(cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]')" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
     echo https://example.test/comment ;;
   *) exit 99 ;;
 esac

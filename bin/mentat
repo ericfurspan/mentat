@@ -58,9 +58,10 @@
 #     its own prior completed reviews on heads other than the current head for the current
 #     spec fingerprint.
 #     It waits for CI on that head first, then runs each chosen reviewer, prints each
-#     reviewer's reply and one summary line per reviewer, and posts one comment naming
-#     the head, the spec fingerprint and the reviewers chosen, with each
-#     reviewer's result (clean, non-blocking only, blocking, did not finish with a
+#     reviewer's reply and one summary line per reviewer, and posts one record, in the pull
+#     request's Mentat comment as mentat build-record says, naming the head, the spec
+#     fingerprint and the reviewers chosen, with each reviewer's result (clean, non-blocking
+#     only, blocking, did not finish with a
 #     public-safe reason, skipped for a name an older module does not ship, or builder (built
 #     <commit>) for one a build record names for the head's round, which never starts, as
 #     exit 8 of mentat review says), while the head has not moved. A reviewer that is missing, signed out,
@@ -138,15 +139,18 @@
 #     for each name either gives), or "no build records" with none, then "; not covered: " and the
 #     short ids of any commit no record covers; "unknown (<why>)" when a read fails.
 #     Posts nothing. 0 printed, 1 could not read.
-#   mentat build-record <PR> --head <commit> <name>...  Posts, as this gh account, the
-#     build record of the pull request's head, which must be <commit> (the full commit
-#     just pushed), naming who built the commits since the previous build record whose
-#     head is still among the pull request's commits (not the head itself), or since its
-#     base when there is none, both read from GitHub; each name covers every commit in
-#     that range, merge commits included. A name is claude, maintainer or an outside
-#     agent's name, in the shape MENTAT_REVIEWERS takes (lowercase letters, digits and
-#     hyphens), from no fixed list. The comment, under "## Build record of <commit>",
-#     lists the names, the range and its commits, and goes through the publish check.
+#   mentat build-record <PR> --head <commit> [--model <id>] [--effort <level>] <name>...
+#     Posts, as this gh account, the build record of the pull request's head, which must
+#     be <commit> (the full commit just pushed), naming who built the commits since the
+#     previous build record whose head is still among the pull request's commits (not the
+#     head itself), or since its base when there is none, both read from GitHub; each name
+#     covers every commit in that range, merge commits included. A name is claude,
+#     maintainer or an outside agent's name, in the shape MENTAT_REVIEWERS takes (lowercase letters, digits and
+#     hyphens), from no fixed list. The record, under "## Build record of <commit>",
+#     lists the names, the model (letters, digits, ., _, -, :, /, @, [ and ]) and effort
+#     (1 to 16 lowercase letters) when given, the range and its commits, and goes through
+#     the publish check. It is added to the pull request's one Mentat comment
+#     ("## Mentat review"), as the reviews are, which it edits, or starts when there is none.
 #     0 posted, 1 a read or the post failed (or the publish check held it), 3 the head on
 #     GitHub is another commit (nothing posted), 64 usage.
 #   mentat reviewers  Prints whether outside reviewers are on in this repository and which
@@ -378,6 +382,6 @@ case "${1:-}" in
     [ -z "$(gate_why github)" ] || die "no merge is watched from here" 5
     wait_merge_command "$@" ;;
   pr | issue | api) github_command "$@" ;;
-  *) die "usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> <name>... | mentat reviewers | mentat second-opinion [--first] [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat spec dir | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover [--idle <minutes>] <branch> <head> | mentat wait-merge <pull request number>... | mentat pr|issue|api <gh arguments>" 64 ;;
+  *) die "usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> [--model <id>] [--effort <level>] <name>... | mentat reviewers | mentat second-opinion [--first] [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat spec dir | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover [--idle <minutes>] <branch> <head> | mentat wait-merge <pull request number>... | mentat pr|issue|api <gh arguments>" 64 ;;
 esac
 exit

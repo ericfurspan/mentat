@@ -221,7 +221,7 @@ status() {
   fi
   if ! me=$(gh_login) || [ -z "$me" ]; then die "could not read which GitHub account gh is signed in as"; fi
   if ! head=$(gh_call pr view "$pr" --json headRefOid --jq .headRefOid) || [ -z "$head" ]; then die "could not read pull request #$pr"; fi
-  comments=$(gh_call api --paginate "repos/$repo/issues/$pr/comments") || die "could not read the comments on #$pr"
+  comments=$(pr_comments_json "$repo" "$pr") || die "could not read the comments on #$pr"
   lines=$(status_comments_json "$me" <<<"$comments") || die "could not read the comments on #$pr"
   commits=$(build_commits "$repo" "$pr") || commits=""
   # Only finished reviews by reviewers eligible on their head count (review_rounds); with the

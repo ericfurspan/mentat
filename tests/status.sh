@@ -404,6 +404,28 @@ check "retired MENTAT_REVIEW_ROUNDS=10 is ignored: reviewed heads still printed 
 rc=$(MENTAT_REVIEW_ROUNDS=abc run 7)
 check "retired MENTAT_REVIEW_ROUNDS=abc is ignored without error" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 2 of 3, head reviewed: yes, outside: none, ci: none, owner review: not requested, calls section: missing"'
 
+# This account's records and reviews in one Mentat comment ("## Mentat review", each after its
+# marker, the newest shown first and the rest under History) read as the same comments apart.
+# fold: this account's comments made one such comment, after everyone else's.
+fold() {
+  jq '[.[] | select(.user.login == "mentat-bot")] as $m | [.[] | select(.user.login != "mentat-bot")] + [{user: {login: "mentat-bot"}, body: (
+    "## Mentat review\n\n<!-- mentat entry \($m | length) -->\n\($m[-1].body)\n\n<details><summary>History (\($m | length - 1) entries)</summary>\n"
+    + ([range($m | length - 1) as $i | "\n<!-- mentat entry \($i + 1) -->\n\($m[$i].body)\n"] | join("")) + "\n</details>\n")}]' "$STUB/comments" >"$STUB/c.tmp" && mv "$STUB/c.tmp" "$STUB/comments"
+}
+# same_folded <setup function>: mentat status prints the same before and after fold.
+same_folded() {
+  local apart
+  reset; "$1"; run 7 >/dev/null; apart=$(cat "$STUB/out")
+  fold; run 7 >/dev/null
+  [ -n "$apart" ] && [ "$(cat "$STUB/out")" = "$apart" ] && [ "$(jq length "$STUB/comments")" = 1 ]
+}
+two_rounds() { commits "$X1" "$H"; built_by mentat-bot "$X1" claude "$X1"; claude_local "$X1" blocking; built_by mentat-bot "$H" "alpha, maintainer" "$H"; claude_local "$H" clean; }
+own_build() { listed codex; built_by mentat-bot "$H" codex "$OLD" "$H"; outside "$H" none codex "codex: clean"; }
+situation_d() { listed codex; built_by mentat-bot "$OLD" codex "$OLD"; claude_local "$OLD" blocking; built_by mentat-bot "$H" claude "$H"; outside "$H" none codex "codex: clean"; }
+check "one Mentat comment: the built line and reviewed heads as apart, outside reviewers off" 'same_folded two_rounds && says "reviewed heads 2 of 3" && built "claude: 1, alpha: 1, maintainer: 1"'
+check "one Mentat comment: a review its own builder posted is not counted, as apart" 'same_folded own_build && says "outside: posted on 2222222 (codex: clean (not counted);"'
+check "one Mentat comment: situation d, the rounds and reviews as apart" 'same_folded situation_d && says "reviewed heads 2 of 3, head reviewed: yes" && built "codex: 1, claude: 1"'
+
 if [ "$failures" -gt 0 ]; then
   exit 1
 fi

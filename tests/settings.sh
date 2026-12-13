@@ -47,6 +47,7 @@ MENTAT_CI_TIMEOUT_SECONDS only tests set it, to shorten the wait for CI
 MENTAT_CI_GRACE_SECONDS only tests set it, to shorten the wait for CI to start
 MENTAT_WAIT_MERGE_INTERVAL_SECONDS only tests set it, to shorten how often mentat wait-merge reads
 MENTAT_WAIT_MERGE_LIMIT_SECONDS only tests set it, to shorten how long mentat wait-merge's reads may fail
+MENTAT_COMMENT_WAIT_SECONDS only tests set it, to shorten how long a write waits for the lock on a pull request's Mentat comment
 MENTAT_REVIEWER_ the code builds MENTAT_REVIEWER_<N>_COMMAND from it, a row of its own"
 internal_names=$(printf '%s\n' "$internal" | cut -d' ' -f1)
 
