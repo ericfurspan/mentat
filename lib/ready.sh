@@ -16,8 +16,9 @@ ready_at() { gh_call pr view "$1" --json state,headRefOid | jq -r '"\(.state // 
 # is present. On a pass it adds a Ready check entry to the pull request's Mentat comment:
 #   "## Ready check of <commit>: <independent|same-model>, reviewers <names>, spec fingerprint <fp|none>"
 # independent when a counted reviewer did not build the head's round (an outside reviewer, or
-# Claude when the build records cover the round and none names it), else same-model (Claude
-# reviewing its own build, which counts only with outside reviewers off or none listed).
+# Claude when the build records cover the round and none names it), same-model when a record
+# names Claude (reviewing its own build, which counts only with outside reviewers off or none
+# listed), and not ready when the records cannot tell.
 # 0 recorded, 1 a read or the write failed, 2 not ready (each failed condition printed on
 # standard output as "not ready: <why>", nothing written), 64 usage.
 # ready_unmoved, pr_comment_write's check for ready_command: pull request $pr still open at $want,
@@ -83,17 +84,20 @@ ready_command() {
   esac
   case "$owner" in "not requested" | unknown*) why="${why}owner review: $owner"$'\n' ;; esac
   [ "$calls" = present ] || why="${why}the Decisions and Risks section is $calls"$'\n'
+  # Independent when an outside reviewer is counted, or Claude alone on a round the build records
+  # cover with none naming it; same-model when a record names Claude (its own-build fallback);
+  # with neither known, not ready rather than a guess.
+  strength=independent
+  if [ "$names" = claude ]; then
+    if jq -e '.built.claude != null' <<<"$round_head" >/dev/null; then strength=same-model
+    elif ! jq -e '(.unread | not) and (.uncovered | length) == 0' <<<"$round_head" >/dev/null; then
+      why="${why}no build record says who built the round of ${head:0:7}, so the review's strength is not known; run mentat build-record first"$'\n'
+    fi
+  fi
   if [ -n "$why" ]; then
     printf '%s' "$why" | sed 's/^/not ready: /'
     exit 2
   fi
-  # Independent when an outside reviewer is counted, or Claude on a round the build records
-  # cover with no record naming it; else Claude reviewed its own build.
-  strength=same-model
-  case " $names " in
-    " claude ") jq -e '(.unread | not) and .built.claude == null and (.uncovered | length) == 0' <<<"$round_head" >/dev/null && strength=independent ;;
-    *) strength=independent ;;
-  esac
   body=$(build_record_tmp) || die "could not write the Ready check; nothing written"
   # shellcheck disable=SC2064 # expand now, so the path is fixed when the trap is set
   trap "rm -f $(printf %q "$body")" EXIT

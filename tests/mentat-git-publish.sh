@@ -1407,8 +1407,8 @@ check "status --request: a blank spec is refused before anything is read" 'grefu
 
 # ready: mentat ready on pull request 5, read as status reads it and tied as build-record ties
 # it, its one entry added to the Mentat comment with the publisher token. With none listed,
-# Claude's review of the head counts, and with no build record it is a same-model review.
-gstart "$claude_review"
+# Claude's review of the head counts, and with a build record naming Claude it is a same-model review.
+gstart "$claude_built"
 nrun "" ready 5 --agent codex --head "$head"
 check "ready: records the Ready check of the head in a new Mentat comment, its line under the heading, exit 0" '[ "$rc" = 0 ] &&
   [ "$(cat "$tmp/stdout")" = "Ready at ${head:0:7}: same-model review (Claude reviewed its own build): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] &&
@@ -1417,7 +1417,7 @@ check "ready: the push permission checks, the account that posts and the post al
 publish GET https://api.github.com/user
 publish GET $api
 publish POST $api/issues/5/comments" && no_token && no_temp && [ ! -e "$common/mentat-comment-5.lock" ]'
-gstart "$spec_review"
+gstart "${claude_built/clean, spec fingerprint none/clean, spec fingerprint $spec_fp}"
 nrun $'Invented spec.\n' ready 5 --request --agent codex --head "$head"
 check "ready --request: the spec on standard input matching the head's review is recorded with its fingerprint" '[ "$rc" = 0 ] && wrote POST issues/5/comments "(.body | contains(\"\n## Ready check of $head: same-model, reviewers claude, spec fingerprint $spec_fp\n\"))"'
 gstart "$spec_review"

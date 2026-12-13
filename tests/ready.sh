@@ -207,19 +207,24 @@ reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; rc=$(run 7 --h
 check "Claude's review of its own build, outside reviewers off: same-model" '[ "$rc" = 0 ] && entry "## Ready check of $H: same-model, reviewers claude, spec fingerprint none" && shown "Ready at 2222222: same-model review (Claude reviewed its own build)" &&
   [ "$(out)" = "Ready at 2222222: same-model review (Claude reviewed its own build): https://github.com/owner/repo/pull/7#issuecomment-3" ]'
 reset; claude_local "$H" clean; rc=$(run 7 --head "$H")
-check "Claude's review where no build record says who built the round: same-model" '[ "$rc" = 0 ] && entry "## Ready check of $H: same-model, reviewers claude, spec fingerprint none"'
+check "Claude's review where no build record says who built the round: not ready (exit 2), saying to record the build, nothing written" '[ "$rc" = 2 ] &&
+  [ "$(out)" = "not ready: no build record says who built the round of 2222222, so the review'"'"'s strength is not known; run mentat build-record first" ] && nothing_written'
+reset; built_by "$OLD" other-agent "$OLD"; claude_local "$H" clean; rc=$(run 7 --head "$H")
+check "Claude's review of a round the records cover only in part, none naming Claude: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && grep -q "^not ready: no build record says who built the round of 2222222" "$STUB/out" && nothing_written'
+reset; built_by "$H" other-agent "$OLD" "$H"; claude_local "$H" clean; rm "$STUB/commits-7"; rc=$(run 7 --head "$H")
+check "Claude's review with the commits unread: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && grep -q "^not ready: no build record says who built the round of 2222222" "$STUB/out" && nothing_written'
 reset; listed codex; built_by "$H" other-agent "$OLD" "$H"; claude_local "$H" clean; outside "$H" none codex "codex: blocking"; rc=$(run 7 --head "$H")
 check "Claude's and an outside review of the head: both named, independent" '[ "$rc" = 0 ] && shown "Ready at 2222222: independent review (claude, codex)"'
 
 # A second Ready check on a new head: the newest one is shown, both kept under History with
 # the times they were written, the first time unchanged.
-reset; printf '%s\n' "$OLD" >"$STUB/head"; commits "$STUB/commits-7" "$OLD"; claude_local "$OLD" clean; rc=$(run 7 --head "$OLD")
+reset; printf '%s\n' "$OLD" >"$STUB/head"; commits "$STUB/commits-7" "$OLD"; built_by "$OLD" claude "$OLD"; claude_local "$OLD" clean; rc=$(run 7 --head "$OLD")
 first=$(grep -B1 -x "## Ready check of $OLD: same-model, reviewers claude, spec fingerprint none" "$STUB/posted" | head -n 1)
-printf '%s\n' "$H" >"$STUB/head"; commits "$STUB/commits-7" "$OLD" "$H"; claude_local "$H" clean; rm -f "$STUB/state_reads"; rc2=$(run 7 --head "$H")
+printf '%s\n' "$H" >"$STUB/head"; commits "$STUB/commits-7" "$OLD" "$H"; built_by "$H" claude "$H"; claude_local "$H" clean; rm -f "$STUB/state_reads"; rc2=$(run 7 --head "$H")
 check "a second Ready check on a new head: shown in place of the first, both under History, the first's marker and time kept" '[ "$rc" = 0 ] && [ "$rc2" = 0 ] &&
   shown "Ready at 2222222: same-model review (Claude reviewed its own build)" && [ "$(grep -c "^## Mentat review$" "$STUB/posted")" = 1 ] &&
   [ "$(sed -n "/^<details><summary>History/,\$p" "$STUB/posted" | grep -c "^## Ready check of ")" = 2 ] && grep -qxF "$first" "$STUB/posted" &&
-  [[ $first =~ ^\<!--\ mentat\ entry\ 1\ [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ --\>$ ]] && [ "$(jq length "$STUB/comments-7")" = 3 ]'
+  [[ $first =~ ^\<!--\ mentat\ entry\ 1\ [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ --\>$ ]] && [ "$(jq length "$STUB/comments-7")" = 5 ]'
 (cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err")
 check "mentat status reads the comment with its Ready checks as before" 'grep -q "^head 2222222, reviewed heads 2 of 3, head reviewed: yes, outside: none, ci: passed, owner review: requested, calls section: present$" "$STUB/out"'
 
