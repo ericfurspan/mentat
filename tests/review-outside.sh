@@ -600,6 +600,17 @@ jq --arg b "## Outside review of $H: spec fingerprint none, reviewers alpha, bet
 - beta: did not finish (timed out)" '. + [{user: {login: "agent-bot"}, body: $b}]' "$STUB/issue_comments.json" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
 rc=$(run --all 7)
 check "situation j: a same-head comment whose only finished reviewer is now ineligible is no coverage: the rerun runs within the cap" '[ "$rc" = 0 ] && posted && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ]'
+# A fill after an --all run with one finished reviewer, one that did not finish and one that
+# built the round: only the missing eligible reviewer runs, and the fill names it alone, the
+# builder's row already given on this head and spec not repeated.
+listing "alpha,beta,delta"
+reset; touch "$STUB/no_record"; built "$H" alpha "$H"
+outside_said "$H" none "alpha, beta, delta" "- alpha: builder (built ${H:0:7})
+- beta: clean
+- delta: did not finish (Delta is out of quota)"
+rc=$(run --all 7)
+check "a fill after a builder's row names only the missing eligible reviewer" '[ "$rc" = 0 ] && posted && heading delta && row "delta: clean" && ! grep -q "^- alpha:" "$STUB/comment" && ! grep -q "^- beta:" "$STUB/comment" && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 1 ] && said "Outside reviewer chosen by --all, skipping beta (finished on this head and spec): delta"'
+listing "alpha,beta"
 reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' >"$STUB/check_runs.json"; rc=$(run --all 7)
 check "failed CI (exit 4) outranks no eligible reviewer" '[ "$rc" = 4 ] && ! posted && no_tool_ran'
 reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; for s in 1111111111111111111111111111111111111111 3333333333333333333333333333333333333333 4444444444444444444444444444444444444444; do claude_said "$s" blocking; done; rc=$(run --all 7)
