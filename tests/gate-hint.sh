@@ -211,11 +211,11 @@ chmod -R u+w "$repo/.git"
 lgitdir=$(cd "$lrepo/.git" && pwd -P)
 chmod -R a-w "$lrepo/.git"
 R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion "$body"
-check "mentat second-opinion where the git directory is read-only names \`mentat-git second-opinion\`, the lead claude, the idea on standard input" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git second-opinion --lead claude $a < '"'"'$body'"'"'\` instead" ]'
+check "mentat second-opinion where the git directory is read-only names \`mentat-git second-opinion\`, the idea on standard input" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git second-opinion $a < '"'"'$body'"'"'\` instead" ]'
+R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion --first "$body"
+check "mentat second-opinion --first where the git directory is read-only names \`mentat-git second-opinion --first\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git second-opinion --first $a < '"'"'$body'"'"'\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion --lead codex "$body"
-check "mentat second-opinion --lead codex where the git directory is read-only names \`mentat-git second-opinion --lead codex\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git second-opinion --lead codex $a < '"'"'$body'"'"'\` instead" ]'
-R="$lrepo" GHCFG="$root/signed-in/gh" run second-opinion --first --lead codex "$body"
-check "mentat second-opinion --first --lead codex where the git directory is read-only names \`mentat-git second-opinion --first --lead codex\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git second-opinion --first --lead codex $a < '"'"'$body'"'"'\` instead" ]'
+check "mentat second-opinion --lead codex where the git directory is read-only is a usage error (exit 64), naming no step" '[ "$rc" = 64 ] && ! grep -q mentat-git "$root/err"'
 R="$lrepo" GHCFG="$root/signed-in/gh" run review --outside 5
 check "mentat review --outside where the git directory is read-only names \`mentat-git review --outside\`" '[ "$rc" != 0 ] && [ "$rc" != 64 ] && [ "$(last)" = "mentat: this process cannot write the git directory $lgitdir; run \`mentat-git review --outside 5 $a\` instead" ]'
 R="$lrepo" GHCFG="$root/signed-in/gh" run review --request "$body" 5 --outside --require-ci

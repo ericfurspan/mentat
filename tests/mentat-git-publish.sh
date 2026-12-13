@@ -1540,9 +1540,7 @@ git rev-parse --is-inside-work-tree >"\$ps/claude.inwt" 2>&1
 cat >"\$ps/claude.prompt"
 [ ! -f "\$ps/claude-sleep" ] || sleep "\$(cat "\$ps/claude-sleep")"
 m=\$(awk 'p { print; exit } \$0 == "--model" { p = 1 }' "\$ps/claude.args")
-# A second opinion's prompt asks for a verdict line; a review's, a result line.
 r=\$(printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN')
-! grep -q "SECOND OPINION VERDICT" "\$ps/claude.prompt" || r=\$(printf "Claude's view.\n\nSECOND OPINION VERDICT: DON'T - not worth it")
 jq -n --arg m "invented-\$m" --arg r "\$r" '{type: "result", subtype: "success", is_error: false, result: \$r, permission_denials: [], modelUsage: {(\$m): {}}}'
 EOF
   chmod +x "$1"
@@ -2025,115 +2023,108 @@ verdict() { grep -qE "^- $1 \([0-9]+ seconds\): $2\$" "$tmp/stdout"; }
 ran() { [ -e "$ps/$1.env" ]; }
 
 ostart :
-orun "$idea" --lead codex --agent codex
-check "second-opinion --lead codex: Claude judges the idea and wren, with no command, gives none, Codex, the lead's own model, left out, exit 0" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict wren "$wren_unset" && ! grep -q "^## Codex" "$tmp/stdout" && ! ran codex'
-check "second-opinion: the replies are on standard output alone, headed as mentat second-opinion heads them, naming the idea on standard input and the commit read" '[ "$(sed -n 1p "$tmp/stdout")" = "## Second opinion on the idea on standard input" ] && grep -qxF -- "- Commit read: $tip" "$tmp/stdout" && grep -qx "## Claude" "$tmp/stdout" && ! grep -q "Uncommitted changes" "$tmp/stdout"'
-check "second-opinion: the idea on standard input reaches the reviewer as data" 'grep -qxF "Invented idea: drop the helper." "$ps/claude.prompt" && grep -qx -- "--- BEGIN IDEA DATA ---" "$ps/claude.prompt"'
-check "second-opinion: Claude runs read-only and offline as mentat second-opinion runs it, on the default model" 'has_arg -p && has_arg --safe-mode && has_arg --restricted && [ "$(arg --tools)" = Read,Grep,Glob ] && [ "$(arg --allowedTools)" = Read,Grep,Glob ] && [ "$(arg --permission-mode)" = dontAsk ] && [ "$(arg --model)" = opus ] && ! has_arg --add-dir'
-check "second-opinion: Claude reads origin's default branch as github.com has it, checked out with no symlink in the git directory, never the caller's checkout" '[ "$(cat "$ps/claude.head")" = "$tip" ] && [ "$(cat "$ps/claude.inwt")" = true ] && grep -q "^$common/mentat-git\.[^/]*/" "$ps/claude.pwd" && [ ! -s "$ps/claude.links" ] && [ "$(cat "$ps/claude.link")" = ../outside ] && ! grep -q "caller only" "$ps/claude.files" && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
-check "second-opinion: Claude runs with the account home for its sign-in and nothing else of the gate or the caller" 'tool_env_clean "$ps/claude.env"'
+orun "$idea" --agent codex
+check "second-opinion: Codex judges the idea and wren, with no command, gives none, Claude, the lead, never asked, exit 0" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "$wren_unset" && ! ran claude && ! grep -q "^## Claude" "$tmp/stdout"'
+check "second-opinion: the replies are on standard output alone, headed as mentat second-opinion heads them, naming the idea on standard input and the commit read" '[ "$(sed -n 1p "$tmp/stdout")" = "## Second opinion on the idea on standard input" ] && grep -qxF -- "- Commit read: $tip" "$tmp/stdout" && grep -qx "## Codex" "$tmp/stdout" && ! grep -q "Uncommitted changes" "$tmp/stdout"'
+check "second-opinion: the idea on standard input reaches the reviewer as data" 'grep -qxF "Invented idea: drop the helper." "$ps/codex.prompt" && grep -qx -- "--- BEGIN IDEA DATA ---" "$ps/codex.prompt"'
+check "second-opinion: Codex runs read-only as mentat second-opinion runs it, with the account home alone" 'has_opt --ignore-user-config && has_opt --ignore-rules && has_opt --strict-config && has_opt "approval_policy=\"never\"" && has_opt "web_search=\"cached\"" && ! grep -q "^--model" "$ps/codex.args" && tool_env_clean "$ps/codex.env"'
+check "second-opinion: Codex reads origin's default branch as github.com has it, checked out in the git directory with no symlink, never the caller's checkout" '[ "$(cat "$ps/codex.head")" = "$tip" ] && [ "$(cat "$ps/codex.inwt")" = true ] && grep -q "^$common/mentat-git\.[^/]*/" "$ps/codex.pwd" && [ ! -s "$ps/codex.links" ] && [ "$(cat "$ps/codex.link")" = ../outside ] && ! grep -q "caller only" "$ps/codex.files" && [ "$(git -C "$repo" worktree list --porcelain | grep -c "^worktree ")" = 2 ]'
 check "second-opinion: origin's default branch is fetched over https with the read-only token, and nothing is changed, written or left: no ref, file or token" 'grep " fetch " "$ps/argv" | grep -qF "$url" && [ "$(sort -u "$ps/github-offer")" = token ] && o_clean'
-ostart :
-orun "$idea" --agent codex --lead wren
-check "second-opinion --lead wren: Claude and Codex judge the idea, wren, the lead's own model, left out" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! grep -q "^- wren " "$tmp/stdout" && ! grep -q "^## wren" "$tmp/stdout"'
-check "second-opinion: Codex runs read-only as mentat second-opinion runs it, in a checkout of the tip in the git directory, with the account home alone" 'has_opt --ignore-user-config && has_opt --ignore-rules && has_opt --strict-config && has_opt "approval_policy=\"never\"" && has_opt "web_search=\"cached\"" && ! grep -q "^--model" "$ps/codex.args" && [ "$(cat "$ps/codex.head")" = "$tip" ] && grep -q "^$common/mentat-git\.[^/]*/" "$ps/codex.pwd" && ! grep -q "caller only" "$ps/codex.files" && tool_env_clean "$ps/codex.env" && o_clean'
-ostart :
-orun "$idea" --lead claude --agent codex
-check "second-opinion --lead claude: Codex judges the idea, wren gives none, Claude never asked" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "$wren_unset" && ! ran claude && ! grep -q "^## Claude" "$tmp/stdout" && o_clean'
-# A failed Claude names the setting in the account's file; with wren failing too, no
-# reviewer delivered: exit 1.
-ostart 'printf "#!/bin/sh\nexit 3\n" >"$base/other tools/failing" && chmod +x "$base/other tools/failing" && jq -n --arg p "$base/other tools/failing" "{MENTAT_CLAUDE_PATH: \$p, MENTAT_REVIEWERS: [\"codex\", \"wren\"]}" >"$settings"'
-orun "$idea" --lead codex --agent codex
-check "second-opinion: a failed Claude names the setting in the account's file, and with no reviewer delivering it exits 1" '[ "$rc" = 1 ] && grep -qF -- "- Claude (" "$tmp/stdout" && grep -qF "no second opinion (claude exited with status 3; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus))" "$tmp/stdout" && verdict wren "$wren_unset" && tail -n 1 "$tmp/out" | grep -q "^mentat: no second opinion from any reviewer" && o_clean'
+# A claude in the account's list is the lead's own model: left out in both modes, never asked,
+# though MENTAT_CLAUDE_PATH names a claude; with nothing else listed, the idea goes nowhere.
+o_claude='jq -n --arg p "$base/other tools/claude" --argjson l "$o_names" "{MENTAT_CLAUDE_PATH: \$p, MENTAT_REVIEWERS: \$l}" >"$settings"'
+o_names='["claude", "codex"]'
+ostart "$o_claude"
+orun "$idea" --agent codex
+check "second-opinion: a list holding claude and codex: Codex judges the idea, the listed claude left out and Claude never asked" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! ran claude && ! grep -qi "^## claude" "$tmp/stdout" && ! grep -qi "^- claude " "$tmp/stdout" && o_clean'
+o_names='["claude", "wren"]'
+ostart "$o_claude"
+orun "$idea" --first --agent codex
+check "second-opinion --first: a list holding claude and wren: wren, the only reviewer tried, gives none, Claude never asked, exit 1" '[ "$rc" = 1 ] && verdict wren "$wren_unset" && ! ran claude && ! ran codex && tail -n 1 "$tmp/out" | grep -q "^mentat: no second opinion from any reviewer" && o_clean'
+o_names='["claude"]'
+for f in "" --first; do
+  ostart "$o_claude"
+  # shellcheck disable=SC2086 # f is one word or none.
+  orun "$idea" $f --agent codex
+  check "second-opinion${f:+ $f}: a list holding only claude: no reviewer is left, exit 6, nothing sent or run" '[ "$rc" = 6 ] && grep -qxF "mentat: no second opinion, nothing was sent: no reviewer is left once the lead'"'"'s own model is left out" "$tmp/out" && [ ! -s "$tmp/stdout" ] && ! ran claude && ! ran codex && o_clean'
+done
 # 11i: wren's command in the account's file: wren gives its opinion through mentat-git, as
 # mentat second-opinion runs it.
 ostart 'jq -n --arg w "$wren_cmd" "{MENTAT_REVIEWERS: [\"codex\", \"wren\"], MENTAT_REVIEWER_WREN_COMMAND: \$w}" >"$settings"'
-orun "$idea" --lead claude --agent codex
+orun "$idea" --agent codex
 check "11i second-opinion: the account's file's list and command reach wren through mentat-git: Codex and wren judge the idea" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "SECOND OPINION VERDICT: DO IT" && [ "$(sed -n 1p "$ps/wren.args")" = --question ] && tool_env_clean "$ps/wren.env" && o_clean'
 # The list is narrowed by the commit the reviewers judge alone: off there sends the idea
 # nowhere (exit 6), though the main checkout's own settings narrow to codex.
 ostart 'printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"off\"}}" >"$ps/settings"; mkdir -p "$repo/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$repo/.claude/settings.json"' '{"env": {"MENTAT_REVIEWERS": "off"}}'
-orun "$idea" --lead claude --agent codex
+orun "$idea" --agent codex
 check "second-opinion: off in the commit fetched, a list in the checkout: off, exit 6, nothing run" '[ "$rc" = 6 ] && grep -q "^mentat: .*no second opinion, nothing was sent: outside reviewers are off in this repository" "$tmp/out" && [ ! -s "$tmp/stdout" ] && ! ran codex && ! ran claude && o_clean'
 # No settings file in the account home: none listed, the idea sent nowhere (exit 6).
 ostart 'rm -f "$settings"'
-orun "$idea" --lead claude --agent codex
+orun "$idea" --agent codex
 check "second-opinion: situation c through mentat-git: a settings file in the account home naming only the checkouts folder, none listed, exit 6, nothing run" '[ "$rc" = 6 ] && grep -q "none listed" "$tmp/out" && ! ran codex && ! ran claude && o_clean'
 # A merge that changes the list between github.com's read and the fetch: the commit judged wins,
 # so a reviewer it no longer keeps gets nothing, and one the contents API no longer keeps runs.
 ostart : '{"env": {"MENTAT_REVIEWERS": "codex"}}'
-orun "$idea" --lead claude --agent codex
+orun "$idea" --agent codex
 check "second-opinion: a reviewer the contents API keeps but the commit judged does not is never sent the idea" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! grep -q "^- wren " "$tmp/stdout" && grep -qxF -- "- Commit read: $tip" "$tmp/stdout" && o_clean'
 ostart 'rm -f "$ps/settings"'
-orun "$idea" --lead claude --agent codex
+orun "$idea" --agent codex
 check "second-opinion: reviewers the commit judged keeps run when the contents API finds no settings file" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "$wren_unset" && o_clean'
 # Refusals of the idea, before anything is read: over the cap, blank, or holding a NUL byte.
 ostart :
-orun "$(head -c 65537 /dev/zero | tr '\0' a)" --lead codex --agent codex
-check "second-opinion: an idea over 65536 bytes is refused before anything is read" 'grefused 1 "the idea on standard input is longer than 65536 bytes; nothing changed" && untouched && ! ran claude'
+orun "$(head -c 65537 /dev/zero | tr '\0' a)" --agent codex
+check "second-opinion: an idea over 65536 bytes is refused before anything is read" 'grefused 1 "the idea on standard input is longer than 65536 bytes; nothing changed" && untouched && ! ran codex'
 ostart :
-orun $' \n\n' --lead codex --agent codex
-check "second-opinion: a blank idea is refused before anything is read" 'grefused 1 "the idea on standard input is missing or blank; nothing changed" && untouched && ! ran claude'
+orun $' \n\n' --agent codex
+check "second-opinion: a blank idea is refused before anything is read" 'grefused 1 "the idea on standard input is missing or blank; nothing changed" && untouched && ! ran codex'
 ostart :
 printf 'an idea\000with a NUL\n' >"$tmp/nul idea"
-(cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$root" "$home" second-opinion --lead codex --agent codex) <"$tmp/nul idea" >"$tmp/stdout" 2>"$tmp/out"
+(cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$root" "$home" second-opinion --agent codex) <"$tmp/nul idea" >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
 check "second-opinion: an idea holding a NUL byte is refused before anything is read" 'grefused 1 "could not read the idea, or it holds a NUL byte; nothing changed" && untouched'
 # The checkouts folder: from outside it, or in a repository outside it.
 ostart :
-prun "$idea" second-opinion --lead codex --agent codex
-check "second-opinion: run from outside the checkouts folder (3c), it is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched && ! ran claude'
+prun "$idea" second-opinion --agent codex
+check "second-opinion: run from outside the checkouts folder (3c), it is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched && ! ran codex'
 ostart 'cfset "$tmp/other"'
-orun "$idea" --lead codex --agent codex
-check "second-opinion: a repository outside the checkouts folder (3c) is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched && ! ran claude'
+orun "$idea" --agent codex
+check "second-opinion: a repository outside the checkouts folder (3c) is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched && ! ran codex'
 ostart 'printf "{\"MENTAT_CODEX_MODELS\": \"invented-model\"}\n" >"$settings"'
-orun "$idea" --lead claude --agent codex
+orun "$idea" --agent codex
 check "second-opinion: a settings file with a key no setting has is refused before anything is read" 'grefused 1 "config.json holds MENTAT_CODEX_MODELS, which is not a Mentat setting" && untouched && ! ran codex'
+# Usage errors, before anything is read. --lead, in any form, is refused: Claude leads, and no
+# other lead is taken.
 ostart :
-for a in "" "--lead codex" "--agent codex" "--lead codex --agent codex $tmp/stdin" "--lead codex --agent codex --lead claude" \
-  "--lead codex --agent codex --agent codex" "--lead Codex --agent codex" "--lead ../codex --agent codex" "--lead --agent codex" "--lead= --agent codex" \
-  "--first --first --lead codex --agent codex" "--first=yes --lead codex --agent codex" "--first yes --lead codex --agent codex"; do
+for a in "" "--first" "--agent codex $tmp/stdin" "--agent codex --agent codex" "--agent" \
+  "--first --first --agent codex" "--first=yes --agent codex" "--first yes --agent codex" \
+  "--lead codex --agent codex" "--lead claude --agent codex" "--agent codex --lead codex" "--first --lead codex --agent codex" \
+  "--lead=codex --agent codex" "--lead=claude --agent codex" "--lead= --agent codex" "--lead --agent codex" "--agent codex --lead"; do
   # shellcheck disable=SC2086 # Each case is its words.
   orun "$idea" $a
-  check "usage: second-opinion ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git second-opinion \\[--first\\] --lead <name> --agent <name> (from inside the repository, the idea on standard input)" "$tmp/out" && untouched && [ "$(pstate)" = "$before" ]'
+  check "usage: second-opinion ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git second-opinion \\[--first\\] --agent <name> (from inside the repository, the idea on standard input)" "$tmp/out" && untouched && [ "$(pstate)" = "$before" ] && ! ran codex && ! ran claude'
 done
-# A caller's locale never widens the lead's letters: under en_US.UTF-8 a bracket range such as
-# a-z can match capitals and accented letters too.
-prun_locale=en_US.UTF-8
-for a in "--lead Codex --agent codex" "--lead caf$(printf '\303\251') --agent codex"; do
-  # shellcheck disable=SC2086 # Each case is its words.
-  orun "$idea" $a
-  check "usage: second-opinion $a under LC_ALL=$prun_locale prints its usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: .*mentat-git second-opinion \\[--first\\] --lead <name> --agent <name> (from inside the repository, the idea on standard input)" "$tmp/out" && untouched && [ "$(pstate)" = "$before" ]'
-done
-prun_locale=""
+# --first, planning's one review: the listed reviewers in order, the first to deliver alone.
 ostart :
-orun "$idea" --lead other-lead-2 --agent codex
-check "second-opinion --lead other-lead-2, a name no list holds: Claude, Codex and wren are all asked" '[ "$rc" = 0 ] && verdict Claude "SECOND OPINION VERDICT: DON.T - not worth it" && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "$wren_unset" && o_clean'
-# --first, planning's one review: the listed reviewers but the lead, in order, the first to deliver alone.
-ostart :
-orun "$idea" --first --lead other-lead-2 --agent codex
-check "second-opinion --first: Codex, first listed, alone is asked, for clarification markers, and printed; Claude, not listed, never asked" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! grep -q "^- wren " "$tmp/stdout" && ! ran claude && grep -qF "[NEEDS CLARIFICATION: <question> → <proposed answer>]" "$ps/codex.prompt" && o_clean'
-ostart :
-orun "$idea" --agent codex --lead codex --first
-check "second-opinion --first --lead codex: wren, the only listed reviewer left, gives none, Claude never asked, exit 1" '[ "$rc" = 1 ] && verdict wren "$wren_unset" && ! ran claude && ! ran codex && o_clean'
+orun "$idea" --first --agent codex
+check "second-opinion --first: Codex, first listed, alone is asked, for clarification markers, and printed; Claude never asked" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && ! grep -q "^- wren " "$tmp/stdout" && ! ran claude && grep -qF "[NEEDS CLARIFICATION: <question> → <proposed answer>]" "$ps/codex.prompt" && o_clean'
 # With no reviewers module beside mentat-git, the step is refused before anything is read.
 ostart :
-(cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$nomod" "$home" second-opinion --lead codex --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
+(cd "$repo" && exec env -i PATH="$run_path" /bin/bash --noprofile --norc -c '. "$1/lib/mentat-git.sh" && h=$2 && shift 2 && mentat_git "$h" "$@"' _ "$nomod" "$home" second-opinion --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
 check "second-opinion: with no reviewers module beside mentat-git, it is refused before anything is read, no reviewer run" 'grefused 1 "second-opinion needs the mentat-reviewers module beside mentat-git" && untouched && ! ran claude && ! ran codex'
 # The caller's environment and the repository's files never set the reviewer settings: through
 # the entry copy with each setting in its environment and the main checkout's
-# .claude/settings.json naming them, and the account's file setting Claude's model, Claude runs
-# the account's claude on that model and Codex on its own default.
-ostart 'printf "{\"MENTAT_REVIEW_MODEL\": \"from-account\", %s}\n" "$o_list" >"$settings"
-  mkdir -p "$repo/.claude" && jq -n --arg w "$wren_cmd" "{env: {MENTAT_REVIEW_MODEL: \"from-checkout\", MENTAT_CODEX_MODEL: \"from-checkout\", MENTAT_REVIEWER_WREN_COMMAND: \$w}}" >"$repo/.claude/settings.json"'
+# .claude/settings.json naming them, and the account's file setting neither Codex's model nor
+# wren's command, Codex runs on its own default, wren gives none and Claude is never asked.
+ostart 'printf "{%s}\n" "$o_list" >"$settings"
+  mkdir -p "$repo/.claude" && jq -n --arg w "$wren_cmd" "{env: {MENTAT_CODEX_MODEL: \"from-checkout\", MENTAT_REVIEWER_WREN_COMMAND: \$w}}" >"$repo/.claude/settings.json"'
 rm -rf "$tmp/caller home" "$tmp/caller tmp" && mkdir -p "$tmp/caller home" "$tmp/caller tmp"
 printf '%s' "$idea" >"$tmp/stdin"
-(cd "$repo" && exec env MENTAT_REVIEW_MODEL=from-caller MENTAT_CODEX_MODEL=from-caller MENTAT_REVIEW_TIMEOUT_SECONDS=1 MENTAT_CLAUDE_PATH="$base/other tools/claude" MENTAT_REVIEWER_WREN_COMMAND="$wren_cmd" \
+(cd "$repo" && exec env MENTAT_CODEX_MODEL=from-caller MENTAT_REVIEW_TIMEOUT_SECONDS=1 MENTAT_CLAUDE_PATH="$base/other tools/claude" MENTAT_REVIEWER_WREN_COMMAND="$wren_cmd" \
   HOME="$tmp/caller home" TMPDIR="$tmp/caller tmp" XDG_CACHE_HOME="$tmp/caller home/.cache" CODEX_HOME="$tmp/caller home" \
-  "$base/entry/bin/mentat-git" second-opinion --lead other-lead-2 --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
+  "$base/entry/bin/mentat-git" second-opinion --agent codex) <"$tmp/stdin" >"$tmp/stdout" 2>"$tmp/out"
 rc=$?
-check "12 second-opinion: through the entry, the caller's environment and the checkout's settings are ignored, the account's file read" '[ "$rc" = 0 ] && [ "$(arg --model)" = from-account ] && verdict wren "$wren_unset" && ! ran wren && [ "$(cat "$ps/claude.which")" = path ] && ! grep -q "^--model" "$ps/codex.args" && tool_env_clean "$ps/claude.env" && tool_env_clean "$ps/codex.env" && ! grep -q "^CODEX_HOME=" "$ps/codex.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && o_clean'
+check "12 second-opinion: through the entry, the caller's environment and the checkout's settings are ignored, the account's file read" '[ "$rc" = 0 ] && verdict Codex "SECOND OPINION VERDICT: DO IT" && verdict wren "$wren_unset" && ! ran wren && ! ran claude && ! grep -q "^--model" "$ps/codex.args" && tool_env_clean "$ps/codex.env" && ! grep -q "^CODEX_HOME=" "$ps/codex.env" && [ -z "$(find "$tmp/caller home" "$tmp/caller tmp" -mindepth 1)" ] && o_clean'
 
 # Through the entry file, and with a hostile caller's environment.
 gstart :
@@ -2149,6 +2140,6 @@ hostile status 5 --agent codex
 hostile pr diff 5 --agent codex
 hostile review 5 --agent codex
 hostile review --outside 5 --agent codex
-hostile second-opinion --lead codex --agent codex
+hostile second-opinion --agent codex
 
 [ "$failures" -eq 0 ] || exit 1

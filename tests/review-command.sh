@@ -310,13 +310,10 @@ opinion_reset; printf 'no answer: usage quota reached\n' >"$STUB/rook_out"; echo
 opinion_reset; echo 2 >"$STUB/rook_exit"; no_opinion "exit 2" "the rook command exited with status 2"
 opinion_reset; reply $'rook has a view.\nSECOND OPINION VERDICT: DO IT'; no_opinion "no end token" "rook did not read the whole change"
 opinion_reset; reply $'rook has a view.\n@TOKEN@\nNo verdict.'; no_opinion "no verdict line" "the reply has no final SECOND OPINION VERDICT line"
-# --lead takes any valid name: the lead's own reviewer is left out and Claude, through core's
-# runner, judges first.
-opinion_reset; config '["codex", "rook", "wren-2"]'; rc=$(opinion --lead wren-2)
-check "--lead wren-2, a name of the list: its own reviewer is left out, the others give theirs, and Claude is asked" '[ "$rc" = 0 ] && verdict "SECOND OPINION VERDICT: DO IT DIFFERENTLY - fewer helpers" && ! ran wren-2 && grep -qx "## Claude" "$STUB/out"'
-opinion_reset; rc=$(opinion --lead other-lead-3)
-check "--lead other-lead-3, a valid name in no list: every listed reviewer gives one, and Claude is asked" '[ "$rc" = 0 ] && verdict "SECOND OPINION VERDICT: DO IT DIFFERENTLY - fewer helpers" && grep -qE "^- Codex \([0-9]+ seconds\)" "$STUB/out" && grep -qx "## Claude" "$STUB/out"'
-opinion_reset; rc=$(opinion --lead Rook)
-check "--lead with a name that is not lowercase letters, digits and hyphens is a usage error, nothing sent" '[ "$rc" = 64 ] && ! ran && ! codex_ran'
+# Claude leads: --lead is refused before anything is sent, and a claude in the list is never asked.
+opinion_reset; rc=$(opinion --lead wren-2)
+check "--lead is a usage error, nothing sent" '[ "$rc" = 64 ] && ! ran && ! codex_ran && ! grep -qx "## Claude" "$STUB/out"'
+opinion_reset; config '["claude", "codex", "rook"]'; rc=$(opinion)
+check "a list holding claude: Codex and rook give theirs, and Claude is never asked" '[ "$rc" = 0 ] && verdict "SECOND OPINION VERDICT: DO IT DIFFERENTLY - fewer helpers" && grep -qE "^- Codex \([0-9]+ seconds\)" "$STUB/out" && ! grep -qix "## claude" "$STUB/out" && ! grep -qi "^- claude " "$STUB/out"'
 
 [ "$failures" -eq 0 ] || exit 1
