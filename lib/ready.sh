@@ -128,7 +128,7 @@ ready_command() {
 # is not the merged head (followed by a new head), all from this account's comments. 0 printed,
 # 1 a read failed, 64 usage.
 stats_command() {
-  local limit=20 repo me list number opened final comments lines commits first hours
+  local limit=20 repo me list number opened final comments lines commits first hours err
   local timed=0 total=0 sum_hours=0 sum_heads=0 sum_blocking=0 blocking
   # shellcheck disable=SC2034 # set by review_rounds, review_own_need and status_heads
   local round_lines round_head round_own round_need reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
@@ -149,7 +149,11 @@ stats_command() {
   list=$(gh_call pr list --state merged --limit 100 --json number,createdAt,mergedAt,headRefOid |
     jq -r --argjson n "$limit" 'sort_by(.mergedAt) | reverse | .[:$n][] | "\(.number) \(.createdAt) \(.headRefOid)"') ||
     die "could not read the merged pull requests"
-  review_own_need
+  # The outside reviewers from github.com, read only: no fetch, no ref (reviewers_github).
+  err=$(mktemp) || die "could not make a temporary file"
+  reviewers_github "$repo" "$err"
+  rm -f -- "$err"
+  review_own_need read
   printf '%-14s %-23s %-15s %s\n' "pull request" "hours to first Ready" "reviewed heads" "blocking reviews followed by a new head"
   while read -r number opened final; do
     [ -n "$number" ] || continue

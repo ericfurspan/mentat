@@ -245,10 +245,11 @@ review_rounds() { # $1 lines, $2 comments JSON, $3 login, $4 head, $5 commits JS
 # Sets the caller's round_own and round_need from the outside reviewers here
 # (reviewers_here, which sets and clears an EXIT trap, so call it before setting one): with
 # names listed, records are needed (need yes); off or none listed, Claude reviews its own
-# build too (own yes) and no record is needed; unknown, neither.
+# build too (own yes) and no record is needed; unknown, neither. With "read", from the reviewers
+# variables a read already set (mentat stats, through reviewers_github).
 # shellcheck disable=SC2034,SC2154 # round_own and round_need are the caller's; reviewers_here sets reviewers
 review_own_need() {
-  reviewers_here
+  [ "${1:-}" = read ] || reviewers_here
   round_own=no round_need=no
   case "$reviewers" in
     on) if [ -n "$reviewers_list" ]; then round_need=yes; else round_own=yes; fi ;;

@@ -21,7 +21,8 @@ check() { if eval "$2"; then printf 'PASS: ready %s\n' "$1"; else printf 'FAIL: 
 # gh: pull request 7's head is $STUB/head; its state and head read (pr view --json
 # state,headRefOid) gives $STUB/state (OPEN when missing), and from the second such read on
 # $STUB/moved_head when it exists, which the second read of pull request 7's comments makes from
-# $STUB/move_on_comments_read when that exists. Pull request N's comments are $STUB/comments-N and commits
+# $STUB/move_on_comments_read when that exists. main's .claude/settings.json on github.com is
+# $STUB/settings. Pull request N's comments are $STUB/comments-N and commits
 # $STUB/commits-N; the head's check runs $STUB/checks and commit statuses $STUB/statuses (none
 # when missing); the owner's reads $STUB/pr; the
 # description $STUB/body; the merged pull requests $STUB/merged. pr comment adds the body to
@@ -52,6 +53,8 @@ case "$*" in
   "api --paginate repos/owner/repo/commits/$(cat "$STUB/head")/status")
     if [ -f "$STUB/statuses" ]; then cat "$STUB/statuses"; else echo '{"state": "pending", "statuses": []}'; fi ;;
   "api repos/owner/repo --jq .owner.type") echo User ;;
+  "api repos/owner/repo --jq .default_branch") echo main ;;
+  "api repos/owner/repo/contents/.claude/settings.json?ref=main") jq -n --rawfile c "$STUB/settings" '{type: "file", encoding: "base64", content: ($c | @base64)}' ;;
   "pr view 7 --json author,reviews") jq '{author, reviews}' "$STUB/pr" ;;
   "pr view 7 --json reviewRequests") jq '{reviewRequests}' "$STUB/pr" ;;
   "pr view 7 --json body --jq .body") cat "$STUB/body" ;;
@@ -69,7 +72,8 @@ case "$*" in
 esac
 STUBEOF
 # git: the git folder, and main's .claude/settings.json on origin ($STUB/settings), read through
-# a ref of the run's own, as tests/status.sh's stub gives it.
+# a ref of the run's own, as tests/status.sh's stub gives it; the fetch and the ref's removal,
+# git's writes here, are recorded in $STUB/git-writes.
 cat >"$root/bin/git" <<'STUBEOF'
 #!/usr/bin/env bash
 [ "$1" = -C ] && shift 2
@@ -78,10 +82,10 @@ case "$*" in
   "rev-parse --show-toplevel") pwd; exit 0 ;;
   "remote get-url origin") echo https://example.test/owner/repo.git; exit 0 ;;
   "ls-remote --symref origin HEAD") printf 'ref: refs/heads/main\tHEAD\n'; exit 0 ;;
-  "fetch -q --no-tags --no-write-fetch-head --refmap= origin +refs/heads/main:refs/mentat/reviewers-"*) exit 0 ;;
+  "fetch -q --no-tags --no-write-fetch-head --refmap= origin +refs/heads/main:refs/mentat/reviewers-"*) echo "$*" >>"$STUB/git-writes"; exit 0 ;;
   "ls-tree refs/mentat/reviewers-"*" -- .claude/settings.json") printf '100644 blob 0123456789012345678901234567890123456789\t.claude/settings.json\n'; exit 0 ;;
   "cat-file blob refs/mentat/reviewers-"*":.claude/settings.json") cat "$STUB/settings"; exit 0 ;;
-  "update-ref -d refs/mentat/reviewers-"*) exit 0 ;;
+  "update-ref -d refs/mentat/reviewers-"*) echo "$*" >>"$STUB/git-writes"; exit 0 ;;
 esac
 echo "git $*" >>"$STUB/unknown"; exit 99
 STUBEOF
@@ -262,7 +266,7 @@ check "stats: one row per pull request by merge time, newest first, hours to the
 #11            3.5                     2               1
 #12                                    1               0
 total: 2 pull requests, timing data for 1 of 2, mean hours to first Ready 3.5, reviewed heads 3, blocking reviews followed by a new head 1" ]'
-check "stats: reads only, posting and editing nothing" '! grep -q "^pr comment\|^api --method" "$STUB/calls" && [ ! -f "$STUB/unknown" ] && [ -z "$(ls -A "$GITDIR")" ]'
+check "stats: reads only, posting and editing nothing, and runs no git fetch or ref update" '! grep -q "^pr comment\|^api --method" "$STUB/calls" && [ ! -f "$STUB/unknown" ] && [ -z "$(ls -A "$GITDIR")" ] && [ ! -f "$STUB/git-writes" ]'
 (cd "$root/work dir" && "$mentat" stats --limit 1 >"$STUB/out" 2>"$STUB/err"); rc=$?
 check "stats --limit 1: the last merged alone" '[ "$rc" = 0 ] && [ "$(sed -n 2p "$STUB/out")" = "#11            3.5                     2               1" ] && [ "$(wc -l <"$STUB/out" | tr -d " ")" = 3 ] && grep -q "^total: 1 pull requests, timing data for 1 of 1," "$STUB/out"'
 for args in "x" "--limit" "--limit 0" "--limit 101" "--limit 05" "--limit 5 x"; do

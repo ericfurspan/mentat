@@ -2181,30 +2181,10 @@ ci_before_rerun() { (mg_cleanup() { :; }; mg_pr_tie "$1" "$mg_tie_agent"); }
 mg_wait_max=21600
 
 # reviewers_here, which mentat status reads the outside reviewers with (lib/shared.sh's fetches
-# origin's default branch with the caller's git): here .claude/settings.json on the default
-# branch github.com reports, read now through the transport with the read-only token, so a
-# setting changed since the last fetch counts, narrowing the list of the settings file in the
-# account's own home (mg_reviewer_settings) as lib/shared.sh's reviewers_settings says; the
-# file's list whole when github.com has no such file, unknown when a read fails or the file is
-# not a regular file.
-reviewers_here() {
-  local def ref got f
-  reviewers=unknown reviewers_list="" reviewers_why="" reviewers_def=""
-  def=$(gh_call api "repos/$mg_slug" --jq .default_branch 2>/dev/null) && [ -n "$def" ] ||
-    { reviewers_why="the default branch of $mg_slug could not be read from github.com"; return 0; }
-  reviewers_def=$def f=".claude/settings.json on $def"
-  ref=$(jq -rn --arg b "$def" '$b | @uri') || { reviewers_why="$f could not be read from github.com"; return 0; }
-  if ! got=$(gh_call api "repos/$mg_slug/contents/.claude/settings.json?ref=$ref" 2>"$mg_tmp/reviewers.err"); then
-    if grep -q '(HTTP 404)' "$mg_tmp/reviewers.err"; then reviewers_settings all "$f"; else reviewers_why="$f could not be read from github.com"; fi
-    return 0
-  fi
-  [ "$(jq -r 'if type == "object" then .type // "" else "" end' <<<"$got" 2>/dev/null)" = file ] ||
-    { reviewers_why="$f is not a regular file"; return 0; }
-  if ! got=$(jq -j 'if .encoding == "base64" then .content | gsub("[\\n\\r ]"; "") | @base64d else error("encoding") end' <<<"$got" 2>/dev/null | reviewers_settings_jq); then
-    reviewers_why="$f could not be read as JSON"; return 0
-  fi
-  reviewers_settings "$got" "$f"
-}
+# origin's default branch with the caller's git): here lib/shared.sh's reviewers_github, through
+# the transport with the read-only token, so a setting changed since the last fetch counts,
+# narrowing the list of the settings file in the account's own home (mg_reviewer_settings).
+reviewers_here() { reviewers_github "$mg_slug" "$mg_tmp/reviewers.err"; }
 
 # mg_gh_steps <account home> <agent> [write | login]: in the repository worktree finds, checked
 # as cleanup checks it, selects the transport's tokens: for reads, the agent's read-only token as
