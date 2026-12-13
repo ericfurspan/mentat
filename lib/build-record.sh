@@ -17,13 +17,14 @@ build_record_effort_ok() { case "$1" in '' | *[!abcdefghijklmnopqrstuvwxyz]*) re
 # --- The pull request's Mentat comment ---
 # Mentat keeps its records on a pull request (build records and reviews) in one comment of the
 # account's, edited in place. Its first line is "## Mentat review", then a table of the build
-# records' builders, the newest review whole, its sections open, and every other record under
-# History. Each record (an entry) keeps its own text, after a line "<!-- mentat entry N <time>
-# -->", N counting from 1 in the order written and <time> when it was, in UTC (ISO 8601; read
-# with or without it); a line of its own that the comment's layout would take
-# as a marker, the History line or a section opened is kept with one more space before it,
-# which reading takes off, as it folds the newest review's sections again. A record that would
-# take the comment past PR_COMMENT_MAX bytes (GitHub takes 65536 characters) starts a new one.
+# records' builders (with the account's separate build records, by time), the newest review
+# whole, its sections open, and every other record under History. Each record (an entry) keeps
+# its own text, after a line "<!-- mentat entry N <time> -->", N counting from 1 in the order
+# written and <time> when, in UTC (ISO 8601; read with or without it); a line of its own that
+# the comment's layout would take as a marker, the History line or a section opened is kept
+# with one more space before it, which reading takes off, as it folds the newest review's
+# sections again. A record that would take the comment past PR_COMMENT_MAX bytes (GitHub takes
+# 65536 characters) starts a new one.
 PR_COMMENT_MAX=60000
 # The longest a write waits for another's lock on the comment, in seconds.
 PR_COMMENT_WAIT=${MENTAT_COMMENT_WAIT_SECONDS:-120}
@@ -52,7 +53,8 @@ PR_COMMENT_JQ='
     | "| `\($r.f | short | cell)..\($r.h | short | cell)` (\([.text | split("\n")[] | capture("^- Commits \\((?<k>[0-9]+)\\):$") | .k][0] // "?")) | "
       + ([field("Built by"), field("Model"), field("Effort")] | map(. // "not given" | cell) | join(" | ")) + " |\n";
   def mark: "\n<!-- mentat entry \(.n)\(if .t != null then " " + .t else "" end) -->\n";
-  def render: ([.[] | select(kind == "review")] | last) as $top | [.[] | select(.n != $top.n)] as $rest | [.[] | select(kind == "build")] as $b
+  def render($legacy): ([.[] | select(kind == "review")] | last) as $top | [.[] | select(.n != $top.n)] as $rest
+    | ($legacy + [.[] | select(kind == "build")] | sort_by(.at)) as $b
     | "## Mentat review\n"
       + (if ($b | length) > 0 then "\n| Commits | Built by | Model | Effort |\n| --- | --- | --- | --- |\n" + ([$b[] | row] | join("")) else "" end)
       + (if $top != null then ($top | mark) + ($top.text | escape | opened) else "" end)
@@ -113,14 +115,17 @@ pr_comment_write() { # as pr_comment_add, under its lock
   local raw state id out=$4.comment
   raw=$(gh_call api --paginate "repos/$1/issues/$2/comments") || return 1
   state=$(jq -cs --arg me "$3" --rawfile t "$4" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PR_COMMENT_JQ"'
-    [.[][] | select(.user.login == $me and mentat)] as $own
-    | {id: ($own | last | .id), entries: (($own | last | entries) + [{n: (([$own[] | entries[].n] | max // 0) + 1), t: $now, text: ($t | gsub("\r"; "") | trimr + "\n")}])}' <<<"$raw") || return 1
+    [.[][] | select(.user.login == $me)] as $mine | [$mine[] | select(mentat)] as $own | ($own | last) as $c
+    | {id: $c.id,
+       legacy: [$mine[] | select(mentat | not) | {at: (.created_at // ""), text: (.body // "" | gsub("\r"; ""))} | select(kind == "build")],
+       entries: (($c | entries | map(. + {at: (.t // $c.created_at // "")}))
+         + [{n: (([$own[] | entries[].n] | max // 0) + 1), t: $now, at: $now, text: ($t | gsub("\r"; "") | trimr + "\n")}])}' <<<"$raw") || return 1
   id=$(jq -r '.id // empty' <<<"$state") || return 1
-  jq -j "$PR_COMMENT_JQ"' .entries | render' <<<"$state" >"$out" || return 1
+  jq -j "$PR_COMMENT_JQ"' .legacy as $l | .entries | render($l)' <<<"$state" >"$out" || return 1
   if [[ $id =~ ^[0-9]+$ ]] && [ "$(($(wc -c <"$out")))" -le "$PR_COMMENT_MAX" ]; then
     gh_own_post api --method PATCH "repos/$1/issues/comments/$id" -F "body=@$out" --jq .html_url
   else
-    jq -j "$PR_COMMENT_JQ"' [.entries | last] | render' <<<"$state" >"$out" || return 1
+    jq -j "$PR_COMMENT_JQ"' .legacy as $l | [.entries | last] | render($l)' <<<"$state" >"$out" || return 1
     gh_own_post pr comment "$2" --body-file "$out"
   fi
 }

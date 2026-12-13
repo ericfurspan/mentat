@@ -229,6 +229,14 @@ reset; comment mentat-bot "$(record "$A" claude "main..$A (from the base of the 
 check "an older separate record, then the Mentat comment: the range is from the comment's record, which is edited, the older one left" '[ "$rc" = 0 ] && posted "$(record "$D" maintainer "$B..$D (from the previous build record)" "$C" "$D")" && [ "$(writes)" = "0 1" ] && grep -q "^api --method PATCH repos/owner/repo/issues/comments/2 " "$STUB/calls" && [ "$(jq -c ".[0]" "$STUB/comments")" = "$old" ] && untimed | grep -qxF "<!-- mentat entry 2 -->"'
 reset; mentat_comment 1 "$(record "$A" claude "main..$A (from the base of the pull request)" "$A")"; comment mentat-bot "$(record "$B" claude "$A..$B (from the previous build record)" "$B")"; rc=$(run 7 --head "$D" maintainer)
 check "the Mentat comment, then a later separate record: the range is from the later one" '[ "$rc" = 0 ] && posted "$(record "$D" maintainer "$B..$D (from the previous build record)" "$C" "$D")"'
+# The builders table has a row for each separate record of the account's too, in order, its
+# model and effort not given; another account's record has none, and the separate ones stay.
+reset; comment mentat-bot "$(flat_record "$A" alpha "main..$A (from the base of the pull request)" "$A")"; comment someone-else "$(record "$A" beta "main..$A (from the base of the pull request)" "$A")"
+mentat_comment 1 "$(record "$B" claude "$A..$B (from the previous build record)" "$B")"; old=$(jq -c '.[0:2]' "$STUB/comments"); rc=$(run 7 --head "$D" --model invented-model --effort low maintainer)
+check "the builders table: a row for the separate record first, not given, then the comment's records, another account's left out" '[ "$rc" = 0 ] && [ "$(jq -c ".[0:2]" "$STUB/comments")" = "$old" ] &&
+  [ "$(grep "^| ${TICK}" "$STUB/posted")" = "| ${TICK}main..1111111${TICK} (1) | alpha | not given | not given |
+| ${TICK}1111111..2222222${TICK} (1) | claude | not given | not given |
+| ${TICK}2222222..4444444${TICK} (2) | maintainer | invented-model | low |" ]'
 
 # Two writes at once both land in the one comment.
 reset; touch "$STUB/slow"
