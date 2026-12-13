@@ -2,9 +2,6 @@
 # mentat-git worktree and combine: worktrees made in the git directory and moved into place.
 # Sourced by lib/mentat-git.sh.
 
-# mg_lower: prints standard input in lower case.
-mg_lower() { tr '[:upper:]' '[:lower:]'; }
-
 mg_worktree() {
   local home=$1 branch=$2 agent=${3:-} resume=${4:-} repo here name lower refs n oid own line new=no nl=$'\n'
   # The repository is the checkout in the checkouts folder the current folder is, or is in, by its

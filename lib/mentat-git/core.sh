@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # mentat-git's core: the run's temporary folder and cleanup, refusals, the checkouts folder,
-# the worktree and repository checks, and git with Mentat's hooks pinned. Sourced by
-# lib/mentat-git.sh.
+# the worktree and repository checks, git with Mentat's hooks pinned, and the helpers several
+# commands share. Sourced by lib/mentat-git.sh.
 
 mg_tmp=""
 # The largest staged pack commit takes, in bytes: 100 MiB, GitHub's own limit on one file.
@@ -478,3 +478,411 @@ mg_valid_agent() {
   case "$1" in '' | [!A-Za-z0-9]* | *[!A-Za-z0-9._-]*) return 1 ;; esac
   [ "${#1}" -le 64 ]
 }
+
+# --- helpers several commands share ---
+
+# The publisher token's Keychain item; the account's home, the branch and the token helper the
+# steps set; the repository as github.com reports it (mg_read_repo); the longest body, spec or
+# idea read from standard input.
+mg_publish_service=mentat-publish-github
+mg_home="" mg_branch="" mg_helper=""
+mg_repo_read="" mg_private="" mg_default_branch=""
+mg_body_max=65536
+
+# The reviewers module beside this code, which runs review --outside and second opinions;
+# mentat-git never uses another copy.
+mg_module=$mg_root/plugins/mentat-reviewers
+
+# mg_lower: prints standard input in lower case.
+mg_lower() { tr '[:upper:]' '[:lower:]'; }
+
+# mg_default <what cannot be told>: sets mg_def to origin's default branch as last
+# recorded. With no record (no origin, or an origin/HEAD missing or naming no branch origin
+# has) no branch can be told from it, so it refuses.
+mg_def=""
+mg_default() {
+  local def
+  def=$(mg_git symbolic-ref -q refs/remotes/origin/HEAD) && mg_git rev-parse -q --verify "$def" >/dev/null || def=""
+  case "$def" in refs/remotes/origin/?*) mg_def=${def#refs/remotes/origin/} ;; *)
+    mg_die "origin's default branch is not recorded (refs/remotes/origin/HEAD is missing or names no branch), so mentat-git cannot tell whether $1; run git remote set-head origin --auto in ${mg_common%/.git} to record it; nothing changed" ;;
+  esac
+}
+
+# mg_alternate <folder>: prints the folder as an entry of GIT_ALTERNATE_OBJECT_DIRECTORIES,
+# quoted as git unquotes one, so a : or " in its path is part of it.
+mg_alternate() {
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  printf '"%s"' "$s"
+}
+
+# mg_quarantine: sends the objects git writes from here on to a folder of the run's own, with
+# the repository's objects as alternates, until mg_unquarantine; mg_cleanup removes them.
+mg_quarantine() {
+  mkdir -p -- "$mg_tmp/objects" || mg_die "could not make a folder in $mg_tmp; $mg_nothing"
+  export GIT_OBJECT_DIRECTORY=$mg_tmp/objects GIT_ALTERNATE_OBJECT_DIRECTORIES
+  GIT_ALTERNATE_OBJECT_DIRECTORIES=$(mg_alternate "$mg_common/objects")
+}
+mg_unquarantine() { unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES; }
+
+# mg_merge_tree <ours> <theirs>: git merge-tree --write-tree of the two commits, from git
+# objects alone. Sets mg_tree to the merged tree, or on a conflict returns 1 with mg_paths the
+# conflicting paths (as git quotes them), comma-separated; exits when git fails.
+mg_tree="" mg_paths=""
+mg_merge_tree() {
+  local out rc=0
+  mg_tree="" mg_paths=""
+  out=$(mg_git merge-tree --write-tree --name-only --no-messages "$1" "$2" 2>"$mg_tmp/merge-errors") || rc=$?
+  case "$rc" in
+    0 | 1) mg_tree=${out%%$'\n'*} ;;
+    *) cat -- "$mg_tmp/merge-errors" >&2
+       mg_die "git could not merge $2 into $1 (git's error above; merge-tree needs git 2.38 or later); $mg_nothing" ;;
+  esac
+  mg_oid "$mg_tree" || mg_die "git merge-tree gave no tree for $2 into $1; $mg_nothing"
+  [ "$rc" = 1 ] || return 0
+  mg_paths=$(printf '%s\n' "$out" | awk 'NR > 1 && $0 != "" { printf "%s%s", (n++ ? ", " : ""), $0 }')
+  return 1
+}
+
+# mg_origin: sets mg_slug to origin's github.com repository (owner/name), from origin's URL
+# in the repository's config read as data, taking https://github.com/, ssh://git@github.com/
+# and git@github.com: URLs. Refuses any other origin, and a
+# url.<base>.insteadOf or pushInsteadOf in the repository's config whose base starts the
+# https URL fetched, as git would rewrite even that explicit URL, or origin's URL as configured.
+mg_slug=""
+# How a refusal from here on ends: what was not done.
+mg_nothing="nothing fetched"
+mg_origin() {
+  local url rest owner name f entries entry bad
+  mg_slug=""
+  if mg_config "$mg_gitdir/config.worktree" remote.origin.url || mg_config "$mg_common/config" remote.origin.url; then
+    url=$mg_val
+  else
+    mg_die "the repository has no origin URL; $mg_nothing"
+  fi
+  # Neither origin's URL nor a rewrite's base is printed: either can hold a user name and token.
+  bad="origin's URL is not a github.com repository as owner/name (https://github.com/, ssh://git@github.com/ or git@github.com:, then owner/name and nothing else); $mg_nothing"
+  case "$url" in
+    https://github.com/*) rest=${url#https://github.com/} ;;
+    ssh://git@github.com/*) rest=${url#ssh://git@github.com/} ;;
+    git@github.com:*) rest=${url#git@github.com:} ;;
+    *) mg_die "$bad" ;;
+  esac
+  rest=${rest%/}
+  rest=${rest%.git}
+  case "$rest" in */*/* | */ | /*) mg_die "$bad" ;; */*) ;; *) mg_die "$bad" ;; esac
+  owner=${rest%%/*} name=${rest#*/}
+  case "$owner" in '' | -* | *- | *[!A-Za-z0-9-]*) mg_die "$bad" ;; esac
+  case "$name" in '' | . | .. | *[!A-Za-z0-9._-]*) mg_die "$bad" ;; esac
+  mg_slug=$owner/$name
+  for f in "$mg_common/config" "$mg_gitdir/config.worktree"; do
+    [ -f "$f" ] || continue
+    entries=$(git config --file "$f" --no-includes -z --get-regexp '^url\..*\.(insteadof|pushinsteadof)$' 2>/dev/null | tr '\0\n' '\n\t')
+    case "$?" in 0 | 1) ;; *) mg_die "could not read $f; $mg_nothing" ;; esac
+    while IFS= read -r entry; do
+      [ -n "$entry" ] || continue
+      case "https://github.com/$mg_slug.git" in "${entry#*$'\t'}"*)
+        mg_die "the repository's config rewrites https://github.com/$mg_slug.git with a url.<base>.insteadOf or pushInsteadOf in $f; $mg_nothing" ;;
+      esac
+      case "$url" in "${entry#*$'\t'}"*)
+        mg_die "the repository's config rewrites origin's URL with a url.<base>.insteadOf or pushInsteadOf in $f; $mg_nothing" ;;
+      esac
+    done <<<"$entries"
+  done
+}
+
+# mg_no_http_credential: refuses a repository whose config sets an HTTP header or cookie file,
+# plain or for a URL, which git would send to github.com beside the token; refused rather
+# than cleared, as a header for a URL may outrank one reset on the command line.
+mg_no_http_credential() {
+  local f entries entry
+  for f in "$mg_common/config" "$mg_gitdir/config.worktree"; do
+    [ -f "$f" ] || continue
+    entries=$(git config --file "$f" --no-includes -z --get-regexp '^http\.(.*\.)?(extraheader|cookiefile)$' 2>/dev/null | tr '\0\n' '\n\t')
+    case "$?" in 0 | 1) ;; *) mg_die "could not read $f; $mg_nothing" ;; esac
+    while IFS= read -r entry; do
+      case "${entry%%$'\t'*}" in
+        *.extraheader) mg_die "the repository's config sets an HTTP header (http.extraHeader) in $f, which mentat-git refuses; $mg_nothing" ;;
+        *.cookiefile) mg_die "the repository's config sets an HTTP cookie file (http.cookieFile) in $f, which mentat-git refuses; $mg_nothing" ;;
+      esac
+    done <<<"$entries"
+  done
+}
+
+# mg_fetch_helper <agent>: writes git's credential helper into the temporary folder and sets
+# mg_args so mg_git fetches with it alone: for https github.com alone, it reads the agent's
+# read-only token from the Keychain, with no HOME so security finds the account's own
+# keychains, and gives it to git through git's pipe, so the token is in no file, argument or
+# environment variable. It notes that it was asked, and that it gave a token, for
+# mg_fetch_failed.
+mg_fetch_helper() {
+  local agent=$1 helper=$mg_tmp/credential-helper
+  # shellcheck disable=SC2016 # The helper's own code, which its shell expands.
+  {
+    printf '#!/bin/sh\n'
+    printf '[ "$1" = get ] || exit 0\n'
+    printf 'protocol="" host=""\n'
+    printf 'while IFS= read -r line && [ -n "$line" ]; do\n'
+    printf '  case $line in protocol=*) protocol=${line#protocol=} ;; host=*) host=${line#host=} ;; esac\n'
+    printf 'done\n'
+    printf '[ "$protocol" = https ] && [ "$host" = github.com ] || exit 0\n'
+    printf ': >%s\n' "$(mg_sq "$mg_tmp/asked")"
+    printf 'token=$(unset HOME; security find-generic-password -s %s -a %s -w 2>/dev/null) || exit 0\n' \
+      "$(mg_sq "$mg_keychain_service")" "$(mg_sq "$agent")"
+    printf 'case $token in "" | *[!A-Za-z0-9_]*) exit 0 ;; esac\n'
+    printf ': >%s\n' "$(mg_sq "$mg_tmp/offered")"
+    printf 'printf '"'"'username=x-access-token\\npassword=%%s\\n'"'"' "$token"\n'
+  } >"$helper" || mg_die "could not write the credential helper in $mg_tmp; nothing fetched"
+  chmod 700 "$helper" || mg_die "could not make the credential helper in $mg_tmp runnable; nothing fetched"
+  # No other helper: none from the repository's config (mg_check_repo refuses one), and git
+  # reads neither the user's nor the system's config here.
+  mg_args=(-c credential.helper= -c "credential.helper=!$(mg_sq "$helper")"
+    -c fetch.recurseSubmodules=false -c submodule.recurse=false -c fetch.writeCommitGraph=false)
+}
+
+# mg_read_helpers <agent>: writes the token helpers cleanup gives Mentat's GitHub transport. The
+# read helper (mg_helper) prints curl's Authorization header with the read-only token in the
+# agent's Keychain item, which it reads at each request with no HOME, as fetch's credential
+# helper reads it, so the token is in no file, argument or environment variable; the publish
+# helper refuses, so nothing is written.
+mg_read_helpers() {
+  mg_helper=$mg_tmp/read-token-helper
+  # shellcheck disable=SC2016 # The helper's own code, which its shell expands.
+  {
+    printf '#!/bin/sh\n'
+    printf '[ "$1" = header ] || exit 1\n'
+    printf 'token=$(unset HOME; security find-generic-password -s %s -a %s -w 2>/dev/null) || exit 1\n' \
+      "$(mg_sq "$mg_keychain_service")" "$(mg_sq "$1")"
+    printf 'case $token in "" | *[!A-Za-z0-9_]*) exit 1 ;; esac\n'
+    printf 'printf '"'"'Authorization: Bearer %%s\\n'"'"' "$token"\n'
+  } >"$mg_helper" || mg_die "could not write the token helpers in $mg_tmp; nothing changed"
+  printf '#!/bin/sh\nexit 1\n' >"$mg_tmp/no-writes" || mg_die "could not write the token helpers in $mg_tmp; nothing changed"
+  chmod 700 "$mg_helper" "$mg_tmp/no-writes" || mg_die "could not make the token helpers in $mg_tmp runnable; nothing changed"
+}
+
+# mg_publish_lists <account home>: checks the private word list in the account's own home
+# (never $HOME; lib/public-text-match.sh's private_words), before anything else: no git runs, no
+# other list is read and no temporary file is made. Refuses (exits) when it is not set or the
+# settings file cannot be read, as it may set the list; an empty one is allowed.
+mg_publish_lists() {
+  local rc=0
+  private_words "$1" || rc=$?
+  # shellcheck disable=SC2154,SC2088 # pw_why is set by private_words; the paths as the user writes them.
+  case "$rc" in
+    0) ;;
+    3) mg_die "MENTAT_PRIVATE_WORDS is not set in ~/.config/mentat/config.json in the account's home, so the public-text check cannot run (an empty list is enough); nothing sent" ;;
+    *) mg_die "$pw_why; nothing sent" ;;
+  esac
+}
+
+# mg_publish_helper: writes the token helper into the temporary folder. At each request it
+# reads the token from the Keychain item itself, with no HOME so security finds the
+# account's own keychains, and prints it to its pipe alone: with "get", git's credential
+# protocol for https github.com only; with "header", curl's Authorization header; with
+# "check", nothing. So the token is in no file, argument or environment variable. It exits 1
+# when the item is missing, unreadable or holds anything but a token.
+mg_publish_helper() {
+  mg_helper=$mg_tmp/token-helper
+  # shellcheck disable=SC2016 # The helper's own code, which its shell expands.
+  {
+    printf '#!/bin/sh\n'
+    printf 'case $1 in\n'
+    printf '  get)\n'
+    printf '    protocol="" host=""\n'
+    printf '    while IFS= read -r line && [ -n "$line" ]; do\n'
+    printf '      case $line in protocol=*) protocol=${line#protocol=} ;; host=*) host=${line#host=} ;; esac\n'
+    printf '    done\n'
+    printf '    [ "$protocol" = https ] && [ "$host" = github.com ] || exit 0 ;;\n'
+    printf '  header | check) ;;\n'
+    printf '  *) exit 0 ;;\n'
+    printf 'esac\n'
+    printf 'token=$(unset HOME; security find-generic-password -s %s -w 2>/dev/null) || exit 1\n' "$(mg_sq "$mg_publish_service")"
+    printf 'case $token in "" | *[!A-Za-z0-9_]*) exit 1 ;; esac\n'
+    printf 'case $1 in\n'
+    printf '  get) printf '"'"'username=x-access-token\\npassword=%%s\\n'"'"' "$token" ;;\n'
+    printf '  header) printf '"'"'Authorization: Bearer %%s\\n'"'"' "$token" ;;\n'
+    printf 'esac\n'
+  } >"$mg_helper" || mg_die "could not write the token helper in $mg_tmp; nothing sent"
+  chmod 700 "$mg_helper" || mg_die "could not make the token helper in $mg_tmp runnable; nothing sent"
+}
+
+# mg_can_push: refuses unless github.com, read through the transport with the publisher token
+# (selected first by github_use_tokens), reports that token can push to origin's repository
+# (mg_slug): .permissions.push of GET repos/<owner>/<name>. So mentat-git writes only to a
+# repository the publishing account may push to, never a clone or fork of another's.
+mg_can_push() {
+  gh_can_push "$mg_slug" ||
+    mg_die "github.com does not report that the publisher token in the Keychain item of service $mg_publish_service can push to $mg_slug (the line above says why), so mentat-git writes nothing there; nothing sent"
+}
+
+# mg_agent_tie <agent> [detached]: refuses unless the worktree's own record in the git directory
+# names the agent (mentat-git worktree --agent wrote it) and the branch the worktree is on now,
+# or, given detached, the commit a combined-test worktree (combine) is still detached at. Sets
+# mg_branch to that branch, empty for a detached one. Its refusals end with mg_nothing.
+mg_agent_tie() {
+  local rec=$mg_gitdir/$mg_agent_file a="" b="" cur
+  [ -f "$rec" ] && [ ! -L "$rec" ] ||
+    mg_die "$mg_wt has no record of the agent it was made for (mentat-git worktree <branch> --agent <name> makes one); $mg_nothing"
+  { IFS= read -r a; IFS= read -r b; } <"$rec" 2>/dev/null || :
+  [ "$a" = "agent $1" ] || mg_die "$mg_wt was not made for the agent $1; $mg_nothing"
+  mg_branch=""
+  if [ -n "${2:-}" ] && [ "${b%% *}" = detached ]; then
+    ! mg_git symbolic-ref -q HEAD >/dev/null && [ "$(mg_git rev-parse -q --verify HEAD)" = "${b#detached }" ] ||
+      mg_die "$mg_wt is not detached at the commit recorded for it; $mg_nothing"
+    return 0
+  fi
+  cur=$(mg_git symbolic-ref -q HEAD) || mg_die "$mg_wt is not on a branch; $mg_nothing"
+  [ "$b" = "branch $cur" ] || mg_die "$mg_wt is on ${cur#refs/heads/}, not the branch recorded for it; $mg_nothing"
+  mg_branch=${cur#refs/heads/}
+}
+
+# mg_gh <what it was doing> <gh arguments>...: one request through Mentat's GitHub transport
+# with the token, its output in $mg_tmp/reply. Refuses when it fails, naming the item, after
+# the transport's own line saying why (GitHub's message and HTTP status).
+mg_item=""
+mg_gh() {
+  local what=$1
+  shift
+  gh_call "$@" >"$mg_tmp/reply" ||
+    mg_die "github.com could not $what with the token in $mg_item (the line above says why: a 401 is a token rejected or expired); nothing sent"
+}
+
+# mg_read_repo: reads the repository once, into mg_private ("true" only when GitHub says
+# so) and mg_default_branch.
+mg_read_repo() {
+  [ -z "$mg_repo_read" ] || return 0
+  mg_gh "read $mg_slug" repo view "$mg_slug" --json isPrivate,defaultBranchRef
+  mg_private=$(jq -r 'if type == "object" and .isPrivate == true then "true" else "false" end' "$mg_tmp/reply" 2>/dev/null) || mg_private=""
+  mg_default_branch=$(jq -r 'if type == "object" and (.defaultBranchRef.name | type) == "string" then .defaultBranchRef.name else empty end' "$mg_tmp/reply" 2>/dev/null) ||
+    mg_default_branch=""
+  mg_repo_read=yes
+}
+
+# mg_not_default <origin's default branch>: refuses when the worktree's branch is it, main or
+# master, in any case.
+mg_not_default() {
+  local lower def
+  lower=$(printf '%s' "$mg_branch" | mg_lower) def=$(printf '%s' "$1" | mg_lower)
+  case "$lower" in main | master | "$def")
+    mg_die "$mg_branch is origin's default branch $1 (or main or master), which mentat-git never publishes; nothing sent" ;;
+  esac
+}
+
+# mg_owner_ok <agent> <branch>: refuses when the branch's owner record names another agent; a
+# branch with no owner record passes, as cleanup lets it.
+mg_owner_ok() {
+  local own=$mg_common/$mg_owners/$2 line
+  { [ -e "$own" ] || [ -L "$own" ]; } || return 0
+  { [ -f "$own" ] && [ ! -L "$own" ] && line=$(mg_first_line "$own"); } ||
+    mg_die "the owner record of $2 in $mg_common/$mg_owners cannot be read; $mg_nothing"
+  [ "$line" = "agent $1" ] || mg_die "$2 belongs to the agent ${line#agent }, so only that agent writes to it; $mg_nothing"
+}
+
+# mg_pr_tie <number> <agent>: reads pull request <number> once, and refuses unless it is open,
+# its head a branch of the repository itself that is not origin's default branch (as github.com
+# reports it), main or master, and that branch has no owner record naming another agent. Sets
+# mg_branch, mg_pr_head (its head commit), mg_pr_author (its author's login) and mg_pr_draft.
+mg_pr_head="" mg_pr_author="" mg_pr_draft=""
+mg_pr_tie() {
+  local n=$1 f=$mg_tmp/pull state repo
+  mg_gh "read pull request #$n of $mg_slug" api "repos/$mg_slug/pulls/$n"
+  mv -f -- "$mg_tmp/reply" "$f" || mg_die "could not keep the reply in $mg_tmp; nothing sent"
+  state=$(jq -r 'if type == "object" and (.state | type) == "string" then .state else "" end' "$f" 2>/dev/null) || state=""
+  [ -n "$state" ] || mg_die "github.com's reply for pull request #$n of $mg_slug is not a pull request; nothing sent"
+  [ "$state" = open ] || mg_die "pull request #$n is not open (its state is $state); nothing sent"
+  repo=$(jq -r '.head.repo.full_name // "" | strings' "$f" 2>/dev/null) || repo=""
+  [ "$(printf '%s' "$repo" | mg_lower)" = "$(printf '%s' "$mg_slug" | mg_lower)" ] ||
+    mg_die "pull request #$n's head is not a branch of $mg_slug; nothing sent"
+  mg_branch=$(jq -r '.head.ref // "" | strings' "$f" 2>/dev/null) || mg_branch=""
+  mg_pr_head=$(jq -r '.head.sha // "" | strings' "$f" 2>/dev/null) || mg_pr_head=""
+  mg_pr_author=$(jq -r '.user.login // "" | strings' "$f" 2>/dev/null) || mg_pr_author=""
+  mg_pr_draft=$(jq -r 'if .draft == true then "yes" else "" end' "$f" 2>/dev/null) || mg_pr_draft=""
+  { mg_git check-ref-format "refs/heads/$mg_branch" >/dev/null 2>&1 && mg_oid "$mg_pr_head"; } ||
+    mg_die "github.com's reply for pull request #$n of $mg_slug names no head branch and commit; nothing sent"
+  mg_read_repo
+  [ -n "$mg_default_branch" ] || mg_die "github.com reports no default branch for $mg_slug; nothing sent"
+  mg_not_default "$mg_default_branch"
+  mg_owner_ok "$2" "$mg_branch"
+}
+
+# mg_gh_steps <account home> <agent> [write | login]: in the repository worktree finds, checked
+# as cleanup checks it, selects the transport's tokens: for reads, the agent's read-only token as
+# cleanup reads with it; with write, after the word list is read first as pr create reads it,
+# the publisher token for writes, once github.com reports it can push to the repository
+# (mg_can_push; the transport checks each write's repository again), else none; with login, the publisher token for the transport's api user alone
+# (status writes nothing). The transport's requests name that repository.
+mg_gh_steps() {
+  local home=$1 agent=$2 write=${3:-} here read t
+  mg_nothing="nothing changed"
+  if [ "$write" = write ]; then
+    mg_nothing="nothing sent"
+    mg_publish_lists "$home"
+  fi
+  mg_valid_agent "$agent" ||
+    mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); $mg_nothing"
+  here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; $mg_nothing"
+  mg_checkout_holding "$home" "$here"
+  mg_repo "$home" "$mg_found"
+  mg_common=$mg_found/.git mg_gitdir=$mg_found/.git
+  mg_env
+  mg_check_repo
+  mg_origin
+  for t in curl security; do
+    command -v "$t" >/dev/null 2>&1 || mg_die "$t is not on mentat-git's fixed PATH ($PATH); $mg_nothing"
+  done
+  mg_item="the Keychain item of service $mg_keychain_service and account $agent"
+  mg_read_helpers "$agent"
+  read=$mg_helper mg_helper=$mg_tmp/no-writes
+  if [ -n "$write" ]; then
+    mg_publish_helper
+    "$mg_helper" check ||
+      mg_die "no token could be read from the Keychain item of service $mg_publish_service (it is missing, holds anything but a token, or the Keychain would not give it to mentat-git); $mg_nothing"
+  fi
+  github_use_tokens "$read" "$mg_helper" "$home" || mg_die "could not select the tokens for Mentat's GitHub transport; $mg_nothing"
+  # Checked first, so a step that runs a reviewer runs none for a repository it cannot post to.
+  [ "$write" != write ] || mg_can_push
+  gh_repo=$mg_slug mg_home=$home
+}
+
+# mg_run <command> [arguments]...: runs Mentat's own command in a subshell, so its exits end
+# it alone, then removes the temporary folder and exits as it did.
+mg_run() {
+  local rc
+  ("$@")
+  rc=$?
+  mg_cleanup
+  exit "$rc"
+}
+
+# mg_spec <file> [idea]: the spec on standard input alone, for status --request, into <file> in
+# the temporary folder, which mentat status then reads and fingerprints as it reads its own file;
+# or, named so, second-opinion's idea: at most mg_body_max bytes, with no NUL byte and not blank.
+mg_spec() {
+  local size what=${2:-spec}
+  head -c $((mg_body_max + 1)) >"$1" || mg_die "could not read the $what from standard input; nothing changed"
+  size=$(wc -c <"$1") && [ "$(LC_ALL=C tr -d '\000' <"$1" | wc -c)" = "$size" ] ||
+    mg_die "could not read the $what, or it holds a NUL byte; nothing changed"
+  [ "$size" -le "$mg_body_max" ] || mg_die "the $what on standard input is longer than $mg_body_max bytes; nothing changed"
+  grep -q '[^[:space:]]' "$1" || mg_die "the $what on standard input is missing or blank; nothing changed"
+}
+
+# mg_reviewer_settings <account home>: the review settings from ~/.config/mentat/config.json in
+# the account's own home alone, read as data by the loader mentat shares (lib/review.sh
+# review_config) with the jq on the fixed PATH, its keys core's and those the reviewers module
+# beside this code declares (mg_module); a fault refuses (exits). Sets the MENTAT_* settings a
+# review reads from that file alone, each unset when the file does not set it, then review's
+# from them (review_settings). No file leaves every default.
+mg_reviewer_settings() {
+  review_config "$1" "$mg_module" || mg_die "$config_why; $mg_nothing"
+  # shellcheck disable=SC2034 # read by lib/review.sh's review_timeout
+  review_config_read=yes
+  mg_review_setting MENTAT_REVIEW_MODEL "$config_review_model"
+  mg_review_setting MENTAT_REVIEW_TIMEOUT_SECONDS "$config_timeout"
+  mg_review_setting MENTAT_CLAUDE_PATH "$config_claude_path"
+  review_config_set
+  review_settings
+}
+# mg_review_setting <name> <value>: sets setting <name>, one named above, to <value>, or unsets it
+# when <value> is empty.
+mg_review_setting() { if [ -n "$2" ]; then printf -v "$1" '%s' "$2"; else unset "$1"; fi; }

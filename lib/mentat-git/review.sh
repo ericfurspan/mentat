@@ -32,30 +32,6 @@ review_checkout() {
     printf 'gitdir: %s\n' "$gd" >"$1/.git"
 }
 
-# mg_reviewer_settings <account home>: the review settings from ~/.config/mentat/config.json in
-# the account's own home alone, read as data by the loader mentat shares (lib/review.sh
-# review_config) with the jq on the fixed PATH, its keys core's and those the reviewers module
-# beside this code declares (mg_module); a fault refuses (exits). Sets the MENTAT_* settings a
-# review reads from that file alone, each unset when the file does not set it, then review's
-# from them (review_settings). No file leaves every default.
-mg_reviewer_settings() {
-  review_config "$1" "$mg_module" || mg_die "$config_why; $mg_nothing"
-  # shellcheck disable=SC2034 # read by lib/review.sh's review_timeout
-  review_config_read=yes
-  mg_review_setting MENTAT_REVIEW_MODEL "$config_review_model"
-  mg_review_setting MENTAT_REVIEW_TIMEOUT_SECONDS "$config_timeout"
-  mg_review_setting MENTAT_CLAUDE_PATH "$config_claude_path"
-  review_config_set
-  review_settings
-}
-# mg_review_setting <name> <value>: sets setting <name>, one named above, to <value>, or unsets it
-# when <value> is empty.
-mg_review_setting() { if [ -n "$2" ]; then printf -v "$1" '%s' "$2"; else unset "$1"; fi; }
-
-# The reviewers module beside this code, which runs review --outside and second opinions;
-# mentat-git never uses another copy.
-mg_module=$mg_root/plugins/mentat-reviewers
-
 # mg_reviewer_env <account home> <agent> <what a refusal leaves>: what a review or second opinion
 # sets after its checks, before its reviewers run: its fetches' credential helper with the
 # read-only token (mg_fetch_helper), review_env and the folders of the gate's own.

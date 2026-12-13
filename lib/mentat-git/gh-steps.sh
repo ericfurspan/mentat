@@ -35,67 +35,6 @@ mg_wait_max=21600
 # narrowing the list of the settings file in the account's own home (mg_reviewer_settings).
 reviewers_here() { reviewers_github "$mg_slug" "$mg_tmp/reviewers.err"; }
 
-# mg_gh_steps <account home> <agent> [write | login]: in the repository worktree finds, checked
-# as cleanup checks it, selects the transport's tokens: for reads, the agent's read-only token as
-# cleanup reads with it; with write, after the word list is read first as pr create reads it,
-# the publisher token for writes, once github.com reports it can push to the repository
-# (mg_can_push; the transport checks each write's repository again), else none; with login, the publisher token for the transport's api user alone
-# (status writes nothing). The transport's requests name that repository.
-mg_gh_steps() {
-  local home=$1 agent=$2 write=${3:-} here read t
-  mg_nothing="nothing changed"
-  if [ "$write" = write ]; then
-    mg_nothing="nothing sent"
-    mg_publish_lists "$home"
-  fi
-  mg_valid_agent "$agent" ||
-    mg_die "$agent is not a valid agent name (1 to 64 letters, digits, ., _ and -, starting with a letter or digit); $mg_nothing"
-  here=$(pwd -P 2>/dev/null) && [ -n "$here" ] || mg_die "the current folder cannot be found; $mg_nothing"
-  mg_checkout_holding "$home" "$here"
-  mg_repo "$home" "$mg_found"
-  mg_common=$mg_found/.git mg_gitdir=$mg_found/.git
-  mg_env
-  mg_check_repo
-  mg_origin
-  for t in curl security; do
-    command -v "$t" >/dev/null 2>&1 || mg_die "$t is not on mentat-git's fixed PATH ($PATH); $mg_nothing"
-  done
-  mg_item="the Keychain item of service $mg_keychain_service and account $agent"
-  mg_read_helpers "$agent"
-  read=$mg_helper mg_helper=$mg_tmp/no-writes
-  if [ -n "$write" ]; then
-    mg_publish_helper
-    "$mg_helper" check ||
-      mg_die "no token could be read from the Keychain item of service $mg_publish_service (it is missing, holds anything but a token, or the Keychain would not give it to mentat-git); $mg_nothing"
-  fi
-  github_use_tokens "$read" "$mg_helper" "$home" || mg_die "could not select the tokens for Mentat's GitHub transport; $mg_nothing"
-  # Checked first, so a step that runs a reviewer runs none for a repository it cannot post to.
-  [ "$write" != write ] || mg_can_push
-  gh_repo=$mg_slug mg_home=$home
-}
-
-# mg_run <command> [arguments]...: runs Mentat's own command in a subshell, so its exits end
-# it alone, then removes the temporary folder and exits as it did.
-mg_run() {
-  local rc
-  ("$@")
-  rc=$?
-  mg_cleanup
-  exit "$rc"
-}
-
-# mg_spec <file> [idea]: the spec on standard input alone, for status --request, into <file> in
-# the temporary folder, which mentat status then reads and fingerprints as it reads its own file;
-# or, named so, second-opinion's idea: at most mg_body_max bytes, with no NUL byte and not blank.
-mg_spec() {
-  local size what=${2:-spec}
-  head -c $((mg_body_max + 1)) >"$1" || mg_die "could not read the $what from standard input; nothing changed"
-  size=$(wc -c <"$1") && [ "$(LC_ALL=C tr -d '\000' <"$1" | wc -c)" = "$size" ] ||
-    mg_die "could not read the $what, or it holds a NUL byte; nothing changed"
-  [ "$size" -le "$mg_body_max" ] || mg_die "the $what on standard input is longer than $mg_body_max bytes; nothing changed"
-  grep -q '[^[:space:]]' "$1" || mg_die "the $what on standard input is missing or blank; nothing changed"
-}
-
 # mg_view <account home> <agent> <pr | issue> <number or URL> <fields>: prints the fields of the
 # repository's own pull request or issue, as mentat pr view and issue view print them; with no
 # fields, the pull request's diff, as mentat pr diff prints it.

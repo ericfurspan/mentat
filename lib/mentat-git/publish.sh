@@ -9,107 +9,8 @@
 # and its token reaches git and curl only through a pipe. The public-text check and the
 # pre-push hook's secret scan stay nets for mistakes.
 
-mg_publish_service=mentat-publish-github
-mg_home="" mg_branch="" mg_helper="" mg_dry=""
-mg_repo_read="" mg_private="" mg_default_branch=""
-mg_body_max=65536 mg_title_max=256 mg_body=""
-
-# mg_publish_lists <account home>: checks the private word list in the account's own home
-# (never $HOME; lib/public-text-match.sh's private_words), before anything else: no git runs, no
-# other list is read and no temporary file is made. Refuses (exits) when it is not set or the
-# settings file cannot be read, as it may set the list; an empty one is allowed.
-mg_publish_lists() {
-  local rc=0
-  private_words "$1" || rc=$?
-  # shellcheck disable=SC2154,SC2088 # pw_why is set by private_words; the paths as the user writes them.
-  case "$rc" in
-    0) ;;
-    3) mg_die "MENTAT_PRIVATE_WORDS is not set in ~/.config/mentat/config.json in the account's home, so the public-text check cannot run (an empty list is enough); nothing sent" ;;
-    *) mg_die "$pw_why; nothing sent" ;;
-  esac
-}
-
-# mg_can_push: refuses unless github.com, read through the transport with the publisher token
-# (selected first by github_use_tokens), reports that token can push to origin's repository
-# (mg_slug): .permissions.push of GET repos/<owner>/<name>. So mentat-git writes only to a
-# repository the publishing account may push to, never a clone or fork of another's.
-mg_can_push() {
-  gh_can_push "$mg_slug" ||
-    mg_die "github.com does not report that the publisher token in the Keychain item of service $mg_publish_service can push to $mg_slug (the line above says why), so mentat-git writes nothing there; nothing sent"
-}
-
-# mg_agent_tie <agent> [detached]: refuses unless the worktree's own record in the git directory
-# names the agent (mentat-git worktree --agent wrote it) and the branch the worktree is on now,
-# or, given detached, the commit a combined-test worktree (combine) is still detached at. Sets
-# mg_branch to that branch, empty for a detached one. Its refusals end with mg_nothing.
-mg_agent_tie() {
-  local rec=$mg_gitdir/$mg_agent_file a="" b="" cur
-  [ -f "$rec" ] && [ ! -L "$rec" ] ||
-    mg_die "$mg_wt has no record of the agent it was made for (mentat-git worktree <branch> --agent <name> makes one); $mg_nothing"
-  { IFS= read -r a; IFS= read -r b; } <"$rec" 2>/dev/null || :
-  [ "$a" = "agent $1" ] || mg_die "$mg_wt was not made for the agent $1; $mg_nothing"
-  mg_branch=""
-  if [ -n "${2:-}" ] && [ "${b%% *}" = detached ]; then
-    ! mg_git symbolic-ref -q HEAD >/dev/null && [ "$(mg_git rev-parse -q --verify HEAD)" = "${b#detached }" ] ||
-      mg_die "$mg_wt is not detached at the commit recorded for it; $mg_nothing"
-    return 0
-  fi
-  cur=$(mg_git symbolic-ref -q HEAD) || mg_die "$mg_wt is not on a branch; $mg_nothing"
-  [ "$b" = "branch $cur" ] || mg_die "$mg_wt is on ${cur#refs/heads/}, not the branch recorded for it; $mg_nothing"
-  mg_branch=${cur#refs/heads/}
-}
-
-# mg_publish_helper: writes the token helper into the temporary folder. At each request it
-# reads the token from the Keychain item itself, with no HOME so security finds the
-# account's own keychains, and prints it to its pipe alone: with "get", git's credential
-# protocol for https github.com only; with "header", curl's Authorization header; with
-# "check", nothing. So the token is in no file, argument or environment variable. It exits 1
-# when the item is missing, unreadable or holds anything but a token.
-mg_publish_helper() {
-  mg_helper=$mg_tmp/token-helper
-  # shellcheck disable=SC2016 # The helper's own code, which its shell expands.
-  {
-    printf '#!/bin/sh\n'
-    printf 'case $1 in\n'
-    printf '  get)\n'
-    printf '    protocol="" host=""\n'
-    printf '    while IFS= read -r line && [ -n "$line" ]; do\n'
-    printf '      case $line in protocol=*) protocol=${line#protocol=} ;; host=*) host=${line#host=} ;; esac\n'
-    printf '    done\n'
-    printf '    [ "$protocol" = https ] && [ "$host" = github.com ] || exit 0 ;;\n'
-    printf '  header | check) ;;\n'
-    printf '  *) exit 0 ;;\n'
-    printf 'esac\n'
-    printf 'token=$(unset HOME; security find-generic-password -s %s -w 2>/dev/null) || exit 1\n' "$(mg_sq "$mg_publish_service")"
-    printf 'case $token in "" | *[!A-Za-z0-9_]*) exit 1 ;; esac\n'
-    printf 'case $1 in\n'
-    printf '  get) printf '"'"'username=x-access-token\\npassword=%%s\\n'"'"' "$token" ;;\n'
-    printf '  header) printf '"'"'Authorization: Bearer %%s\\n'"'"' "$token" ;;\n'
-    printf 'esac\n'
-  } >"$mg_helper" || mg_die "could not write the token helper in $mg_tmp; nothing sent"
-  chmod 700 "$mg_helper" || mg_die "could not make the token helper in $mg_tmp runnable; nothing sent"
-}
-
-# mg_gh <what it was doing> <gh arguments>...: one request through Mentat's GitHub transport
-# with the token, its output in $mg_tmp/reply. Refuses when it fails, naming the item, after
-# the transport's own line saying why (GitHub's message and HTTP status).
-mg_gh() {
-  local what=$1
-  shift
-  gh_call "$@" >"$mg_tmp/reply" ||
-    mg_die "github.com could not $what with the token in $mg_item (the line above says why: a 401 is a token rejected or expired); nothing sent"
-}
-
-# mg_read_repo: reads the repository once, into mg_private ("true" only when GitHub says
-# so) and mg_default_branch.
-mg_read_repo() {
-  [ -z "$mg_repo_read" ] || return 0
-  mg_gh "read $mg_slug" repo view "$mg_slug" --json isPrivate,defaultBranchRef
-  mg_private=$(jq -r 'if type == "object" and .isPrivate == true then "true" else "false" end' "$mg_tmp/reply" 2>/dev/null) || mg_private=""
-  mg_default_branch=$(jq -r 'if type == "object" and (.defaultBranchRef.name | type) == "string" then .defaultBranchRef.name else empty end' "$mg_tmp/reply" 2>/dev/null) ||
-    mg_default_branch=""
-  mg_repo_read=yes
-}
+mg_dry=""
+mg_title_max=256 mg_body=""
 
 # mg_public <what> <text>: the strict public-text check, with the account's own home: a
 # hit passes only when GitHub reports the repository private.
@@ -125,16 +26,6 @@ mg_public() {
   mg_read_repo
   [ "$mg_private" != true ] || return 0
   mg_die "$1 for a public repository holds $hit; nothing sent"
-}
-
-# mg_not_default <origin's default branch>: refuses when the worktree's branch is it, main or
-# master, in any case.
-mg_not_default() {
-  local lower def
-  lower=$(printf '%s' "$mg_branch" | mg_lower) def=$(printf '%s' "$1" | mg_lower)
-  case "$lower" in main | master | "$def")
-    mg_die "$mg_branch is origin's default branch $1 (or main or master), which mentat-git never publishes; nothing sent" ;;
-  esac
 }
 
 # mg_workflow_refused <a workflow file the push changes>: refuses the push for the token's
@@ -286,43 +177,6 @@ mg_publish_pr() {
   case "$num" in '' | *[!0-9]*) mg_die "github.com answered with no pull request link; it may have opened one from $mg_branch" ;; esac
   mg_cleanup
   printf 'mentat-git: opened %spull request #%s: %s\n' "${draft:+draft }" "$num" "$link"
-}
-
-# mg_owner_ok <agent> <branch>: refuses when the branch's owner record names another agent; a
-# branch with no owner record passes, as cleanup lets it.
-mg_owner_ok() {
-  local own=$mg_common/$mg_owners/$2 line
-  { [ -e "$own" ] || [ -L "$own" ]; } || return 0
-  { [ -f "$own" ] && [ ! -L "$own" ] && line=$(mg_first_line "$own"); } ||
-    mg_die "the owner record of $2 in $mg_common/$mg_owners cannot be read; $mg_nothing"
-  [ "$line" = "agent $1" ] || mg_die "$2 belongs to the agent ${line#agent }, so only that agent writes to it; $mg_nothing"
-}
-
-# mg_pr_tie <number> <agent>: reads pull request <number> once, and refuses unless it is open,
-# its head a branch of the repository itself that is not origin's default branch (as github.com
-# reports it), main or master, and that branch has no owner record naming another agent. Sets
-# mg_branch, mg_pr_head (its head commit), mg_pr_author (its author's login) and mg_pr_draft.
-mg_pr_head="" mg_pr_author="" mg_pr_draft=""
-mg_pr_tie() {
-  local n=$1 f=$mg_tmp/pull state repo
-  mg_gh "read pull request #$n of $mg_slug" api "repos/$mg_slug/pulls/$n"
-  mv -f -- "$mg_tmp/reply" "$f" || mg_die "could not keep the reply in $mg_tmp; nothing sent"
-  state=$(jq -r 'if type == "object" and (.state | type) == "string" then .state else "" end' "$f" 2>/dev/null) || state=""
-  [ -n "$state" ] || mg_die "github.com's reply for pull request #$n of $mg_slug is not a pull request; nothing sent"
-  [ "$state" = open ] || mg_die "pull request #$n is not open (its state is $state); nothing sent"
-  repo=$(jq -r '.head.repo.full_name // "" | strings' "$f" 2>/dev/null) || repo=""
-  [ "$(printf '%s' "$repo" | mg_lower)" = "$(printf '%s' "$mg_slug" | mg_lower)" ] ||
-    mg_die "pull request #$n's head is not a branch of $mg_slug; nothing sent"
-  mg_branch=$(jq -r '.head.ref // "" | strings' "$f" 2>/dev/null) || mg_branch=""
-  mg_pr_head=$(jq -r '.head.sha // "" | strings' "$f" 2>/dev/null) || mg_pr_head=""
-  mg_pr_author=$(jq -r '.user.login // "" | strings' "$f" 2>/dev/null) || mg_pr_author=""
-  mg_pr_draft=$(jq -r 'if .draft == true then "yes" else "" end' "$f" 2>/dev/null) || mg_pr_draft=""
-  { mg_git check-ref-format "refs/heads/$mg_branch" >/dev/null 2>&1 && mg_oid "$mg_pr_head"; } ||
-    mg_die "github.com's reply for pull request #$n of $mg_slug names no head branch and commit; nothing sent"
-  mg_read_repo
-  [ -n "$mg_default_branch" ] || mg_die "github.com reports no default branch for $mg_slug; nothing sent"
-  mg_not_default "$mg_default_branch"
-  mg_owner_ok "$2" "$mg_branch"
 }
 
 # mg_pr_write <number> <comment id> <title given> <title> <body given> <sub>: the write by

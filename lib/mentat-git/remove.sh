@@ -141,26 +141,6 @@ mg_remove_cmd() {
   printf 'mentat-git: removed the worktree %s%s\n' "$mg_wt" "${mg_branch:+, keeping its branch $mg_branch}"
 }
 
-# mg_read_helpers <agent>: writes the token helpers cleanup gives Mentat's GitHub transport. The
-# read helper (mg_helper) prints curl's Authorization header with the read-only token in the
-# agent's Keychain item, which it reads at each request with no HOME, as fetch's credential
-# helper reads it, so the token is in no file, argument or environment variable; the publish
-# helper refuses, so nothing is written.
-mg_read_helpers() {
-  mg_helper=$mg_tmp/read-token-helper
-  # shellcheck disable=SC2016 # The helper's own code, which its shell expands.
-  {
-    printf '#!/bin/sh\n'
-    printf '[ "$1" = header ] || exit 1\n'
-    printf 'token=$(unset HOME; security find-generic-password -s %s -a %s -w 2>/dev/null) || exit 1\n' \
-      "$(mg_sq "$mg_keychain_service")" "$(mg_sq "$1")"
-    printf 'case $token in "" | *[!A-Za-z0-9_]*) exit 1 ;; esac\n'
-    printf 'printf '"'"'Authorization: Bearer %%s\\n'"'"' "$token"\n'
-  } >"$mg_helper" || mg_die "could not write the token helpers in $mg_tmp; nothing changed"
-  printf '#!/bin/sh\nexit 1\n' >"$mg_tmp/no-writes" || mg_die "could not write the token helpers in $mg_tmp; nothing changed"
-  chmod 700 "$mg_helper" "$mg_tmp/no-writes" || mg_die "could not make the token helpers in $mg_tmp runnable; nothing changed"
-}
-
 # mg_after_merge <account home> <pull request> <branch> <agent>: mentat-git cleanup, which does
 # what mentat worktree cleanup does, with every check made before anything changes.
 mg_after_merge() {

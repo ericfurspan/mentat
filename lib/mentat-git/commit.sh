@@ -36,15 +36,6 @@ mg_stage_copy() {
     mg_die "$where/$mg_stage_pack is larger than $mg_pack_max bytes; nothing changed"
 }
 
-# mg_alternate <folder>: prints the folder as an entry of GIT_ALTERNATE_OBJECT_DIRECTORIES,
-# quoted as git unquotes one, so a : or " in its path is part of it.
-mg_alternate() {
-  local s=$1
-  s=${s//\\/\\\\}
-  s=${s//\"/\\\"}
-  printf '"%s"' "$s"
-}
-
 # mg_check_tree <tree>: refuses unless the object is a tree, and a tree with no gitlink (a
 # submodule) anywhere in it and no .gitmodules at its root, in any case, as a file system
 # may not tell cases apart. Reads objects only, never a work tree.
@@ -67,18 +58,6 @@ mg_check_tree() {
 # alone: no work tree is read, so it holds no file-stat data.
 mg_index() {
   rm -f -- "$2" && GIT_INDEX_FILE=$2 mg_git read-tree "$1"
-}
-
-# mg_default <what cannot be told>: sets mg_def to origin's default branch as last
-# recorded. With no record (no origin, or an origin/HEAD missing or naming no branch origin
-# has) no branch can be told from it, so it refuses.
-mg_def=""
-mg_default() {
-  local def
-  def=$(mg_git symbolic-ref -q refs/remotes/origin/HEAD) && mg_git rev-parse -q --verify "$def" >/dev/null || def=""
-  case "$def" in refs/remotes/origin/?*) mg_def=${def#refs/remotes/origin/} ;; *)
-    mg_die "origin's default branch is not recorded (refs/remotes/origin/HEAD is missing or names no branch), so mentat-git cannot tell whether $1; run git remote set-head origin --auto in ${mg_common%/.git} to record it; nothing changed" ;;
-  esac
 }
 
 # mg_commit <account home> <worktree> <tree> <base>: commits the tree the agent staged inside
@@ -207,34 +186,6 @@ mg_scan() {
   local params
   params="$(mg_sq "core.hooksPath=$mg_hooks") $(mg_sq core.fsmonitor=false) $(mg_sq gc.auto=0) $(mg_sq maintenance.auto=false)"
   GIT_INDEX_FILE=$1 GIT_CONFIG_PARAMETERS=$params "$mg_hooks/pre-commit"
-}
-
-# mg_quarantine: sends the objects git writes from here on to a folder of the run's own, with
-# the repository's objects as alternates, until mg_unquarantine; mg_cleanup removes them.
-mg_quarantine() {
-  mkdir -p -- "$mg_tmp/objects" || mg_die "could not make a folder in $mg_tmp; $mg_nothing"
-  export GIT_OBJECT_DIRECTORY=$mg_tmp/objects GIT_ALTERNATE_OBJECT_DIRECTORIES
-  GIT_ALTERNATE_OBJECT_DIRECTORIES=$(mg_alternate "$mg_common/objects")
-}
-mg_unquarantine() { unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES; }
-
-# mg_merge_tree <ours> <theirs>: git merge-tree --write-tree of the two commits, from git
-# objects alone. Sets mg_tree to the merged tree, or on a conflict returns 1 with mg_paths the
-# conflicting paths (as git quotes them), comma-separated; exits when git fails.
-mg_tree="" mg_paths=""
-mg_merge_tree() {
-  local out rc=0
-  mg_tree="" mg_paths=""
-  out=$(mg_git merge-tree --write-tree --name-only --no-messages "$1" "$2" 2>"$mg_tmp/merge-errors") || rc=$?
-  case "$rc" in
-    0 | 1) mg_tree=${out%%$'\n'*} ;;
-    *) cat -- "$mg_tmp/merge-errors" >&2
-       mg_die "git could not merge $2 into $1 (git's error above; merge-tree needs git 2.38 or later); $mg_nothing" ;;
-  esac
-  mg_oid "$mg_tree" || mg_die "git merge-tree gave no tree for $2 into $1; $mg_nothing"
-  [ "$rc" = 1 ] || return 0
-  mg_paths=$(printf '%s\n' "$out" | awk 'NR > 1 && $0 != "" { printf "%s%s", (n++ ? ", " : ""), $0 }')
-  return 1
 }
 
 # mg_merge <account home> <worktree> <agent> <head>: merges origin's default branch as last

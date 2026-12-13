@@ -10,7 +10,7 @@ MENTAT_REVIEW_MODEL_DEFAULT=opus
 # review_settings: sets REVIEW_TIMEOUT_SECONDS, the one time limit for every reviewer, Claude
 # and each outside reviewer alike, and REVIEW_MODEL from the MENTAT_* settings: from the
 # environment when this file is sourced, and again when mentat-git has set them from the
-# account's own settings file (lib/mentat-git/review.sh).
+# account's own settings file (lib/mentat-git/core.sh).
 review_settings() {
   REVIEW_TIMEOUT_SECONDS="${MENTAT_REVIEW_TIMEOUT_SECONDS:-1800}"
   # Unlike other settings, set but empty is not unset here: review_timeout refuses it.
@@ -71,7 +71,7 @@ review_config_declared() {
 # not valid JSON, anything but one object, or sets a key twice (counted in jq's stream, which
 # keeps each), a key neither core nor the module names, or a value its kind does not take or
 # holding a control character.
-# shellcheck disable=SC2034 # config_* are read by lib/mentat-git/review.sh's mg_reviewer_settings.
+# shellcheck disable=SC2034 # config_* are read by lib/mentat-git/core.sh's mg_reviewer_settings.
 review_config() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
   local f=$1/.config/mentat/config.json label='~/.config/mentat/config.json' kinds=$review_config_core home dir size out why key value w lines=() i
