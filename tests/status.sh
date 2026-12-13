@@ -203,6 +203,19 @@ reset; outside "$OLD" none "alpha, beta-2" "alpha: did not finish (timed out)" "
 outside "$H" none "alpha, beta-2" "alpha: clean" "beta-2: did not finish (out of quota)"; outside "$H" none beta-2 "beta-2: non-blocking only"; rc=$(run 7)
 check "a filled reviewer: the head counts once, a head with only did not finish results none" '[ "$rc" = 0 ] && grep -qF "reviewed heads 1 of 3, head reviewed: yes," "$STUB/out"'
 check "a filled reviewer: status shows the combined coverage of every outside comment on the head and spec" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: posted on 2222222 (alpha: clean, beta-2: non-blocking only; spec fingerprint none; reviewers alpha, beta-2), ci: none, owner review: not requested, calls section: missing"'
+# A reviewer that did not finish but marked a (blocking) finding, then finished clean on a
+# retry of the same head and spec, shows blocking: the retry does not hide the finding.
+reset; comment mentat-bot "## Outside review of $H: spec fingerprint none, reviewers alpha, beta-2
+
+- alpha: did not finish (Alpha's reply has no final REVIEW RESULT line)
+- beta-2: clean
+
+<details><summary>Alpha: the reply has no final REVIEW RESULT line; its findings still need sorting</summary>
+
+- (blocking) README:1 says change
+</details>"
+outside "$H" none alpha "alpha: clean"; rc=$(run 7)
+check "a retry that finishes clean after a did not finish with a blocking finding shows blocking for that reviewer" '[ "$rc" = 0 ] && grep -qF "outside: posted on 2222222 (alpha: blocking, beta-2: clean; spec fingerprint none; reviewers alpha, beta-2)," "$STUB/out"'
 # With --request, the requested spec's outside comments on the head are combined even when a
 # later outside comment there is for another spec.
 reset; outside "$H" "$REQ_FP" "alpha, beta-2" "alpha: clean" "beta-2: did not finish (out of quota)"; outside "$H" "$REQ_FP" beta-2 "beta-2: clean"
