@@ -15,10 +15,11 @@ build_record_model_ok() { case "$1" in '' | *[!]ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef
 build_record_effort_ok() { case "$1" in '' | *[!abcdefghijklmnopqrstuvwxyz]*) return 1 ;; esac && [ "${#1}" -le 16 ]; }
 
 # --- The pull request's Mentat comment ---
-# Mentat keeps its records on a pull request (build records and reviews) in one comment of the
-# account's, edited in place. Its first line is "## Mentat review", then a table of the build
-# records' builders (with the account's separate build records, by time), the newest review
-# whole, its sections open, and every other record under History. Each record (an entry) keeps
+# Mentat keeps its records on a pull request (build records, reviews and Ready checks) in one
+# comment of the account's, edited in place. Its first line is "## Mentat review", then the
+# newest Ready check's line (lib/ready.sh), a table of the build records' builders (with the
+# account's separate build records, by time), the newest review whole, its sections open, and
+# every other record under History, each Ready check included. Each record (an entry) keeps
 # its own text, after a line "<!-- mentat entry N <time> -->", N counting from 1 in the order
 # written and <time> when, in UTC (ISO 8601; read with or without it); a line of its own that
 # the comment's layout would take as a marker, the History line or a section opened is kept
@@ -45,7 +46,8 @@ PR_COMMENT_JQ='
         | if $m != null then . + [{n: ($m.n | tonumber), t: $m.t, l: []}] elif length > 0 then .[length - 1].l += [$x] else . end)) as $e
     | [range($e | length) as $i | {n: $e[$i].n, t: $e[$i].t, text: (($e[$i].l | join("\n") | trimr | sub("\n" + hist + "$"; "") | trimr
         | if $h and $i == ($e | length) - 1 then sub("\n</details>$"; "") | trimr else . end | unescape) + "\n")}] | sort_by(.n);
-  def kind: .text | split("\n")[0] | if startswith("## Build record of ") then "build" elif startswith("## Local ") or startswith("## Outside ") then "review" else "other" end;
+  def kind: .text | split("\n")[0] | if startswith("## Build record of ") then "build" elif startswith("## Local ") or startswith("## Outside ") then "review"
+    elif startswith("## Ready check of ") then "ready" else "other" end;
   def field($k): [.text | split("\n")[] | capture("^- " + $k + ": (?<v>.+)$") | .v][0];
   def short: if test("^[0-9a-f]{40}$") then .[0:7] else . end;
   def cell: gsub("\\|"; "\\|");
@@ -53,9 +55,12 @@ PR_COMMENT_JQ='
     | "| `\($r.f | short | cell)..\($r.h | short | cell)` (\([.text | split("\n")[] | capture("^- Commits \\((?<k>[0-9]+)\\):$") | .k][0] // "?")) | "
       + ([field("Built by"), field("Model"), field("Effort")] | map(. // "not given" | cell) | join(" | ")) + " |\n";
   def mark: "\n<!-- mentat entry \(.n)\(if .t != null then " " + .t else "" end) -->\n";
+  def ready: [.text | split("\n")[0] | capture("^## Ready check of (?<h>[0-9a-f]{40}): (?<s>independent|same-model), reviewers (?<n>[a-z0-9, -]+), spec fingerprint [^ ]+$")
+    | "\nReady at \(.h[0:7]): " + if .s == "independent" then "independent review (\(.n))\n" else "same-model review (Claude reviewed its own build)\n" end][0] // "";
   def render($legacy): ([.[] | select(kind == "review")] | last) as $top | [.[] | select(.n != $top.n)] as $rest
     | ($legacy + [.[] | select(kind == "build")] | sort_by(.at)) as $b
     | "## Mentat review\n"
+      + ([.[] | select(kind == "ready")] | last | if . == null then "" else ready end)
       + (if ($b | length) > 0 then "\n| Commits | Built by | Model | Effort |\n| --- | --- | --- | --- |\n" + ([$b[] | row] | join("")) else "" end)
       + (if $top != null then ($top | mark) + ($top.text | escape | opened) else "" end)
       + (if ($rest | length) > 0 then "\n<details><summary>History (\($rest | length) entr\(if ($rest | length) == 1 then "y" else "ies" end))</summary>\n"

@@ -153,6 +153,19 @@
 #     ("## Mentat review"), as the reviews are, which it edits, or starts when there is none.
 #     0 posted, 1 a read or the post failed (or the publish check held it), 3 the head on
 #     GitHub is another commit (nothing posted), 64 usage.
+#   mentat ready <PR> --head <commit> [--request <file>]  The Ready check's mechanical part
+#     (skills/review/ready-gate.md): reads the pull request as mentat status does and passes only
+#     when it is open with head <commit> (the full commit), read at the start and again right
+#     before the write; a finished review by a reviewer eligible on that head covers it (with
+#     --request, of the file's fingerprint, as status's "spec: matches"); CI passed on it or none
+#     ran; the owner review is neither not requested nor unknown; and the calls section is
+#     present. A pass adds "## Ready check of <commit>: <independent|same-model>, reviewers
+#     <names>, spec fingerprint <fp|none>" to the pull request's Mentat comment, whose newest one
+#     shows under its heading as "Ready at <sha7>: independent review (<names>)" or "same-model
+#     review (Claude reviewed its own build)"; independent when a counted reviewer did not build
+#     the head's round (an outside reviewer, or Claude when the build records cover the round
+#     and none names it). 0 recorded, 1 a read or the write failed, 2 not ready (each failed
+#     condition printed as "not ready: <why>", nothing written), 64 usage.
 #   mentat reviewers  Prints whether outside reviewers are on in this repository and which
 #     it lists: "reviewers: on", then one line per listed name ("<name>: available",
 #     "<name>: not available (<why>)" or "<name>: skipped (<why>)", from the module's
@@ -314,7 +327,7 @@ while [ -L "$src" ]; do
   case "$src" in /*) ;; *) src="$dir/$src" ;; esac
 done
 root=$(cd -P "$(dirname "$src")/.." && pwd) || exit 1
-for lib in shared publish-check review git-hooks checkouts-folder check status build-record worktree takeover wait-merge gate-hint spec; do
+for lib in shared publish-check review git-hooks checkouts-folder check status build-record ready worktree takeover wait-merge gate-hint spec; do
   if [ ! -f "$root/lib/$lib.sh" ]; then
     printf 'mentat: missing %s\n' "$root/lib/$lib.sh" >&2
     exit 1
@@ -366,6 +379,7 @@ case "${1:-}" in
   ci) shift; ci "$@" ;;
   status) shift; status "$@" ;;
   build-record) shift; build_record_command "$@" ;;
+  ready) shift; ready_command "$@" ;;
   reviewers) shift; reviewers_command "$@" ;;
   second-opinion) shift; handover second-opinion "$@" ;;
   check) shift; check "$@" ;;
@@ -382,6 +396,6 @@ case "${1:-}" in
     [ -z "$(gate_why github)" ] || die "no merge is watched from here" 5
     wait_merge_command "$@" ;;
   pr | issue | api) github_command "$@" ;;
-  *) die "usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> [--model <id>] [--effort <level>] <name>... | mentat reviewers | mentat second-opinion [--first] [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat spec dir | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover [--idle <minutes>] <branch> <head> | mentat wait-merge <pull request number>... | mentat pr|issue|api <gh arguments>" 64 ;;
+  *) die "usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> [--model <id>] [--effort <level>] <name>... | mentat ready <pull request number> --head <commit> [--request <file>] | mentat reviewers | mentat second-opinion [--first] [--lead <name>] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat spec dir | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover [--idle <minutes>] <branch> <head> | mentat wait-merge <pull request number>... | mentat pr|issue|api <gh arguments>" 64 ;;
 esac
 exit

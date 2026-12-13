@@ -527,6 +527,20 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
   fail "shellcheck not installed, tests/build-record.sh not checked"
 fi
+# The Mentat comment shows the newest Ready check entry's line; a change here also changes
+# lib/build-record.sh and tests/ready.sh.
+status_heading lib/ready.sh "printf '## Ready check of %s: %s, reviewers %s, spec fingerprint %s\n' \"\$head\" \"\$strength\" \"\${names// /, }\" \"\${fp:-none}\""
+# mentat ready behaves as specified (stub gh), and its test passes shellcheck.
+if command -v jq >/dev/null 2>&1; then
+  if out=$(tests/ready.sh 2>&1 </dev/null); then printf '%s\n' "$out"; else printf '%s\n' "$out"; fail tests/ready.sh; fi
+else
+  fail "jq not installed, mentat ready not tested"
+fi
+if command -v shellcheck >/dev/null 2>&1; then
+  if shellcheck tests/ready.sh; then pass "shellcheck tests/ready.sh"; else fail "shellcheck tests/ready.sh"; fi
+else
+  fail "shellcheck not installed, tests/ready.sh not checked"
+fi
 
 # Under .claude/ only the shared project settings are version-controlled; local settings
 # and worktrees are each person's own. A global ignore file does not count.
