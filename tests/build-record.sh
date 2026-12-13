@@ -273,6 +273,14 @@ check "a review quoting an entry's marker line and the History line reads back w
   [ "$(jq -r "length, (.[1].body == \$r)" --arg r "$review$NL" "$root/read1")" = "2${NL}true" ] &&
   [ "$(jq -r "length, (.[1].body == \$r), (.[2].body | startswith(\"## Build record of \"))" --arg r "$review$NL" "$root/read2")" = "3${NL}true${NL}true" ] &&
   [ "$(jq -r ".[0].body" "$root/read2")" = "$(record "$D" claude "main..$D (from the base of the pull request)" "$A" "$B" "$C" "$D")" ]'
+# The newest review is shown open; the records under History stay folded.
+check "the newest review shows its own sections open, the records under History folded" '[ "$(grep -cxF "<details open><summary>Full review</summary>" "$STUB/posted")" = 1 ] &&
+  [ "$(grep -c "^<details><summary>Built by " "$STUB/posted")" = 2 ] && ! grep -q "^<details open><summary>Built by" "$STUB/posted"'
+sed "s/: clean,/: blocking,/" "$root/review" >"$root/review2"
+lib 'pr_comment_add owner/repo 7 mentat-bot "$PWD/../review2" >/dev/null && pr_comments_json owner/repo 7' >"$root/read3"
+check "a newer review is shown open in its place, the older one folded under History, both reading back whole" '[ "$(grep -cxF "<details open><summary>Full review</summary>" "$STUB/posted")" = 1 ] &&
+  [ "$(grep -cxF "<details><summary>Full review</summary>" "$STUB/posted")" = 1 ] && [ "$(sed -n "/^<details open>/=" "$STUB/posted")" -lt "$(sed -n "/^<details><summary>History /=" "$STUB/posted")" ] &&
+  [ "$(jq -r "length, (.[1].body == \$r), (.[3].body == \$r2)" --arg r "$review$NL" --arg r2 "$(cat "$root/review2")$NL" "$root/read3")" = "4${NL}true${NL}true" ]'
 
 # The lock on the comment, held by another write, makes a record fail as a failed post would.
 reset; mkdir "$GITDIR/mentat-comment-7.lock"; rc=$(MENTAT_COMMENT_WAIT_SECONDS=1 run 7 --head "$D" claude); rmdir "$GITDIR/mentat-comment-7.lock"
