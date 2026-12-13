@@ -45,7 +45,7 @@ In the session that ran the run, right before a message that would give Ready li
    - A candidate that conflicts or fails on the base alone: no Ready line; its next round fixes it as a CI failure is fixed (`mentat:review` step 2's exit 4), a conflict by merging origin's default branch in ("Blocked pull requests").
    - A candidate that conflicts or fails only with earlier heads: blocked behind their pull requests ("Blocked pull requests").
    - An already-Ready pull request that now conflicts or fails: the Hold question for it (`../review/after-ready.md`) in the same message, which then has no session line.
-   - The base alone fails: the other candidates get Ready lines, and the message says the combined test could not run.
+   - The base alone fails: the other candidates get Ready lines only after step 5 and its `../review/ready-gate.md` step 2 pass, and the message says the combined test could not run.
    - The combined commit fails but no single head does: no Ready lines now; tell the maintainer which test failed.
 5. Fetch and check that the base and every head are unchanged, else start again; then run `../review/ready-gate.md` step 2 on each passing head before writing its Status line, merge wait or Ready line.
 6. Each pull request tested gets a Test plan line naming the base and heads (`mentat:pr`).
