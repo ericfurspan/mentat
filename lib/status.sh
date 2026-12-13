@@ -215,7 +215,7 @@ status_request() {
 # spec (the text after "spec: "). Dies when a read it needs fails. mentat status and mentat
 # ready (lib/ready.sh) read it alike.
 status_state() {
-  local pr=$1 want_fp=${2:-} kind sha ofp names results outside_sha="" checks
+  local pr=$1 want_fp=${2:-} kind sha ofp names results outside_sha="" checks statuses
   # shellcheck disable=SC2034 # set by reviewers_here
   local reviewers reviewers_list reviewers_why reviewers_def
   if ! repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
@@ -274,10 +274,14 @@ status_state() {
   if [ "$head_done" = yes ]; then reviewed=yes last_fp=$head_fp
   elif [ -z "$last" ]; then reviewed="no (no review yet)"
   else reviewed="no (last reviewed ${last:0:7})"; fi
+  # CI is the head's check runs and its commit statuses (GitHub's combined status, each
+  # context's latest), which a provider may report through instead: none only with neither.
   checks=$(ci_lines "$repo" "$head") || die "could not read CI on $head"
-  if [ -z "$checks" ]; then ci=none
-  elif grep -q '^fail ' <<<"$checks"; then ci=failed
-  elif grep -q '^pending ' <<<"$checks"; then ci=running
+  statuses=$(gh_call api --paginate "repos/$repo/commits/$head/status" | jq -rs '.[].statuses[]?.state') ||
+    die "could not read the commit statuses on $head"
+  if [ -z "$checks$statuses" ]; then ci=none
+  elif grep -q '^fail ' <<<"$checks" || { [ -n "$statuses" ] && grep -qvx 'success\|pending' <<<"$statuses"; }; then ci=failed
+  elif grep -q '^pending ' <<<"$checks" || grep -qx pending <<<"$statuses"; then ci=running
   else ci=passed; fi
   if [ -n "$want_fp" ]; then
     if [ "$head_done" = no ]; then spec="no review yet"

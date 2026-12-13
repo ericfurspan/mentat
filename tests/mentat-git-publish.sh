@@ -212,12 +212,13 @@ else
       elif grep -q 'pullRequest(number' "\$data" && grep -q '"n":5' "\$data" && [ -f "\$ps/gql-pr" ]; then body=\$(cat "\$ps/gql-pr")
       elif grep -q 'issue(number' "\$data" && grep -q '"n":9' "\$data" && [ -f "\$ps/gql-issue" ]; then body=\$(cat "\$ps/gql-issue")
       else body='{"data": {"repository": {"pullRequest": null, "issue": null}}}'; fi ;;
-    # CI: the check runs of a commit, \$ps/checks-<commit>; an Actions job, \$ps/job-<id>; the
+    # CI: the check runs of a commit, \$ps/checks-<commit>, and its commit statuses, none; an Actions job, \$ps/job-<id>; the
     # jobs of every attempt of a run, \$ps/run-jobs; a run, completed; the default branch's
     # tip, \$ps/tip. A job's rerun is taken, and then the head's check runs are \$ps/checks-after.
     "GET https://api.github.com/repos/invented-owner/invented-repo/commits/"*"/check-runs")
       f=\${u%/check-runs}; f=\$ps/checks-\${f##*/}
       if [ -f "\$f" ]; then body=\$(cat "\$f"); else body='{"total_count": 0, "check_runs": []}'; fi ;;
+    "GET https://api.github.com/repos/invented-owner/invented-repo/commits/"*"/status") body='{"state": "pending", "statuses": []}' ;;
     "GET https://api.github.com/repos/invented-owner/invented-repo/actions/jobs/"*)
       f=\$ps/job-\${u##*/}
       if [ -f "\$f" ]; then body=\$(cat "\$f"); else code=404 body='{"message":"Not Found"}'; fi ;;

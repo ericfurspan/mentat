@@ -155,6 +155,8 @@ case "$1 $2" in
         if [ -f "$STUB/no_record" ]; then printf '%s\n' "$c"
         else jq --arg h "$(cat "$STUB/head")" '[{user: {login: "agent-bot"}, body: "## Build record of \($h)\n\n- Built by: maintainer\n- Range: main..\($h) (from the base of the pull request)\n- Commits (1):\n  - \($h)"}] + .' <<<"$c"; fi ;;
       # The pull request's commits: $STUB/commits.json, else its head alone.
+      # The head's commit statuses, none (mentat status reads them).
+      */status) echo '{"state": "pending", "statuses": []}' ;;
       */pulls/*/commits) cat "$STUB/commits.json" 2>/dev/null || jq -n --arg h "$(cat "$STUB/head")" '[{sha: $h, parents: [{sha: "0000000000000000000000000000000000000000"}]}]' ;;
       *) exit 99 ;;
     esac ;;

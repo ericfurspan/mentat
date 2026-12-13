@@ -22,7 +22,8 @@ check() { if eval "$2"; then printf 'PASS: ready %s\n' "$1"; else printf 'FAIL: 
 # state,headRefOid) gives $STUB/state (OPEN when missing), and from the second such read on
 # $STUB/moved_head when it exists, which the second read of pull request 7's comments makes from
 # $STUB/move_on_comments_read when that exists. Pull request N's comments are $STUB/comments-N and commits
-# $STUB/commits-N; the head's check runs $STUB/checks; the owner's reads $STUB/pr; the
+# $STUB/commits-N; the head's check runs $STUB/checks and commit statuses $STUB/statuses (none
+# when missing); the owner's reads $STUB/pr; the
 # description $STUB/body; the merged pull requests $STUB/merged. pr comment adds the body to
 # pull request 7's comments as this account's, with the next id; api --method PATCH of a
 # comment replaces its body; each keeps the body in $STUB/posted. Every call is recorded in
@@ -48,6 +49,8 @@ case "$*" in
     cat "$STUB/comments-$n" ;;
   "api --paginate repos/owner/repo/pulls/"*"/commits") n=${3#repos/owner/repo/pulls/}; cat "$STUB/commits-${n%/commits}" ;;
   "api --paginate repos/owner/repo/commits/$(cat "$STUB/head")/check-runs") cat "$STUB/checks" ;;
+  "api --paginate repos/owner/repo/commits/$(cat "$STUB/head")/status")
+    if [ -f "$STUB/statuses" ]; then cat "$STUB/statuses"; else echo '{"state": "pending", "statuses": []}'; fi ;;
   "api repos/owner/repo --jq .owner.type") echo User ;;
   "pr view 7 --json author,reviews") jq '{author, reviews}' "$STUB/pr" ;;
   "pr view 7 --json reviewRequests") jq '{reviewRequests}' "$STUB/pr" ;;
@@ -123,6 +126,8 @@ checks() {
   done
   jq -n --argjson r "$runs" '{check_runs: $r}' >"$STUB/checks"
 }
+# statuses <state>...: the head's commit statuses, as GitHub's combined status lists them.
+statuses() { jq -n '[$ARGS.positional[] | {context: "ci/\(.)", state: .}] | {state: "pending", statuses: .}' --args "$@" >"$STUB/statuses"; }
 # comment <login> <body>: adds a comment to pull request 7, oldest first.
 comment() { jq --arg u "$1" --arg b "$2" '. + [{id: (length + 1), user: {login: $u}, created_at: "2026-01-01T00:00:00Z", body: $b}]' "$STUB/comments-7" >"$STUB/c.tmp" && mv "$STUB/c.tmp" "$STUB/comments-7"; }
 # built_by <head> <names> <commit>...: a build record, as lib/build-record.sh writes it.
@@ -182,6 +187,14 @@ reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; checks complet
 check "failed CI on the head: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: CI failed on 2222222" ] && nothing_written'
 reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; checks completed success in_progress -; rc=$(run 7 --head "$H")
 check "CI still running on the head: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: CI is still running on 2222222" ] && nothing_written'
+for s in failure error; do
+  reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; checks; statuses success "$s"; rc=$(run 7 --head "$H")
+  check "a commit status of $s on the head, with no check run: not ready (exit 2), CI failed, nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: CI failed on 2222222" ] && nothing_written'
+done
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; statuses pending; rc=$(run 7 --head "$H")
+check "a pending commit status on the head, its check runs passed: not ready (exit 2), CI still running, nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: CI is still running on 2222222" ] && nothing_written'
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; checks; statuses success; rc=$(run 7 --head "$H")
+check "a passed commit status alone on the head: passes (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: same-model, reviewers claude, spec fingerprint none"'
 reset; claude_local "$H" clean "$REQ_FP"; rc=$(run 7 --head "$H" --request "$root/work dir/other request.md")
 check "a review of another spec than --request: not ready (exit 2), with both fingerprints, nothing written" '[ "$rc" = 2 ] && grep -qx "not ready: the review of 2222222 is not of the agreed request (spec: differs (last review $REQ_FP, file [0-9a-f]*))" "$STUB/out" && [ "$(wc -l <"$STUB/out" | tr -d " ")" = 1 ] && nothing_written'
 reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; echo '{"author": {"login": "mentat-bot"}, "reviews": [], "reviewRequests": []}' >"$STUB/pr"; rc=$(run 7 --head "$H")
