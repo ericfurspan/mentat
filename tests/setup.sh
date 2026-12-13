@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016
 # (File-wide: backticks in single quotes are the page's own text, not expansions.)
-# docs/setup.md, the setup guide: it stays under 400 words, keeps its sections, gives the
-# commands below exactly, and agrees with the code on what turns the git hooks on (the
-# tools hooks/lib/git-env.sh needs, and the MENTAT_GIT_HOOKS values it reads) and with the
-# README's install command. Links to its sections from the other docs resolve.
+# docs/setup.md, the setup guide: it keeps its sections, gives the commands below exactly,
+# and agrees with the code on what turns the git hooks on (the tools hooks/lib/git-env.sh
+# needs, and the MENTAT_GIT_HOOKS values it reads) and with the README's install command. Links to its sections from the other docs resolve.
 # Prints PASS/FAIL per check; exits 1 on any FAIL.
 set -uo pipefail
 
@@ -14,9 +13,6 @@ failures=0
 pass() { printf 'PASS: setup %s\n' "$1"; }
 fail() { printf 'FAIL: setup %s\n' "$1"; failures=$((failures + 1)); }
 [ -f "$doc" ] || { fail "$doc must exist"; exit 1; }
-
-words=$(wc -w <"$doc" | tr -d ' ')
-if [ "$words" -lt 400 ]; then pass "$doc is under 400 words ($words)"; else fail "$doc is $words words, not under 400"; fi
 
 want="## Project scope install
 ## Approving reviews

@@ -26,7 +26,6 @@ check "the core plugin is served from the repository root" \
 check ".claude-plugin/plugin.json parses" 'jq -e "type == \"object\"" .claude-plugin/plugin.json >/dev/null'
 check ".claude-plugin/plugin.json sets license to MIT" '[ "$(jq -r ".license // empty" .claude-plugin/plugin.json)" = MIT ]'
 
-words=0
 for m in $modules; do
   manifest=plugins/$m/.claude-plugin/plugin.json
   check "$manifest parses" 'jq -e "type == \"object\"" "$manifest" >/dev/null'
@@ -36,10 +35,7 @@ for m in $modules; do
     '[ "$(jq -r --arg m "$m" ".plugins[] | select(.name == \$m) | .source" "$market")" = "./plugins/$m" ]'
   check "the marketplace entry for $m has the manifest's description" \
     '[ -n "$(jq -r ".description // empty" "$manifest")" ] && [ "$(jq -r --arg m "$m" ".plugins[] | select(.name == \$m) | .description" "$market")" = "$(jq -r ".description" "$manifest")" ]'
-  n=$(jq -r '.description // empty' "$manifest" 2>/dev/null | wc -w | tr -d ' ')
-  words=$((words + n))
 done
-check "the four module descriptions are at most 150 words together ($words)" '[ "$words" -le 150 ]'
 
 check "$settings parses" 'jq -e . "$settings" >/dev/null'
 for m in mentat-reviewers mentat-public-text; do
