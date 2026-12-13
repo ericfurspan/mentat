@@ -123,7 +123,7 @@ ready_command() {
 }
 
 # stats_merged <owner/name> <n>: the repository's last <n> merged pull requests by merge time,
-# newest first, "<number> <opened> <merged head>" each, from its closed pull requests by last
+# newest first, each once, "<number> <opened> <merged head>" each, from its closed pull requests by last
 # update, newest first, 100 a page: a merge updates a pull request, so once a page ends before
 # the <n>th merge found so far, no later page holds a later merge. 1 when a read fails.
 stats_merged() {
@@ -131,7 +131,7 @@ stats_merged() {
   while :; do
     got=$(gh_call api "repos/$1/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" |
       jq -c '{n: length, last: (last.updated_at // ""), merged: [.[] | select(.merged_at != null) | {number, created_at, merged_at, sha: .head.sha}]}') || return 1
-    all=$(jq -c --argjson g "$got" '. + $g.merged | sort_by(.merged_at) | reverse' <<<"$all") || return 1
+    all=$(jq -c --argjson g "$got" '. + $g.merged | unique_by(.number) | sort_by(.merged_at) | reverse' <<<"$all") || return 1
     jq -e --argjson g "$got" --argjson n "$2" '$g.n < 100 or (length >= $n and $g.last < .[$n - 1].merged_at)' <<<"$all" >/dev/null
     rc=$?
     [ "$rc" = 1 ] || break

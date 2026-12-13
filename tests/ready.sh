@@ -277,6 +277,11 @@ check "stats: one row per pull request by merge time, newest first, an old one m
 #12                                    1               0
 total: 3 pull requests, timing data for 1 of 3, mean hours to first Ready 3.5, reviewed heads 3, blocking reviews followed by a new head 1" ]'
 check "stats: reads the second page, the first being full with fewer merged than the limit" 'grep -q "&page=2\$" "$STUB/calls"'
+# 12 shifted onto the second page between the reads, so it is on both.
+jq '[.[] | select(.number == 12)]' "$STUB/pulls-1" >"$STUB/pulls-2"
+(cd "$root/work dir" && "$mentat" stats >"$STUB/out" 2>"$STUB/err"); rc=$?
+check "stats: a pull request on two pages counts once" '[ "$rc" = 0 ] && [ "$(grep -c "^#12 " "$STUB/out")" = 1 ] && grep -q "^total: 3 pull requests," "$STUB/out"'
+rm -f "$STUB/pulls-2"
 check "stats: reads only, posting and editing nothing, and runs no git fetch or ref update" '! grep -q "^pr comment\|^api --method" "$STUB/calls" && [ ! -f "$STUB/unknown" ] && [ -z "$(ls -A "$GITDIR")" ] && [ ! -f "$STUB/git-writes" ]'
 rm -f "$STUB/calls"; (cd "$root/work dir" && "$mentat" stats --limit 2 >"$STUB/out" 2>"$STUB/err"); rc=$?
 check "stats --limit 2: the last two merged alone, read from the first page, whose last update is older than the second merge" '[ "$rc" = 0 ] && [ "$(sed -n 2p "$STUB/out")" = "#9                                     0               0" ] &&
