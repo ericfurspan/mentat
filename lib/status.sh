@@ -215,7 +215,7 @@ status_request() {
 # spec (the text after "spec: "). Dies when a read it needs fails. mentat status and mentat
 # ready (lib/ready.sh) read it alike.
 status_state() {
-  local pr=$1 want_fp=${2:-} kind sha ofp names results outside_sha="" checks statuses
+  local pr=$1 want_fp=${2:-} kind sha ofp names results outside_sha="" combined checks statuses
   # shellcheck disable=SC2034 # set by reviewers_here
   local reviewers reviewers_list reviewers_why reviewers_def
   if ! repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
@@ -233,7 +233,7 @@ status_state() {
   lines=$round_lines
   status_heads "$lines"
   # The outside review on the current head, or else on the last head Claude reviewed:
-  # the latest outside comment on that commit, so parallel runs that finish before Claude
+  # the outside comments on that commit, so parallel runs that finish before Claude
   # still show on the head and comment order does not matter.
   outside=none
   while read -r kind sha ofp names results; do
@@ -244,20 +244,44 @@ status_state() {
       outside_sha=$sha
     fi
   done <<<"$lines"
+  # Its spec is the latest comment's; every outside comment on that commit and spec adds to it,
+  # in the order the reviewers first appear, a reviewer's latest finished result outranking any
+  # other, so a rerun that fills a missing reviewer shows with the reviews before it.
   if [ -n "$outside_sha" ]; then
-    while read -r kind sha ofp names results; do
-      [ "$kind" = outside ] && [ "$sha" = "$outside_sha" ] || continue
-      results=${results//=did-not-finish/=did not finish}
-      results=${results//-ineligible/ (not counted)}
-      results=${results//=no-findings/=no findings}
-      results=${results//=non-blocking-only/=non-blocking only}
-      results=${results//=/: }
-      outside="posted on ${sha:0:7} (${results//;/, }; spec fingerprint $ofp"
-      if [ -n "$want_fp" ]; then
-        if [ "$ofp" = "$want_fp" ]; then outside="$outside, spec matches"; else outside="$outside, spec differs"; fi
-      fi
-      outside="$outside; reviewers ${names//,/, })"
-    done <<<"$lines"
+    combined=$(awk -v s="$outside_sha" '
+      $1 == "outside" && $2 == s { n++; F[n] = $3; L[n] = $4; R[n] = $5; fp = $3 }
+      END {
+        for (i = 1; i <= n; i++) {
+          if (F[i] != fp) continue
+          k = split(L[i], a, ",")
+          for (j = 1; j <= k; j++) if (!(a[j] in seen)) { seen[a[j]] = 1; order[++m] = a[j] }
+          k = split(R[i], b, ";")
+          for (j = 1; j <= k; j++) {
+            p = index(b[j], "="); if (!p) continue
+            who = substr(b[j], 1, p - 1); r = substr(b[j], p + 1)
+            fin = r ~ /^(clean|non-blocking-only|blocking|no-findings|findings)$/
+            if (fin || !(who in done)) res[who] = r
+            if (fin) done[who] = 1
+          }
+        }
+        names = ""; results = ""
+        for (j = 1; j <= m; j++) {
+          names = names (j > 1 ? "," : "") order[j]
+          if (order[j] in res) results = results (results == "" ? "" : ";") order[j] "=" res[order[j]]
+        }
+        print fp " " names " " (results == "" ? "none" : results)
+      }' <<<"$lines") || die "could not read the outside reviews on #$pr"
+    read -r ofp names results <<<"$combined"
+    results=${results//=did-not-finish/=did not finish}
+    results=${results//-ineligible/ (not counted)}
+    results=${results//=no-findings/=no findings}
+    results=${results//=non-blocking-only/=non-blocking only}
+    results=${results//=/: }
+    outside="posted on ${outside_sha:0:7} (${results//;/, }; spec fingerprint $ofp"
+    if [ -n "$want_fp" ]; then
+      if [ "$ofp" = "$want_fp" ]; then outside="$outside, spec matches"; else outside="$outside, spec differs"; fi
+    fi
+    outside="$outside; reviewers ${names//,/, })"
   fi
   # The head is reviewed when any reviewer finished a review of it: a Local Claude review other
   # than incomplete, or an outside review with a finished reviewer. The latest such comment gives

@@ -515,7 +515,7 @@ listing "alpha,beta"
 rm -f "$STUB/comment"; rc=$(run --all --request "$root/spec.md" 7)
 check "a changed list on one head (second review on the head): a new comment with the new list" '[ "$rc" = 2 ] && heading "alpha, beta" "$fp2"'
 out=$(cd "$root/work" && "$mentat" status 7 --request "$root/spec.md" 2>&1)
-check "status reads the latest outside comment on the head, with its spec and list" 'grep -qF "outside: posted on ${H:0:7} (alpha: blocking, beta: clean; spec fingerprint $fp2, spec matches; reviewers alpha, beta)" <<<"$out"'
+check "status combines the outside comments on the head with the latest one's spec, reviewers in the order they first appear" 'grep -qF "outside: posted on ${H:0:7} (beta: clean, alpha: blocking; spec fingerprint $fp2, spec matches; reviewers beta, alpha)" <<<"$out"'
 
 # Situation c: no list, no settings file, off, unknown: nothing runs or posts (exit 6).
 listing ""

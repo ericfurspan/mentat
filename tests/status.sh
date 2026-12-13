@@ -158,7 +158,7 @@ check "with no reviews prints one line: 0 of 3 reviewed heads, no review yet, no
 check "with no build records the built line says so and names every commit as not covered" 'built "no build records; not covered: 1111111, 2222222"'
 check "reads only: posts, edits and pushes nothing" 'read_only && ! grep -qv -e "^repo view " -e "^api user " -e "^pr view 7 " -e "^api --paginate repos/owner/repo/" -e "^api repos/owner/repo --jq " "$STUB/calls"'
 
-# The outside field: the latest outside review on the last head Claude reviewed, each listed
+# The outside field: the outside reviews on the last head Claude reviewed, each listed
 # reviewer's result, its spec fingerprint and the list it ran for.
 reset; claude_local "$H" "clean"; outside "$H" none "alpha, beta-2, slow" "alpha: blocking" "beta-2: non-blocking only" "slow: did not finish (Slow did not finish within 1 seconds)"; checks completed success; rc=$(run 7)
 check "a reviewed head with an outside review: each reviewer's result, the fingerprint and the list" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: posted on 2222222 (alpha: blocking, beta-2: non-blocking only, slow: did not finish; spec fingerprint none; reviewers alpha, beta-2, slow), ci: passed, owner review: not requested, calls section: missing"'
@@ -194,6 +194,15 @@ reset; claude_local "$OLD" "clean" "$REQ_FP"; claude_local "$H" incomplete "$REQ
 check "no finished review on the head: spec: is not taken from an older head's review" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: no (last reviewed 1111111), outside: posted on 2222222 (codex: did not finish; spec fingerprint $REQ_FP, spec matches; reviewers codex), ci: none, spec: no review yet, owner review: not requested, calls section: missing"'
 reset; outside "$H" "$REQ_FP" "codex, other-9" "codex: did not finish (timed out)" "other-9: skipped (the mentat-reviewers module has no such reviewer)"; rc=$(run 7 --request "$root/work dir/agreed request.md")
 check "an outside review whose reviewers only did not finish or were skipped does not make the head reviewed" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 0 of 3, head reviewed: no (no review yet), outside: posted on 2222222 (codex: did not finish, other-9: skipped; spec fingerprint $REQ_FP, spec matches; reviewers codex, other-9), ci: none, spec: no review yet, owner review: not requested, calls section: missing"'
+
+# A rerun that fills a reviewer missing from an earlier outside comment on the head: the outside
+# field combines every outside comment on the head and spec, each reviewer's finished result
+# outranking a did not finish, and the head counts once; a head with only did not finish
+# results counts as none.
+reset; outside "$OLD" none "alpha, beta-2" "alpha: did not finish (timed out)" "beta-2: did not finish (out of quota)"; outside "$OLD" none beta-2 "beta-2: did not finish (out of quota)"
+outside "$H" none "alpha, beta-2" "alpha: clean" "beta-2: did not finish (out of quota)"; outside "$H" none beta-2 "beta-2: non-blocking only"; rc=$(run 7)
+check "a filled reviewer: the head counts once, a head with only did not finish results none" '[ "$rc" = 0 ] && grep -qF "reviewed heads 1 of 3, head reviewed: yes," "$STUB/out"'
+check "a filled reviewer: status shows the combined coverage of every outside comment on the head and spec" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: posted on 2222222 (alpha: clean, beta-2: non-blocking only; spec fingerprint none; reviewers alpha, beta-2), ci: none, owner review: not requested, calls section: missing"'
 
 # spec: comes from the latest finished review on the head, whichever reviewer posted it.
 SPEC_OTHER=000000000000
