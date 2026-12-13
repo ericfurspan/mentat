@@ -491,10 +491,21 @@ status_heading lib/review.sh "printf '## Local %s review of %s: %s, spec fingerp
 status_heading lib/review.sh "review_name_claude() { name=Claude; }"
 status_heading plugins/mentat-reviewers/lib/outside.sh "printf '## Outside review of %s: spec fingerprint %s, reviewers %s\n\n' \"\$head\" \"\$request_fp\" \"\$(printf '%s' \"\$names\" | sed 's/ /, /g')\""
 status_heading plugins/mentat-reviewers/lib/outside.sh "for n in \$names; do printf -- '- %s: %s\n' \"\$n\" \"\$(outside_result \"\$n\")\"; done"
-status_heading lib/shared/review.sh '"REVIEW RESULT: CLEAN") printf '"'"'clean'"'"' ;;'
-status_heading lib/shared/review.sh '"REVIEW RESULT: NON-BLOCKING ONLY") printf '"'"'non-blocking only'"'"' ;;'
-status_heading lib/shared/review.sh '"REVIEW RESULT: BLOCKING") printf '"'"'blocking'"'"' ;;'
-status_heading lib/shared/review.sh '"REVIEW RESULT: INCOMPLETE - "*) printf '"'"'incomplete'"'"' ;;'
+# The verdict word each heading carries, from result_word loaded through lib/shared.sh as the
+# commands load it.
+verdict_word() {
+  local line=$1 want=$2 got
+  got=$(bash -c '. lib/shared.sh || exit 1; result_word "$1"' _ "$line")
+  if [ "$got" = "$want" ]; then
+    pass "lib/shared.sh's result_word writes the verdict word mentat status reads for $line: $want"
+  else
+    fail "lib/shared.sh's result_word no longer writes the verdict word mentat status reads for $line (want: $want, got: $got); update lib/status.sh and tests/status.sh with it"
+  fi
+}
+verdict_word "REVIEW RESULT: CLEAN" clean
+verdict_word "REVIEW RESULT: NON-BLOCKING ONLY" "non-blocking only"
+verdict_word "REVIEW RESULT: BLOCKING" blocking
+verdict_word "REVIEW RESULT: INCOMPLETE - invented reason" incomplete
 # Its calls section is the pull request template's "Decisions and Risks" heading, where the calls
 # made without the maintainer are logged, or the older heading open pull requests may still have
 # (that heading alone for mentat ready).
