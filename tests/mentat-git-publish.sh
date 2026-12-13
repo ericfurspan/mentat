@@ -277,8 +277,7 @@ pfresh() {
   git -C "$repo" config remote.origin.url "$url" || exit 1
   git -C "$repo" update-ref refs/remotes/origin/main HEAD && git -C "$repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main || exit 1
   git init -q --bare -b trunk "$ps/remote.git" && git -C "$repo" push -q "$ps/remote.git" main:refs/heads/trunk || exit 1
-  jq -n --arg f "$tmp/r" '{MENTAT_CHECKOUTS_FOLDER: $f}' >"$home/.config/mentat/config.json" || exit 1
-  printf 'StubPrivateWord\n' >"$home/.config/mentat/private-words"
+  jq -n --arg f "$tmp/r" '{MENTAT_CHECKOUTS_FOLDER: $f, MENTAT_PRIVATE_WORDS: ["StubPrivateWord"]}' >"$home/.config/mentat/config.json" || exit 1
   printf '[user]\n\tname = Account User\n\temail = account@example.test\n' >"$home/.gitconfig"
   (cd "$repo" && env -i PATH="$fixed" /bin/bash --noprofile --norc -c \
     '. "$1/lib/mentat-git.sh" && mentat_git "$2" worktree feat/x --agent codex' _ "$root" "$home") >/dev/null 2>&1 || exit 1
@@ -353,26 +352,34 @@ temps_inside() {
   for p in "$common"/*mentat-git*; do [ ! -e "$p" ] || return 1; done
 }
 # cf_keep: mentat-git refuses every repository unless the account's settings file names the
-# checkouts folder, so after each case's setup it names $tmp/r: added as text at the start of a
-# settings file the setup wrote without it (so a key set twice stays twice, and the line and
-# column of a fault on a later line stay), or written alone where the setup left no settings
-# file. A case that sets nocf=1 in its setup, and a settings file that is a symlink, a folder or
-# no JSON object, are left as they are. cfset <value> sets the key; cfdel removes it.
+# checkouts folder, and push, pr and review refuse unless it sets the private word list, so after
+# each case's setup it names $tmp/r and the list StubPrivateWord: each key added as text at the
+# start of a settings file the setup wrote without it (so a key set twice stays twice, and the
+# line and column of a fault on a later line stay), or written alone where the setup left no
+# settings file. A case that sets nocf=1 in its setup, and a settings file that is a symlink, a
+# folder or no JSON object, are left as they are. cfset <value> sets the folder; cfdel removes it.
 nocf=""
 cf_keep() {
-  local f=$home/.config/mentat/config.json key text rest
+  local f=$home/.config/mentat/config.json key text rest add=""
   if [ -n "$nocf" ]; then nocf=""; return 0; fi
   key=$(jq -n --arg f "$tmp/r" '$f') || exit 1
   if [ -L "$f" ] || [ -d "$f" ]; then return 0; fi
-  if [ ! -e "$f" ]; then printf '{"MENTAT_CHECKOUTS_FOLDER": %s}\n' "$key" >"$f"; return 0; fi
-  ! grep -q MENTAT_CHECKOUTS_FOLDER "$f" || return 0
+  [ -e "$f" ] || printf '{}\n' >"$f"
+  grep -q MENTAT_CHECKOUTS_FOLDER "$f" || add="\"MENTAT_CHECKOUTS_FOLDER\": $key"
+  grep -q MENTAT_PRIVATE_WORDS "$f" || add="$add${add:+, }\"MENTAT_PRIVATE_WORDS\": [\"StubPrivateWord\"]"
+  [ -n "$add" ] || return 0
   text=$(cat "$f")
   case "$text" in '{'*) ;; *) return 0 ;; esac
   rest=${text#\{}
   case "${rest#"${rest%%[![:space:]]*}"}" in
-    '}'*) printf '{"MENTAT_CHECKOUTS_FOLDER": %s%s\n' "$key" "$rest" >"$f" ;;
-    *) printf '{"MENTAT_CHECKOUTS_FOLDER": %s, %s\n' "$key" "$rest" >"$f" ;;
+    '}'*) printf '{%s%s\n' "$add" "$rest" >"$f" ;;
+    *) printf '{%s, %s\n' "$add" "$rest" >"$f" ;;
   esac
+}
+# wdel: removes MENTAT_PRIVATE_WORDS from a settings file that is one JSON object.
+wdel() {
+  jq 'del(.MENTAT_PRIVATE_WORDS)' "$home/.config/mentat/config.json" >"$tmp/cfset.json" &&
+    mv "$tmp/cfset.json" "$home/.config/mentat/config.json"
 }
 cfset() {
   jq --arg f "$1" '.MENTAT_CHECKOUTS_FOLDER = $f' "$home/.config/mentat/config.json" >"$tmp/cfset.json" &&
@@ -466,29 +473,29 @@ gcase() { # <setup> <what> <message>
   prun "" push "$wt" --agent codex
   check "11g push: $2 is refused before any other operation" 'prefused "$why" && untouched && [ ! -e "$ps/argv" ]'
 }
-gcase 'rm "$home/.config/mentat/private-words"' "a missing private word list" "private-words is missing in the account's home"
-gcase 'rm "$home/.config/mentat/private-words" && mkdir "$home/.config/mentat/private-words"' "a word list that is a folder" "private-words is unreadable"
-gcase 'chmod 000 "$home/.config/mentat/private-words"' "an unreadable word list" "private-words is unreadable"
-start ': >"$home/.config/mentat/private-words"'
+gcase 'wdel; nocf=1' "a settings file without MENTAT_PRIVATE_WORDS" "MENTAT_PRIVATE_WORDS is not set in ~/.config/mentat/config.json"
+gcase 'rm "$home/.config/mentat/config.json"; nocf=1' "no settings file" "MENTAT_PRIVATE_WORDS is not set in ~/.config/mentat/config.json"
+# The old word list file is never read: alone, it is no list.
+gcase 'wdel; printf "StubPrivateWord\n" >"$home/.config/mentat/private-words"; nocf=1' "an old word list file with MENTAT_PRIVATE_WORDS not set" "MENTAT_PRIVATE_WORDS is not set in ~/.config/mentat/config.json"
+# shellcheck disable=SC2088 # The path as mentat-git names it.
+gcase 'chmod 000 "$home/.config/mentat/config.json"' "an unreadable settings file" "~/.config/mentat/config.json is unreadable"
+start 'jq ".MENTAT_PRIVATE_WORDS = []" "$home/.config/mentat/config.json" >"$tmp/cfset.json" && mv "$tmp/cfset.json" "$home/.config/mentat/config.json"'
 prun "" push "$wt" --agent codex
-check "11g push: an empty word list is allowed" '[ "$rc" = 0 ] && [ -n "$(remote_head feat/x)" ]'
-# The list as MENTAT_PRIVATE_WORDS in the account home's settings file: read in the old file's
-# place, which is then not read; set badly, or in a settings file that cannot be read, it is
-# refused before anything else, whatever the old file holds.
+check "11g push: an empty MENTAT_PRIVATE_WORDS is allowed" '[ "$rc" = 0 ] && [ -n "$(remote_head feat/x)" ]'
+# MENTAT_PRIVATE_WORDS in the account home's settings file: read alone, never the old file beside
+# it; set badly, or in a settings file that cannot be read, it is refused before anything else,
+# whatever the old file holds.
 wcfg='$home/.config/mentat/config.json'
-start "rm \"\$home/.config/mentat/private-words\" && printf '{\"MENTAT_PRIVATE_WORDS\": []}\n' >\"$wcfg\""
-prun "" push "$wt" --agent codex
-check "11g push: an empty MENTAT_PRIVATE_WORDS with no old file is allowed" '[ "$rc" = 0 ] && [ -n "$(remote_head feat/x)" ]'
-start "rm \"\$home/.config/mentat/private-words\" \"\$ps/private\" && printf '{\"MENTAT_PRIVATE_WORDS\": [\"StubKeyWord\"]}\n' >\"$wcfg\" && git -C \"\$wt\" commit -q --allow-empty -m 'about stubkeyword'"
+start "rm \"\$ps/private\" && printf '{\"MENTAT_PRIVATE_WORDS\": [\"StubKeyWord\"]}\n' >\"$wcfg\" && git -C \"\$wt\" commit -q --allow-empty -m 'about stubkeyword'"
 prun "" push "$wt" --agent codex
 check "11f push: a word of MENTAT_PRIVATE_WORDS in an outgoing commit message, for a public repository, is refused, nothing sent" 'prefused "the outgoing commit messages for a public repository holds a configured private name"'
-start "rm \"\$ps/private\" && printf '{\"MENTAT_PRIVATE_WORDS\": [\"StubKeyWord\"]}\n' >\"$wcfg\" && git -C \"\$wt\" commit -q --allow-empty -m 'about StubPrivateWord'"
+start "rm \"\$ps/private\" && printf 'StubOldWord\n' >\"\$home/.config/mentat/private-words\" && printf '{\"MENTAT_PRIVATE_WORDS\": [\"StubKeyWord\"]}\n' >\"$wcfg\" && git -C \"\$wt\" commit -q --allow-empty -m 'about StubOldWord'"
 lsha=$(git -C "$wt" rev-parse HEAD)
 prun "" push "$wt" --agent codex
 check "11f push: with MENTAT_PRIVATE_WORDS set, the old file's word is not read" '[ "$rc" = 0 ] && [ "$(remote_head feat/x)" = "$lsha" ]'
-gcase "printf '{\"MENTAT_PRIVATE_WORDS\": \"StubPrivateWord\"}\n' >\"$wcfg\"" "a MENTAT_PRIVATE_WORDS that is a string" "MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings"
+gcase "printf 'StubPrivateWord\n' >\"\$home/.config/mentat/private-words\" && printf '{\"MENTAT_PRIVATE_WORDS\": \"StubPrivateWord\"}\n' >\"$wcfg\"" "a MENTAT_PRIVATE_WORDS that is a string, beside an intact old file," "MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings"
 # shellcheck disable=SC2088 # The path as mentat-git names it.
-gcase "printf '{\"MENTAT_PRIVATE_WORDS\": [\n' >\"$wcfg\"" "a settings file that is not JSON" "~/.config/mentat/config.json is not valid JSON"
+gcase "printf 'StubPrivateWord\n' >\"\$home/.config/mentat/private-words\" && printf '{\"MENTAT_PRIVATE_WORDS\": [\n' >\"$wcfg\"" "a settings file that is not JSON, beside an intact old file," "~/.config/mentat/config.json is not valid JSON"
 
 # 11h. No Keychain item, or one holding no token: fails naming the item, nothing sent.
 start 'rm "$ps/item"'
@@ -711,9 +718,9 @@ check "11c pr: a repository github.com reports the publisher token cannot push t
 pstart 'printf "feat/x\n" >"$ps/default"'
 prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11d pr: the branch github.com reports as the default is refused, nothing sent" 'prefused "feat/x is origin.s default branch"'
-pstart 'rm "$home/.config/mentat/private-words"; cfdel; nocf=1'
+pstart 'wdel; cfdel; nocf=1'
 prun "Body." pr create feat/x --agent codex --title "Add a change"
-check "11g pr: a missing word list is refused before any other operation" 'prefused "private-words is missing in the account.s home" && untouched && [ ! -e "$ps/argv" ]'
+check "11g pr: a missing word list is refused before any other operation" 'prefused "MENTAT_PRIVATE_WORDS is not set in ~/.config/mentat/config.json" && untouched && [ ! -e "$ps/argv" ]'
 pstart 'rm "$ps/item"'
 prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11h pr: no Keychain item fails naming it, nothing sent, api.github.com never reached" 'prefused "the Keychain item of service mentat-publish-github" && [ ! -e "$ps/requests" ]'
@@ -942,7 +949,7 @@ hostile() {
     rm -f "$marker"; rm -rf "$tmp/hostile tmp"; mkdir -p "$tmp/hostile tmp"
     (cd "$repo" && exec "$tmp/launch" "$kind" "$entry" "$marker" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@") >"$tmp/out" 2>&1
     rc=$?
-    check "11b $sub: with a hostile $kind, the entry file ends in the word list's or checkouts folder's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/private-words is (missing|unreadable)|((MENTAT_CHECKOUTS_FOLDER|MENTAT_PRIVATE_WORDS) in )?~/.config/mentat/config.json (is|cannot)|repository .* is not a checkout directly in the folder|the current folder .* (is in no checkout in the folder|is the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names))" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+    check "11b $sub: with a hostile $kind, the entry file ends in the word list's or checkouts folder's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (MENTAT_PRIVATE_WORDS is not set in ~/.config/mentat/config.json|((MENTAT_CHECKOUTS_FOLDER|MENTAT_PRIVATE_WORDS) in )?~/.config/mentat/config.json (is|cannot)|repository .* is not a checkout directly in the folder|the current folder .* (is in no checkout in the folder|is the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names))" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
     check "11b $sub: with a hostile $kind, no effect: no marker, no temporary file, nothing sent or changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$(pstate)" = "$before" ] && nothing_sent && untouched'
   done
 }

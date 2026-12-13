@@ -91,8 +91,8 @@ export GH_CONFIG_DIR="$root/gh"
 mkdir -p "$GH_CONFIG_DIR" && printf 'github.com:\n    user: invented-agent\n' >"$GH_CONFIG_DIR/hosts.yml"
 # Held comments, old logs and the folders the start sweep reads are the test's own.
 export TMPDIR="$root/tmp" XDG_CACHE_HOME="$root/cache"
-LIST="$HOME/.config/mentat/private-words"
-mkdir -p "$STUB" "$root/tools/bin" "$(dirname "$LIST")" "$TMPDIR"
+CFG="$HOME/.config/mentat/config.json"
+mkdir -p "$STUB" "$root/tools/bin" "$(dirname "$CFG")" "$TMPDIR"
 failures=0
 check() { if eval "$2"; then printf 'PASS: review --outside, codex %s\n' "$1"; else printf 'FAIL: review --outside, codex %s\n' "$1"; failures=$((failures + 1)); fi; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test
@@ -205,10 +205,12 @@ chmod +x "$root/tools/bin/gh" "$root/tools/bin/codex" "$root/tools/bin/claude"
 export PATH="$root/tools/bin:$PATH" MENTAT_REVIEW_INTERVAL_SECONDS=1 MENTAT_CI_TIMEOUT_SECONDS=2 MENTAT_CI_GRACE_SECONDS=1
 unset MENTAT_CODEX_MODEL MENTAT_REVIEW_TIMEOUT_SECONDS MENTAT_REVIEWERS
 
-# stub_reset clears the stubs' state; reset also clears the record of failures in a row.
+# stub_reset clears the stubs' state, and writes the settings file listing codex, with WORDS, when
+# set, as its private word list; reset also clears the record of failures in a row.
+WORDS=""
 stub_reset() {
   rm -f "$STUB"/*
-  mkdir -p "$HOME/.config/mentat" && echo '{"MENTAT_REVIEWERS": ["codex"]}' >"$HOME/.config/mentat/config.json"
+  mkdir -p "$HOME/.config/mentat" && echo "{\"MENTAT_REVIEWERS\": [\"codex\"]${WORDS:+, \"MENTAT_PRIVATE_WORDS\": $WORDS}}" >"$CFG"
   echo "$H" >"$STUB/head"
   printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN\n' >"$STUB/reply"
   echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"success"}]}' >"$STUB/check_runs.json"
@@ -546,7 +548,7 @@ held() { # $1 category, $2 the match
   [ "$rc" = 9 ] && ! posted && grep -q "^mentat: not posted: the comment holds $1, so it was not posted" "$STUB/out" &&
     grep -qiF -- "$2" "$(held_file)" && grep -q "^## Outside review of $H" "$(held_file)" && [ "$(last_in_fold "$(held_file)")" = "$(tail -n 1 "$STUB/reply")" ] && ! grep "^mentat:" "$STUB/out" | grep -qiF -- "$2"
 }
-printf '# a comment\n\nStubCodename\n' >"$LIST"
+WORDS='["# a comment", "", "StubCodename"]'
 reset; printf -- '- (non-blocking) %s/notes.md\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' "$HOME" >"$STUB/reply"; rc=$(run)
 check "a comment with the home path is not posted (exit 9), is kept, and no mentat: line repeats it" 'held "a local path" "$HOME"'
 check "a hit looks up the reviewed repository" 'grep -qF "repo view owner/repo --json isPrivate" "$STUB/calls"'
@@ -564,7 +566,7 @@ reset; touch "$STUB/private"; printf -- '- (non-blocking) about stubcodename at 
 check "a private repository's comment is posted unchanged" '[ "$rc" = 0 ] && grep -qF "about stubcodename at $HOME/x" "$STUB/comment"'
 reset; rc=$(run)
 check "no hit: posts, with no visibility lookup" '[ "$rc" = 0 ] && posted && ! grep -q isPrivate "$STUB/calls"'
-rm "$LIST"
+WORDS=""
 reset; printf -- '- (non-blocking) about stubcodename\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; rc=$(run)
 check "a missing word list never blocks" '[ "$rc" = 0 ] && grep -q "about stubcodename" "$STUB/comment"'
 reset; printf -- '- (non-blocking) %s/notes.md\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' "$HOME" >"$STUB/reply"; rc=$(run)

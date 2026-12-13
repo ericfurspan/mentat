@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The publish check's matcher (private_text in lib/publish-check.sh) and the mentat-public-text
-# module's hook, run over the same text with a temporary home and a stub word list. Each
+# module's hook, run over the same text with a temporary home and a stub word list in its
+# settings file. Each
 # row gives the outcome expected from each side: a local path, a private name or none.
 # Rows where the two differ name the deliberate difference; any other drift fails. The
 # hook is run through its MCP route, which passes the text straight to its matcher.
@@ -15,7 +16,9 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 export HOME="$root/stub home"
 mkdir -p "$HOME/.config/mentat"
-printf '# stubcommentword\n\nStubPlainWord\nexact:StubExactWord\n' >"$HOME/.config/mentat/private-words"
+cfg="$HOME/.config/mentat/config.json" old="$HOME/.config/mentat/private-words"
+list='{"MENTAT_PRIVATE_WORDS": ["# stubcommentword", "", "StubPlainWord", "exact:StubExactWord"]}'
+printf '%s\n' "$list" >"$cfg"
 
 # shellcheck source=/dev/null
 . "$root_dir/lib/publish-check.sh"
@@ -133,11 +136,11 @@ row "text with no hit" none none "about nothing here"
 param_home=$HOME
 other_home="$root/other home"
 mkdir -p "$other_home/.config/mentat"
-printf 'StubOtherWord\n' >"$other_home/.config/mentat/private-words"
+printf '{"MENTAT_PRIVATE_WORDS": ["StubOtherWord"]}\n' >"$other_home/.config/mentat/config.json"
 # param <label> <expected outcome> <text>
 param() {
   local out status kind
-  out=$(HOME=$other_home public_text_match "$param_home" "$3" strict)
+  out=$(HOME=$other_home public_text_match "$param_home" "$3")
   status=$?
   kind=$(outcome "$out")
   case "$status:$kind" in 0:path | 0:name | [1-9]*:none) ;; *) kind="inconsistent: status $status, text '$out'" ;; esac
@@ -152,8 +155,8 @@ param "its home as a path is a local path" path "notes at $param_home/notes.md"
 param "its word list's word is a private name" name "about StubPlainWord here"
 param "HOME's word list is not read" none "about StubOtherWord here"
 param "HOME's folder is not this home" none "notes at $other_home-x/notes.md"
-mkdir -p "$root/unreadable home/.config/mentat/private-words"
-out=$(HOME=$other_home public_text_match "$root/unreadable home" "about nothing here" strict)
+mkdir -p "$root/unreadable home/.config/mentat/config.json"
+out=$(HOME=$other_home public_text_match "$root/unreadable home" "about nothing here")
 status=$?
 if [ "$status" = 2 ] && [ "$out" = "an unreadable private word list" ]; then
   printf 'PASS: private-match with HOME elsewhere, an unreadable list under the home parameter returns 2\n'
@@ -162,42 +165,39 @@ else
   failures=$((failures + 1))
 fi
 
-# The list from MENTAT_PRIVATE_WORDS in the settings file: each string is one line of the old
-# file, # entries and exact: as there, read by all three in the file's place, which is then not
-# read. A settings file without the key leaves the old file read.
-cfg="$HOME/.config/mentat/config.json"
-printf '{"MENTAT_PRIVATE_WORDS": ["# stubcommentkeyword", "", "StubKeyWord", "exact:StubKeyExact"]}\n' >"$cfg"
-row "from the settings file: a plain word in another case" name name "about stubkeyword here"
-row "from the settings file: an exact: word in its case" name name "about StubKeyExact here"
-row "from the settings file: an exact: word in another case" none none "about stubkeyexact here"
-row "from the settings file: a word only on a # entry" none none "about stubcommentkeyword here"
-row "from the settings file: the old file's word is not read" none none "about StubPlainWord here"
+# The old word list file is never read: beside the settings file's list, beside a settings file
+# without the key, or with no settings file, its word is no hit; with no list, nothing is.
+printf 'StubOldWord\n' >"$old"
+row "beside MENTAT_PRIVATE_WORDS: the old file's word is not read" none none "about StubOldWord here"
+row "beside MENTAT_PRIVATE_WORDS: the key's word is read" name name "about StubPlainWord here"
 printf '{"MENTAT_REVIEW_MODEL": "opus"}\n' >"$cfg"
-row "a settings file without the key: the old file's word" name name "about StubPlainWord here"
+row "a settings file without the key: the old file's word is not read" none none "about StubOldWord here"
+rm "$cfg"
+row "no settings file: the old file's word is not read" none none "about StubOldWord here"
 # A settings file that sets the key badly, sets a key twice, or cannot be read as one JSON
-# object, may hold the list: the strict check refuses (2), with or without a hit, whatever the
-# old file holds; the others still read the old file, so they never block less than it alone,
-# and with no old file they refuse or hold the text (the publish check a hit, the others 2).
+# object, may hold the list: every check fails closed, with or without a hit, and never reads the
+# intact old file in its place (the shared matcher returns 2, the publish check
+# holds the text, the hook refuses).
 strict_two() { # <label> <text>
   local out status
-  out=$(public_text_match "$HOME" "$2" strict)
+  out=$(public_text_match "$HOME" "$2")
   status=$?
   if [ "$status" = 2 ] && [ "$out" = "an unreadable private word list" ]; then
-    printf 'PASS: private-match %s: the strict check returns 2\n' "$1"
+    printf 'PASS: private-match %s: the matcher returns 2\n' "$1"
   else
-    printf 'FAIL: private-match %s: the strict check returns 2: status %s, %s\n' "$1" "$status" "$out"
+    printf 'FAIL: private-match %s: the matcher returns 2: status %s, %s\n' "$1" "$status" "$out"
     failures=$((failures + 1))
   fi
 }
-# no_list <label>: with no word list that can be read, the publish check holds (a hit naming
-# the unreadable list), the non-strict matcher returns 2, and the hook refuses, naming the list.
+# no_list <label> [text]: with no word list that can be read, the publish check holds (a hit
+# naming the unreadable list), the matcher returns 2, and the hook refuses, naming the list.
 no_list() {
-  local p s h hs
-  p=$(private_text "about nothing here")
-  s=$(public_text_match "$HOME" "about nothing here")
+  local p s h hs text=${2:-about nothing here}
+  p=$(private_text "$text")
+  s=$(public_text_match "$HOME" "$text")
   hs=$?
-  h=$(jq -n '{hook_event_name: "PreToolUse", tool_name: "mcp__github__add_issue_comment",
-    tool_input: {owner: "stubowner", repo: "stubrepo", issue_number: 1, body: "about nothing here"}}' | "$hook" 2>/dev/null |
+  h=$(jq -n --arg b "$text" '{hook_event_name: "PreToolUse", tool_name: "mcp__github__add_issue_comment",
+    tool_input: {owner: "stubowner", repo: "stubrepo", issue_number: 1, body: $b}}' | "$hook" 2>/dev/null |
     jq -r '.hookSpecificOutput | select(.permissionDecision == "deny") | .permissionDecisionReason' 2>/dev/null)
   if [ "$p" = "an unreadable private word list" ] && [ "$hs" = 2 ] && [ "$s" = "an unreadable private word list" ] &&
     case "$h" in "Mentat: the private word list could not be read ("*) true ;; *) false ;; esac; then
@@ -209,13 +209,10 @@ no_list() {
 }
 bad_key() { # <label> <settings file text>
   printf '%s' "$2" >"$cfg"
-  strict_two "$1" "about nothing here"
-  strict_two "$1, with the old file's word" "about StubPlainWord here"
-  row "$1: the old file's word is still read" name name "about StubPlainWord here"
-  row "$1: text with no hit" none none "about nothing here"
-  mv "$HOME/.config/mentat/private-words" "$root/old-words"
-  no_list "$1, with no old file"
-  mv "$root/old-words" "$HOME/.config/mentat/private-words"
+  strict_two "$1, beside an intact old file" "about nothing here"
+  strict_two "$1, with the old file's word" "about StubOldWord here"
+  no_list "$1, beside an intact old file"
+  no_list "$1, beside an intact old file, with its word" "about StubOldWord here"
 }
 bad_key "MENTAT_PRIVATE_WORDS a string" '{"MENTAT_PRIVATE_WORDS": "StubPlainWord"}'
 bad_key "MENTAT_PRIVATE_WORDS holding a number" '{"MENTAT_PRIVATE_WORDS": ["StubPlainWord", 1]}'
@@ -225,27 +222,18 @@ bad_key "a settings file that is not JSON" '{"MENTAT_PRIVATE_WORDS": ['
 bad_key "a settings file that is not one object" '["StubPlainWord"]'
 bad_key "MENTAT_PRIVATE_WORDS set twice, the second empty" '{"MENTAT_PRIVATE_WORDS": ["StubPlainWord"], "MENTAT_PRIVATE_WORDS": []}'
 bad_key "another key set twice" '{"MENTAT_REVIEW_MODEL": "opus", "MENTAT_REVIEW_MODEL": "opus"}'
-rm -f "$cfg"
-# A list moved line for line from the old file into MENTAT_PRIVATE_WORDS, tabs and all: a tab in
-# a # line, in a word, in an exact: word or alone on a line reads the same from either.
-mv "$HOME/.config/mentat/private-words" "$root/old-words"
-printf '#\tstubtabcomment\nStub\tTabWord\nexact:Stub\tTabExact\n\t\n' >"$HOME/.config/mentat/private-words"
-tab_rows() { # <source>
-  row "$1: a word holding a tab, in another case" name name "$(printf 'about stub\ttabword here')"
-  row "$1: an exact: word holding a tab, in its case" name name "$(printf 'about Stub\tTabExact here')"
-  row "$1: an exact: word holding a tab, in another case" none none "$(printf 'about stub\ttabexact here')"
-  row "$1: a word only on a # line holding a tab" none none "about stubtabcomment here"
-  row "$1: a line that is only a tab is skipped" none none "$(printf 'about\tnothing here')"
-}
-tab_rows "an old file with tabs"
-jq -R . "$HOME/.config/mentat/private-words" | jq -s '{MENTAT_PRIVATE_WORDS: .}' >"$cfg"
-rm "$HOME/.config/mentat/private-words"
-tab_rows "the same lines moved into MENTAT_PRIVATE_WORDS"
-mv "$root/old-words" "$HOME/.config/mentat/private-words"
-rm -f "$cfg"
-# An old file that cannot be read, with no settings file, is no list either.
-chmod 000 "$HOME/.config/mentat/private-words"
-no_list "an unreadable old file and no settings file"
-chmod 600 "$HOME/.config/mentat/private-words"
+printf '%s\n' "$list" >"$cfg"
+chmod 000 "$cfg"
+no_list "an unreadable settings file, beside an intact old file"
+chmod 600 "$cfg"
+rm -f "$old"
+# Tabs in MENTAT_PRIVATE_WORDS: a tab in a # entry, in a word, in an exact: word or alone in an
+# entry reads as in a line of the list.
+printf '#\tstubtabcomment\nStub\tTabWord\nexact:Stub\tTabExact\n\t\n' | jq -R . | jq -s '{MENTAT_PRIVATE_WORDS: .}' >"$cfg"
+row "MENTAT_PRIVATE_WORDS with tabs: a word holding a tab, in another case" name name "$(printf 'about stub\ttabword here')"
+row "MENTAT_PRIVATE_WORDS with tabs: an exact: word holding a tab, in its case" name name "$(printf 'about Stub\tTabExact here')"
+row "MENTAT_PRIVATE_WORDS with tabs: an exact: word holding a tab, in another case" none none "$(printf 'about stub\ttabexact here')"
+row "MENTAT_PRIVATE_WORDS with tabs: a word only on a # entry holding a tab" none none "about stubtabcomment here"
+row "MENTAT_PRIVATE_WORDS with tabs: an entry that is only a tab is skipped" none none "$(printf 'about\tnothing here')"
 
 [ "$failures" = 0 ]

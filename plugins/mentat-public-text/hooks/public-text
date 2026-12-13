@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # PreToolUse hook: denies GitHub text an agent is about to publish when it holds a word
-# from the private word list (MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json, else
-# ~/.config/mentat/private-words, which is still read when the settings file cannot be) or a
-# local home path, or when no word list can be read, or when it cannot read that
-# text from the command alone. It never asks. Turning the module on in a repository is
+# from the private word list (MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json) or a
+# local home path, or when the settings file that may hold the list cannot be read, or when it
+# cannot read that text from the command alone. It never asks. Turning the module on in a repository is
 # what says that repository's text is public.
 # For Bash it reads the command as the shell would and checks only gh writes: pr create,
 # new, edit, comment, review and close; issue create, new, edit, comment and close;
@@ -72,7 +71,7 @@ private_text() {
   public_text_match "$home" "$1"
 }
 deny() { refuse "this text for a public repository holds $1, so it was not published. Take it out of the text, or of the file the text comes from."; }
-# check_text <text>: denies text with a hit, and text when no word list can be read (the
+# check_text <text>: denies text with a hit, and text when the word list cannot be read (the
 # matcher's status 2), naming why, never a word.
 check_text() {
   local hit rc=0
@@ -82,7 +81,7 @@ check_text() {
     2)
       private_words "$home" || :
       # shellcheck disable=SC2154 # pw_why is set by private_words.
-      refuse "the private word list could not be read ($pw_why), so this text for a public repository was not checked or published. Fix MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json or ~/.config/mentat/private-words, then retry."
+      refuse "the private word list could not be read ($pw_why), so this text for a public repository was not checked or published. Fix ~/.config/mentat/config.json, which holds MENTAT_PRIVATE_WORDS, then retry."
       ;;
   esac
 }

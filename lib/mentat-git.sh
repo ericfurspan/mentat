@@ -101,8 +101,7 @@
 #     publisher token, reports that token can push to that repository (.permissions.push of
 #     GET repos/<owner>/<name>), so a clone of another's repository is refused.
 #     The private word list in the account's own home (MENTAT_PRIVATE_WORDS in
-#     ~/.config/mentat/config.json, else ~/.config/mentat/private-words) is read first, and
-#     missing or unreadable refuses. The
+#     ~/.config/mentat/config.json) is read first, and unset or unreadable refuses. The
 #     branch name and outgoing commit messages pass the strict public-text check, and the push
 #     Mentat's pre-push hook. The token is the publisher token, in the
 #     Keychain item of service mentat-publish-github, which a helper reads at each request and
@@ -1663,16 +1662,15 @@ mg_body_max=65536 mg_title_max=256 mg_body=""
 
 # mg_publish_lists <account home>: checks the private word list in the account's own home
 # (never $HOME; lib/public-text-match.sh's private_words), before anything else: no git runs, no
-# other list is read and no temporary file is made. Refuses (exits) when it is missing or its
-# source cannot be read (a settings file that cannot be read included, as it may set the list);
-# an empty one is allowed.
+# other list is read and no temporary file is made. Refuses (exits) when it is not set or the
+# settings file cannot be read, as it may set the list; an empty one is allowed.
 mg_publish_lists() {
   local rc=0
   private_words "$1" || rc=$?
   # shellcheck disable=SC2154,SC2088 # pw_why is set by private_words; the paths as the user writes them.
   case "$rc" in
     0) ;;
-    3) mg_die "~/.config/mentat/private-words is missing in the account's home and MENTAT_PRIVATE_WORDS is not set in ~/.config/mentat/config.json, so the public-text check cannot run (an empty list is enough); nothing sent" ;;
+    3) mg_die "MENTAT_PRIVATE_WORDS is not set in ~/.config/mentat/config.json in the account's home, so the public-text check cannot run (an empty list is enough); nothing sent" ;;
     *) mg_die "$pw_why; nothing sent" ;;
   esac
 }
@@ -1763,7 +1761,7 @@ mg_read_repo() {
 # hit passes only when GitHub reports the repository private.
 mg_public() {
   local hit rc=0
-  hit=$(public_text_match "$mg_home" "$2" strict) || rc=$?
+  hit=$(public_text_match "$mg_home" "$2") || rc=$?
   case "$rc" in
     0) ;;
     1) return 0 ;;

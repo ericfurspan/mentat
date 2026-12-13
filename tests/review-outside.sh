@@ -359,8 +359,9 @@ check "the head moves during the run: nothing posted (exit 3)" '[ "$rc" = 3 ] &&
 reset; touch "$STUB/head_read_fails"; rc=$(run 7)
 check "a blocking finding and a failing final read of the head: nothing posted (exit 2), the read error on stderr" '[ "$rc" = 2 ] && ! posted && grep -qF -- "- (blocking) README:1 says change" "$STUB/out" && grep -qxF "gh: could not reach the fake host" "$STUB/err" && grep -qxF "mentat: could not read pull request #7; its blocking findings are printed above" "$STUB/err"'
 # The publish check holds the comment: kept in a local file, the findings already printed.
-reset; mkdir -p "$HOME/.config/mentat"; echo "README:1" >"$HOME/.config/mentat/private-words"; rc=$(run 7)
-rm -f "$HOME/.config/mentat/private-words"
+reset; cfg=$HOME/.config/mentat/config.json
+jq '. + {MENTAT_PRIVATE_WORDS: ["README:1"]}' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg" && rc=$(run 7)
+jq 'del(.MENTAT_PRIVATE_WORDS)' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
 check "a held comment is not posted (exit 9), says where it is kept, and the findings are printed" '[ "$rc" = 9 ] && ! posted && grep -q "^mentat: not posted: the comment holds .*; the maintainer can read it at " "$STUB/err" && grep -qF -- "- (blocking) README:1 says change" "$STUB/out"'
 
 # No Claude-first gate: outside reviewers run standalone and in parallel with Local Claude,

@@ -39,20 +39,18 @@ c_finish() {
 # above 1 on an error. The command the warning prints reads the list where it was read.
 c_word_list_covers_repos() {
   # shellcheck disable=SC2088 # The paths as the user writes them.
-  local names plain exact left="" missing=0 rc=0 src='~/.config/mentat/private-words'
+  local names plain exact left="" missing=0 rc=0 src="<(jq -r '.MENTAT_PRIVATE_WORDS[]' ~/.config/mentat/config.json)"
   names=$(gh_call api -X GET 'user/repos?affiliation=owner,organization_member,collaborator&visibility=private&per_page=100' --paginate --jq '.[].name' 2>/dev/null) || rc=2
   if [ "$rc" = 0 ] && [ -n "$names" ]; then
     private_words "$HOME" || rc=2
   fi
-  # shellcheck disable=SC2154 # pw_list and pw_from are set by private_words.
+  # shellcheck disable=SC2154 # pw_list is set by private_words.
   if [ "$rc" = 0 ] && [ -n "$names" ]; then
     plain=$(printf '%s\n' "$pw_list" | grep -v -e '^[[:space:]]*$' -e '^#' -e '^exact:') || [ $? = 1 ] || rc=2
   fi
   if [ "$rc" = 0 ] && [ -n "$names" ]; then
     exact=$(printf '%s\n' "$pw_list" | sed -n 's/^exact:\(..*\)$/\1/p') || rc=2
   fi
-  # shellcheck disable=SC2154 # pw_from is set by private_words.
-  [ "$pw_from" != key ] || src="<(jq -r '.MENTAT_PRIVATE_WORDS[]' ~/.config/mentat/config.json)"
   if [ "$rc" = 0 ] && [ -n "$names" ]; then
     left=$(printf '%s\n' "$names" | grep -vixF -e "$plain" 2>/dev/null) || [ $? = 1 ] || rc=2
   fi
@@ -269,34 +267,19 @@ c_checkouts_folder() {
   c_gone_file checkouts-folder MENTAT_CHECKOUTS_FOLDER string
 }
 # The private word list (private_words): an OK line when readable, setting list_ok, a warning
-# when its source cannot be read, nothing when there is none. The old file read, readable or
-# not, is a warning naming the key to move it to; beside the key, a warning to delete it
-# (c_old_file), the two the same when they hold the same lines but blank and # ones. Never
+# when the settings file that may hold it cannot be read, nothing when it is not set. And a
+# warning for the old ~/.config/mentat/private-words while it is there (c_gone_file). Never
 # prints a word.
 list_ok=""
 c_word_list() {
-  local rc=0 key same=""
+  local rc=0
   private_words "$HOME" || rc=$?
-  # shellcheck disable=SC2154 # pw_list, pw_from and pw_why are set by private_words.
+  # shellcheck disable=SC2154 # pw_why is set by private_words.
   case "$rc" in
     0) c_ok "the private word list is readable"; list_ok=1 ;;
-    2)
-      # shellcheck disable=SC2154 # pw_old is set by private_words.
-      if [ -n "$pw_old" ]; then
-        c_warn "the private word list $pw_why: until it is fixed, mentat-git refuses text for a public repository and the other public-text checks read only the old word file"
-      else
-        c_warn "the private word list $pw_why: until it is fixed, the public-text checks refuse or hold text for a public repository"
-      fi
-      ;;
+    2) c_warn "the private word list $pw_why: until it is fixed, the public-text checks refuse or hold text for a public repository" ;;
   esac
-  if [ "$pw_from" = file ]; then
-    # shellcheck disable=SC2088 # The path as the user writes it.
-    c_warn "~/.config/mentat/private-words is still read, as MENTAT_PRIVATE_WORDS is not set: move its lines into MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json, one string each, then delete it (docs/settings.md)"
-  elif [ "$pw_from" = key ] && [ "$rc" = 0 ]; then
-    key=$(printf '%s\n' "$pw_list" | grep -v -e '^[[:space:]]*$' -e '^#')
-    [ "$(grep -v -e '^[[:space:]]*$' -e '^#' "$HOME/.config/mentat/private-words" 2>/dev/null)" != "$key" ] || same=yes
-    c_old_file private-words MENTAT_PRIVATE_WORDS "$same"
-  fi
+  c_gone_file private-words MENTAT_PRIVATE_WORDS strings
 }
 # The kept-branches switch: MENTAT_WARN_KEPT_BRANCHES (true or false), else whether
 # ~/.config/mentat/warn-kept-branches exists, which is then a warning naming the key; beside the

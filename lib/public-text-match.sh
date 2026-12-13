@@ -40,7 +40,7 @@ mentat_config_value() {
   command -v jq >/dev/null 2>&1 || { mc_why="cannot be read, as jq is not installed"; return 2; }
   if ! out=$(jq -nr --stream --arg k "$2" --arg kind "$3" '
     def plain: type == "string" and (test("[[:cntrl:]]") | not);
-    # An entry of a list: a tab is allowed, as a line of an old list file may hold one.
+    # An entry of a list: a tab is allowed, as a line of the list may hold one.
     def entry: type == "string" and (gsub("\t"; "") | test("[[:cntrl:]]") | not);
     # A key as written when it is safe to print, else its place among the keys ($i from 0), as
     # lib/review.sh'"'"'s review_config names it.
@@ -84,53 +84,37 @@ mentat_config_value() {
   return 2
 }
 
-# private_words <home>: the private word list, as lines in the old file's form: the strings of
-# MENTAT_PRIVATE_WORDS in <home>'s settings file (mentat_config_value), one a line, when the file
-# sets it, else <home>/.config/mentat/private-words. Each line is a fixed string; one starting
-# with exact: is matched in its case as a whole word; blank lines and lines starting with # are
-# skipped. Sets pw_list to the lines and pw_from to key or file; returns 0 when read, 3 when
-# neither is there, and 2, with pw_why naming the source and never a word, when the source it
-# would read cannot be: the settings file as mentat_config_value refuses it, or an old file
-# that is not a readable regular file. When the settings file is refused, the old file is still
-# read into pw_list when it can be, with pw_old set, so no check blocks less than the old file
-# alone would.
-pw_list="" pw_from="" pw_why="" pw_old=""
-# shellcheck disable=SC2034 # pw_from, pw_why and pw_old are for its callers.
+# private_words <home>: the private word list, the strings of MENTAT_PRIVATE_WORDS in <home>'s
+# settings file (mentat_config_value), one a line. Each line is a fixed string; one starting with
+# exact: is matched in its case as a whole word; blank lines and lines starting with # are
+# skipped. Sets pw_list to the lines; returns 0 when read, 3 when the file does not set the key
+# (or there is no file), and 2, with pw_why naming the file or the key and never a word, when
+# mentat_config_value refuses the file, which may set the list.
+pw_list="" pw_why=""
+# shellcheck disable=SC2034 # pw_why is for its callers.
 private_words() {
-  local rc=0 file=$1/.config/mentat/private-words
-  pw_list="" pw_from="" pw_why="" pw_old=""
+  local rc=0
+  pw_list="" pw_why=""
   mentat_config_value "$1" MENTAT_PRIVATE_WORDS strings || rc=$?
   case "$rc" in
-    0) pw_from=key pw_list=$mc_value; return 0 ;;
-    2)
-      pw_from=key pw_why="$mc_subject $mc_why"
-      if [ -f "$file" ] && [ -r "$file" ] && pw_list=$(cat -- "$file" 2>/dev/null); then pw_old=1; else pw_list=""; fi
-      return 2
-      ;;
+    0) pw_list=$mc_value; return 0 ;;
+    2) pw_why="$mc_subject $mc_why"; return 2 ;;
   esac
-  { [ -e "$file" ] || [ -L "$file" ]; } || return 3
-  pw_from='file'
-  if [ ! -f "$file" ] || [ ! -r "$file" ] || ! pw_list=$(cat -- "$file" 2>/dev/null); then
-    # shellcheck disable=SC2088 # The path as the user writes it, for messages.
-    pw_list="" pw_why='~/.config/mentat/private-words is unreadable'
-    return 2
-  fi
-  return 0
+  return 3
 }
 
-# public_text_match <home> <text> [strict]
+# public_text_match <home> <text>
 # Prints the category of the first hit ("a local path" or "a configured private name")
 # and returns 0, or returns 1 with no hit. <home> is the home folder whose path counts as
 # local and whose word list is read (private_words): the caller's HOME, or for mentat-git the
 # account's own home. HOME itself is never read here.
 # When the word list's source is there but cannot be read (private_words returns 2), prints "an
-# unreadable private word list" and returns 2: with $3 "strict", before any word is matched;
-# otherwise only when no old file was read in its place (pw_old) and nothing in that file hits.
+# unreadable private word list" and returns 2, before any word is matched.
 # Here-strings for the text, not pipes: under pipefail, grep -q stopping early on long text
 # would read as no hit. Pipes for the list, which grep and sed read whole. Matches in the
 # caller's locale.
 public_text_match() {
-  local home=$1 text=$2 mode=${3:-} words exact this_home rc=0
+  local home=$1 text=$2 words exact this_home rc=0
   local home_re='(^|[^[:alnum:]_.-])(/Users|/home)/[[:alnum:]_.-]+/'
   local placeholder_re='(/Users|/home)/(you|me|user|username|name|runner)/|/Users/Shared/|/home/(linuxbrew|ubuntu|node|vscode|ec2-user)/'
 
@@ -141,7 +125,7 @@ public_text_match() {
     printf 'a local path'; return 0
   fi
   private_words "$home" || rc=$?
-  if [ "$rc" = 2 ] && [ "$mode" = strict ]; then
+  if [ "$rc" = 2 ]; then
     printf 'an unreadable private word list'; return 2
   fi
   words=$(printf '%s\n' "$pw_list" | grep -v -e '^[[:space:]]*$' -e '^#' -e '^exact:')
@@ -149,9 +133,6 @@ public_text_match() {
   if { [ -n "$words" ] && grep -aiqF -e "$words" <<<"$text"; } ||
     { [ -n "$exact" ] && grep -aqFw -e "$exact" <<<"$text"; }; then
     printf 'a configured private name'; return 0
-  fi
-  if [ "$rc" = 2 ] && [ -z "$pw_old" ]; then
-    printf 'an unreadable private word list'; return 2
   fi
   return 1
 }

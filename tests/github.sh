@@ -112,7 +112,7 @@ printf 'Body text.\n' >"$root/body file"
 # The account home the tokens' writes read their private word list from, as mentat-git's is.
 acct="$root/account home"
 mkdir -p "$acct/.config/mentat"
-printf 'StubPrivateWord\n' >"$acct/.config/mentat/private-words"
+printf '{"MENTAT_PRIVATE_WORDS": ["StubPrivateWord"]}\n' >"$acct/.config/mentat/config.json"
 
 reset() { rm -f "$STUB/gh" "$STUB/curl-argv" "$STUB/requests" "$STUB/bodies"; }
 # tok <gh arguments>...: the transport with the token backend selected, in the stub
@@ -337,10 +337,10 @@ rm -f "$STUB/revoke-on-read" "$STUB/no-push"
 check "push permission lost while the public-text check reads the repository refuses the write, nothing sent" \
   '[ "$rc" = 1 ] && no_write && requests_are "GET https://api.github.com/repos/private-org/private-repo read
 GET https://api.github.com/repos/private-org/private-repo publish" && grep -q "GitHub reports the publish token cannot push to private-org/private-repo" "$root/err"'
-chmod 000 "$acct/.config/mentat/private-words"
+chmod 000 "$acct/.config/mentat/config.json"
 rc=$(tok issue comment 5 --body-file "$root/body file")
-chmod 644 "$acct/.config/mentat/private-words"
-check "the token write path refuses every write while the private word list is unreadable" '[ "$rc" = 1 ] && no_write && grep -q "private-words is unreadable" "$root/err"'
+chmod 644 "$acct/.config/mentat/config.json"
+check "the token write path refuses every write while the private word list is unreadable" '[ "$rc" = 1 ] && no_write && grep -q "config.json is unreadable" "$root/err"'
 printf '\n  ## Build record of 0123456\n\nInvented.\n' >"$root/record body"
 rc=$(tok pr comment 5 --body-file "$root/record body")
 check "the token write path refuses a comment starting with the build record heading" '[ "$rc" = 1 ] && no_write && grep -q "reserved" "$root/err"'

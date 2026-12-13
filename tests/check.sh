@@ -38,7 +38,7 @@ case "$1 $2" in
       'user/repos?affiliation=owner,organization_member,collaborator&visibility=private&per_page=100')
         if [ -f "$STUB/repos_fail" ]; then echo stubleakedrepo; echo stubleakedrepo >&2; exit 1; fi
         # The list was readable a moment ago, so the comparison itself fails.
-        if [ -f "$STUB/list_unreadable_after_lookup" ]; then chmod 000 "$HOME/.config/mentat/private-words"; fi
+        if [ -f "$STUB/list_unreadable_after_lookup" ]; then chmod 000 "$HOME/.config/mentat/config.json"; fi
         if [ -f "$STUB/repos" ]; then cat "$STUB/repos"; else echo stubword; fi
         if [ -f "$STUB/repos_collaborator" ]; then cat "$STUB/repos_collaborator"; fi ;;
       *) exit 1 ;;
@@ -82,7 +82,7 @@ unset GIT_CONFIG_NOSYSTEM MENTAT_GIT_HOOKS
 unset GIT_CONFIG_COUNT
 export MENTAT_GIT_HOOKS_DIR="$root/installed"
 cp -Rp "$(dirname "$mentat")/../git-hooks" "$MENTAT_GIT_HOOKS_DIR"
-# The old files, which no case has but those that make them.
+# The old files, never read, which no case has but those that make them.
 LIST="$HOME/.config/mentat/private-words"
 KEPT="$HOME/.config/mentat/warn-kept-branches"
 mkdir -p "$(dirname "$LIST")"
@@ -218,31 +218,28 @@ check "a readable private word list is OK, and its words are not printed" '[ "$r
 reset; WORDS=null; settings; rc=$(run)
 check "no private word list prints nothing about it and warns of nothing" '[ "$rc" = 0 ] && ! grep -q "private word list" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ] && ! grep -qF "$HOME" "$STUB/out"'
 check "no private word list skips the private repository lookup" '[ -f "$STUB/calls" ] && ! grep -q "user/repos" "$STUB/calls"'
-W_MOVE="WARN: ~/.config/mentat/private-words is still read, as MENTAT_PRIVATE_WORDS is not set: move its lines into MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json, one string each, then delete it (docs/settings.md)"
-reset; echo stubword >"$LIST"; chmod 000 "$LIST"; rc=$(run); rm -f "$LIST"; WORDS='["stubword"]'; settings
-check "an unreadable private word list warns, with a second warning naming the key to move it to, still exit 0, and prints no home path" '[ "$rc" = 0 ] && grep -qx "WARN: the private word list ~/.config/mentat/private-words is unreadable: until it is fixed, the public-text checks refuse or hold text for a public repository" "$STUB/out" && grep -qxF "$W_MOVE" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ] && ! grep -qF "$HOME" "$STUB/out"'
-check "an unreadable private word list skips the comparison" '! grep -q "user/repos" "$STUB/calls"'
 ALL_MATCH="OK: the private word list has every private repository this account can reach"
 no_name() { ! grep -qi -e stubword -e stubkept -e stubmissing -e stubleakedrepo -e stubother -e stubreponame -e stubexact -e stubplain "$STUB/out"; }
-# The old word list file: read when MENTAT_PRIVATE_WORDS is not set, with a warning naming the
-# key to move it to; not read when it is, with a warning to delete it, saying whether it
-# differs. A MENTAT_PRIVATE_WORDS set badly is a list that cannot be read: no comparison.
+# The old word list file is never read: while it is there, one warning says so, naming the key
+# to set while that is not set, never what the file holds. A MENTAT_PRIVATE_WORDS set badly is a
+# list that cannot be read: no comparison.
+W_GONE="WARN: ~/.config/mentat/private-words is no longer read: set MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
+W_DELETE="WARN: ~/.config/mentat/private-words is no longer read: delete it (docs/settings.md)"
 reset; WORDS=null; settings; echo stubword >"$LIST"; rc=$(run)
-check "only the old word list file: it is read and compared, with one warning naming the key to move it to" '[ "$rc" = 0 ] && grep -qx "OK: the private word list is readable" "$STUB/out" && grep -qxF "$ALL_MATCH" "$STUB/out" && grep -qxF "$W_MOVE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && no_name'
-WORDS='["stubword"]'; settings
+check "only the old word list file: not read, so no list line and no comparison, with one warning naming the key to set" '[ "$rc" = 0 ] && ! grep -q "OK: the private word list" "$STUB/out" && ! grep -q "user/repos" "$STUB/calls" && grep -qxF "$W_GONE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && no_name'
+chmod 000 "$LIST"; reset; rc=$(run); chmod 600 "$LIST"
+check "an unreadable old word list file alone: the same one warning, as its text is never read" '[ "$rc" = 0 ] && grep -qxF "$W_GONE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+WORDS='["stubword"]'; settings; printf '# a comment\nstubother\n' >"$LIST"
 reset; rc=$(run)
-check "the old word list file beside the same MENTAT_PRIVATE_WORDS: one warning that it is not read" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/private-words is not read, as MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is set: delete it (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && no_name'
-printf '# a comment\nstubother\n' >"$LIST"
+check "the old word list file beside MENTAT_PRIVATE_WORDS: the key is read and compared, one warning to delete the file" '[ "$rc" = 0 ] && grep -qx "OK: the private word list is readable" "$STUB/out" && grep -qxF "$ALL_MATCH" "$STUB/out" && grep -qxF "$W_DELETE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && no_name'
+WORDS='[]'; settings
 reset; rc=$(run)
-check "the old word list file beside another MENTAT_PRIVATE_WORDS: the key is compared, one warning that the file differs and is not read" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/private-words differs from MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json, which is read in its place: delete it (docs/settings.md)" "$STUB/out" && grep -qxF "$ALL_MATCH" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && no_name'
-# Its lines moved one string each, tabs and all, read the same as the file.
-printf '#\tstubother\nstub\tword\n' >"$LIST"; words '#\tstubother\nstub\tword\n'
-reset; rc=$(run)
-check "the old word list file beside MENTAT_PRIVATE_WORDS holding its lines with tabs: the key is read, one warning that the file is the same and not read" '[ "$rc" = 0 ] && grep -qx "OK: the private word list is readable" "$STUB/out" && grep -qxF "WARN: ~/.config/mentat/private-words is not read, as MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is set: delete it (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
+check "the old word list file beside an empty MENTAT_PRIVATE_WORDS: the key is set, one warning to delete the file" '[ "$rc" = 0 ] && grep -qx "OK: the private word list is readable" "$STUB/out" && grep -qxF "$W_DELETE" "$STUB/out" && no_name'
 WORDS='"stubword"'; settings
 reset; rc=$(run)
-check "a MENTAT_PRIVATE_WORDS that is a string: one warning that the list cannot be read, naming the key and that the old file is read in its place, never the old file's name or its value; no comparison" '[ "$rc" = 0 ] && grep -qxF "WARN: the private word list MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings (none holding a control character but a tab): until it is fixed, mentat-git refuses text for a public repository and the other public-text checks read only the old word file" "$STUB/out" && ! grep -q "user/repos" "$STUB/calls" && ! grep -q "private-words" "$STUB/out" && no_name'
-rm -f "$LIST"; WORDS='["stubword"]'; settings
+check "a MENTAT_PRIVATE_WORDS that is a string, beside the old file: one warning that the list cannot be read, naming the key, never the old file's name or a word, and one to set the key; no comparison" '[ "$rc" = 0 ] && grep -qxF "WARN: the private word list MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings (none holding a control character but a tab): until it is fixed, the public-text checks refuse or hold text for a public repository" "$STUB/out" && grep -qxF "$W_GONE" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ] && ! grep -q "user/repos" "$STUB/calls" && no_name'
+rm -f "$LIST"; reset; rc=$(run); WORDS='["stubword"]'; settings
+check "a MENTAT_PRIVATE_WORDS that is a string: one warning, no comparison, and prints no home path" '[ "$rc" = 0 ] && grep -q "^WARN: the private word list MENTAT_PRIVATE_WORDS" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && ! grep -q "user/repos" "$STUB/calls" && ! grep -qF "$HOME" "$STUB/out"'
 
 # The kept-branches switch: MENTAT_WARN_KEPT_BRANCHES, else the old file, with a warning naming
 # the key; the key read in place of the file, with a warning to delete it.
@@ -284,9 +281,9 @@ reset; touch "$STUB/repos_fail"; rc=$(run)
 check "a failed lookup warns it could not compare, still exit 0" '[ "$rc" = 0 ] && grep -q "^WARN: could not compare the private word list" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && ! grep -qxF "$ALL_MATCH" "$STUB/out"'
 check "a failed lookup prints no name" 'no_name'
 
-# The old file, read again for the comparison, made unreadable after the lookup.
-reset; WORDS=null; settings; echo stubword >"$LIST"; touch "$STUB/list_unreadable_after_lookup"; rc=$(run); rm -f "$LIST"; WORDS='["stubword"]'; settings
-check "a failing comparison warns it could not compare, prints no OK line, no name and no path, still exit 0" '[ "$rc" = 0 ] && grep -qx "OK: the private word list is readable" "$STUB/out" && grep -q "^WARN: could not compare the private word list" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ] && ! grep -qxF "$ALL_MATCH" "$STUB/out" && no_name && ! grep -qF "$HOME" "$STUB/out"'
+# The settings file, read again for the comparison, made unreadable after the lookup.
+reset; touch "$STUB/list_unreadable_after_lookup"; rc=$(run); chmod 600 "$HOME/.config/mentat/config.json"
+check "a failing comparison warns it could not compare, prints no OK line, no name and no path, still exit 0" '[ "$rc" = 0 ] && grep -qx "OK: the private word list is readable" "$STUB/out" && grep -q "^WARN: could not compare the private word list" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ] && ! grep -qxF "$ALL_MATCH" "$STUB/out" && no_name && ! grep -qF "$HOME" "$STUB/out"'
 # Bash 3.2 writes a here-string to a temporary file, and check changes nothing locally.
 check "lib/check.sh uses no here-string" '! grep -qF "<<<" "$(dirname "$mentat")/../lib/check.sh"'
 # Check reads GitHub through Mentat's transport (lib/github.sh), so it reads the same way
@@ -320,10 +317,6 @@ reset; printf 'stubword\nSTUBWORD\nstubmissing-one\n' >"$STUB/repos"; rc=$(run)
 warn_command=$(sed -n 's/^WARN: .* private word list; to list them, run: //p' "$STUB/out")
 warn_out=$(bash -c "$warn_command" 2>&1)
 check "the warning's command lists only the missing names, reading MENTAT_PRIVATE_WORDS" '[ -n "$warn_command" ] && [ "$warn_out" = stubmissing-one ] && printf "%s" "$warn_command" | grep -qF "MENTAT_PRIVATE_WORDS" && ! printf "%s" "$warn_command" | grep -qF private-words'
-reset; WORDS=null; settings; echo stubword >"$LIST"; printf 'stubword\nstubmissing-one\n' >"$STUB/repos"; rc=$(run)
-warn_command=$(sed -n 's/^WARN: .* private word list; to list them, run: //p' "$STUB/out")
-warn_out=$(bash -c "$warn_command" 2>&1); rm -f "$LIST"; WORDS='["stubword"]'; settings
-check "with only the old word list file, the warning's command reads it and lists only the missing names" '[ -n "$warn_command" ] && [ "$warn_out" = stubmissing-one ] && printf "%s" "$warn_command" | grep -qF "~/.config/mentat/private-words" && ! printf "%s" "$warn_command" | grep -qF config.json'
 reset; printf 'stubword\nstubmissing-one\n' >"$STUB/repos"; words exact:stubword; rc=$(run)
 warn_command=$(sed -n 's/^WARN: .* private word list; to list them, run: //p' "$STUB/out")
 warn_out=$(bash -c "$warn_command" 2>&1); words stubword
