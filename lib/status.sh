@@ -164,9 +164,9 @@ status_owner_review() {
 # (skills/pr/SKILL.md), where the calls made without the maintainer are logged: "present"
 # when some line of it, CR stripped, is a Markdown ATX heading with that text, or with the
 # older "Calls made without the maintainer" that pull requests opened before it still have,
-# at any level, wherever a template puts it, else "missing". A read that fails gives
-# "unknown (<why>)" and stops nothing. tests/run checks the skill's template still writes
-# that heading.
+# at any level, wherever a template puts it, else "missing"; with $2 current, the older heading
+# does not count (mentat ready). A read that fails gives "unknown (<why>)" and stops nothing.
+# tests/run checks the skill's template still writes that heading.
 status_calls_section() {
   local body cr=$'\r'
   if ! body=$(gh_call pr view "$1" --json body --jq .body); then
@@ -191,31 +191,33 @@ status_calls_section() {
         print
       } else if (c == fc && run(s, c) >= fn) fc = ""
     }' <<<"$body")
-  if grep -Eq '^#{1,6} +(Decisions and Risks|Calls made without the maintainer)( +#+)? *$' <<<"$body"; then echo present; else echo missing; fi
+  local headings='Decisions and Risks|Calls made without the maintainer'
+  [ "${2:-}" != current ] || headings='Decisions and Risks'
+  if grep -Eq "^#{1,6} +($headings)( +#+)? *\$" <<<"$body"; then echo present; else echo missing; fi
 }
 
-status() {
-  local pr="" request_file="" request fp repo me head lines ci kind sha ofp names results
-  # shellcheck disable=SC2034 # set by status_heads
-  local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
-  local outside=none outside_sha="" reviewed out head_done head_fp comments commits built
-  # shellcheck disable=SC2034 # set by review_rounds, review_own_need and reviewers_here
-  local round_lines round_head round_own round_need reviewers reviewers_list reviewers_why reviewers_def
-  [ $# -ge 1 ] && pr=$1
-  case "$#:${2:-}" in
-    1:) ;;
-    3:--request) request_file=$3 ;;
-    *) pr="" ;;
-  esac
-  case "$pr" in '' | *[!0-9]*) die "usage: mentat status <pull request number> [--request <file>]" 64 ;; esac
-  if [ $# -eq 3 ]; then
-    # Read and fingerprinted as mentat review --request does (read_request).
-    if [ ! -f "$request_file" ] || [ ! -r "$request_file" ] || ! request=$(cat "$request_file"); then
-      die "could not read the agreed request file: $request_file"
-    fi
-    case "$request" in *[![:space:]]*) ;; *) die "the agreed request file is empty: $request_file" ;; esac
-    if ! fp=$(request_fingerprint "$request") || [ -z "$fp" ]; then die "could not fingerprint the agreed request"; fi
+# status_request <file>: reads the agreed request file as mentat review --request does
+# (read_request) and sets the caller's fp to its fingerprint; dies when it cannot.
+status_request() {
+  local request
+  if [ ! -f "$1" ] || [ ! -r "$1" ] || ! request=$(cat "$1"); then
+    die "could not read the agreed request file: $1"
   fi
+  case "$request" in *[![:space:]]*) ;; *) die "the agreed request file is empty: $1" ;; esac
+  if ! fp=$(request_fingerprint "$request") || [ -z "$fp" ]; then die "could not fingerprint the agreed request"; fi
+}
+
+# status_state <pull request> [<fingerprint> [current]]: reads the pull request's review state,
+# as mentat status prints it, into the caller's variables: repo, me, head, comments, commits,
+# lines (the review lines review_rounds keeps), round_own, round_need, round_head, the
+# status_heads variables, outside, reviewed, head_done, head_fp, ci (none, running, passed or
+# failed), owner, calls (status_calls_section, given current) and built; with a fingerprint,
+# spec (the text after "spec: "). Dies when a read it needs fails. mentat status and mentat
+# ready (lib/ready.sh) read it alike.
+status_state() {
+  local pr=$1 want_fp=${2:-} kind sha ofp names results outside_sha="" checks statuses
+  # shellcheck disable=SC2034 # set by reviewers_here
+  local reviewers reviewers_list reviewers_why reviewers_def
   if ! repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
     die "could not read the repository with gh"
   fi
@@ -233,6 +235,7 @@ status() {
   # The outside review on the current head, or else on the last head Claude reviewed:
   # the latest outside comment on that commit, so parallel runs that finish before Claude
   # still show on the head and comment order does not matter.
+  outside=none
   while read -r kind sha ofp names results; do
     [ "$kind" = outside ] || continue
     if [ "$sha" = "$head" ]; then
@@ -250,8 +253,8 @@ status() {
       results=${results//=non-blocking-only/=non-blocking only}
       results=${results//=/: }
       outside="posted on ${sha:0:7} (${results//;/, }; spec fingerprint $ofp"
-      if [ -n "$request_file" ]; then
-        if [ "$ofp" = "$fp" ]; then outside="$outside, spec matches"; else outside="$outside, spec differs"; fi
+      if [ -n "$want_fp" ]; then
+        if [ "$ofp" = "$want_fp" ]; then outside="$outside, spec matches"; else outside="$outside, spec differs"; fi
       fi
       outside="$outside; reviewers ${names//,/, })"
     done <<<"$lines"
@@ -271,23 +274,46 @@ status() {
   if [ "$head_done" = yes ]; then reviewed=yes last_fp=$head_fp
   elif [ -z "$last" ]; then reviewed="no (no review yet)"
   else reviewed="no (last reviewed ${last:0:7})"; fi
-  lines=$(ci_lines "$repo" "$head") || die "could not read CI on $head"
-  if [ -z "$lines" ]; then ci=none
-  elif grep -q '^fail ' <<<"$lines"; then ci=failed
-  elif grep -q '^pending ' <<<"$lines"; then ci=running
+  # CI is the head's check runs and its commit statuses (GitHub's combined status, each
+  # context's latest), which a provider may report through instead: none only with neither.
+  checks=$(ci_lines "$repo" "$head") || die "could not read CI on $head"
+  statuses=$(gh_call api --paginate "repos/$repo/commits/$head/status" | jq -rs '.[].statuses[]?.state') ||
+    die "could not read the commit statuses on $head"
+  if [ -z "$checks$statuses" ]; then ci=none
+  elif grep -q '^fail ' <<<"$checks" || { [ -n "$statuses" ] && grep -qvx 'success\|pending' <<<"$statuses"; }; then ci=failed
+  elif grep -q '^pending ' <<<"$checks" || grep -qx pending <<<"$statuses"; then ci=running
   else ci=passed; fi
-  out="head ${head:0:7}, reviewed heads $reviewed_heads of $REVIEW_HEAD_LIMIT, head reviewed: $reviewed, outside: $outside, ci: $ci"
-  if [ -n "$request_file" ]; then
-    if [ "$head_done" = no ]; then out="$out, spec: no review yet"
-    elif [ "$last_fp" = "$fp" ]; then out="$out, spec: matches"
-    else out="$out, spec: differs (last review ${last_fp:-none}, file $fp)"; fi
+  if [ -n "$want_fp" ]; then
+    if [ "$head_done" = no ]; then spec="no review yet"
+    elif [ "$last_fp" = "$want_fp" ]; then spec=matches
+    else spec="differs (last review ${last_fp:-none}, file $want_fp)"; fi
   fi
-  out="$out, owner review: $(status_owner_review "$repo" "$pr" "$head")"
-  out="$out, calls section: $(status_calls_section "$pr")"
+  owner=$(status_owner_review "$repo" "$pr" "$head")
+  calls=$(status_calls_section "$pr" "${3:-}")
   # Who made the pull request's commits, from the build records (lib/build-record.sh). A read
   # that fails gives "unknown (<why>)" and stops nothing.
   if [ -z "$commits" ]; then built="unknown (could not read the commits)"
   elif ! built=$(build_summary "$comments" "$me" "$commits"); then built="unknown (could not read the build records)"
   fi
+}
+
+status() {
+  local pr="" request_file="" fp="" out
+  # shellcheck disable=SC2034 # set and read by status_state
+  local repo me head comments commits lines round_lines round_own round_need round_head outside reviewed head_done head_fp ci spec owner calls built
+  # shellcheck disable=SC2034 # set by status_heads
+  local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
+  [ $# -ge 1 ] && pr=$1
+  case "$#:${2:-}" in
+    1:) ;;
+    3:--request) request_file=$3 ;;
+    *) pr="" ;;
+  esac
+  case "$pr" in '' | *[!0-9]*) die "usage: mentat status <pull request number> [--request <file>]" 64 ;; esac
+  [ $# -ne 3 ] || status_request "$request_file"
+  status_state "$pr" "$fp"
+  out="head ${head:0:7}, reviewed heads $reviewed_heads of $REVIEW_HEAD_LIMIT, head reviewed: $reviewed, outside: $outside, ci: $ci"
+  [ -z "$request_file" ] || out="$out, spec: $spec"
+  out="$out, owner review: $owner, calls section: $calls"
   printf '%s\nbuilt: %s\n' "$out" "$built"
 }

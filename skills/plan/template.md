@@ -27,6 +27,7 @@
 ## Clarifications
 
 - Review: <reviewer> at <commit read>, only when step 4 ran a second opinion
+- Assumed 1: <question> → <answer the session filled in>
 
 ### Session <YYYY-MM-DD>
 

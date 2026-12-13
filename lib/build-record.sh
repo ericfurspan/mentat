@@ -15,10 +15,11 @@ build_record_model_ok() { case "$1" in '' | *[!]ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef
 build_record_effort_ok() { case "$1" in '' | *[!abcdefghijklmnopqrstuvwxyz]*) return 1 ;; esac && [ "${#1}" -le 16 ]; }
 
 # --- The pull request's Mentat comment ---
-# Mentat keeps its records on a pull request (build records and reviews) in one comment of the
-# account's, edited in place. Its first line is "## Mentat review", then a table of the build
-# records' builders (with the account's separate build records, by time), the newest review
-# whole, its sections open, and every other record under History. Each record (an entry) keeps
+# Mentat keeps its records on a pull request (build records, reviews and Ready checks) in one
+# comment of the account's, edited in place. Its first line is "## Mentat review", then the
+# newest Ready check's line (lib/ready.sh), a table of the build records' builders (with the
+# account's separate build records, by time), the newest review whole, its sections open, and
+# every other record under History, each Ready check included. Each record (an entry) keeps
 # its own text, after a line "<!-- mentat entry N <time> -->", N counting from 1 in the order
 # written and <time> when, in UTC (ISO 8601; read with or without it); a line of its own that
 # the comment's layout would take as a marker, the History line or a section opened is kept
@@ -45,7 +46,8 @@ PR_COMMENT_JQ='
         | if $m != null then . + [{n: ($m.n | tonumber), t: $m.t, l: []}] elif length > 0 then .[length - 1].l += [$x] else . end)) as $e
     | [range($e | length) as $i | {n: $e[$i].n, t: $e[$i].t, text: (($e[$i].l | join("\n") | trimr | sub("\n" + hist + "$"; "") | trimr
         | if $h and $i == ($e | length) - 1 then sub("\n</details>$"; "") | trimr else . end | unescape) + "\n")}] | sort_by(.n);
-  def kind: .text | split("\n")[0] | if startswith("## Build record of ") then "build" elif startswith("## Local ") or startswith("## Outside ") then "review" else "other" end;
+  def kind: .text | split("\n")[0] | if startswith("## Build record of ") then "build" elif startswith("## Local ") or startswith("## Outside ") then "review"
+    elif startswith("## Ready check of ") then "ready" else "other" end;
   def field($k): [.text | split("\n")[] | capture("^- " + $k + ": (?<v>.+)$") | .v][0];
   def short: if test("^[0-9a-f]{40}$") then .[0:7] else . end;
   def cell: gsub("\\|"; "\\|");
@@ -53,23 +55,27 @@ PR_COMMENT_JQ='
     | "| `\($r.f | short | cell)..\($r.h | short | cell)` (\([.text | split("\n")[] | capture("^- Commits \\((?<k>[0-9]+)\\):$") | .k][0] // "?")) | "
       + ([field("Built by"), field("Model"), field("Effort")] | map(. // "not given" | cell) | join(" | ")) + " |\n";
   def mark: "\n<!-- mentat entry \(.n)\(if .t != null then " " + .t else "" end) -->\n";
+  def ready: [.text | split("\n")[0] | capture("^## Ready check of (?<h>[0-9a-f]{40}): (?<s>independent|same-model), reviewers (?<n>[a-z0-9, -]+), spec fingerprint [^ ]+$")
+    | "\nReady at \(.h[0:7]): " + if .s == "independent" then "independent review (\(.n))\n" else "same-model review (Claude reviewed its own build)\n" end][0] // "";
   def render($legacy): ([.[] | select(kind == "review")] | last) as $top | [.[] | select(.n != $top.n)] as $rest
     | ($legacy + [.[] | select(kind == "build")] | sort_by(.at)) as $b
     | "## Mentat review\n"
+      + ([.[] | select(kind == "ready")] | last | if . == null then "" else ready end)
       + (if ($b | length) > 0 then "\n| Commits | Built by | Model | Effort |\n| --- | --- | --- | --- |\n" + ([$b[] | row] | join("")) else "" end)
       + (if $top != null then ($top | mark) + ($top.text | escape | opened) else "" end)
       + (if ($rest | length) > 0 then "\n<details><summary>History (\($rest | length) entr\(if ($rest | length) == 1 then "y" else "ies" end))</summary>\n"
           + ([$rest[] | mark + (.text | escape)] | join("")) + "\n</details>\n" else "" end);'
 
 # pr_comments_json <repo> <pull request>: the pull request's comments, read from GitHub, as one
-# JSON array, each Mentat comment as one comment per entry, with the entry as its body, every
-# other comment as it is, oldest first: by the time each entry's marker gives (its comment's
+# JSON array, each Mentat comment as one comment per entry, with the entry as its body and the
+# time its marker gives (else the comment's) as its created_at, every other comment as it is,
+# oldest first: by the time each entry's marker gives (its comment's
 # creation for one with none) and each other comment's creation, in the order read for a tie.
 pr_comments_json() {
   local raw
   raw=$(gh_call api --paginate "repos/$1/issues/$2/comments") || return 1
   jq -cs "$PR_COMMENT_JQ"' [.[][] | (.created_at // "") as $at
-    | if mentat then . as $c | entries[] | {at: (.t // $at), c: ($c + {body: .text})} else {at: $at, c: .} end] | sort_by(.at) | map(.c)' <<<"$raw"
+    | if mentat then . as $c | entries[] | (.t // $at) as $t | {at: $t, c: ($c + {body: .text, created_at: $t})} else {at: $at, c: .} end] | sort_by(.at) | map(.c)' <<<"$raw"
 }
 
 # pr_comment_lock_root: the folder the lock on a pull request's comment is made in, the
@@ -111,8 +117,9 @@ pr_comment_add() {
 pr_comment_stale() { [ -n "$(find "$1" -maxdepth 0 -mmin +10 2>/dev/null)" ]; }
 # pr_comment_drop <folder>: removes the lock folder, moved first to a name of this write's own.
 pr_comment_drop() { mv -- "$1" "$1.old.$$" 2>/dev/null && rmdir -- "$1.old.$$"; }
+pr_comment_check=""
 pr_comment_write() { # as pr_comment_add, under its lock
-  local raw state id out=$4.comment
+  local raw state id out=$4.comment gt_write_last=""
   raw=$(gh_call api --paginate "repos/$1/issues/$2/comments") || return 1
   state=$(jq -cs --arg me "$3" --rawfile t "$4" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PR_COMMENT_JQ"'
     [.[][] | select(.user.login == $me)] as $mine | [$mine[] | select(mentat)] as $own | ($own | last) as $c
@@ -122,6 +129,13 @@ pr_comment_write() { # as pr_comment_add, under its lock
          + [{n: (([$own[] | entries[].n] | max // 0) + 1), t: $now, at: $now, text: ($t | gsub("\r"; "") | trimr + "\n")}])}' <<<"$raw") || return 1
   id=$(jq -r '.id // empty' <<<"$state") || return 1
   jq -j "$PR_COMMENT_JQ"' .legacy as $l | .entries | render($l)' <<<"$state" >"$out" || return 1
+  # The caller's check right before the write, under the lock (mentat ready's head read): its
+  # failure ends the write with its status. With the tokens it runs after the write's push
+  # permission read (gt_write_check), so it stays the last read.
+  if [ -n "$pr_comment_check" ]; then
+    # shellcheck disable=SC2034,SC2154 # gt_write_last read by gt_write_check; gh_backend set in lib/github.sh
+    if [ "$gh_backend" = tokens ]; then gt_write_last=$pr_comment_check; else "$pr_comment_check" || return; fi
+  fi
   if [[ $id =~ ^[0-9]+$ ]] && [ "$(($(wc -c <"$out")))" -le "$PR_COMMENT_MAX" ]; then
     gh_own_post api --method PATCH "repos/$1/issues/comments/$id" -F "body=@$out" --jq .html_url
   else
@@ -235,10 +249,11 @@ review_rounds() { # $1 lines, $2 comments JSON, $3 login, $4 head, $5 commits JS
 # Sets the caller's round_own and round_need from the outside reviewers here
 # (reviewers_here, which sets and clears an EXIT trap, so call it before setting one): with
 # names listed, records are needed (need yes); off or none listed, Claude reviews its own
-# build too (own yes) and no record is needed; unknown, neither.
+# build too (own yes) and no record is needed; unknown, neither. With "read", from the reviewers
+# variables a read already set (mentat stats, through reviewers_github).
 # shellcheck disable=SC2034,SC2154 # round_own and round_need are the caller's; reviewers_here sets reviewers
 review_own_need() {
-  reviewers_here
+  [ "${1:-}" = read ] || reviewers_here
   round_own=no round_need=no
   case "$reviewers" in
     on) if [ -n "$reviewers_list" ]; then round_need=yes; else round_own=yes; fi ;;

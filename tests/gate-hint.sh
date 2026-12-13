@@ -93,6 +93,8 @@ step "mentat-git ci --rerun 9 --require-ci 5 $a" ci --rerun 9 --require-ci 5
 step "mentat-git status 5 $a" status 5
 step "mentat-git status 5 $a --request < '$body'" status 5 --request "$body"
 step "mentat-git build-record 5 --head $base claude $a" build-record 5 --head "$base" claude
+step "mentat-git ready 5 $a --head $base" ready 5 --head "$base"
+step "mentat-git ready 5 $a --head $base --request < '$body'" ready --request "$body" 5 --head "$base"
 step "mentat-git wait-merge 5 6 $a" wait-merge 5 6
 step "mentat-git cleanup 5 feat/invented $a" worktree cleanup 5 feat/invented
 step "mentat-git pr view 5 --json state,headRefOid $a" pr view 5 --json state,headRefOid
@@ -179,6 +181,8 @@ check "signed in, a failed ci prints no mentat-git line" '[ "$rc" != 0 ] && ! gr
 # A usage error names no step.
 run status
 check "a usage error (64) names no step" '[ "$rc" = 64 ] && ! grep -q mentat-git "$root/err"'
+run stats
+check "stats with no gh sign-in says mentat-git has no step for it yet" '[ "$rc" = 1 ] && [ "$(last)" = "mentat: gh is not signed in here, and mentat-git has no step for mentat stats yet" ]'
 # A command that writes the git directory alone names no step for a missing gh sign-in.
 run worktree branch feat/writable
 check "worktree branch where the git directory is writable names no step" '! grep -q mentat-git "$root/err"'

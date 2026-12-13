@@ -253,6 +253,28 @@ reviewers_here() {
   fi
   reviewers_state "$top"
 }
+# reviewers_github <owner/name> <error file>: as reviewers_state, from .claude/settings.json on
+# the default branch github.com reports for the repository, read now with gh_call, writing
+# nothing but the error file, which holds the read's errors: the settings file's list whole
+# when github.com has no such file, unknown when a read fails or the file is not a regular file.
+reviewers_github() {
+  local def ref got f
+  reviewers=unknown reviewers_list="" reviewers_why="" reviewers_def=""
+  def=$(gh_call api "repos/$1" --jq .default_branch 2>/dev/null) && [ -n "$def" ] ||
+    { reviewers_why="the default branch of $1 could not be read from github.com"; return 0; }
+  reviewers_def=$def f=".claude/settings.json on $def"
+  ref=$(jq -rn --arg b "$def" '$b | @uri') || { reviewers_why="$f could not be read from github.com"; return 0; }
+  if ! got=$(gh_call api "repos/$1/contents/.claude/settings.json?ref=$ref" 2>"$2"); then
+    if grep -q '(HTTP 404)' "$2"; then reviewers_settings all "$f"; else reviewers_why="$f could not be read from github.com"; fi
+    return 0
+  fi
+  [ "$(jq -r 'if type == "object" then .type // "" else "" end' <<<"$got" 2>/dev/null)" = file ] ||
+    { reviewers_why="$f is not a regular file"; return 0; }
+  if ! got=$(jq -j 'if .encoding == "base64" then .content | gsub("[\\n\\r ]"; "") | @base64d else error("encoding") end' <<<"$got" 2>/dev/null | reviewers_settings_jq); then
+    reviewers_why="$f could not be read as JSON"; return 0
+  fi
+  reviewers_settings "$got" "$f"
+}
 # The path of the reviewers module's entry mentat-$1: the copy that ships with this core
 # while it exists, else the one on PATH; returns 1 with neither. Reads the caller's root
 # (bin/mentat's folder) or MENTAT_ROOT.

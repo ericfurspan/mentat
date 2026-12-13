@@ -48,6 +48,7 @@ case "$*" in
     jq --rawfile b "$f" --argjson id "$id" 'map(if .id == $id then .body = $b else . end)' "$STUB/comments" >"$STUB/c.tmp" && mv "$STUB/c.tmp" "$STUB/comments"
     echo "https://github.com/owner/repo/pull/7#issuecomment-$id" ;;
   "api --paginate repos/owner/repo/commits/"*"/check-runs") echo '{"check_runs": []}' ;;
+  "api --paginate repos/owner/repo/commits/"*"/status") echo '{"state": "pending", "statuses": []}' ;;
   "api repos/owner/repo --jq .owner.type") echo User ;;
   "pr view 7 --json author,reviews") echo '{"author": {"login": "mentat-bot"}, "reviews": []}' ;;
   "pr view 7 --json reviewRequests") echo '{"reviewRequests": []}' ;;

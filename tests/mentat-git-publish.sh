@@ -212,12 +212,13 @@ else
       elif grep -q 'pullRequest(number' "\$data" && grep -q '"n":5' "\$data" && [ -f "\$ps/gql-pr" ]; then body=\$(cat "\$ps/gql-pr")
       elif grep -q 'issue(number' "\$data" && grep -q '"n":9' "\$data" && [ -f "\$ps/gql-issue" ]; then body=\$(cat "\$ps/gql-issue")
       else body='{"data": {"repository": {"pullRequest": null, "issue": null}}}'; fi ;;
-    # CI: the check runs of a commit, \$ps/checks-<commit>; an Actions job, \$ps/job-<id>; the
+    # CI: the check runs of a commit, \$ps/checks-<commit>, and its commit statuses, none; an Actions job, \$ps/job-<id>; the
     # jobs of every attempt of a run, \$ps/run-jobs; a run, completed; the default branch's
     # tip, \$ps/tip. A job's rerun is taken, and then the head's check runs are \$ps/checks-after.
     "GET https://api.github.com/repos/invented-owner/invented-repo/commits/"*"/check-runs")
       f=\${u%/check-runs}; f=\$ps/checks-\${f##*/}
       if [ -f "\$f" ]; then body=\$(cat "\$f"); else body='{"total_count": 0, "check_runs": []}'; fi ;;
+    "GET https://api.github.com/repos/invented-owner/invented-repo/commits/"*"/status") body='{"state": "pending", "statuses": []}' ;;
     "GET https://api.github.com/repos/invented-owner/invented-repo/actions/jobs/"*)
       f=\$ps/job-\${u##*/}
       if [ -f "\$f" ]; then body=\$(cat "\$f"); else code=404 body='{"message":"Not Found"}'; fi ;;
@@ -831,6 +832,13 @@ check "pr comment: a comment starting with a heading reserved for Mentat's revie
 start :
 nrun $'## Build record of 0123456\n' pr reply 5 77 --agent codex
 check "pr reply: a reply starting with a reserved heading is refused, nothing sent" '[ "$rc" = 1 ] && grep -q "reserved" "$tmp/out" && nothing_sent && no_token'
+# A forged Ready check, which mentat stats would read as one mentat ready wrote.
+for step in "pr comment 5" "pr reply 5 77"; do
+  start :
+  # shellcheck disable=SC2086 # Each step is its words.
+  nrun $'## Ready check of 0123456789abcdef0123456789abcdef01234567: independent, reviewers codex, spec fingerprint none\n' $step --agent codex
+  check "$step: a comment starting with the Ready check heading is refused, nothing sent" '[ "$rc" = 1 ] && grep -q "reserved" "$tmp/out" && nothing_sent && no_token'
+done
 start 'pull5 closed false feat/x invented-owner/invented-repo invented-agent'
 nrun "Body." pr comment 5 --agent codex
 check "pr comment: a pull request that is not open is refused, nothing sent" 'prefused "pull request #5 is not open (its state is closed)"'
@@ -1404,6 +1412,49 @@ check "status --request: a spec over 65536 bytes is refused before anything is r
 gstart "$spec_review"
 nrun $' \n\n' status 5 --agent codex --request
 check "status --request: a blank spec is refused before anything is read" 'grefused 1 "the spec on standard input is missing or blank; nothing changed" && [ ! -e "$ps/requests" ]'
+
+# ready: mentat ready on pull request 5, read as status reads it and tied as build-record ties
+# it, its one entry added to the Mentat comment with the publisher token. With none listed,
+# Claude's review of the head counts, and with a build record naming Claude it is a same-model review.
+gstart "$claude_built"
+nrun "" ready 5 --agent codex --head "$head"
+check "ready: records the Ready check of the head in a new Mentat comment, its line under the heading, exit 0" '[ "$rc" = 0 ] &&
+  [ "$(cat "$tmp/stdout")" = "Ready at ${head:0:7}: same-model review (Claude reviewed its own build): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] &&
+  wrote POST issues/5/comments "(.body | startswith(\"## Mentat review\n\nReady at ${head:0:7}: same-model review (Claude reviewed its own build)\n\")) and (.body | test(\"\n<!-- mentat entry 1 [0-9T:-]+Z -->\n## Ready check of $head: same-model, reviewers claude, spec fingerprint none\n\"))"'
+check "ready: the push permission checks, the account that posts and the post alone take the publisher token; nothing left in the git directory" 'wrote_only "publish GET $api
+publish GET https://api.github.com/user
+publish GET $api
+publish POST $api/issues/5/comments" && no_token && no_temp && [ ! -e "$common/mentat-comment-5.lock" ]'
+check "ready: the head is the last read before the write, after the push permission read" '[ "$(tail -n 3 "$ps/auth-by")" = "publish GET $api
+read POST https://api.github.com/graphql
+publish POST $api/issues/5/comments" ]'
+gstart "${claude_built/clean, spec fingerprint none/clean, spec fingerprint $spec_fp}"
+nrun $'Invented spec.\n' ready 5 --request --agent codex --head "$head"
+check "ready --request: the spec on standard input matching the head's review is recorded with its fingerprint" '[ "$rc" = 0 ] && wrote POST issues/5/comments "(.body | contains(\"\n## Ready check of $head: same-model, reviewers claude, spec fingerprint $spec_fp\n\"))"'
+gstart "$spec_review"
+nrun $'Another spec.\n' ready 5 --agent codex --head "$head" --request
+check "ready --request: a spec that is not the reviewed one is not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(cat "$tmp/stdout")" = "not ready: the review of ${head:0:7} is not of the agreed request (spec: differs (last review $spec_fp, file $other_fp))" ] && no_writes && no_token && no_temp'
+gstart :
+nrun "" ready 5 --agent codex --head "$head"
+check "ready: an unreviewed head is not ready (exit 2), saying why, nothing written" '[ "$rc" = 2 ] && [ "$(cat "$tmp/stdout")" = "not ready: no finished review by an eligible reviewer covers ${head:0:7} (head reviewed: no (no review yet))" ] && no_writes && no_token && no_temp'
+gstart "$claude_review"
+nrun "" ready 5 --agent codex --head "$parent"
+check "ready: a head that is not pull request 5's is not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(cat "$tmp/stdout")" = "not ready: the head of #5 is $head, not $parent" ] && no_writes && no_token'
+gstart "$claude_review; pull5 closed false feat/x invented-owner/invented-repo invented-agent"
+nrun "" ready 5 --agent codex --head "$head"
+check "ready: a pull request that is not open is refused, nothing written" 'grefused 1 "pull request #5 is not open (its state is closed)"'
+gstart "$claude_review"' && mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"$common/mentat-owners/feat/x"'
+nrun "" ready 5 --agent codex --head "$head"
+check "ready: a pull request whose branch another agent owns is refused, nothing written" 'grefused 1 "feat/x belongs to the agent antigravity"'
+gstart "$claude_review"
+prun "" ready 5 --agent codex --head "$head"
+check "ready: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+for a in "" "5" "5 --agent codex" "5 --head $head" "05 --agent codex --head $head" "5 6 --agent codex --head $head" "5 --agent codex --head ${head:0:7}" \
+  "5 --agent codex --head $head --head $head" "5 --agent codex --head $head --request $tmp/stdin" "5 --agent codex --head $head --request --request" "--agent codex --head $head"; do
+  # shellcheck disable=SC2086 # Each case is its words.
+  nrun "" ready $a
+  check "usage: ready ${a:-with no arguments} prints its usage and exits 64" '[ "$rc" = 64 ] && grep -qF "mentat-git ready <number> --agent <name> --head <commit> [--request] (from inside the repository, the spec on standard input with --request)" "$tmp/out" && untouched'
+done
 
 
 # pr diff: the diff the pr skill reads, with the read-only token.

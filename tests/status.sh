@@ -30,6 +30,8 @@ case "$*" in
   "api --paginate repos/owner/repo/issues/7/comments") [ -f "$STUB/no_comments" ] && exit 1; cat "$STUB/comments" ;;
   "api --paginate repos/owner/repo/pulls/7/commits") [ -f "$STUB/no_commits" ] && exit 1; cat "$STUB/commits" ;;
   "api --paginate repos/owner/repo/commits/$(cat "$STUB/head")/check-runs") cat "$STUB/checks" ;;
+  "api --paginate repos/owner/repo/commits/$(cat "$STUB/head")/status")
+    if [ -f "$STUB/statuses" ]; then cat "$STUB/statuses"; else echo '{"state": "pending", "statuses": []}'; fi ;;
   "api repos/owner/repo --jq .owner.type") [ -f "$STUB/no_owner" ] && exit 1; cat "$STUB/owner_type" ;;
   "pr view 7 --json author,reviews") [ -f "$STUB/no_reviews" ] && exit 1; jq '{author, reviews}' "$STUB/pr" ;;
   "pr view 7 --json reviewRequests") [ -f "$STUB/no_requests" ] && exit 1; jq '{reviewRequests}' "$STUB/pr" ;;
@@ -172,6 +174,8 @@ reset; claude_local "$OLD" "clean"; outside "$OLD" none alpha "alpha: blocking";
 check "the head moved after the last review: names the last reviewed commit, the outside review is still reported on it; CI running" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: no (last reviewed 1111111), outside: posted on 1111111 (alpha: blocking; spec fingerprint none; reviewers alpha), ci: running, owner review: not requested, calls section: missing"'
 reset; claude_local "$OLD" "clean"; outside "$OLD" none alpha "alpha: clean"; claude_local "$H" blocking; checks completed success completed failure; rc=$(run 7)
 check "an outside review of an older head than Claude's last review is not reported; CI failed" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 2 of 3, head reviewed: yes, outside: none, ci: failed, owner review: not requested, calls section: missing"'
+reset; claude_local "$H" clean; jq -n '{state: "failure", statuses: [{context: "ci/build", state: "failure"}]}' >"$STUB/statuses"; rc=$(run 7)
+check "a failed commit status on the head with no check run: CI failed" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: none, ci: failed, owner review: not requested, calls section: missing"'
 reset; claude_local "$OLD" blocking; claude_local "$H" incomplete; outside "$H" none alpha "alpha: did not finish (timed out)"; rc=$(run 7)
 check "an incomplete Local Claude review and an outside review with no finished reviewer do not count as a reviewed head, while outside on head still shows" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: no (last reviewed 1111111), outside: posted on 2222222 (alpha: did not finish; spec fingerprint none; reviewers alpha), ci: none, owner review: not requested, calls section: missing"'
 reset; claude_local "$OLD" blocking; claude_local "$H" incomplete; outside "$H" none alpha "alpha: clean"; rc=$(run 7)
