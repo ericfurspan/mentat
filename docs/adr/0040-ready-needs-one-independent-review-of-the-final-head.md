@@ -1,5 +1,5 @@
 # Ready needs one independent review of the final head
 
-Status: superseded in part by [0045](0045-one-outside-reviewer-per-pull-request.md), for running every eligible listed outside reviewer on each head; the rest stands.
+Status: accepted; partly superseded by [0045](0045-one-outside-reviewer-per-pull-request.md).
 
 Supersedes [0010](0010-outside-review-on-every-ready-head.md) in part, for attempting an outside review on every eligible Ready head, and [0015](0015-blocking-only-exit-and-three-head-budget.md) in part, for running Claude's local review and the outside reviewers together on every head with fixed reruns of a failed run. Now a head is Ready with one finished review by a reviewer that did not implement it, the session choosing which eligible runners to run and whether a failed run is worth retrying within the 3-head budget, and Claude's review of its own changes counts only when outside reviewers are `off` or `on, none listed`, as a weaker review the Ready message names. This keeps review independent and the budget fixed while dropping runs that add cost without adding independence; the cost is fewer second views on heads one independent reviewer already passed.
