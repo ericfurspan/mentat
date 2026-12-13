@@ -681,6 +681,9 @@ check "--all without --outside, or given twice, is a usage error (exit 64); noth
 older="$root/older"
 mkdir -p "$older" && cp -R "$copy/bin" "$copy/lib" "$older/" &&
   sed 's/outside_given=no all_given=no /outside_given=no /' "$copy/lib/shared/review.sh" >"$older/lib/shared/review.sh" || exit 1
+# The older copy, loaded as its core loads it, really leaves all_given unset.
+older_all=$(bash -c '. "$1/lib/shared.sh" || exit 1; unset all_given; review_args "" 7; printf %s "${all_given-unset}"' _ "$older")
+check "the older-core copy's review_args, loaded through lib/shared.sh, leaves all_given unset" '[ "$older_all" = unset ]'
 reset; rc=$(cd "$root/work" && MENTAT_ROOT="$older" "$copy/plugins/mentat-reviewers/bin/mentat-review-outside" 7 >"$STUB/out" 2>"$STUB/err"; echo $?)
 check "an older core that never sets all_given: the module reviews by rotation, beta alone for #7" '! grep -q "all_given=no" "$older/lib/shared/review.sh" && [ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewer chosen by rotation for #7: beta"'
 
