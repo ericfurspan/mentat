@@ -527,9 +527,6 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
   fail "shellcheck not installed, tests/build-record.sh not checked"
 fi
-# mentat stats reads the Ready check entries mentat ready writes, and the Mentat comment shows
-# the newest one's line; a change here also changes lib/build-record.sh and tests/ready.sh.
-status_heading lib/ready.sh "printf '## Ready check of %s: %s, reviewers %s, spec fingerprint %s\n' \"\$head\" \"\$strength\" \"\${names// /, }\" \"\${fp:-none}\""
 # mentat ready and mentat stats behave as specified (stub gh), and their test passes shellcheck.
 if command -v jq >/dev/null 2>&1; then
   if out=$(tests/ready.sh 2>&1 </dev/null); then printf '%s\n' "$out"; else printf '%s\n' "$out"; fail tests/ready.sh; fi

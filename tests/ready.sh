@@ -246,6 +246,9 @@ check "a second Ready check on a new head: shown in place of the first, both und
   [[ $first =~ ^\<!--\ mentat\ entry\ 1\ [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ --\>$ ]] && [ "$(jq length "$STUB/comments-7")" = 5 ]'
 (cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err")
 check "mentat status reads the comment with its Ready checks as before" 'grep -q "^head 2222222, reviewed heads 2 of 3, head reviewed: yes, outside: none, ci: passed, owner review: requested, calls section: present$" "$STUB/out"'
+jq -n --arg h "$H" '[{number: 7, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", merged_at: "2026-01-02T00:00:00Z", head: {sha: $h}}]' >"$STUB/pulls-1"
+(cd "$root/work dir" && "$mentat" stats >"$STUB/out" 2>"$STUB/err"); rc=$?
+check "mentat stats reads the Ready checks mentat ready wrote as the pull request's timing data" '[ "$rc" = 0 ] && grep -q "^total: 1 pull requests, timing data for 1 of 1, mean hours to first Ready [0-9.]*, reviewed heads 2," "$STUB/out"'
 
 # 4. mentat stats: merged pull requests 12, 11 merged after it, and 9, opened long before both
 # and merged last; the closed pull requests by last update list the three, then 97 closed
