@@ -253,6 +253,15 @@ check "the next record goes to the newer comment" '[ "$rc" = 0 ] && grep -q "^ap
 # The lock on the comment, held by another write, makes a record fail as a failed post would.
 reset; mkdir "$GITDIR/mentat-comment-7.lock"; rc=$(MENTAT_COMMENT_WAIT_SECONDS=1 run 7 --head "$D" claude); rmdir "$GITDIR/mentat-comment-7.lock"
 check "a lock held past the wait: exit 1, nothing posted" '[ "$rc" = 1 ] && posted_none && grep -q "could not post the build record" "$STUB/err"'
+# A stale lock is taken over by one write at a time: while another write's takeover holds it,
+# the stale lock is left to that takeover; a takeover left long ago is taken over too.
+L="$GITDIR/mentat-comment-7.lock"
+reset; mkdir "$L" "$L.take"; touch -t 202601010000 "$L"; rc=$(MENTAT_COMMENT_WAIT_SECONDS=1 run 7 --head "$D" claude)
+check "a stale lock while another write takes it over: left to that write, exit 1, nothing posted" '[ "$rc" = 1 ] && posted_none && [ -d "$L" ] && [ -d "$L.take" ]'
+rm -rf "$L" "$L.take"
+reset; mkdir "$L" "$L.take"; touch -t 202601010000 "$L" "$L.take"; rc=$(MENTAT_COMMENT_WAIT_SECONDS=3 run 7 --head "$D" claude)
+check "a stale lock and a takeover that ended long ago: both taken over, the record posted" '[ "$rc" = 0 ] && [ "$(writes)" = "1 0" ] && [ -z "$(ls -A "$GITDIR")" ]'
+
 if [ "$failures" -gt 0 ]; then
   exit 1
 fi

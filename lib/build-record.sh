@@ -68,13 +68,21 @@ pr_comment_lock_root() {
 # pr_comment_add <repo> <pull request> <login> <entry file>: adds the entry to the newest
 # Mentat comment by <login> on the pull request, or a new one, and prints the comment's URL.
 # One write at a time takes the comment, under a lock in the git folder: a lock older than
-# ten minutes outlived its write and is taken over. 1, saying why, when it cannot.
+# ten minutes outlived its write and is taken over, by one write at a time, under a second
+# lock (<lock>.take) and checked again there, so a lock another write has just made in its
+# place stays. 1, saying why, when it cannot.
 pr_comment_add() {
   local lock i=0 rc
   lock=$(pr_comment_lock_root) || { printf 'mentat: could not find the git folder for the lock on the comment\n' >&2; return 1; }
   lock=$lock/mentat-comment-$2.lock
   until mkdir -- "$lock" 2>/dev/null; do
-    if [ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then rmdir -- "$lock" 2>/dev/null; continue; fi
+    if pr_comment_stale "$lock" && mkdir -- "$lock.take" 2>/dev/null; then
+      ! pr_comment_stale "$lock" || pr_comment_drop "$lock"
+      rmdir -- "$lock.take"
+      continue
+    fi
+    # A takeover's lock older than ten minutes is one whose write ended mid-takeover.
+    ! pr_comment_stale "$lock.take" || pr_comment_drop "$lock.take"
     i=$((i + 1))
     [ "$i" -le "$PR_COMMENT_WAIT" ] || { printf 'mentat: another write held the comment on #%s for %s seconds (%s)\n' "$2" "$PR_COMMENT_WAIT" "$lock" >&2; return 1; }
     sleep 1
@@ -85,6 +93,10 @@ pr_comment_add() {
   rmdir -- "$lock" 2>/dev/null
   return "$rc"
 }
+# pr_comment_stale <folder>: whether the lock folder is older than ten minutes.
+pr_comment_stale() { [ -n "$(find "$1" -maxdepth 0 -mmin +10 2>/dev/null)" ]; }
+# pr_comment_drop <folder>: removes the lock folder, moved first to a name of this write's own.
+pr_comment_drop() { mv -- "$1" "$1.old.$$" 2>/dev/null && rmdir -- "$1.old.$$"; }
 pr_comment_write() { # as pr_comment_add, under its lock
   local raw state id out=$4.comment
   raw=$(gh_call api --paginate "repos/$1/issues/$2/comments") || return 1
