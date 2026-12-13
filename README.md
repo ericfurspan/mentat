@@ -19,7 +19,7 @@ Coding agents write fast, but you still own what lands. Mentat keeps three promi
 - **A model that didn't write a change reviews it.** Mentat records which agent made each commit, and an outside reviewer you list (`mentat-reviewers`) reviews what Claude wrote. With none listed, a fresh Claude session reviews instead, as a weaker check.
 - **Only you merge.** Agents open and fix pull requests; merging stays with you.
 
-![Mentat's workflow, described below.](docs/images/mentat-loop.svg#gh-light-mode-only)![Mentat's workflow, described below.](docs/images/mentat-loop-dark.svg#gh-dark-mode-only)
+![How Mentat works: 1, you approve the plan; 2, an agent builds it; 3, another agent reviews it; 4, you merge.](docs/images/how-it-works.svg#gh-light-mode-only)![How Mentat works: 1, you approve the plan; 2, an agent builds it; 3, another agent reviews it; 4, you merge.](docs/images/how-it-works-dark.svg#gh-dark-mode-only)
 
 ## Requirements
 

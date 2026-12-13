@@ -1,0 +1,22 @@
+<svg viewBox="0 0 880 236" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="how-it-works-title how-it-works-desc">
+<title id="how-it-works-title">How Mentat works</title>
+<desc id="how-it-works-desc">Four steps. 1, you approve the plan before any code is written. 2, an agent builds the change. 3, a different agent reviews it, never the one that wrote it. 4, you merge; agents cannot.</desc>
+<defs><marker id="h-dark" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M1 1 L6 4 L1 7" fill="none" stroke="#8d96a0" stroke-width="1.5" stroke-linecap="round"/></marker></defs>
+<rect x="270" y="44" width="340" height="112" rx="56" fill="#151b23"/>
+<line x1="154" y1="100" x2="262" y2="100" stroke="#3d444d" stroke-width="1.5" marker-end="url(#h-dark)"/>
+<line x1="618" y1="100" x2="726" y2="100" stroke="#3d444d" stroke-width="1.5" marker-end="url(#h-dark)"/>
+<path d="M 392 88 Q 440 70 488 88" fill="none" stroke="#8d96a0" stroke-width="1.5" marker-end="url(#h-dark)"/>
+<path d="M 488 112 Q 440 130 392 112" fill="none" stroke="#8d96a0" stroke-width="1.5" marker-end="url(#h-dark)"/>
+<circle cx="110" cy="100" r="40" fill="#0d1117" stroke="#4493f8" stroke-width="2"/><g transform="translate(110,101)" fill="none" stroke="#4493f8" stroke-width="2.2" stroke-linecap="round"><circle cx="0" cy="-7" r="7"/><path d="M -13 15 a 13 12 0 0 1 26 0"/></g>
+<circle cx="139" cy="71" r="11" fill="#e6edf3"/><text x="139" y="75" text-anchor="middle" font-size="12" font-weight="700" fill="#0d1117">1</text>
+<circle cx="345" cy="100" r="40" fill="#0d1117" stroke="#3d444d" stroke-width="1.5"/><g transform="translate(345,102)" stroke="#8d96a0" stroke-width="2.2" fill="none" stroke-linecap="round"><line x1="0" y1="-10" x2="0" y2="-15"/><circle cx="0" cy="-17" r="1.8" fill="#8d96a0"/><rect x="-14" y="-10" width="28" height="22" rx="6"/><circle cx="-5.5" cy="0.5" r="2" fill="#8d96a0" stroke="none"/><circle cx="5.5" cy="0.5" r="2" fill="#8d96a0" stroke="none"/></g>
+<circle cx="374" cy="71" r="11" fill="#e6edf3"/><text x="374" y="75" text-anchor="middle" font-size="12" font-weight="700" fill="#0d1117">2</text>
+<circle cx="535" cy="100" r="40" fill="#0d1117" stroke="#3d444d" stroke-width="1.5"/><g transform="translate(535,102)" stroke="#8d96a0" stroke-width="2.2" fill="none" stroke-linecap="round"><line x1="0" y1="-10" x2="0" y2="-15"/><circle cx="0" cy="-17" r="1.8" fill="#8d96a0"/><rect x="-14" y="-10" width="28" height="22" rx="6"/><circle cx="-5.5" cy="0.5" r="2" fill="#8d96a0" stroke="none"/><circle cx="5.5" cy="0.5" r="2" fill="#8d96a0" stroke="none"/></g>
+<circle cx="564" cy="71" r="11" fill="#e6edf3"/><text x="564" y="75" text-anchor="middle" font-size="12" font-weight="700" fill="#0d1117">3</text>
+<circle cx="770" cy="100" r="40" fill="#0d1117" stroke="#4493f8" stroke-width="2"/><g transform="translate(770,101)" fill="none" stroke="#4493f8" stroke-width="2.2" stroke-linecap="round"><circle cx="0" cy="-7" r="7"/><path d="M -13 15 a 13 12 0 0 1 26 0"/></g>
+<circle cx="799" cy="71" r="11" fill="#e6edf3"/><text x="799" y="75" text-anchor="middle" font-size="12" font-weight="700" fill="#0d1117">4</text>
+<text x="110" y="186" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">You approve</text><text x="110" y="210" text-anchor="middle" font-size="14" fill="#8d96a0">before any code</text>
+<text x="345" y="186" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">An agent builds</text><text x="345" y="210" text-anchor="middle" font-size="14" fill="#8d96a0">in its own copy</text>
+<text x="535" y="186" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">Another agent reviews</text><text x="535" y="210" text-anchor="middle" font-size="14" fill="#8d96a0">never its own work</text>
+<text x="770" y="186" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">You merge</text><text x="770" y="210" text-anchor="middle" font-size="14" fill="#8d96a0">agents can't</text>
+</svg>
