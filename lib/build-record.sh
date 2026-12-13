@@ -9,10 +9,10 @@
 BUILD_RECORD_USAGE="usage: mentat build-record <pull request number> --head <commit> [--model <id>] [--effort <level>] <name>..."
 
 # build_record_model_ok <id> and build_record_effort_ok <level>: whether the value is one
-# --model and --effort take: a model id of letters, digits, ., _, -, [ and ]; an effort level
-# Claude Code takes.
-build_record_model_ok() { case "$1" in '' | *[!]ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._[-]*) return 1 ;; esac; }
-build_record_effort_ok() { case "$1" in low | medium | high | xhigh | max) ;; *) return 1 ;; esac; }
+# --model and --effort take: a model id of letters, digits, ., _, -, :, /, @, [ and ], as
+# providers name models; an effort level of 1 to 16 lowercase letters.
+build_record_model_ok() { case "$1" in '' | *[!]ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:/@[-]*) return 1 ;; esac; }
+build_record_effort_ok() { case "$1" in '' | *[!abcdefghijklmnopqrstuvwxyz]*) return 1 ;; esac && [ "${#1}" -le 16 ]; }
 
 # --- The pull request's Mentat comment ---
 # Mentat keeps its records on a pull request (build records and reviews) in one comment of the

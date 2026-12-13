@@ -1207,6 +1207,10 @@ nrun "" build-record 5 --agent codex --head "$head" --model invented-model-1.5 -
 check "build-record: with --model and --effort, edits this account's Mentat comment with the record numbered 2, its model and effort in the table and the record" '[ "$rc" = 0 ] && grep -q "issuecomment-42$" "$tmp/stdout" && patched_only &&
   wrote PATCH issues/comments/42 "(.body | contains(\"| codex | invented-model-1.5 | xhigh |\n\")) and (.body | contains(\"<!-- mentat entry 2 -->\n## Build record of $head\n\")) and (.body | contains(\"- Built by: codex\n- Model: invented-model-1.5\n- Effort: xhigh\n\"))" &&
   no_token && no_temp && [ ! -e "$common/mentat-comment-5.lock" ]'
+gstart "$mentat5"
+nrun "" build-record 5 --agent codex --head "$head" --model us.anthropic.claude-sonnet-4-6:0/v@1 --effort minimal codex
+check "build-record: a model id with :, / and @ and an effort of any short lowercase word are passed on and recorded" '[ "$rc" = 0 ] && patched_only &&
+  wrote PATCH issues/comments/42 "(.body | contains(\"- Model: us.anthropic.claude-sonnet-4-6:0/v@1\n- Effort: minimal\n\"))"'
 gstart "$mentat5"' && mkdir "$common/mentat-comment-5.lock" && touch -t 202601010000 "$common/mentat-comment-5.lock"'
 nrun "" build-record 5 --agent codex --head "$head" codex
 check "build-record: a lock left in the git directory by a write that ended long ago is taken over" '[ "$rc" = 0 ] && patched_only && [ ! -e "$common/mentat-comment-5.lock" ]'
@@ -1240,7 +1244,9 @@ gstart :
 for a in "" "5 --agent codex codex" "5 --agent codex --head abc codex" "5 --agent codex --head $head" "5 --agent codex --head $head Codex" \
   "--agent codex --head $head codex" "5 --head $head codex" "5 --agent codex --head $head --head $head codex" "5 --agent codex --head $head codex --dry-run" \
   "5 --agent codex --head $head --model codex" "5 --agent codex --head $head --model a;b codex" "5 --agent codex --head $head --model ../x/\$y codex" \
-  "5 --agent codex --head $head --model a --model a codex" "5 --agent codex --head $head --effort codex" "5 --agent codex --head $head --effort huge codex" \
+  "5 --agent codex --head $head --model a --model a codex" "5 --agent codex --head $head --effort codex" "5 --agent codex --head $head --effort Huge codex" \
+  "5 --agent codex --head $head --model a|b codex" "5 --agent codex --head $head --model a\`b codex" "5 --agent codex --head $head --model a&b codex" \
+  "5 --agent codex --head $head --effort abcdefghijklmnopq codex" "5 --agent codex --head $head --effort low;x codex" \
   "5 --agent codex --head $head --effort low --effort low codex" "5 --agent codex --head $head codex --model"; do
   # shellcheck disable=SC2086 # Each case is its words.
   nrun "" build-record $a

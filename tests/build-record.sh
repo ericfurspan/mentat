@@ -148,12 +148,20 @@ check "a post that fails: exit 1" '[ "$rc" = 1 ] && grep -q "could not post" "$S
 
 for args in "" "7" "7 --head $D" "7 claude" "x --head $D claude" "7 --head ${D:0:7} claude" "7 --head $(printf '%s' "$D" | tr 4 A) claude" "7 --head $D Claude" "7 --head $D alpha_2" "7 --head $D ''" "7 --head $D --head $D claude" "7 --other $D claude" "7 --head" \
   "7 --head $D --model claude" "7 --head $D --model '' claude" "7 --head $D --model 'a b' claude" "7 --head $D --model 'a;b' claude" "7 --head $D --model a --model b claude" \
-  "7 --head $D --effort claude" "7 --head $D --effort huge claude" "7 --head $D --effort '' claude" "7 --head $D --effort HIGH claude" "7 --head $D --effort low --effort low claude"; do
+  "7 --head $D --model 'a|b' claude" "7 --head $D --model \"\$(printf 'a\\tb')\" claude" "7 --head $D --model 'a\$b' claude" \
+  "7 --head $D --effort claude" "7 --head $D --effort Huge claude" "7 --head $D --effort '' claude" "7 --head $D --effort HIGH claude" "7 --head $D --effort low --effort low claude" \
+  "7 --head $D --effort abcdefghijklmnopq claude" "7 --head $D --effort 'lo w' claude" "7 --head $D --effort low-2 claude"; do
   reset
   # shellcheck disable=SC2086 # split on purpose
   eval "rc=\$(run $args)"
   check "usage error (exit 64), nothing read: mentat build-record $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat build-record <pull request number> --head <commit> [--model <id>] [--effort <level>] <name>..." "$STUB/err" && [ ! -f "$STUB/calls" ]'
 done
+
+# A model id may hold :, / and @, as cloud providers name models; an effort is any short lowercase word.
+reset; rc=$(run 7 --head "$D" --model us.anthropic.claude-sonnet-4-6:0 --effort minimal claude)
+check "a model id with : and an effort outside Claude Code's own levels are recorded as given" '[ "$rc" = 0 ] && grep -qxF -- "- Model: us.anthropic.claude-sonnet-4-6:0" "$STUB/posted" && grep -qxF -- "- Effort: minimal" "$STUB/posted"'
+reset; rc=$(run 7 --head "$D" --model publishers/anthropic/models/claude-opus@20261201 --effort abcdefghijklmnop claude)
+check "a model id with / and @, and an effort of 16 letters, are recorded as given" '[ "$rc" = 0 ] && grep -qxF -- "- Model: publishers/anthropic/models/claude-opus@20261201" "$STUB/posted" && grep -qxF -- "- Effort: abcdefghijklmnop" "$STUB/posted"'
 
 # mentat status reads back what was posted.
 reset; printf '%s\n' "$B" >"$STUB/head"; rc=$(run 7 --head "$B" claude); printf '%s\n' "$D" >"$STUB/head"; rm -f "$STUB/head_reads"; rc2=$(run 7 --head "$D" alpha maintainer)
@@ -245,7 +253,6 @@ check "the next record goes to the newer comment" '[ "$rc" = 0 ] && grep -q "^ap
 # The lock on the comment, held by another write, makes a record fail as a failed post would.
 reset; mkdir "$GITDIR/mentat-comment-7.lock"; rc=$(MENTAT_COMMENT_WAIT_SECONDS=1 run 7 --head "$D" claude); rmdir "$GITDIR/mentat-comment-7.lock"
 check "a lock held past the wait: exit 1, nothing posted" '[ "$rc" = 1 ] && posted_none && grep -q "could not post the build record" "$STUB/err"'
-
 if [ "$failures" -gt 0 ]; then
   exit 1
 fi

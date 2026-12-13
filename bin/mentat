@@ -147,8 +147,8 @@
 #     covers every commit in that range, merge commits included. A name is claude,
 #     maintainer or an outside agent's name, in the shape MENTAT_REVIEWERS takes (lowercase letters, digits and
 #     hyphens), from no fixed list. The record, under "## Build record of <commit>",
-#     lists the names, the model (letters, digits, ., _, -, [ and ]) and effort (low,
-#     medium, high, xhigh or max) when given, the range and its commits, and goes through
+#     lists the names, the model (letters, digits, ., _, -, :, /, @, [ and ]) and effort
+#     (1 to 16 lowercase letters) when given, the range and its commits, and goes through
 #     the publish check. It is added to the pull request's one Mentat comment
 #     ("## Mentat review"), as the reviews are, which it edits, or starts when there is none.
 #     0 posted, 1 a read or the post failed (or the publish check held it), 3 the head on
