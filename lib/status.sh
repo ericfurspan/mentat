@@ -63,14 +63,20 @@ status_prior_blocking_json() { # $1 login, $2 cur_head, $3 cur_fp (reads raw com
 }
 
 # Prints "<fingerprint> <name>" for each reviewer given a did not finish row in an outside
-# comment by $1 on $2 that marks a (blocking) finding line, from raw comments JSON on stdin.
+# comment by $1 on $2 whose own <details> block marks a (blocking) finding line, from raw
+# comments JSON on stdin. A reviewer's block is one whose summary, lowercased, is its name or
+# starts with its name and a colon, as the outside review writes it (its adapter's display name,
+# else its name); a line in another reviewer's block never marks it.
 status_unfinished_blocking_json() { # $1 login, $2 sha (reads raw comments JSON from stdin)
   jq -rs --arg me "$1" --arg head "$2" "$STATUS_HAS_BLOCKING_JQ"'
     .[][] | select(.user.login == $me) | (.body | split("\n") | map(sub("\r$"; ""))) as $l | $l[0] as $h |
     select($h | test("^## Outside review of [0-9a-f]{40}: spec fingerprint [^ ,]+, reviewers [a-z0-9-]+(, [a-z0-9-]+)*$")) |
     ($h | capture("^## Outside review of (?<sha>[0-9a-f]{40}): spec fingerprint (?<fp>[^ ,]+), reviewers")) as $c |
-    select($c.sha == $head and ($l | has_blocking)) |
-    ($l[2:] | (index("") // length) as $e | .[:$e])[] | capture("^- (?<n>[a-z0-9-]+): did not finish")? | "\($c.fp) \(.n)"'
+    select($c.sha == $head) |
+    [range(0; $l | length) as $i | ($l[$i] | capture("^<details><summary>(?<s>.*)</summary>$")) as $m |
+      {s: ($m.s | ascii_downcase), b: ($l[$i + 1:] | (index("</details>") // length) as $e | .[:$e])}] as $blocks |
+    ($l[2:] | (index("") // length) as $e | .[:$e])[] | capture("^- (?<n>[a-z0-9-]+): did not finish")? | .n as $n |
+    select(any($blocks[]; (.s == $n or (.s | startswith($n + ":"))) and (.b | has_blocking))) | "\($c.fp) \($n)"'
 }
 
 # Prints the latest prior head SHA (other than $4) where the reviewer completed a review
@@ -262,7 +268,7 @@ status_state() {
   # comment's; every outside comment on that commit and spec adds to it, in the order the
   # reviewers first appear, a reviewer's latest finished result outranking any other, so a rerun
   # that fills a missing reviewer shows with the reviews before it. A reviewer whose did not finish
-  # row there sits in a comment marking a (blocking) finding shows blocking for a later finish
+  # row there has its own block marking a (blocking) finding shows blocking for a later finish
   # without one, so a clean retry does not hide that finding.
   if [ -n "$outside_sha" ]; then
     unfinished_blocking=$(status_unfinished_blocking_json "$me" "$outside_sha" <<<"$comments" | tr '\n' ';') ||

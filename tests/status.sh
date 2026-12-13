@@ -216,6 +216,37 @@ reset; comment mentat-bot "## Outside review of $H: spec fingerprint none, revie
 </details>"
 outside "$H" none alpha "alpha: clean"; rc=$(run 7)
 check "a retry that finishes clean after a did not finish with a blocking finding shows blocking for that reviewer" '[ "$rc" = 0 ] && grep -qF "outside: posted on 2222222 (alpha: blocking, beta-2: clean; spec fingerprint none; reviewers alpha, beta-2)," "$STUB/out"'
+# The blocking finding is the reviewer's own, from the <details> block its summary names: one
+# reviewer's finding never marks another's later clean retry.
+reset; comment mentat-bot "## Outside review of $H: spec fingerprint none, reviewers alpha, beta-2
+
+- alpha: blocking
+- beta-2: did not finish (Beta-2 is out of quota)
+
+<details><summary>Alpha</summary>
+
+- (blocking) README:1 says change
+REVIEW RESULT: BLOCKING
+</details>"
+outside "$H" none beta-2 "beta-2: clean"; rc=$(run 7)
+check "a finished reviewer's blocking finding does not mark a silent reviewer's clean retry" '[ "$rc" = 0 ] && grep -qF "outside: posted on 2222222 (alpha: blocking, beta-2: clean; spec fingerprint none; reviewers alpha, beta-2)," "$STUB/out"'
+reset; comment mentat-bot "## Outside review of $H: spec fingerprint none, reviewers alpha, beta-2
+
+- alpha: did not finish (Alpha says the review is incomplete)
+- beta-2: did not finish (beta-2's reply has no final REVIEW RESULT line)
+
+<details><summary>Alpha</summary>
+
+Could not read it.
+REVIEW RESULT: INCOMPLETE - README could not be read
+</details>
+
+<details><summary>beta-2: the reply has no final REVIEW RESULT line; its findings still need sorting</summary>
+
+- (blocking) README:1 says change
+</details>"
+outside "$H" none "alpha, beta-2" "alpha: clean" "beta-2: clean"; rc=$(run 7)
+check "of two that did not finish, only the one whose own block marks a blocking finding shows blocking after clean retries" '[ "$rc" = 0 ] && grep -qF "outside: posted on 2222222 (alpha: clean, beta-2: blocking; spec fingerprint none; reviewers alpha, beta-2)," "$STUB/out"'
 # With --request, the requested spec's outside comments on the head are combined even when a
 # later outside comment there is for another spec.
 reset; outside "$H" "$REQ_FP" "alpha, beta-2" "alpha: clean" "beta-2: did not finish (out of quota)"; outside "$H" "$REQ_FP" beta-2 "beta-2: clean"
