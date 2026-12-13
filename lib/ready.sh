@@ -54,7 +54,7 @@ ready_command() {
     else printf 'not ready: the head of #%s is %s, not %s\n' "$pr" "${at#* }" "$want"; fi
     exit 2
   fi
-  status_state "$pr" "$fp"
+  status_state "$pr" "$fp" current
   # The counted reviews of the head: each finished one by a reviewer eligible there (review_rounds
   # left out the others, or marked them -ineligible), with --request only those of its fingerprint.
   while read -r kind sha a b c; do

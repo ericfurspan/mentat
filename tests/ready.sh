@@ -188,6 +188,8 @@ reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; echo '{"author
 check "the owner review not requested: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: owner review: not requested" ] && nothing_written'
 reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; printf '**Status:** In review\n\n## Summary\n\nA change.\n' >"$STUB/body"; rc=$(run 7 --head "$H")
 check "no Decisions and Risks section: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: the Decisions and Risks section is missing" ] && nothing_written'
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; printf '**Status:** In review\n\n## Summary\n\nA change.\n\n## Calls made without the maintainer\n\n- None.\n' >"$STUB/body"; rc=$(run 7 --head "$H")
+check "the older Calls made without the maintainer heading alone, which mentat status still accepts: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: the Decisions and Risks section is missing" ] && nothing_written'
 reset; checks completed failure; printf 'No sections.\n' >"$STUB/body"; rc=$(run 7 --head "$H")
 check "several failed conditions: each printed on its own line" '[ "$rc" = 2 ] && [ "$(grep -c "^not ready: " "$STUB/out")" = 3 ] && grep -q "^not ready: CI failed" "$STUB/out" && grep -q "^not ready: the Decisions and Risks section is missing" "$STUB/out" && nothing_written'
 for args in "" "7" "7 --head" "7 --head ${H:0:7}" "x --head $H" "07 --head $H" "7 8 --head $H" "7 --head $H --head $H" "7 --head $(printf '%s' "$H" | tr 2 A)" "7 --head $H --request" "7 --head $H --other x"; do

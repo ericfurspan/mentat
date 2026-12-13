@@ -164,9 +164,9 @@ status_owner_review() {
 # (skills/pr/SKILL.md), where the calls made without the maintainer are logged: "present"
 # when some line of it, CR stripped, is a Markdown ATX heading with that text, or with the
 # older "Calls made without the maintainer" that pull requests opened before it still have,
-# at any level, wherever a template puts it, else "missing". A read that fails gives
-# "unknown (<why>)" and stops nothing. tests/run checks the skill's template still writes
-# that heading.
+# at any level, wherever a template puts it, else "missing"; with $2 current, the older heading
+# does not count (mentat ready). A read that fails gives "unknown (<why>)" and stops nothing.
+# tests/run checks the skill's template still writes that heading.
 status_calls_section() {
   local body cr=$'\r'
   if ! body=$(gh_call pr view "$1" --json body --jq .body); then
@@ -191,7 +191,9 @@ status_calls_section() {
         print
       } else if (c == fc && run(s, c) >= fn) fc = ""
     }' <<<"$body")
-  if grep -Eq '^#{1,6} +(Decisions and Risks|Calls made without the maintainer)( +#+)? *$' <<<"$body"; then echo present; else echo missing; fi
+  local headings='Decisions and Risks|Calls made without the maintainer'
+  [ "${2:-}" != current ] || headings='Decisions and Risks'
+  if grep -Eq "^#{1,6} +($headings)( +#+)? *\$" <<<"$body"; then echo present; else echo missing; fi
 }
 
 # status_request <file>: reads the agreed request file as mentat review --request does
@@ -205,12 +207,13 @@ status_request() {
   if ! fp=$(request_fingerprint "$request") || [ -z "$fp" ]; then die "could not fingerprint the agreed request"; fi
 }
 
-# status_state <pull request> [<fingerprint>]: reads the pull request's review state, as mentat
-# status prints it, into the caller's variables: repo, me, head, comments, commits, lines
-# (the review lines review_rounds keeps), round_own, round_need, round_head, the status_heads
-# variables, outside, reviewed, head_done, head_fp, ci (none, running, passed or failed),
-# owner, calls and built; with a fingerprint, spec (the text after "spec: "). Dies when a
-# read it needs fails. mentat status and mentat ready (lib/ready.sh) read it alike.
+# status_state <pull request> [<fingerprint> [current]]: reads the pull request's review state,
+# as mentat status prints it, into the caller's variables: repo, me, head, comments, commits,
+# lines (the review lines review_rounds keeps), round_own, round_need, round_head, the
+# status_heads variables, outside, reviewed, head_done, head_fp, ci (none, running, passed or
+# failed), owner, calls (status_calls_section, given current) and built; with a fingerprint,
+# spec (the text after "spec: "). Dies when a read it needs fails. mentat status and mentat
+# ready (lib/ready.sh) read it alike.
 status_state() {
   local pr=$1 want_fp=${2:-} kind sha ofp names results outside_sha="" checks
   # shellcheck disable=SC2034 # set by reviewers_here
@@ -282,7 +285,7 @@ status_state() {
     else spec="differs (last review ${last_fp:-none}, file $want_fp)"; fi
   fi
   owner=$(status_owner_review "$repo" "$pr" "$head")
-  calls=$(status_calls_section "$pr")
+  calls=$(status_calls_section "$pr" "${3:-}")
   # Who made the pull request's commits, from the build records (lib/build-record.sh). A read
   # that fails gives "unknown (<why>)" and stops nothing.
   if [ -z "$commits" ]; then built="unknown (could not read the commits)"
