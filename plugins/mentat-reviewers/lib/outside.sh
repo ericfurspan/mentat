@@ -65,6 +65,29 @@ outside_choose() {
   names=$first run_names=$first chosen_by="rotation for #$pr, none available"
 }
 
+# outside_coverage <lines> <head> <fingerprint>: from status_comments_json lines (review_rounds
+# marks a finished review by a reviewer not eligible on its head -ineligible, which does not
+# count), sets the caller's covered to the reviewers any outside comment gives a finished
+# result on <head> for <fingerprint>, space-separated, and head_fps to the distinct spec
+# fingerprints with a finished outside result on <head>, the slots the per-head cap counts.
+outside_coverage() {
+  local kind sha fp names results r seen=" "
+  covered="" head_fps=0
+  while read -r kind sha fp names results; do
+    [ "$kind" = outside ] && [ "$sha" = "$2" ] || continue
+    outside_has_finished "$results" || continue
+    case "$seen" in *" $fp "*) ;; *) seen="$seen$fp " head_fps=$((head_fps + 1)) ;; esac
+    [ "$fp" = "$3" ] || continue
+    for r in ${results//;/ }; do
+      case "${r#*=}" in
+        clean | non-blocking-only | blocking | no-findings | findings)
+          case " $covered " in *" ${r%%=*} "*) ;; *) covered="$covered ${r%%=*}" ;; esac ;;
+      esac
+    done
+  done <<<"$1"
+  covered=${covered# }
+}
+
 # The prompt every review gets after where to look: the criteria, the requirements and
 # the result line. Prior blocking review data is passed only in scoped verification modes.
 review_body() {
@@ -154,7 +177,7 @@ outside_review() {
   # shellcheck disable=SC2034 # status_heads sets all summary variables
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   local top_from="" mixed_from=no r_mode="" r_from="" r_prev="" r_why=""
-  local commits round_lines round_head why run_names="" ineligible="" chosen_by=""
+  local commits round_lines round_head why run_names="" ineligible="" chosen_by="" covered head_fps kept="" left="" skipped=""
   review_args "" "$@"
   case "$pr" in '' | *[!0-9]*) die "$OUTSIDE_USAGE" 64 ;; esac
   review_timeout
@@ -188,11 +211,13 @@ outside_review() {
     if why=$(review_eligible "$n" no yes); then run_names="$run_names $n"
     else ineligible="$ineligible$why"$'\n'; fi
   done
-  # Who reviews is chosen once the change is fetched; a finished review by the same
-  # reviewers on this head and spec is refused then.
+  # Who reviews is chosen once the change is fetched; each chosen reviewer with a finished
+  # review of this head and spec is dropped then, and a run with none left is refused. A spec
+  # with a finished outside review on this head takes no new slot of the per-head cap.
   status_heads "$round_lines" "$head" "$request_fp"
+  outside_coverage "$round_lines" "$head" "$request_fp"
   if [ "$prior_heads" -ge "$REVIEW_HEAD_LIMIT" ]; then refused="#$pr has used its $prior_heads of $REVIEW_HEAD_LIMIT reviewed heads"
-  elif [ "$outside_on_head" -ge 2 ]; then refused="#$pr already has $outside_on_head completed outside reviews of $head"
+  elif [ "$head_fps" -ge 2 ] && [ -z "$covered" ]; then refused="#$pr already has completed outside reviews of $head for $head_fps spec fingerprints"
   fi
   # Failed CI (exit 4) and a moved head (exit 3) outrank a run with no eligible reviewer
   # (exit 8), which outranks a refusal (exit 7); each runs and posts nothing.
@@ -213,8 +238,15 @@ outside_review() {
   tree="$tmp/tree" base_data="$tmp/data" data="$tmp/data" res="$tmp/res"
   outside_choose
   names_csv=$(printf '%s' "$names" | tr ' ' ',')
-  status_heads "$round_lines" "$head" "$request_fp" "$names_csv"
-  [ "$outside_same_match" = no ] || die "#$pr already has a completed outside review of $head for spec fingerprint $request_fp and reviewers $names_csv" 7
+  for n in $names; do
+    case " $covered " in *" $n "*) skipped="$skipped, $n" ;; *) kept="$kept $n" ;; esac
+  done
+  for n in $run_names; do
+    case " $covered " in *" $n "*) ;; *) left="$left $n" ;; esac
+  done
+  [ -n "$left" ] || die "#$pr already has a completed outside review of $head for spec fingerprint $request_fp and reviewers $names_csv" 7
+  names=${kept# } run_names=$left
+  [ -z "$skipped" ] || chosen_by="$chosen_by, skipping ${skipped#, } (finished on this head and spec)"
   case "$names" in
     *" "*) printf 'Outside reviewers chosen by %s: %s\n' "$chosen_by" "$(printf '%s' "$names" | sed 's/ /, /g')" ;;
     *) printf 'Outside reviewer chosen by %s: %s\n' "$chosen_by" "$names" ;;

@@ -498,8 +498,9 @@ reset; claude_said "$OLD" blocking; claude_said "$OLD2" blocking; claude_said "$
 check "3 distinct prior reviewed heads and passing CI: refused (exit 7) with the budget message, no reviewer run" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -qxF "mentat: #7 has used its 3 of 3 reviewed heads" "$STUB/err"'
 reset; rc=$(run 7); rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run 7)
 check "same head, same spec and same list after a completed outside review: refused (exit 7)" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -q "already has a completed outside review" "$STUB/err"'
-# A changed spec and a changed list on one head: allowed up to 2 completed outside reviews
-# on the same head; a third is refused (exit 7).
+# Up to 2 spec fingerprints with a completed outside review on one head; a third is refused
+# (exit 7). A rerun that fills a reviewer missing for a spec already reviewed there takes no
+# new slot, and runs and names only the missing reviewer.
 listing "beta"
 reset; printf 'Spec one.\n' >"$root/spec.md"; rc=$(run --request "$root/spec.md" 7)
 fp1=$("$mentat" fingerprint "$root/spec.md")
@@ -508,14 +509,21 @@ rm -f "$STUB/comment"; rc=$(run --request "$root/spec.md" 7)
 check "a changed spec on one head: a new comment with the new fingerprint" '[ "$rc" = 0 ] && heading beta "$fp2" && [ "$fp1" != "$fp2" ]'
 listing "alpha,beta"
 rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run --all --request "$root/spec.md" 7)
-check "a third completed outside review on the same head is refused (exit 7) even when the list changed" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -q "already has 2 completed outside reviews" "$STUB/err"'
-listing "beta"
-reset; rc=$(run --request "$root/spec.md" 7)
-listing "alpha,beta"
-rm -f "$STUB/comment"; rc=$(run --all --request "$root/spec.md" 7)
-check "a changed list on one head (second review on the head): a new comment with the new list" '[ "$rc" = 2 ] && heading "alpha, beta" "$fp2"'
+check "a changed list for a spec already reviewed on the head takes no new slot: only the missing reviewer runs and is named" '[ "$rc" = 2 ] && heading alpha "$fp2" && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && ! grep -q "^- beta:" "$STUB/comment"'
 out=$(cd "$root/work" && "$mentat" status 7 --request "$root/spec.md" 2>&1)
 check "status combines the outside comments on the head with the latest one's spec, reviewers in the order they first appear" 'grep -qF "outside: posted on ${H:0:7} (beta: clean, alpha: blocking; spec fingerprint $fp2, spec matches; reviewers beta, alpha)" <<<"$out"'
+printf 'Spec three.\n' >"$root/spec.md"
+rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run --all --request "$root/spec.md" 7)
+check "a third spec with a completed outside review on the same head is refused (exit 7)" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -qF "already has completed outside reviews of $H for 2 spec fingerprints" "$STUB/err"'
+# A mixed result on the head, one reviewer finished and one not (out of quota, say): a rerun
+# on the same head and spec runs and names only the missing reviewer, and the next identical
+# run is refused (exit 7) with nothing run or posted.
+listing "alpha,beta"
+reset; outside_said "$H" none "alpha, beta" "- alpha: blocking
+- beta: did not finish (Beta is out of quota)"; rc=$(run --all 7)
+check "a mixed --all result on the head: the rerun runs and names only the missing reviewer" '[ "$rc" = 0 ] && posted && heading beta && row "beta: clean" && ! grep -q "^- alpha:" "$STUB/comment" && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewer chosen by --all, skipping alpha (finished on this head and spec): beta"'
+rm -f "$STUB/comment" "$STUB/tool_calls" "$STUB/calls"; rc=$(run --all 7)
+check "after the missing reviewer finished, the next identical run is refused (exit 7), running no reviewer and posting nothing" '[ "$rc" = 7 ] && ! posted && no_tool_ran && ! grep -q "^pr comment" "$STUB/calls" && grep -qF "already has a completed outside review of $H for spec fingerprint none and reviewers alpha,beta" "$STUB/err"'
 
 # Situation c: no list, no settings file, off, unknown: nothing runs or posts (exit 6).
 listing ""
