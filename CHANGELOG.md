@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
-- **Breaking:** settings are read only from `~/.config/mentat/config.json` ([the settings file](docs/settings.md#the-settings-file)). Move each old file into its key, then delete it: `~/.config/mentat/checkouts-folder` to `MENTAT_CHECKOUTS_FOLDER`, each line of `~/.config/mentat/private-words` to one string of `MENTAT_PRIVATE_WORDS` (tabs are fine), and a `~/.config/mentat/warn-kept-branches` file to `"MENTAT_WARN_KEPT_BRANCHES": true`.
+- **Breaking:** the checkouts folder, the private word list and the kept-branches switch are read only from `~/.config/mentat/config.json` ([the settings file](docs/settings.md#the-settings-file)). Move each old file into its key, then delete it: `~/.config/mentat/checkouts-folder` to `MENTAT_CHECKOUTS_FOLDER`, each line of `~/.config/mentat/private-words` to one string of `MENTAT_PRIVATE_WORDS` (tabs are fine), and a `~/.config/mentat/warn-kept-branches` file to `"MENTAT_WARN_KEPT_BRANCHES": true`.
 - Until you do, `mentat-git` refuses every repository, the public-text checks match no private word and the kept-branches check is off; `mentat check` warns while an old file is left and its key is unset.
 - An invalid settings file (malformed, a value of the wrong type or a key set twice) now fails closed: `mentat-git` refuses its steps, the `mentat-public-text` hook refuses a listed write and the publish check holds the comment.
 - Second opinions: drop `--lead` from any direct call to `mentat second-opinion` or `mentat-git second-opinion`, and update the core plugin and the `mentat-reviewers` module together.
