@@ -626,6 +626,12 @@ outside_said "$H" none "alpha, beta, delta" "- alpha: builder (built ${H:0:7})
 - delta: did not finish (Delta is out of quota)"
 rc=$(run --all 7)
 check "a fill after a builder's row names only the missing eligible reviewer" '[ "$rc" = 0 ] && posted && heading delta && row "delta: clean" && ! grep -q "^- alpha:" "$STUB/comment" && ! grep -q "^- beta:" "$STUB/comment" && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 1 ] && said "Outside reviewer chosen by --all, skipping beta (finished on this head and spec): delta"'
+# A fill after a rotation run that finished one review, with no builder row before it: the
+# builder still gets no row; the fill names the missing eligible reviewer alone.
+reset; touch "$STUB/no_record"; built "$H" alpha "$H"
+outside_said "$H" none "beta" "- beta: clean"
+rc=$(run --all 7)
+check "a fill after a rotation run gives a builder no row, naming only the missing eligible reviewer" '[ "$rc" = 0 ] && posted && heading delta && row "delta: clean" && ! grep -q "^- alpha:" "$STUB/comment" && ! grep -q "^- beta:" "$STUB/comment" && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 1 ] && said "Outside reviewer chosen by --all, skipping beta (finished on this head and spec): delta"'
 listing "alpha,beta"
 reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' >"$STUB/check_runs.json"; rc=$(run --all 7)
 check "failed CI (exit 4) outranks no eligible reviewer" '[ "$rc" = 4 ] && ! posted && no_tool_ran'

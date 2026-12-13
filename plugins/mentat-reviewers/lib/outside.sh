@@ -68,19 +68,13 @@ outside_choose() {
 # outside_coverage <lines> <head> <fingerprint>: from status_comments_json lines (review_rounds
 # marks a finished review by a reviewer not eligible on its head -ineligible, which does not
 # count), sets the caller's covered to the reviewers any outside comment gives a finished
-# result on <head> for <fingerprint>, space-separated, builder_rows to those any outside
-# comment there gives a builder row, and head_fps to the distinct spec fingerprints with a
-# finished outside result on <head>, the slots the per-head cap counts.
+# result on <head> for <fingerprint>, space-separated, and head_fps to the distinct spec
+# fingerprints with a finished outside result on <head>, the slots the per-head cap counts.
 outside_coverage() {
   local kind sha fp names results r seen=" "
-  covered="" builder_rows="" head_fps=0
+  covered="" head_fps=0
   while read -r kind sha fp names results; do
     [ "$kind" = outside ] && [ "$sha" = "$2" ] || continue
-    if [ "$fp" = "$3" ]; then
-      for r in ${results//;/ }; do
-        [ "${r#*=}" != builder ] || builder_rows="$builder_rows ${r%%=*}"
-      done
-    fi
     outside_has_finished "$results" || continue
     case "$seen" in *" $fp "*) ;; *) seen="$seen$fp " head_fps=$((head_fps + 1)) ;; esac
     [ "$fp" = "$3" ] || continue
@@ -183,7 +177,7 @@ outside_review() {
   # shellcheck disable=SC2034 # status_heads sets all summary variables
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   local top_from="" mixed_from=no r_mode="" r_from="" r_prev="" r_why=""
-  local commits round_lines round_head why run_names="" ineligible="" chosen_by="" covered builder_rows head_fps kept="" left="" skipped=""
+  local commits round_lines round_head why run_names="" ineligible="" chosen_by="" covered head_fps left="" skipped=""
   review_args "" "$@"
   case "$pr" in '' | *[!0-9]*) die "$OUTSIDE_USAGE" 64 ;; esac
   review_timeout
@@ -244,20 +238,17 @@ outside_review() {
   tree="$tmp/tree" base_data="$tmp/data" data="$tmp/data" res="$tmp/res"
   outside_choose
   names_csv=$(printf '%s' "$names" | tr ' ' ',')
-  # A fill (some chosen reviewer already finished here) repeats no builder row already given on
-  # this head and spec.
+  # A fill (a chosen reviewer already finished on this head and spec) names only the eligible
+  # reviewers still missing, so it gives no builder a row; a first run names every chosen one.
   for n in $names; do
-    case " $covered " in *" $n "*) skipped="$skipped, $n"; continue ;; esac
-    if [ -n "$covered" ]; then
-      case " $run_names " in *" $n "*) ;; *) case " $builder_rows " in *" $n "*) continue ;; esac ;; esac
-    fi
-    kept="$kept $n"
+    case " $covered " in *" $n "*) skipped="$skipped, $n" ;; esac
   done
   for n in $run_names; do
     case " $covered " in *" $n "*) ;; *) left="$left $n" ;; esac
   done
   [ -n "$left" ] || die "#$pr already has a completed outside review of $head for spec fingerprint $request_fp and reviewers $names_csv" 7
-  names=${kept# } run_names=$left
+  [ -z "$skipped" ] || names=${left# }
+  run_names=$left
   [ -z "$skipped" ] || chosen_by="$chosen_by, skipping ${skipped#, } (finished on this head and spec)"
   case "$names" in
     *" "*) printf 'Outside reviewers chosen by %s: %s\n' "$chosen_by" "$(printf '%s' "$names" | sed 's/ /, /g')" ;;
