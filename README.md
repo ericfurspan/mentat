@@ -71,7 +71,7 @@ Install any of these with `claude plugin install <module>@mentat`:
 
 ## Docs
 
-[Setup](docs/setup.md) · [Settings](docs/settings.md) · [Outside reviewers](docs/reviewers.md) · [Architecture](docs/architecture.md) · [Decision records](docs/adr/) · [Changelog](CHANGELOG.md)
+[Setup](docs/setup.md) · [Settings](docs/settings.md) · [Outside reviewers](plugins/mentat-reviewers/README.md) · [Architecture](docs/architecture.md) · [Decision records](docs/adr/) · [Changelog](CHANGELOG.md)
 
 ## License
 

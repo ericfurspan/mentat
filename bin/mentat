@@ -184,7 +184,7 @@
 #     after its mode, to the module's entry mentat-review-outside or
 #     mentat-second-opinion, in this checkout's
 #     plugins/mentat-reviewers/bin or else on PATH, and exits 64 with neither. Each
-#     reviewer's settings are in docs/reviewers.md.
+#     reviewer's settings are in plugins/mentat-reviewers/README.md.
 #   mentat check  Checks what Mentat itself needs, changing nothing but a temporary ref
 #     (deleted after) that mentat reviewers' fetch uses: tools, whether agents' git uses
 #     Mentat's git hooks, and the copy it uses the same as this one (lib/git-hooks.sh), gh signed in, the repository readable, claude installed at a version

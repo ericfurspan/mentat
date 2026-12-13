@@ -49,7 +49,7 @@ says "Updates and removal" 'claude plugin uninstall mentat@mentat --scope <scope
 says "Outside reviews" '`~/.config/mentat/config.json`, as `"MENTAT_REVIEWERS": [...]`' "names the reviewer list and where it is set"
 says "Outside reviews" '`"env": {"MENTAT_REVIEWERS": "off"}` in its `.claude/settings.json` on the default branch' "says a repository may commit off on the default branch"
 says "Outside reviews" '`mentat reviewers` says whether each listed reviewer is available' "points to mentat reviewers"
-says "Outside reviews" '[Outside reviewers](reviewers.md)' "points to the reviewers page"
+says "Outside reviews" '[Outside reviewers](../plugins/mentat-reviewers/README.md)' "points to the reviewers page"
 says "Git hooks" "agents' \`git\` only" "says they apply to agents' git only"
 says "Git hooks" "run \`mentat check\` in a Claude Code session" "says where to run mentat check"
 says "Git hooks" 'in place of a global or system `core.hooksPath`' "says on replaces a global or system hooks path"

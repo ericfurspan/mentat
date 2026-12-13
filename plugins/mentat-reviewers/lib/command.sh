@@ -3,9 +3,9 @@
 # The command adapter (lib/adapter.sh says what an adapter is): every listed reviewer the
 # module has no adapter of its own for runs the command MENTAT_REVIEWER_<N>_COMMAND names in
 # ~/.config/mentat/config.json, <N> its name upper-cased with hyphens as underscores, under
-# one contract (docs/reviewers.md "The command contract"). Keeping the reviewer read-only is
-# the command's own job. The command reads a checkout of the head, where it may not be able to
-# run git, so a review's question holds the change itself.
+# one contract (plugins/mentat-reviewers/README.md "The command contract"). Keeping the
+# reviewer read-only is the command's own job. The command reads a checkout of the head,
+# where it may not be able to run git, so a review's question holds the change itself.
 adapter_display=$name
 
 # The command's key and value. Core took it from the settings file alone and checked it is an
