@@ -19,8 +19,10 @@ build_record_effort_ok() { case "$1" in '' | *[!abcdefghijklmnopqrstuvwxyz]*) re
 # account's, edited in place. Its first line is "## Mentat review", then a table of the build
 # records' builders, the newest review whole, and every other record under History. Each
 # record (an entry) keeps its own text, after a line "<!-- mentat entry N -->", N counting from
-# 1 in the order written. A record that would take the comment past PR_COMMENT_MAX bytes
-# (GitHub takes 65536 characters) starts a new one.
+# 1 in the order written; a line of its own that the comment's layout would take as a marker or
+# the History line is kept with one more space before it, which reading takes off. A record
+# that would take the comment past PR_COMMENT_MAX bytes (GitHub takes 65536 characters)
+# starts a new one.
 PR_COMMENT_MAX=60000
 # The longest a write waits for another's lock on the comment, in seconds.
 PR_COMMENT_WAIT=${MENTAT_COMMENT_WAIT_SECONDS:-120}
@@ -29,12 +31,15 @@ PR_COMMENT_JQ='
   def mentat: (.body // "" | gsub("\r"; "") | split("\n")[0]) == "## Mentat review";
   def trimr: sub("\\s+$"; "");
   def hist: "<details><summary>History \\([0-9]+ entr(y|ies)\\)</summary>";
+  def quoted: test("^ *(<!-- mentat entry [0-9]+ -->|" + hist + ")$");
+  def escape: split("\n") | map(if quoted then " " + . else . end) | join("\n");
+  def unescape: split("\n") | map(if startswith(" ") and quoted then .[1:] else . end) | join("\n");
   def entries: (.body // "" | gsub("\r"; "")) as $b | ($b | test("(^|\n)" + hist + "\n")) as $h
     | (reduce ($b | split("\n"))[] as $x ([];
         ([$x | capture("^<!-- mentat entry (?<n>[0-9]+) -->$")][0]) as $m
         | if $m != null then . + [{n: ($m.n | tonumber), l: []}] elif length > 0 then .[length - 1].l += [$x] else . end)) as $e
     | [range($e | length) as $i | {n: $e[$i].n, text: (($e[$i].l | join("\n") | trimr | sub("\n" + hist + "$"; "") | trimr
-        | if $h and $i == ($e | length) - 1 then sub("\n</details>$"; "") | trimr else . end) + "\n")}] | sort_by(.n);
+        | if $h and $i == ($e | length) - 1 then sub("\n</details>$"; "") | trimr else . end | unescape) + "\n")}] | sort_by(.n);
   def kind: .text | split("\n")[0] | if startswith("## Build record of ") then "build" elif startswith("## Local ") or startswith("## Outside ") then "review" else "other" end;
   def field($k): [.text | split("\n")[] | capture("^- " + $k + ": (?<v>.+)$") | .v][0];
   def short: if test("^[0-9a-f]{40}$") then .[0:7] else . end;
@@ -45,9 +50,9 @@ PR_COMMENT_JQ='
   def render: ([.[] | select(kind == "review")] | last) as $top | [.[] | select(.n != $top.n)] as $rest | [.[] | select(kind == "build")] as $b
     | "## Mentat review\n"
       + (if ($b | length) > 0 then "\n| Commits | Built by | Model | Effort |\n| --- | --- | --- | --- |\n" + ([$b[] | row] | join("")) else "" end)
-      + (if $top != null then "\n<!-- mentat entry \($top.n) -->\n" + $top.text else "" end)
+      + (if $top != null then "\n<!-- mentat entry \($top.n) -->\n" + ($top.text | escape) else "" end)
       + (if ($rest | length) > 0 then "\n<details><summary>History (\($rest | length) entr\(if ($rest | length) == 1 then "y" else "ies" end))</summary>\n"
-          + ([$rest[] | "\n<!-- mentat entry \(.n) -->\n" + .text] | join("")) + "\n</details>\n" else "" end);'
+          + ([$rest[] | "\n<!-- mentat entry \(.n) -->\n" + (.text | escape)] | join("")) + "\n</details>\n" else "" end);'
 
 # pr_comments_json <repo> <pull request>: the pull request's comments, read from GitHub, as one
 # JSON array, each Mentat comment in its place as one comment per entry, oldest first, with the

@@ -250,6 +250,30 @@ check "both Mentat comments are read" '[ "$(sed -n 2p "$STUB/out")" = "built: cl
 rm -f "$STUB/head_reads"; rc=$(run 7 --head "$D" alpha)
 check "the next record goes to the newer comment" '[ "$rc" = 0 ] && grep -q "^api --method PATCH repos/owner/repo/issues/comments/2 " "$STUB/calls" && grep -qxF "<!-- mentat entry 4 -->" "$STUB/posted"'
 
+# An entry's text comes back whole, even with lines the comment's own layout uses: the
+# writer and reader reviews share (pr_comment_add, pr_comments_json), run as mentat runs them.
+lib() { (cd "$root/work dir" && bash -c '. "$1/lib/github.sh" && . "$1/lib/build-record.sh" && eval "$2"' _ "$(dirname "$mentat")/.." "$1"); }
+review="## Local Claude review of $D: clean, spec fingerprint none
+
+<details><summary>Full review</summary>
+
+The comment reads each entry after a line such as
+<!-- mentat entry 1 -->
+and older ones under
+<details><summary>History (2 entries)</summary>
+
+REVIEW RESULT: CLEAN
+</details>"
+printf '%s\n' "$review" >"$root/review"
+reset; rc=$(run 7 --head "$D" claude)
+lib 'pr_comment_add owner/repo 7 mentat-bot "$PWD/../review" >/dev/null && pr_comments_json owner/repo 7' >"$root/read1"
+rm -f "$STUB/head_reads"; rc2=$(run 7 --head "$D" maintainer)
+lib 'pr_comments_json owner/repo 7' >"$root/read2"
+check "a review quoting an entry's marker line and the History line reads back whole, before and after a later record" '[ "$rc" = 0 ] && [ "$rc2" = 0 ] &&
+  [ "$(jq -r "length, (.[1].body == \$r)" --arg r "$review$NL" "$root/read1")" = "2${NL}true" ] &&
+  [ "$(jq -r "length, (.[1].body == \$r), (.[2].body | startswith(\"## Build record of \"))" --arg r "$review$NL" "$root/read2")" = "3${NL}true${NL}true" ] &&
+  [ "$(jq -r ".[0].body" "$root/read2")" = "$(record "$D" claude "main..$D (from the base of the pull request)" "$A" "$B" "$C" "$D")" ]'
+
 # The lock on the comment, held by another write, makes a record fail as a failed post would.
 reset; mkdir "$GITDIR/mentat-comment-7.lock"; rc=$(MENTAT_COMMENT_WAIT_SECONDS=1 run 7 --head "$D" claude); rmdir "$GITDIR/mentat-comment-7.lock"
 check "a lock held past the wait: exit 1, nothing posted" '[ "$rc" = 1 ] && posted_none && grep -q "could not post the build record" "$STUB/err"'
