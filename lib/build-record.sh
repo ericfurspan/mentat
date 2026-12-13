@@ -18,8 +18,9 @@ build_record_effort_ok() { case "$1" in '' | *[!abcdefghijklmnopqrstuvwxyz]*) re
 # Mentat keeps its records on a pull request (build records and reviews) in one comment of the
 # account's, edited in place. Its first line is "## Mentat review", then a table of the build
 # records' builders, the newest review whole, its sections open, and every other record under
-# History. Each record (an entry) keeps its own text, after a line "<!-- mentat entry N -->", N
-# counting from 1 in the order written; a line of its own that the comment's layout would take
+# History. Each record (an entry) keeps its own text, after a line "<!-- mentat entry N <time>
+# -->", N counting from 1 in the order written and <time> when it was, in UTC (ISO 8601; read
+# with or without it); a line of its own that the comment's layout would take
 # as a marker, the History line or a section opened is kept with one more space before it,
 # which reading takes off, as it folds the newest review's sections again. A record that would
 # take the comment past PR_COMMENT_MAX bytes (GitHub takes 65536 characters) starts a new one.
@@ -31,16 +32,17 @@ PR_COMMENT_JQ='
   def mentat: (.body // "" | gsub("\r"; "") | split("\n")[0]) == "## Mentat review";
   def trimr: sub("\\s+$"; "");
   def hist: "<details><summary>History \\([0-9]+ entr(y|ies)\\)</summary>";
-  def quoted: test("^ *(<!-- mentat entry [0-9]+ -->|" + hist + ")$") or test("^ *<details open>");
+  def time: "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z";
+  def quoted: test("^ *(<!-- mentat entry [0-9]+( " + time + ")? -->|" + hist + ")$") or test("^ *<details open>");
   def escape: split("\n") | map(if quoted then " " + . else . end) | join("\n");
   def opened: split("\n") | map(if startswith("<details>") then "<details open>" + ltrimstr("<details>") else . end) | join("\n");
   def unescape: split("\n") | map(if startswith("<details open>") then "<details>" + ltrimstr("<details open>")
     elif startswith(" ") and quoted then .[1:] else . end) | join("\n");
   def entries: (.body // "" | gsub("\r"; "")) as $b | ($b | test("(^|\n)" + hist + "\n")) as $h
     | (reduce ($b | split("\n"))[] as $x ([];
-        ([$x | capture("^<!-- mentat entry (?<n>[0-9]+) -->$")][0]) as $m
-        | if $m != null then . + [{n: ($m.n | tonumber), l: []}] elif length > 0 then .[length - 1].l += [$x] else . end)) as $e
-    | [range($e | length) as $i | {n: $e[$i].n, text: (($e[$i].l | join("\n") | trimr | sub("\n" + hist + "$"; "") | trimr
+        ([$x | capture("^<!-- mentat entry (?<n>[0-9]+)( (?<t>" + time + "))? -->$")][0]) as $m
+        | if $m != null then . + [{n: ($m.n | tonumber), t: $m.t, l: []}] elif length > 0 then .[length - 1].l += [$x] else . end)) as $e
+    | [range($e | length) as $i | {n: $e[$i].n, t: $e[$i].t, text: (($e[$i].l | join("\n") | trimr | sub("\n" + hist + "$"; "") | trimr
         | if $h and $i == ($e | length) - 1 then sub("\n</details>$"; "") | trimr else . end | unescape) + "\n")}] | sort_by(.n);
   def kind: .text | split("\n")[0] | if startswith("## Build record of ") then "build" elif startswith("## Local ") or startswith("## Outside ") then "review" else "other" end;
   def field($k): [.text | split("\n")[] | capture("^- " + $k + ": (?<v>.+)$") | .v][0];
@@ -49,20 +51,23 @@ PR_COMMENT_JQ='
   def row: ([field("Range") // "" | capture("^(?<f>.+?)\\.\\.(?<h>[0-9a-f]{40}) ")][0] // {f: "?", h: (.text | split("\n")[0] | ltrimstr("## Build record of "))}) as $r
     | "| `\($r.f | short | cell)..\($r.h | short | cell)` (\([.text | split("\n")[] | capture("^- Commits \\((?<k>[0-9]+)\\):$") | .k][0] // "?")) | "
       + ([field("Built by"), field("Model"), field("Effort")] | map(. // "not given" | cell) | join(" | ")) + " |\n";
+  def mark: "\n<!-- mentat entry \(.n)\(if .t != null then " " + .t else "" end) -->\n";
   def render: ([.[] | select(kind == "review")] | last) as $top | [.[] | select(.n != $top.n)] as $rest | [.[] | select(kind == "build")] as $b
     | "## Mentat review\n"
       + (if ($b | length) > 0 then "\n| Commits | Built by | Model | Effort |\n| --- | --- | --- | --- |\n" + ([$b[] | row] | join("")) else "" end)
-      + (if $top != null then "\n<!-- mentat entry \($top.n) -->\n" + ($top.text | escape | opened) else "" end)
+      + (if $top != null then ($top | mark) + ($top.text | escape | opened) else "" end)
       + (if ($rest | length) > 0 then "\n<details><summary>History (\($rest | length) entr\(if ($rest | length) == 1 then "y" else "ies" end))</summary>\n"
-          + ([$rest[] | "\n<!-- mentat entry \(.n) -->\n" + (.text | escape)] | join("")) + "\n</details>\n" else "" end);'
+          + ([$rest[] | mark + (.text | escape)] | join("")) + "\n</details>\n" else "" end);'
 
 # pr_comments_json <repo> <pull request>: the pull request's comments, read from GitHub, as one
-# JSON array, each Mentat comment in its place as one comment per entry, oldest first, with the
-# entry as its body; every other comment as it is.
+# JSON array, each Mentat comment as one comment per entry, with the entry as its body, every
+# other comment as it is, oldest first: by the time each entry's marker gives (its comment's
+# creation for one with none) and each other comment's creation, in the order read for a tie.
 pr_comments_json() {
   local raw
   raw=$(gh_call api --paginate "repos/$1/issues/$2/comments") || return 1
-  jq -cs "$PR_COMMENT_JQ"' [.[][] | if mentat then . as $c | entries[] | $c + {body: .text} else . end]' <<<"$raw"
+  jq -cs "$PR_COMMENT_JQ"' [.[][] | (.created_at // "") as $at
+    | if mentat then . as $c | entries[] | {at: (.t // $at), c: ($c + {body: .text})} else {at: $at, c: .} end] | sort_by(.at) | map(.c)' <<<"$raw"
 }
 
 # pr_comment_lock_root: the folder the lock on a pull request's comment is made in, the
@@ -107,9 +112,9 @@ pr_comment_drop() { mv -- "$1" "$1.old.$$" 2>/dev/null && rmdir -- "$1.old.$$"; 
 pr_comment_write() { # as pr_comment_add, under its lock
   local raw state id out=$4.comment
   raw=$(gh_call api --paginate "repos/$1/issues/$2/comments") || return 1
-  state=$(jq -cs --arg me "$3" --rawfile t "$4" "$PR_COMMENT_JQ"'
+  state=$(jq -cs --arg me "$3" --rawfile t "$4" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PR_COMMENT_JQ"'
     [.[][] | select(.user.login == $me and mentat)] as $own
-    | {id: ($own | last | .id), entries: (($own | last | entries) + [{n: (([$own[] | entries[].n] | max // 0) + 1), text: ($t | gsub("\r"; "") | trimr + "\n")}])}' <<<"$raw") || return 1
+    | {id: ($own | last | .id), entries: (($own | last | entries) + [{n: (([$own[] | entries[].n] | max // 0) + 1), t: $now, text: ($t | gsub("\r"; "") | trimr + "\n")}])}' <<<"$raw") || return 1
   id=$(jq -r '.id // empty' <<<"$state") || return 1
   jq -j "$PR_COMMENT_JQ"' .entries | render' <<<"$state" >"$out" || return 1
   if [[ $id =~ ^[0-9]+$ ]] && [ "$(($(wc -c <"$out")))" -le "$PR_COMMENT_MAX" ]; then

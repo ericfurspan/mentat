@@ -1186,7 +1186,7 @@ record() { printf '## Build record of %s\n\n<details><summary>Built by %s (1 com
 gstart 'rm -f "$ps/mktemp.log"; : >"$ps/log-mktemp"'
 nrun "" build-record 5 --agent codex --head "$head" codex
 rm -f "$ps/log-mktemp"
-check "build-record: posts the record naming the agent that built the commits since the base, in a new Mentat comment, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "posted the build record of $head on #5 (1 commits, built by codex): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && wrote POST issues/5/comments "(.body | startswith(\"## Mentat review\n\")) and (.body | contains($(printf "<!-- mentat entry 1 -->\n%s" "$(record codex)" | jq -Rs .)))"'
+check "build-record: posts the record naming the agent that built the commits since the base, in a new Mentat comment, exit 0" '[ "$rc" = 0 ] && [ "$(cat "$tmp/stdout")" = "posted the build record of $head on #5 (1 commits, built by codex): https://github.com/invented-owner/invented-repo/pull/5#issuecomment-11" ] && wrote POST issues/5/comments "(.body | startswith(\"## Mentat review\n\")) and (.body | test(\"\n<!-- mentat entry 1 [0-9T:-]+Z -->\n\")) and (.body | contains($(printf -- "-->\n%s" "$(record codex)" | jq -Rs .)))"'
 check "build-record: every temporary file, the record's body included, is made in the gate's own folder in the git directory" '[ -s "$ps/mktemp.log" ] && ! grep -qvF " $common/" <(sed "s/^/ /" "$ps/mktemp.log")'
 check "build-record: the push permission checks (first, and again right before the post), the account that posts and the post alone take the publisher token, every other read the read-only token" 'wrote_only "publish GET $api
 publish GET https://api.github.com/user
@@ -1205,7 +1205,7 @@ patched_only() { [ "$(grep -v '^GET ' "$ps/requests" | grep -vx 'POST https://ap
 gstart "$mentat5"
 nrun "" build-record 5 --agent codex --head "$head" --model invented-model-1.5 --effort xhigh codex
 check "build-record: with --model and --effort, edits this account's Mentat comment with the record numbered 2, its model and effort in the table and the record" '[ "$rc" = 0 ] && grep -q "issuecomment-42$" "$tmp/stdout" && patched_only &&
-  wrote PATCH issues/comments/42 "(.body | contains(\"| codex | invented-model-1.5 | xhigh |\n\")) and (.body | contains(\"<!-- mentat entry 2 -->\n## Build record of $head\n\")) and (.body | contains(\"- Built by: codex\n- Model: invented-model-1.5\n- Effort: xhigh\n\"))" &&
+  wrote PATCH issues/comments/42 "(.body | contains(\"| codex | invented-model-1.5 | xhigh |\n\")) and (.body | test(\"\n<!-- mentat entry 2 [0-9T:-]+Z -->\n## Build record of $head\n\")) and (.body | contains(\"- Built by: codex\n- Model: invented-model-1.5\n- Effort: xhigh\n\"))" &&
   no_token && no_temp && [ ! -e "$common/mentat-comment-5.lock" ]'
 gstart "$mentat5"
 nrun "" build-record 5 --agent codex --head "$head" --model us.anthropic.claude-sonnet-4-6:0/v@1 --effort minimal codex
@@ -1481,7 +1481,7 @@ has_arg() { grep -qxF -- "$1" "$ps/claude.args"; }
 # pull request 5, its first entry starting with the text.
 review_posted() {
   [ "$(grep -v '^GET ' "$ps/requests" | grep -vx 'POST https://api.github.com/graphql')" = "POST $api/issues/5/comments" ] &&
-    wrote POST issues/5/comments ".body | startswith($(jq -n --arg t "$1" '"## Mentat review\n\n<!-- mentat entry 1 -->\n" + $t'))"
+    wrote POST issues/5/comments ".body | test(\"^## Mentat review\n\n<!-- mentat entry 1 [0-9T:-]+Z -->\n\") and (sub(\"^## Mentat review\n\n<!-- mentat entry 1 [0-9T:-]+Z -->\n\"; \"\") | startswith($(jq -n --arg t "$1" '$t')))"
 }
 cache=$common/mentat-git-cache/mentat
 # crun <arguments>...: nrun with no grace or wait for CI, so a head with no check counts at once.

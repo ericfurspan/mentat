@@ -193,8 +193,10 @@ mentat_comment() {
 writes() { printf '%s %s' "$(grep -c '^pr comment' "$STUB/calls")" "$(grep -c '^api --method PATCH' "$STUB/calls")"; }
 mentat_comments() { jq '[.[] | select(.body | startswith("## Mentat review\n"))] | length' "$STUB/comments"; }
 TICK='`' NL=$'\n'
+# untimed: the comment written, each entry's marker without the time it gives.
+untimed() { sed -E 's/^(<!-- mentat entry [0-9]+) [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z -->$/\1 -->/' "$STUB/posted"; }
 reset; rc=$(run 7 --head "$D" claude)
-check "the first record makes one Mentat comment: the builders table, model and effort not given, and the record under History" '[ "$rc" = 0 ] && [ "$(writes)" = "1 0" ] && [ "$(cat "$STUB/posted")" = "## Mentat review
+check "the first record makes one Mentat comment: the builders table, model and effort not given, and the record under History" '[ "$rc" = 0 ] && [ "$(writes)" = "1 0" ] && [ "$(untimed)" = "## Mentat review
 
 | Commits | Built by | Model | Effort |
 | --- | --- | --- | --- |
@@ -210,7 +212,7 @@ rm -f "$STUB/head_reads"; rc=$(run 7 --head "$D" --model claude-opus-5-5 --effor
 withmodel=$(record "$D" maintainer "main..$D (from the base of the pull request)" "$A" "$B" "$C" "$D"); withmodel=${withmodel/$'\n- Range:'/$'\n- Model: claude-opus-5-5\n- Effort: high\n- Range:'}
 check "a later record edits that comment, posting none: a second table row with its model and effort, the record numbered 2" '[ "$rc" = 0 ] && [ "$(writes)" = "1 1" ] && [ "$(mentat_comments)" = 1 ] && [ "$(jq length "$STUB/comments")" = 1 ] &&
   grep -qxF "| ${TICK}main..4444444${TICK} (4) | maintainer | claude-opus-5-5 | high |" "$STUB/posted" && [ "$(grep -c "^| ${TICK}main" "$STUB/posted")" = 2 ] &&
-  grep -qxF "<details><summary>History (2 entries)</summary>" "$STUB/posted" && [[ $(cat "$STUB/posted") == *"<!-- mentat entry 2 -->$NL$withmodel$NL$NL</details>" ]] &&
+  grep -qxF "<details><summary>History (2 entries)</summary>" "$STUB/posted" && [[ $(untimed) == *"<!-- mentat entry 2 -->$NL$withmodel$NL$NL</details>" ]] &&
   grep -q "issuecomment-1$" "$STUB/out"'
 (cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err")
 check "mentat status reads both records in the one comment" '[ "$(sed -n 2p "$STUB/out")" = "built: claude: 4, maintainer: 4" ]'
@@ -224,7 +226,7 @@ check "mentat status reads records in one Mentat comment as it reads them apart"
 
 # Older separate records and the Mentat comment are all read, in the order they stand.
 reset; comment mentat-bot "$(record "$A" claude "main..$A (from the base of the pull request)" "$A")"; mentat_comment 1 "$(record "$B" claude "$A..$B (from the previous build record)" "$B")"; old=$(jq -c '.[0]' "$STUB/comments"); rc=$(run 7 --head "$D" maintainer)
-check "an older separate record, then the Mentat comment: the range is from the comment's record, which is edited, the older one left" '[ "$rc" = 0 ] && posted "$(record "$D" maintainer "$B..$D (from the previous build record)" "$C" "$D")" && [ "$(writes)" = "0 1" ] && grep -q "^api --method PATCH repos/owner/repo/issues/comments/2 " "$STUB/calls" && [ "$(jq -c ".[0]" "$STUB/comments")" = "$old" ] && grep -qxF "<!-- mentat entry 2 -->" "$STUB/posted"'
+check "an older separate record, then the Mentat comment: the range is from the comment's record, which is edited, the older one left" '[ "$rc" = 0 ] && posted "$(record "$D" maintainer "$B..$D (from the previous build record)" "$C" "$D")" && [ "$(writes)" = "0 1" ] && grep -q "^api --method PATCH repos/owner/repo/issues/comments/2 " "$STUB/calls" && [ "$(jq -c ".[0]" "$STUB/comments")" = "$old" ] && untimed | grep -qxF "<!-- mentat entry 2 -->"'
 reset; mentat_comment 1 "$(record "$A" claude "main..$A (from the base of the pull request)" "$A")"; comment mentat-bot "$(record "$B" claude "$A..$B (from the previous build record)" "$B")"; rc=$(run 7 --head "$D" maintainer)
 check "the Mentat comment, then a later separate record: the range is from the later one" '[ "$rc" = 0 ] && posted "$(record "$D" maintainer "$B..$D (from the previous build record)" "$C" "$D")"'
 
@@ -244,11 +246,11 @@ reset; big="## Local Claude review of $B: clean, spec fingerprint none
 $(head -c 59000 /dev/zero | tr '\0' x)
 </details>"
 mentat_comment 1 "$(record "$B" claude "main..$B (from the base of the pull request)" "$A" "$B")" "$big"; rc=$(run 7 --head "$D" maintainer)
-check "a record past the size limit starts a second Mentat comment, numbered on" '[ "$rc" = 0 ] && [ "$(writes)" = "1 0" ] && [ "$(mentat_comments)" = 2 ] && posted "$(record "$D" maintainer "$B..$D (from the previous build record)" "$C" "$D")" && grep -qxF "<!-- mentat entry 3 -->" "$STUB/posted" && ! grep -q "entry [12] " "$STUB/posted" && grep -q "issuecomment-2$" "$STUB/out"'
+check "a record past the size limit starts a second Mentat comment, numbered on" '[ "$rc" = 0 ] && [ "$(writes)" = "1 0" ] && [ "$(mentat_comments)" = 2 ] && posted "$(record "$D" maintainer "$B..$D (from the previous build record)" "$C" "$D")" && untimed | grep -qxF "<!-- mentat entry 3 -->" && ! grep -q "entry [12] " "$STUB/posted" && grep -q "issuecomment-2$" "$STUB/out"'
 (cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err")
 check "both Mentat comments are read" '[ "$(sed -n 2p "$STUB/out")" = "built: claude: 2, maintainer: 2" ]'
 rm -f "$STUB/head_reads"; rc=$(run 7 --head "$D" alpha)
-check "the next record goes to the newer comment" '[ "$rc" = 0 ] && grep -q "^api --method PATCH repos/owner/repo/issues/comments/2 " "$STUB/calls" && grep -qxF "<!-- mentat entry 4 -->" "$STUB/posted"'
+check "the next record goes to the newer comment" '[ "$rc" = 0 ] && grep -q "^api --method PATCH repos/owner/repo/issues/comments/2 " "$STUB/calls" && untimed | grep -qxF "<!-- mentat entry 4 -->"'
 
 # An entry's text comes back whole, even with lines the comment's own layout uses: the
 # writer and reader reviews share (pr_comment_add, pr_comments_json), run as mentat runs them.
@@ -281,6 +283,20 @@ lib 'pr_comment_add owner/repo 7 mentat-bot "$PWD/../review2" >/dev/null && pr_c
 check "a newer review is shown open in its place, the older one folded under History, both reading back whole" '[ "$(grep -cxF "<details open><summary>Full review</summary>" "$STUB/posted")" = 1 ] &&
   [ "$(grep -cxF "<details><summary>Full review</summary>" "$STUB/posted")" = 1 ] && [ "$(sed -n "/^<details open>/=" "$STUB/posted")" -lt "$(sed -n "/^<details><summary>History /=" "$STUB/posted")" ] &&
   [ "$(jq -r "length, (.[1].body == \$r), (.[3].body == \$r2)" --arg r "$review$NL" --arg r2 "$(cat "$root/review2")$NL" "$root/read3")" = "4${NL}true${NL}true" ]'
+
+# Each entry is marked with the time it was written, and entries and separate comments are read
+# in the order of their times, so a record an older Mentat posted apart, after the Mentat
+# comment was made, stands between the entries written before and after it.
+reset; jq -n --arg e1 "$(record "$A" claude "main..$A (from the base of the pull request)" "$A")" --arg e2 "$(record "$C" claude "$B..$C (from the previous build record)" "$C")" \
+  --arg l "$(record "$B" alpha "$A..$B (from the previous build record)" "$B")" '[
+  {id: 1, user: {login: "mentat-bot"}, created_at: "2026-01-01T00:00:00Z", body: ("## Mentat review\n\n<details><summary>History (2 entries)</summary>\n\n<!-- mentat entry 1 2026-01-01T00:00:00Z -->\n" + $e1 + "\n\n<!-- mentat entry 2 2026-01-03T00:00:00Z -->\n" + $e2 + "\n\n</details>\n")},
+  {id: 2, user: {login: "mentat-bot"}, created_at: "2026-01-02T00:00:00Z", body: $l}]' >"$STUB/comments"
+lib 'pr_comments_json owner/repo 7' >"$root/read4"
+rc=$(run 7 --head "$D" maintainer)
+check "a separate record posted between two entries of the Mentat comment is read between them, and the next record runs from the newest entry" '
+  [ "$(jq -r ".[] | .body | split(\"\n\")[0]" "$root/read4")" = "## Build record of $A$NL## Build record of $B$NL## Build record of $C" ] &&
+  [ "$rc" = 0 ] && posted "$(record "$D" maintainer "$C..$D (from the previous build record)" "$D")" &&
+  grep -qE "^<!-- mentat entry 3 [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z -->$" "$STUB/posted" && grep -qxF "<!-- mentat entry 1 2026-01-01T00:00:00Z -->" "$STUB/posted"'
 
 # The lock on the comment, held by another write, makes a record fail as a failed post would.
 reset; mkdir "$GITDIR/mentat-comment-7.lock"; rc=$(MENTAT_COMMENT_WAIT_SECONDS=1 run 7 --head "$D" claude); rmdir "$GITDIR/mentat-comment-7.lock"

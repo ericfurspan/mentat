@@ -89,7 +89,7 @@ case "$1 $2" in
     [ -f "$STUB/comment_fails" ] && exit 1
     id=""; while [ $# -gt 0 ]; do case "$1" in --body-file) f=$2 ;; body=@*) f=${1#body=@} ;; repos/*/comments/*) id=${1##*/} ;; esac; shift; done
     # $STUB/comment: the review, the entry the Mentat comment shows first, its sections folded again.
-    awk '/^<!-- mentat entry [0-9]+ -->$/ && !s { s = 1; next } s && /^<details><summary>History \(/ { exit } s { sub(/^<details open>/, "<details>"); a[n++] = $0 } END { while (n > 0 && a[n - 1] == "") n--; for (i = 0; i < n; i++) print a[i] }' "$f" >"$STUB/comment"
+    awk '/^<!-- mentat entry [0-9]+( [0-9T:-]+Z)? -->$/ && !s { s = 1; next } s && /^<details><summary>History \(/ { exit } s { sub(/^<details open>/, "<details>"); a[n++] = $0 } END { while (n > 0 && a[n - 1] == "") n--; for (i = 0; i < n; i++) print a[i] }' "$f" >"$STUB/comment"
     jq --rawfile b "$f" --arg id "$id" 'if $id == "" then . + [{id: (length + 1), user: {login: "agent-bot"}, body: $b}] else map(if .id == ($id | tonumber) then .body = $b else . end) end' <<<"$(cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]')" >"$STUB/ic.tmp" && mv "$STUB/ic.tmp" "$STUB/issue_comments.json"
     echo https://example.test/comment ;;
   *) exit 99 ;;
@@ -928,7 +928,7 @@ check "situation b, its record in the Mentat comment: Claude reviews, and the re
   [ "$(jq -r ".[0].body" "$STUB/issue_comments.json" | sed -n "1p;3,5p")" = "## Mentat review
 | Commits | Built by | Model | Effort |
 | --- | --- | --- | --- |
-| \`${BASE:0:7}..${H:0:7}\` (1) | codex | not given | not given |" ] && jq -r ".[0].body" "$STUB/issue_comments.json" | grep -qx "<!-- mentat entry 2 -->" && jq -r ".[0].body" "$STUB/issue_comments.json" | grep -qx "<details><summary>History (1 entry)</summary>"'
+| \`${BASE:0:7}..${H:0:7}\` (1) | codex | not given | not given |" ] && jq -r ".[0].body" "$STUB/issue_comments.json" | grep -qxE "<!-- mentat entry 2 [0-9T:-]+Z -->" && jq -r ".[0].body" "$STUB/issue_comments.json" | grep -qx "<details><summary>History (1 entry)</summary>"'
 reset; record codex; rc=$(run)
 check "situation b: Codex built the round: Claude reviews and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 reset; record "claude, codex"; rc=$(run)
