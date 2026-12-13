@@ -40,8 +40,7 @@ STATUS_HAS_BLOCKING_JQ='def has_blocking: any(.[]; test("^[ \t]*([-*+]|[0-9]+\\.
 # heads other than $2 with spec fingerprint $3, from raw paginated comments JSON on stdin.
 # Includes Local Claude blocking and legacy findings comments, Outside reviews where any
 # reviewer posted blocking or legacy findings, and incomplete/did-not-finish review comments
-# containing a (blocking) finding line; an outside did-not-finish comment of that kind on $2
-# too, so a retry that finishes on the same head does not hide its findings.
+# containing a (blocking) finding line.
 status_prior_blocking_json() { # $1 login, $2 cur_head, $3 cur_fp (reads raw comments JSON from stdin)
   jq -rs --arg me "$1" --arg head "$2" --arg fp "$3" "$STATUS_HAS_BLOCKING_JQ"'
     [ .[][] | select(.user.login == $me) |
@@ -55,8 +54,8 @@ status_prior_blocking_json() { # $1 login, $2 cur_head, $3 cur_fp (reads raw com
         ($h | capture("^## Outside review of (?<sha>[0-9a-f]{40}): spec fingerprint (?<fp>[^ ,]+), reviewers (?<list>.*)$")) as $c |
         ($l[2:] | (index("") // length) as $e | .[:$e]) as $rows |
         ([$rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped|builder)")? | .r]) as $r |
-        select($c.fp == $fp and
-          (($c.sha != $head and any($r[]; . == "blocking" or . == "findings")) or (any($r[]; . == "did not finish") and ($l | has_blocking)))) |
+        select($c.sha != $head and $c.fp == $fp and
+          (any($r[]; . == "blocking" or . == "findings") or (any($r[]; . == "did not finish") and ($l | has_blocking)))) |
         .body
       else empty end
     ] | join("\n\n---\n\n")'

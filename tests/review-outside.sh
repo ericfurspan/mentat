@@ -460,21 +460,24 @@ claude_said "$H2" blocking
 rc=$(run 8)
 check "legacy findings included (situation t), other account and same-head comments excluded (situation q)" '[ "$rc" = 2 ] && grep -q "^mode review, head $H2, scope scoped, from $H\$" "$STUB/alpha.prompt" && grep -q "legacy blocker" "$STUB/alpha.prompt" && ! grep -q "intruder spoof" "$STUB/alpha.prompt" && ! grep -q "Local Claude review of $H2" "$STUB/alpha.prompt"'
 
-# A same-head outside comment where a reviewer did not finish but marked a (blocking) finding
-# reaches the retry's prior blocking data, beside the earlier head's.
-listing "alpha"
+# Same-head blindness: a same-head comment with one reviewer finished blocking and another that
+# did not finish stays out of a fill's prior blocking data, while the earlier head's is in it.
+listing "alpha,beta"
 reset; echo '[]' >"$STUB/issue_comments.json"; echo "$H2" >"$STUB/head"
-outside_said "$H" none "alpha" "- alpha: blocking
+outside_said "$H" none "alpha, beta" "- alpha: clean
+- beta: blocking
 
 - (blocking) README:1 first head bug"
-outside_said "$H2" none "alpha" "- alpha: did not finish (Alpha's reply has no final REVIEW RESULT line)
+outside_said "$H2" none "alpha, beta" "- alpha: blocking
+- beta: did not finish (Beta is out of quota)
 
-<details><summary>Alpha: the reply has no final REVIEW RESULT line; its findings still need sorting</summary>
+<details><summary>Alpha</summary>
 
-- (blocking) README:1 partial same-head bug
+- (blocking) README:1 same-head alpha bug
+REVIEW RESULT: BLOCKING
 </details>"
-rc=$(run 8)
-check "a same-head did not finish with a blocking finding reaches the retry's prior blocking data" '[ "$rc" = 2 ] && grep -q "^mode review, head $H2, scope scoped, from $H\$" "$STUB/alpha.prompt" && grep -q "first head bug" "$STUB/alpha.prompt" && grep -q "partial same-head bug" "$STUB/alpha.prompt"'
+rc=$(run --all 8)
+check "a same-head comment with a finished blocking review and a reviewer that did not finish is not in the fill's prior blocking data" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && grep -q "^mode review, head $H2, scope scoped, from $H\$" "$STUB/beta.prompt" && grep -q "first head bug" "$STUB/beta.prompt" && ! grep -q "same-head alpha bug" "$STUB/beta.prompt"'
 
 # Fallbacks (situation n): missing prev_head, not an ancestor (rebased), merge base moved (merged main).
 listing "alpha"
