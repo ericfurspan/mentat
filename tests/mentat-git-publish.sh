@@ -277,7 +277,7 @@ pfresh() {
   git -C "$repo" config remote.origin.url "$url" || exit 1
   git -C "$repo" update-ref refs/remotes/origin/main HEAD && git -C "$repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main || exit 1
   git init -q --bare -b trunk "$ps/remote.git" && git -C "$repo" push -q "$ps/remote.git" main:refs/heads/trunk || exit 1
-  printf '# invented\n%s\n' "$tmp/r" >"$home/.config/mentat/checkouts-folder"
+  jq -n --arg f "$tmp/r" '{MENTAT_CHECKOUTS_FOLDER: $f}' >"$home/.config/mentat/config.json" || exit 1
   printf 'StubPrivateWord\n' >"$home/.config/mentat/private-words"
   printf '[user]\n\tname = Account User\n\temail = account@example.test\n' >"$home/.gitconfig"
   (cd "$repo" && env -i PATH="$fixed" /bin/bash --noprofile --norc -c \
@@ -352,10 +352,43 @@ temps_inside() {
   [ -s "$ps/gitleaks.log" ] && ! grep -qv "^$common/mentat-git\.[^/]*\$" "$ps/gitleaks.log" || return 1
   for p in "$common"/*mentat-git*; do [ ! -e "$p" ] || return 1; done
 }
+# cf_keep: mentat-git refuses every repository unless the account's settings file names the
+# checkouts folder, so after each case's setup it names $tmp/r: added as text at the start of a
+# settings file the setup wrote without it (so a key set twice stays twice, and the line and
+# column of a fault on a later line stay), or written alone where the setup left no settings
+# file. A case that sets nocf=1 in its setup, and a settings file that is a symlink, a folder or
+# no JSON object, are left as they are. cfset <value> sets the key; cfdel removes it.
+nocf=""
+cf_keep() {
+  local f=$home/.config/mentat/config.json key text rest
+  if [ -n "$nocf" ]; then nocf=""; return 0; fi
+  key=$(jq -n --arg f "$tmp/r" '$f') || exit 1
+  if [ -L "$f" ] || [ -d "$f" ]; then return 0; fi
+  if [ ! -e "$f" ]; then printf '{"MENTAT_CHECKOUTS_FOLDER": %s}\n' "$key" >"$f"; return 0; fi
+  ! grep -q MENTAT_CHECKOUTS_FOLDER "$f" || return 0
+  text=$(cat "$f")
+  case "$text" in '{'*) ;; *) return 0 ;; esac
+  rest=${text#\{}
+  case "${rest#"${rest%%[![:space:]]*}"}" in
+    '}'*) printf '{"MENTAT_CHECKOUTS_FOLDER": %s%s\n' "$key" "$rest" >"$f" ;;
+    *) printf '{"MENTAT_CHECKOUTS_FOLDER": %s, %s\n' "$key" "$rest" >"$f" ;;
+  esac
+}
+cfset() {
+  jq --arg f "$1" '.MENTAT_CHECKOUTS_FOLDER = $f' "$home/.config/mentat/config.json" >"$tmp/cfset.json" &&
+    mv "$tmp/cfset.json" "$home/.config/mentat/config.json"
+}
+cfdel() {
+  if jq -e 'type == "object"' "$home/.config/mentat/config.json" >/dev/null 2>&1; then
+    jq 'del(.MENTAT_CHECKOUTS_FOLDER)' "$home/.config/mentat/config.json" >"$tmp/cfset.json" &&
+      mv "$tmp/cfset.json" "$home/.config/mentat/config.json"
+  fi
+}
 # start <setup>: pfresh, the setup, and the state a refusal must leave.
 start() {
   pfresh
   eval "$1"
+  cf_keep
   before=$(pstate)
   remote_before=$(git -C "$ps/remote.git" for-each-ref)
 }
@@ -392,9 +425,9 @@ check "11d push: a repository with no branches (its first push would make the de
 
 # 11c. Not an agent worktree of a checkout in the checkouts folder, not a repository the
 # publisher token can push to, not recorded for the agent.
-start 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/checkouts-folder"'
+start 'cfset "$tmp/other"'
 prun "" push "$wt" --agent codex
-check "11c push (3c): a repository outside the checkouts folder is refused, nothing sent" 'prefused "is not a checkout directly in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+check "11c push (3c): a repository outside the checkouts folder is refused, nothing sent" 'prefused "is not a checkout directly in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched'
 # no_git_write: git neither asked github.com for its refs nor pushed.
 no_git_write() { ! grep -qE '(^| )(ls-remote|push)( |$)' "$ps/argv" 2>/dev/null; }
 start ': >"$ps/no-push"'
@@ -425,11 +458,11 @@ prun "" push "$repo" --agent codex
 check "11c push: the main checkout is refused, nothing sent" 'prefused "is not in a repository.s .claude/worktrees folder" && untouched'
 
 # 11g. The word list missing from the account home: refused before anything else (no git, no
-# temporary folder, not even the checkouts folder file).
+# temporary folder, not even the checkouts folder).
 gcase() { # <setup> <what> <message>
   local why=$3
   start "$1"
-  rm -f "$home/.config/mentat/checkouts-folder"
+  cfdel
   prun "" push "$wt" --agent codex
   check "11g push: $2 is refused before any other operation" 'prefused "$why" && untouched && [ ! -e "$ps/argv" ]'
 }
@@ -671,14 +704,14 @@ pstart :
 from=$tmp
 prun "Body." pr create feat/x --agent codex --title "Add a change"
 from=""
-check "pr create: run from outside the checkouts folder (3c), it is refused, nothing sent" 'prefused "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+check "pr create: run from outside the checkouts folder (3c), it is refused, nothing sent" 'prefused "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched'
 pstart ': >"$ps/no-push"'
 prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11c pr: a repository github.com reports the publisher token cannot push to is refused, nothing sent" 'prefused "can push to invented-owner/invented-repo" && nothing_sent && [ ! -e "$ps/posted.json" ]'
 pstart 'printf "feat/x\n" >"$ps/default"'
 prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11d pr: the branch github.com reports as the default is refused, nothing sent" 'prefused "feat/x is origin.s default branch"'
-pstart 'rm "$home/.config/mentat/private-words" "$home/.config/mentat/checkouts-folder"'
+pstart 'rm "$home/.config/mentat/private-words"; cfdel; nocf=1'
 prun "Body." pr create feat/x --agent codex --title "Add a change"
 check "11g pr: a missing word list is refused before any other operation" 'prefused "private-words is missing in the account.s home" && untouched && [ ! -e "$ps/argv" ]'
 pstart 'rm "$ps/item"'
@@ -845,7 +878,7 @@ nrun "Body." pr edit 5 --agent codex --body
 check "pr edit: a pull request whose branch another agent owns is refused, nothing sent" 'prefused "feat/x belongs to the agent antigravity"'
 start :
 prun "Body." pr comment 5 --agent codex
-check "pr comment: run from outside the checkouts folder (3c), it is refused, nothing sent" 'prefused "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+check "pr comment: run from outside the checkouts folder (3c), it is refused, nothing sent" 'prefused "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched'
 
 # Never a merge: no form merges, enables auto-merge or uses admin rights, and the code holds no
 # merge request at all.
@@ -909,7 +942,7 @@ hostile() {
     rm -f "$marker"; rm -rf "$tmp/hostile tmp"; mkdir -p "$tmp/hostile tmp"
     (cd "$repo" && exec "$tmp/launch" "$kind" "$entry" "$marker" "$home" "$tmp/hostile bin" "$tmp/benv" "$tmp/hostile tmp" "$tmp/hostile.gitconfig" "$@") >"$tmp/out" 2>&1
     rc=$?
-    check "11b $sub: with a hostile $kind, the entry file ends in the word list's or checkouts folder's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/private-words is (missing|unreadable)|~/.config/mentat/checkouts-folder (is missing|names no folder|names more than one folder|is a symlink;|is not in the account home|is unreadable|holds an entry)|((MENTAT_CHECKOUTS_FOLDER|MENTAT_PRIVATE_WORDS) in )?~/.config/mentat/config.json (is|cannot)|repository .* is not a checkout directly in the folder|the current folder .* (is in no checkout in the folder|is the folder (~/.config/mentat/checkouts-folder|MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json) names))" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
+    check "11b $sub: with a hostile $kind, the entry file ends in the word list's or checkouts folder's refusal, not a missing tool" '[ "$rc" = 1 ] && grep -Eq "^mentat-git: (~/.config/mentat/private-words is (missing|unreadable)|((MENTAT_CHECKOUTS_FOLDER|MENTAT_PRIVATE_WORDS) in )?~/.config/mentat/config.json (is|cannot)|repository .* is not a checkout directly in the folder|the current folder .* (is in no checkout in the folder|is the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names))" "$tmp/out" && ! grep -q "fixed PATH" "$tmp/out"'
     check "11b $sub: with a hostile $kind, no effect: no marker, no temporary file, nothing sent or changed" 'no_marker && [ -z "$(ls -A "$tmp/hostile tmp")" ] && [ "$(pstate)" = "$before" ] && nothing_sent && untouched'
   done
 }
@@ -1010,26 +1043,29 @@ erun "$tmp" push "$repo/nested repo/.claude/worktrees/n" --agent codex --head "$
 check "3b: through the entry, a push from a repository nested in a checkout is refused, nothing sent" '[ "$rc" = 1 ] && grep -qF "mentat-git: repository $repo/nested repo is not a checkout directly in the folder" "$tmp/out" && [ "$(pstate)" = "$before" ] && nothing_sent && untouched'
 estart 'mkdir -p "$tmp/away"'
 erun "$tmp/away" fetch --agent codex
-check "3c: through the entry, a folder outside the checkouts folder is refused with exit 4" 'eunlisted "the current folder $tmp/away is in no checkout in the folder ~/.config/mentat/checkouts-folder names"'
+check "3c: through the entry, a folder outside the checkouts folder is refused with exit 4" 'eunlisted "the current folder $tmp/away is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names"'
 estart :
 erun "$tmp/r" fetch --agent codex
-check "3d: through the entry, the checkouts folder itself is refused with exit 4" 'eunlisted "the current folder $tmp/r is the folder ~/.config/mentat/checkouts-folder names, not a checkout in it"'
-estart 'rm "$home/.config/mentat/checkouts-folder"'
+check "3d: through the entry, the checkouts folder itself is refused with exit 4" 'eunlisted "the current folder $tmp/r is the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names, not a checkout in it"'
+estart 'rm "$home/.config/mentat/config.json"'
 erun "$repo" fetch --agent codex
-check "3e: through the entry, a missing checkouts folder file refuses with exit 4" 'eunlisted "~/.config/mentat/checkouts-folder is missing"'
-estart 'mv "$home/.config/mentat/checkouts-folder" "$tmp/r/cf" && ln -s "$tmp/r/cf" "$home/.config/mentat/checkouts-folder"'
+check "3e: through the entry, no settings file refuses with exit 4" 'eunlisted "MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json is not set"'
+estart 'rm "$home/.config/mentat/config.json" && printf "%s\n" "$tmp/r" >"$home/.config/mentat/checkouts-folder"'
 erun "$repo" fetch --agent codex
-check "3e: through the entry, a checkouts folder file that is a symlink refuses with exit 4" 'eunlisted "~/.config/mentat/checkouts-folder is a symlink"'
-estart 'chmod 000 "$home/.config/mentat/checkouts-folder"'
-if [ -r "$home/.config/mentat/checkouts-folder" ]; then rc=1; else erun "$repo" fetch --agent codex; fi
-chmod 600 "$home/.config/mentat/checkouts-folder"
-check "3e: through the entry, an unreadable checkouts folder file refuses with exit 4" 'eunlisted "~/.config/mentat/checkouts-folder is unreadable"'
-estart 'printf "%s\n%s\n" "$tmp/r" "$tmp" >"$home/.config/mentat/checkouts-folder"'
+check "3e: through the entry, an old checkouts folder file naming the folder, with no settings file, refuses with exit 4" 'eunlisted "MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json is not set"'
+estart 'cfset "" && printf "%s\n" "$tmp/r" >"$home/.config/mentat/checkouts-folder"'
 erun "$repo" fetch --agent codex
-check "3e: through the entry, a checkouts folder file naming two folders refuses with exit 4" 'eunlisted "~/.config/mentat/checkouts-folder names more than one folder"'
-estart 'printf "relative/folder\n" >"$home/.config/mentat/checkouts-folder"'
+check "3e: through the entry, an old checkouts folder file naming the folder, beside an empty MENTAT_CHECKOUTS_FOLDER, refuses with exit 4" 'eunlisted "MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json is not set"'
+estart 'mv "$home/.config/mentat/config.json" "$tmp/r/cfg" && ln -s "$tmp/r/cfg" "$home/.config/mentat/config.json"'
 erun "$repo" fetch --agent codex
-check "3e: through the entry, a checkouts folder file with an invalid entry refuses with exit 4" 'eunlisted "~/.config/mentat/checkouts-folder holds an entry that is not a plain absolute path"'
+check "3e: through the entry, a settings file that is a symlink refuses with exit 4" 'eunlisted "~/.config/mentat/config.json is a symlink"'
+estart 'chmod 000 "$home/.config/mentat/config.json"'
+if [ -r "$home/.config/mentat/config.json" ]; then rc=1; else erun "$repo" fetch --agent codex; fi
+chmod 600 "$home/.config/mentat/config.json"
+check "3e: through the entry, an unreadable settings file refuses with exit 4" 'eunlisted "~/.config/mentat/config.json is unreadable"'
+estart 'cfset relative/folder'
+erun "$repo" fetch --agent codex
+check "3e: through the entry, a MENTAT_CHECKOUTS_FOLDER that is not an absolute path refuses with exit 4" 'eunlisted "MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json is not a plain absolute path"'
 estart :
 erun "$wt" fetch --agent codex
 check "3f: through the entry, from an agent worktree of a checkout, the checkout is fetched" 'efetched "$repo"'
@@ -1089,6 +1125,7 @@ gstart() {
   printf '%s\n' '{"data": {"repository": {"issue": {"title": "Invented issue", "body": "Invented spec.", "state": "OPEN"}}}}' >"$ps/gql-issue"
   printf 'diff --git a/change.txt b/change.txt\n+change\n' >"$ps/diff5"
   eval "$1"
+  cf_keep
   before=$(pstate)
   remote_before=$(git -C "$ps/remote.git" for-each-ref)
 }
@@ -1169,7 +1206,7 @@ nrun "" ci 5 --agent codex --rerun 200
 check "ci --rerun: push permission lost after the first read is read again right before the rerun, which is refused, nothing sent" '[ "$rc" != 0 ] && grep -q "GitHub reports the publish token cannot push to invented-owner/invented-repo" "$tmp/out" && [ "$(grep -c "^publish GET $api\$" "$ps/auth-by")" = 2 ] && no_writes && no_token'
 gstart :
 prun "" ci 5 --agent codex
-check "ci: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+check "ci: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched'
 gstart :
 nrun "" ci 5 --agent ../codex
 check "ci: an invalid agent name is refused, nothing read" 'grefused 1 "../codex is not a valid agent name" && untouched'
@@ -1239,7 +1276,7 @@ nrun "" build-record 5 --agent codex --head "$head" codex
 check "build-record: push permission lost after the first read is read again right before the post, which is refused, nothing posted" '[ "$rc" = 1 ] && grep -q "GitHub reports the publish token cannot push to invented-owner/invented-repo" "$tmp/out" && [ "$(grep -c "^publish GET $api\$" "$ps/auth-by")" = 2 ] && no_writes && no_token'
 gstart :
 prun "" build-record 5 --agent codex --head "$head" codex
-check "build-record: run from outside the checkouts folder (3c), it is refused, nothing posted" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+check "build-record: run from outside the checkouts folder (3c), it is refused, nothing posted" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched'
 gstart :
 for a in "" "5 --agent codex codex" "5 --agent codex --head abc codex" "5 --agent codex --head $head" "5 --agent codex --head $head Codex" \
   "--agent codex --head $head codex" "5 --head $head codex" "5 --agent codex --head $head --head $head codex" "5 --agent codex --head $head codex --dry-run" \
@@ -1273,7 +1310,7 @@ rc=$? t1=$(date +%s)
 check "wait-merge: a stalled read gives up at the transport's time limit, and the wait reaches its bound" '[ "$rc" = 3 ] && [ $((t1 - t0)) -lt 15 ] && grep -q -- "--max-time 2 " "$ps/curl.args" && grep -q "^mentat: no pull request merged or closed within 0 seconds" "$tmp/out" && no_token && no_temp'
 gstart :
 prun "" wait-merge 5 --agent codex
-check "wait-merge: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+check "wait-merge: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched'
 for a in "" "--agent codex" "05 --agent codex" "5" "5 --agent codex --agent codex" "5 x --agent codex" "5 --agent codex --rerun 1"; do
   # shellcheck disable=SC2086 # Each case is its words.
   nrun "" wait-merge $a
@@ -1322,10 +1359,10 @@ nrun "" pr view https://github.com/invented-owner/invented-repo/issues/9 --agent
 check "pr view: an issue's URL is refused, nothing read" 'grefused 1 "is not a pull request of invented-owner/invented-repo" && untouched'
 gstart :
 prun "" issue view 9 --agent codex --json title
-check "issue view: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
-gstart 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/checkouts-folder"'
+check "issue view: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched'
+gstart 'cfset "$tmp/other"'
 nrun "" pr view 5 --agent codex --json state
-check "pr view: a repository outside the checkouts folder (3c) is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+check "pr view: a repository outside the checkouts folder (3c) is refused, nothing read" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched'
 gstart :
 for a in "pr view 5 --agent codex" "pr view 5 --json state" "pr view 5 --agent codex --json state --jq .state" "pr view 5 --agent codex --json state;x" \
   "pr view 05 --agent codex --json state" "pr view --agent codex --json state" "pr view 5 --agent codex --json state --json state" "issue view 9 --json title" \
@@ -1347,7 +1384,7 @@ nrun "" status 5 --agent codex
 check "status: with no publisher token to tell the posting account, it is refused, nothing read" 'grefused 1 "no token could be read from the Keychain item of service mentat-publish-github" && [ ! -e "$ps/requests" ]'
 gstart :
 prun "" status 5 --agent codex
-check "status: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+check "status: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched'
 for a in "" "5" "05 --agent codex" "5 6 --agent codex" "5 --agent codex --request $tmp/stdin" "5 --agent codex --request --request" "--agent codex"; do
   # shellcheck disable=SC2086 # Each case is its words.
   nrun "" status $a
@@ -1366,7 +1403,7 @@ reviewers_on='printf "%s\n" "{\"MENTAT_REVIEWERS\": [\"codex\"]}" >"$home/.confi
 claude_review='jq -n --arg b "## Local Claude review of $head: clean, spec fingerprint none" "[{user: {login: \"invented-publisher\"}, body: \$b}]" >"$ps/comments5"'
 gstart "$claude_review"
 nrun "" status 5 --agent codex
-check "status: situation c through mentat-git: with no settings file, none listed, Claude's own review of the head counts" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes," "$tmp/stdout" && grep -qx "read GET $api/contents/.claude/settings.json?ref=trunk" "$ps/auth-by"'
+check "status: situation c through mentat-git: with a settings file naming only the checkouts folder, none listed, Claude's own review of the head counts" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes," "$tmp/stdout" && grep -qx "read GET $api/contents/.claude/settings.json?ref=trunk" "$ps/auth-by"'
 gstart "$claude_review; $reviewers_on"'; printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"off\"}}" >"$ps/settings"'
 nrun "" status 5 --agent codex
 check "status: situation h through mentat-git: off committed on github.com since the last fetch: Claude's own review of the head counts" '[ "$rc" = 0 ] && grep -q "^head ${head:0:7}, reviewed heads 1 of 3, head reviewed: yes," "$tmp/stdout"'
@@ -1457,7 +1494,7 @@ mkdir -p "$base/other tools" && mkclaude "$base/other tools/claude" other
 # rstart <setup>: gstart, then one more commit on the worktree's branch, a symlink out of the
 # checkout, as pull request 5's head, which github.com has as refs/pull/5/head; pull request 5 as
 # the review reads it (open, title, description, no linked issue); a passing check on the new head;
-# no settings file in the account home; then the setup, and the state a refusal must leave.
+# a settings file in the account home naming only the checkouts folder (cf_keep); then the setup, and the state a refusal must leave.
 rstart() {
   gstart :
   rm -f "$ps/claude."* "$ps/claude-sleep"
@@ -1471,6 +1508,7 @@ rstart() {
   checks "$head" "$passing"
   jq -n --arg h "$head" --arg p "$parent" --arg b "$(git -C "$repo" rev-parse main)" '[{sha: $p, parents: [{sha: $b}]}, {sha: $h, parents: [{sha: $p}]}]' >"$ps/commits5"
   eval "$1"
+  cf_keep
   before=$(pstate)
   remote_before=$(git -C "$ps/remote.git" for-each-ref)
 }
@@ -1562,7 +1600,7 @@ nrun "" review 5 --agent codex
 check "review: a repository github.com reports the publisher token cannot push to is refused, nothing run or posted" 'grefused 1 "can push to invented-owner/invented-repo" && nothing_sent && [ ! -e "$ps/claude.args" ]'
 rstart :
 prun "" review 5 --agent codex
-check "review: run from outside the checkouts folder (3c), it is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched && [ ! -e "$ps/claude.args" ]'
+check "review: run from outside the checkouts folder (3c), it is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched && [ ! -e "$ps/claude.args" ]'
 rstart 'mkdir -p "$common/mentat-owners/feat" && printf "agent antigravity\n" >"$common/mentat-owners/feat/x"'
 nrun "" review 5 --agent codex
 check "review: a pull request whose branch another agent owns is refused, nothing fetched, run or posted" 'grefused 1 "feat/x belongs to the agent antigravity" && [ ! -e "$ps/claude.args" ] && ! grep -q " fetch " "$ps/argv"'
@@ -1590,11 +1628,11 @@ check "review settings: the time limit comes from the file, a run past it not re
 rstart 'printf "#!/bin/sh\nexit 3\n" >"$base/other tools/failing"; chmod +x "$base/other tools/failing"; jq -n --arg p "$base/other tools/failing" "{MENTAT_REVIEW_MODEL: \"sonnet\", MENTAT_CLAUDE_PATH: \$p}" >"$settings"'
 nrun "" review 5 --agent codex
 check "review settings: a failed Claude run names the setting in the account's file" '[ "$rc" = 1 ] && grep -qF "claude exited with status 3; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now sonnet)" "$tmp/out" && no_writes'
-# An old ~/.config/mentat/reviewer-settings is not read: one the old loader refused, beside no
-# settings file, leaves every default.
+# An old ~/.config/mentat/reviewer-settings is not read: one the old loader refused, beside a
+# settings file naming only the checkouts folder, leaves every default.
 rstart 'printf "MENTAT_REVIEW_MODEL=--invented\nnot a setting\n" >"$home/.config/mentat/reviewer-settings"'
 nrun "" review 5 --agent codex
-check "review settings: an old reviewer-settings file is not read, and no settings file leaves every default" '[ "$rc" = 0 ] && [ "$(cat "$ps/claude.which")" = path ] && [ "$(arg --model)" = opus ]'
+check "review settings: an old reviewer-settings file is not read, and a settings file naming only the checkouts folder leaves every default" '[ "$rc" = 0 ] && [ "$(cat "$ps/claude.which")" = path ] && [ "$(arg --model)" = opus ]'
 # Refusals: before anything but the push permission is read from github.com, nothing run.
 # A fault in the whole file (scase_early set) is refused earlier still, before anything is read
 # from github.com: the checkouts folder, read first, may be set there.
@@ -1661,8 +1699,8 @@ fcase '{"MENTAT_WARN_KEPT_BRANCHES": "invented-secret"}' "a kept-branches switch
 scase 'jq -n --arg p "$base/other tools/none" "{MENTAT_CLAUDE_PATH: \$p}" >"$settings"' "a claude path that is no runnable file" "MENTAT_CLAUDE_PATH in ~/.config/mentat/config.json is not a runnable file"
 check "review settings: a claude path that is no runnable file is named by its key, not its value" '! grep -q "other tools" "$tmp/out"'
 scase_early=yes
-scase 'printf "{}\n" >"$base/elsewhere" && ln -s "$base/elsewhere" "$settings"' "a file that is a symlink" "config.json is a symlink"
-scase 'mkdir "$settings"' "a folder" "config.json is unreadable"
+scase 'printf "{}\n" >"$base/elsewhere" && rm "$settings" && ln -s "$base/elsewhere" "$settings"' "a file that is a symlink" "config.json is a symlink"
+scase 'rm "$settings" && mkdir "$settings"' "a folder" "config.json is unreadable"
 scase_early=""
 rm -f "$base/elsewhere"
 # The caller's environment and the repository's own files never set them: through the entry
@@ -1812,7 +1850,7 @@ check "11i review --outside: a list committed on github.com keeps only those of 
 - codex: clean"'
 rstart 'oset; rm -f "$settings"; mkdir -p "$wt/.claude" && printf "%s\n" "{\"env\": {\"MENTAT_REVIEWERS\": \"codex\"}}" >"$wt/.claude/settings.json"'
 nrun "" review --outside 5 --agent codex
-check "11i review --outside: no settings file in the account home, a list in the worktree: none listed, exit 6, nothing run or posted" '[ "$rc" = 6 ] && grep -q "none listed" "$tmp/out" && [ ! -e "$ps/codex.args" ] && no_writes && no_token && no_temp'
+check "11i review --outside: a settings file in the account home naming only the checkouts folder, a list in the worktree: none listed, exit 6, nothing run or posted" '[ "$rc" = 6 ] && grep -q "none listed" "$tmp/out" && [ ! -e "$ps/codex.args" ] && no_writes && no_token && no_temp'
 
 # --request and --require-ci, as the local step takes them.
 rstart oset_codex
@@ -1845,7 +1883,7 @@ nrun "" review --outside 5 --agent codex
 check "review --outside: a repository github.com reports the publisher token cannot push to is refused, nothing run or posted" 'grefused 1 "can push to invented-owner/invented-repo" && nothing_sent && [ ! -e "$ps/codex.args" ]'
 rstart oset
 prun "" review --outside 5 --agent codex
-check "review --outside: run from outside the checkouts folder (3c), it is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched && [ ! -e "$ps/codex.args" ]'
+check "review --outside: run from outside the checkouts folder (3c), it is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched && [ ! -e "$ps/codex.args" ]'
 rstart 'oset; pull5 closed false feat/x invented-owner/invented-repo invented-agent'
 nrun "" review --outside 5 --agent codex
 check "review --outside: a closed pull request is refused, nothing fetched, run or posted" 'grefused 1 "pull request #5 is not open" && [ ! -e "$ps/codex.args" ] && ! grep -q " fetch " "$ps/argv"'
@@ -1905,6 +1943,7 @@ ostart() {
   printf 'not committed\n' >"$repo/caller only.txt"
   printf '%s\n' "$o_on" >"$ps/settings"
   eval "$1"
+  cf_keep
   before=$(pstate)
   remote_before=$(git -C "$ps/remote.git" for-each-ref)
   files_before=$(files_now)
@@ -1961,7 +2000,7 @@ check "second-opinion: off in the commit fetched, a list in the checkout: off, e
 # No settings file in the account home: none listed, the idea sent nowhere (exit 6).
 ostart 'rm -f "$settings"'
 orun "$idea" --lead claude --agent codex
-check "second-opinion: situation c through mentat-git: no settings file in the account home, none listed, exit 6, nothing run" '[ "$rc" = 6 ] && grep -q "none listed" "$tmp/out" && ! ran codex && ! ran claude && o_clean'
+check "second-opinion: situation c through mentat-git: a settings file in the account home naming only the checkouts folder, none listed, exit 6, nothing run" '[ "$rc" = 6 ] && grep -q "none listed" "$tmp/out" && ! ran codex && ! ran claude && o_clean'
 # A merge that changes the list between github.com's read and the fetch: the commit judged wins,
 # so a reviewer it no longer keeps gets nothing, and one the contents API no longer keeps runs.
 ostart : '{"env": {"MENTAT_REVIEWERS": "codex"}}'
@@ -1985,10 +2024,10 @@ check "second-opinion: an idea holding a NUL byte is refused before anything is 
 # The checkouts folder: from outside it, or in a repository outside it.
 ostart :
 prun "$idea" second-opinion --lead codex --agent codex
-check "second-opinion: run from outside the checkouts folder (3c), it is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched && ! ran claude'
-ostart 'printf "%s/other\n" "$tmp" >"$home/.config/mentat/checkouts-folder"'
+check "second-opinion: run from outside the checkouts folder (3c), it is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched && ! ran claude'
+ostart 'cfset "$tmp/other"'
 orun "$idea" --lead codex --agent codex
-check "second-opinion: a repository outside the checkouts folder (3c) is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched && ! ran claude'
+check "second-opinion: a repository outside the checkouts folder (3c) is refused, nothing read or run" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched && ! ran claude'
 ostart 'printf "{\"MENTAT_CODEX_MODELS\": \"invented-model\"}\n" >"$settings"'
 orun "$idea" --lead claude --agent codex
 check "second-opinion: a settings file with a key no setting has is refused before anything is read" 'grefused 1 "config.json holds MENTAT_CODEX_MODELS, which is not a Mentat setting" && untouched && ! ran codex'

@@ -235,34 +235,38 @@ c_old_file() {
   if [ "$3" = yes ]; then c_warn "$old is not read, as $key is set: delete it (docs/settings.md)"
   else c_warn "$old differs from $key, which is read in its place: delete it (docs/settings.md)"; fi
 }
-# mentat-git's checkouts folder: MENTAT_CHECKOUTS_FOLDER, else ~/.config/mentat/checkouts-folder,
-# read by mentat-git's own reader (lib/checkouts-folder.sh), a warning when it would refuse
-# every repository and nothing when both are missing (only a sandboxed agent needs it); its
-# folder is not printed. The old file read, usable or not, is a warning naming the key to move
-# it to; beside the key, a warning to delete it (c_old_file). And a warning for each old list
-# file, which nothing reads now.
+# c_gone_file <old file> <key> <kind>: a warning for an old settings file in ~/.config/mentat,
+# which nothing reads now: to set <key> (of that kind, as mentat_config_value reads it) in its
+# place, then delete it, or only to delete it when <key> is set. Reads only whether the old file
+# is there, never what it holds.
+c_gone_file() {
+  # shellcheck disable=SC2088 # The paths as the user writes them.
+  local old="~/.config/mentat/$1" rc=0
+  { [ -e "$HOME/.config/mentat/$1" ] || [ -L "$HOME/.config/mentat/$1" ]; } || return 0
+  mentat_config_value "$HOME" "$2" "$3" || rc=$?
+  # shellcheck disable=SC2154 # mc_value is set by mentat_config_value.
+  if [ "$rc" = 0 ] && { [ "$3" != string ] || [ -n "$mc_value" ]; }; then
+    c_warn "$old is no longer read: delete it (docs/settings.md)"
+  else
+    c_warn "$old is no longer read: set $2 in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
+  fi
+}
+# mentat-git's checkouts folder: MENTAT_CHECKOUTS_FOLDER, read by mentat-git's own reader
+# (lib/checkouts-folder.sh), a warning when it would refuse every repository and nothing when
+# it is not set (only a sandboxed agent needs it); its folder is not printed. And a warning for
+# the old ~/.config/mentat/checkouts-folder while it is there (c_gone_file).
 c_checkouts_folder() {
-  local label bad="" rc=0 from folder same=""
+  local bad="" rc=0
   cf_read "$HOME" || rc=$?
-  # shellcheck disable=SC2154 # cf_folder, cf_why, cf_label and cf_from are set by cf_read.
-  label=$cf_label from=$cf_from folder=$cf_folder
-  # shellcheck disable=SC2154 # cf_why is set by cf_read and cf_folder_path.
+  # shellcheck disable=SC2154 # cf_folder, cf_why and cf_label are set by cf_read and cf_folder_path.
   case "$rc" in
     0) cf_folder_path "$cf_folder" || bad=$cf_why ;;
     1) bad="it $cf_why" ;;
   esac
-  if [ -n "$bad" ]; then c_warn "$label cannot be used ($bad), so mentat-git refuses every repository (docs/settings.md)"
-  elif [ "$rc" = 0 ]; then c_ok "$label names one folder, whose checkouts mentat-git works in"; fi
-  if [ "$from" = file ] && [ "$rc" = 0 ] && [ -z "$bad" ]; then
-    # shellcheck disable=SC2088 # The path as the user writes it.
-    c_warn "~/.config/mentat/checkouts-folder is still read, as MENTAT_CHECKOUTS_FOLDER is not set: move its folder into MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
-  elif [ "$from" = file ] && [ "$rc" != 2 ]; then
-    # shellcheck disable=SC2088 # The path as the user writes it.
-    c_warn "~/.config/mentat/checkouts-folder is still read, as MENTAT_CHECKOUTS_FOLDER is not set: name the one folder your checkouts are in as MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
-  elif [ "$from" = key ] && [ "$rc" = 0 ]; then
-    if cf_read_file "$HOME" && [ "$cf_folder" = "$folder" ]; then same=yes; fi
-    c_old_file checkouts-folder MENTAT_CHECKOUTS_FOLDER "$same"
-  fi
+  # shellcheck disable=SC2154 # cf_label is set by cf_read.
+  if [ -n "$bad" ]; then c_warn "$cf_label cannot be used ($bad), so mentat-git refuses every repository (docs/settings.md)"
+  elif [ "$rc" = 0 ]; then c_ok "$cf_label names one folder, whose checkouts mentat-git works in"; fi
+  c_gone_file checkouts-folder MENTAT_CHECKOUTS_FOLDER string
 }
 # The private word list (private_words): an OK line when readable, setting list_ok, a warning
 # when its source cannot be read, nothing when there is none. The old file read, readable or

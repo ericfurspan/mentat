@@ -497,66 +497,61 @@ sed "1s|PATH=[^ ]*|PATH=$root/nojq:/invented|" "$(dirname "$mentat")/mentat-git"
 reset; rc=$(cd "$root/cwd" && "$root/gate/bin/mentat" check >"$STUB/out" 2>&1; echo $?)
 check "jq not on mentat-git's fixed PATH, though on this PATH: one warning naming it and that path, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: jq is not on mentat-git'"'"'s fixed PATH ($root/nojq:/invented): mentat-git refuses every step, its reviews included" "$STUB/out" && ! grep -qF "$GATE_JQ_LINE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 
-# mentat-git's checkouts folder file: nothing said when missing (only a sandboxed agent needs
-# it), one OK line when usable, never printing its folder, a warning when mentat-git would
-# refuse every repository; and the two old list files, no longer read, a warning each.
-CF="$HOME/.config/mentat/checkouts-folder" CF_OK="OK: ~/.config/mentat/checkouts-folder names one folder, whose checkouts mentat-git works in"
-mkdir -p "$root/checkouts with space" && cf_dir=$(cd -P "$root/checkouts with space" && pwd -P) || exit 1
-reset; rc=$(run)
-check "no checkouts folder file: no line about it and no warning" '[ "$rc" = 0 ] && ! grep -q "checkouts-folder" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
-printf '# invented\n\n%s/\n' "$cf_dir" >"$CF"
-reset; rc=$(run)
-CF_MOVE="WARN: ~/.config/mentat/checkouts-folder is still read, as MENTAT_CHECKOUTS_FOLDER is not set: move its folder into MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
-check "a usable checkouts folder file: one OK line, not naming the folder, and one warning naming the key to move it to" '[ "$rc" = 0 ] && grep -qxF "$CF_OK" "$STUB/out" && grep -qxF "$CF_MOVE" "$STUB/out" && ! grep -qF "checkouts with space" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
-# MENTAT_CHECKOUTS_FOLDER: read in the old file's place, which then only gets a warning to
-# delete it, saying whether it differs; set badly, mentat-git refuses every repository.
+# mentat-git's checkouts folder, MENTAT_CHECKOUTS_FOLDER: nothing said when it is not set (only
+# a sandboxed agent needs it), one OK line when usable, never printing its folder, a warning when
+# mentat-git would refuse every repository. The old ~/.config/mentat/checkouts-folder is never
+# read: while it is there, one warning says so, naming the key to set while that is not set.
+CF="$HOME/.config/mentat/checkouts-folder"
 CF_KEY_OK="OK: MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names one folder, whose checkouts mentat-git works in"
+CF_GONE="WARN: ~/.config/mentat/checkouts-folder is no longer read: set MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
+CF_DELETE="WARN: ~/.config/mentat/checkouts-folder is no longer read: delete it (docs/settings.md)"
+mkdir -p "$root/checkouts with space" && cf_dir=$(cd -P "$root/checkouts with space" && pwd -P) || exit 1
 keyed() { jq --arg f "$1" '. + {MENTAT_CHECKOUTS_FOLDER: $f}' "$HOME/.config/mentat/config.json" >"$root/keyed.json" && mv "$root/keyed.json" "$HOME/.config/mentat/config.json"; }
-rm -f "$CF"; keyed "$cf_dir"
+reset; rc=$(run)
+check "no MENTAT_CHECKOUTS_FOLDER and no old file: no line about it and no warning" '[ "$rc" = 0 ] && ! grep -q -e "checkouts-folder" -e MENTAT_CHECKOUTS_FOLDER "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
+keyed "$cf_dir/"
 reset; rc=$(run)
 check "MENTAT_CHECKOUTS_FOLDER alone: one OK line naming the key, not the folder, no warning" '[ "$rc" = 0 ] && grep -qxF "$CF_KEY_OK" "$STUB/out" && ! grep -qF "checkouts with space" "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
-printf '%s/\n' "$cf_dir" >"$CF"
+# The old file, naming a usable folder, is not read; the warning reads only that it is there.
+settings; printf '# invented\n\n%s/\n' "$cf_dir" >"$CF"
 reset; rc=$(run)
-check "the old checkouts folder file naming the same folder beside MENTAT_CHECKOUTS_FOLDER: one warning that it is not read" '[ "$rc" = 0 ] && grep -qxF "$CF_KEY_OK" "$STUB/out" && grep -qxF "WARN: ~/.config/mentat/checkouts-folder is not read, as MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json is set: delete it (docs/settings.md)" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
-printf '%s\n' "$root/stubotherfolder" >"$CF"
+check "the old checkouts folder file alone: not read, so no OK line, and one warning naming the key to set" '[ "$rc" = 0 ] && grep -qxF "$CF_GONE" "$STUB/out" && ! grep -q "^OK: .*checkouts mentat-git works in" "$STUB/out" && ! grep -qF "checkouts with space" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+keyed ""
 reset; rc=$(run)
-check "the old checkouts folder file naming another folder beside MENTAT_CHECKOUTS_FOLDER: the key is used, one warning that the file differs" '[ "$rc" = 0 ] && grep -qxF "$CF_KEY_OK" "$STUB/out" && grep -qxF "WARN: ~/.config/mentat/checkouts-folder differs from MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, which is read in its place: delete it (docs/settings.md)" "$STUB/out" && ! grep -q stubotherfolder "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
-rm -f "$CF"; keyed "relative/folder"
-reset; rc=$(run)
-check "a MENTAT_CHECKOUTS_FOLDER that is not an absolute path: one warning that mentat-git refuses every repository" '[ "$rc" = 0 ] && grep -qxF "WARN: MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json cannot be used (it is not a plain absolute path), so mentat-git refuses every repository (docs/settings.md)" "$STUB/out" && ! grep -q "relative/folder" "$STUB/out" && ! grep -q "checkouts-folder is still read" "$STUB/out"'
-settings
-# An old file that cannot be used is still the one read: a second warning names the key.
-CF_NAME="WARN: ~/.config/mentat/checkouts-folder is still read, as MENTAT_CHECKOUTS_FOLDER is not set: name the one folder your checkouts are in as MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
-cfwarn() { # <file contents> <why>
-  local why=$2
-  printf '%s' "$1" >"$CF"
-  reset; rc=$(run)
-  check "a checkouts folder file where $why: one warning that mentat-git refuses every repository and one naming the key, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/checkouts-folder cannot be used ($why), so mentat-git refuses every repository (docs/settings.md)" "$STUB/out" && grep -qxF "$CF_NAME" "$STUB/out" && ! grep -qF "$CF_MOVE" "$STUB/out" && ! grep -qF "$CF_OK" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
-}
-cfwarn $'# none\n' "it names no folder"
-cfwarn "$root/checkouts with space"$'\n'"$root"$'\n' "it names more than one folder, and it takes one"
-cfwarn $'relative/folder\n' "it holds an entry that is not a plain absolute path"
-cfwarn "$root/no such folder"$'\n' "the folder it names is not a folder"
-# A folder named through a symlink, itself or one above it, which mentat-git refuses too.
-ln -s "$cf_dir" "$cf_dir.link" && ln -s "${cf_dir%/*}" "$root/parent link" || exit 1
-cfwarn "$cf_dir.link"$'\n' "the folder it names has a symlink on its path"
-cfwarn "$root/parent link/checkouts with space"$'\n' "the folder it names has a symlink on its path"
+check "the old checkouts folder file beside an empty MENTAT_CHECKOUTS_FOLDER: not read, one warning naming the key to set" '[ "$rc" = 0 ] && grep -qxF "$CF_GONE" "$STUB/out" && ! grep -q "^OK: .*checkouts mentat-git works in" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+chmod 000 "$CF"
+reset; rc=$(run); chmod 600 "$CF"
+check "an unreadable old checkouts folder file: the same one warning, as its text is never read" '[ "$rc" = 0 ] && grep -qxF "$CF_GONE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 rm -f "$CF" && ln -s "$root/elsewhere" "$CF"
 reset; rc=$(run)
-check "a checkouts folder file that is a symlink: one warning, one naming the key, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: ~/.config/mentat/checkouts-folder cannot be used (it is a symlink), so mentat-git refuses every repository (docs/settings.md)" "$STUB/out" && grep -qxF "$CF_NAME" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
-rm -f "$CF"
-# A usable file reached through a symlinked ~/.config or ~/.config/mentat: mentat-git refuses
-# it, and check says so as mentat-git does.
-CF_PARENT="WARN: ~/.config/mentat/checkouts-folder cannot be used (it is not in the account home's own .config/mentat folder: a symlink is on its path or it cannot be entered), so mentat-git refuses every repository (docs/settings.md)"
-# The settings file is left out here, so the old file's own refusal is what is said.
-rm -f "$HOME/.config/mentat/config.json"
+check "an old checkouts folder file that is a dangling symlink: the same one warning" '[ "$rc" = 0 ] && grep -qxF "$CF_GONE" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+rm -f "$CF"; printf '%s\n' "$root/stubotherfolder" >"$CF"; keyed "$cf_dir"
+reset; rc=$(run)
+check "the old checkouts folder file beside MENTAT_CHECKOUTS_FOLDER: the key is used, one warning to delete the file, not naming what it holds" '[ "$rc" = 0 ] && grep -qxF "$CF_KEY_OK" "$STUB/out" && grep -qxF "$CF_DELETE" "$STUB/out" && ! grep -q stubotherfolder "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+rm -f "$CF"; keyed "relative/folder"
+reset; rc=$(run)
+check "a MENTAT_CHECKOUTS_FOLDER that is not an absolute path: one warning that mentat-git refuses every repository" '[ "$rc" = 0 ] && grep -qxF "WARN: MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json cannot be used (it is not a plain absolute path), so mentat-git refuses every repository (docs/settings.md)" "$STUB/out" && ! grep -q "relative/folder" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+# A key mentat-git cannot use: a warning that it refuses every repository.
+cfwarn() { # <folder> <why>
+  local why=$2
+  settings; keyed "$1"
+  reset; rc=$(run)
+  check "a MENTAT_CHECKOUTS_FOLDER where $why: one warning that mentat-git refuses every repository, exit 0" '[ "$rc" = 0 ] && grep -qxF "WARN: MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json cannot be used ($why), so mentat-git refuses every repository (docs/settings.md)" "$STUB/out" && ! grep -qF "$CF_KEY_OK" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+}
+cfwarn "$root/no such folder" "the folder it names is not a folder"
+# A folder named through a symlink, itself or one above it, which mentat-git refuses too.
+ln -s "$cf_dir" "$cf_dir.link" && ln -s "${cf_dir%/*}" "$root/parent link" || exit 1
+cfwarn "$cf_dir.link" "the folder it names has a symlink on its path"
+cfwarn "$root/parent link/checkouts with space" "the folder it names has a symlink on its path"
+# A settings file setting the key, reached through a symlinked ~/.config or ~/.config/mentat:
+# mentat-git refuses it, and check says so as mentat-git does.
+CF_PARENT="WARN: ~/.config/mentat/config.json cannot be used (it is not in the home's own .config/mentat folder: a symlink is on its path or it cannot be entered), so mentat-git refuses every repository (docs/settings.md)"
 for linked in .config .config/mentat; do
-  printf '%s\n' "$cf_dir" >"$CF"
+  settings; keyed "$cf_dir"
   mv "$HOME/$linked" "$root/linked aside" && ln -s "$root/linked aside" "$HOME/$linked" || exit 1
   reset; rc=$(run)
-  check "a usable checkouts folder file under a symlinked ~/$linked: one warning that mentat-git refuses every repository, one naming the key, exit 0" '[ "$rc" = 0 ] && grep -qxF "$CF_PARENT" "$STUB/out" && grep -qxF "$CF_NAME" "$STUB/out" && ! grep -qF "$CF_OK" "$STUB/out" && [ "$(last)" = "Check OK (2 warning(s))" ]'
+  check "a settings file setting MENTAT_CHECKOUTS_FOLDER under a symlinked ~/$linked: a warning that mentat-git refuses every repository, exit 0" '[ "$rc" = 0 ] && grep -qxF "$CF_PARENT" "$STUB/out" && ! grep -qF "$CF_KEY_OK" "$STUB/out"'
   rm "$HOME/$linked" && mv "$root/linked aside" "$HOME/$linked" || exit 1
-  rm -f "$CF"
 done
 settings
 
