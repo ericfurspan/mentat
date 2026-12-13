@@ -83,7 +83,7 @@ opinion_line() { # $1 name
 # opinion_head: sets the caller's top, head and dirty: the commit the idea is judged at,
 # HEAD, never the working tree, of a checkout not behind origin's default branch
 # $reviewers_def (else exit 5), and whether it has uncommitted changes (yes or no).
-# mentat-git sets its own (lib/mentat-git.sh).
+# mentat-git sets its own (lib/mentat-git/review.sh).
 opinion_head() {
   # shellcheck disable=SC2034 # fresh_def and fresh_behind are set by fresh_check, read by fresh_stop
   local changes fresh_def fresh_behind

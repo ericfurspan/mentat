@@ -24,7 +24,7 @@ Prompts (`rules.md`, the skills and the agent file) carry the workflow; the tabl
 | No agent merges or turns on auto-merge. | `hooks/no-merge`, which also denies when it cannot decide; `mentat-git pr` has no merge | `tests/no-merge.sh`, `tests/mentat-git-publish.sh` |
 | Agents' git hooks are not skipped. | `hooks/no-skipped-hooks` | `tests/no-skipped-hooks.sh` |
 | No likely secret is committed or pushed, and no agent push updates a remote's default branch. | `git-hooks/` | `tests/git-hooks.sh`, `tests/mentat-git.sh` |
-| A sandboxed agent writes to git and GitHub only through `mentat-git`, in its own worktree, on a repository its token can push to. | `bin/mentat-git`, `lib/mentat-git.sh`, `bin/mentat-stage` | `tests/mentat-git.sh`, `tests/mentat-git-publish.sh`, `tests/mentat-stage.sh` |
+| A sandboxed agent writes to git and GitHub only through `mentat-git`, in its own worktree, on a repository its token can push to. | `bin/mentat-git`, `lib/mentat-git.sh`, `lib/mentat-git/`, `bin/mentat-stage` | `tests/mentat-git.sh`, `tests/mentat-git-publish.sh`, `tests/mentat-stage.sh` |
 | Public text holds no private word or home path. | the `mentat-public-text` hook, `lib/publish-check.sh`, `mentat-git push` and `pr` | `tests/public-text.sh`, `tests/publish-check.sh`, `tests/private-match.sh` |
 | No agent reviews changes it made. | `mentat build-record`, read by `mentat review` | `tests/build-record.sh`, `tests/review-local.sh`, `tests/review-outside.sh` |
 | A failed, timed-out, empty or INCOMPLETE review is not a pass; only blocking findings call for a fix push; review stops after three heads. | `lib/review.sh`, `lib/shared.sh` | `tests/review-local.sh`, `tests/review-outside.sh`, `tests/status.sh` |

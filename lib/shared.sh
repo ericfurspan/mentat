@@ -630,7 +630,7 @@ ci_pause() {
 }
 CI_USAGE="usage: mentat ci [--rerun <job id>] [--require-ci] <pull request number>"
 # ci_before_rerun <pull request number>: run right before a job's rerun is sent; a failure refuses
-# it (exit 10). Nothing here; mentat-git reads and ties the pull request again (lib/mentat-git.sh).
+# it (exit 10). Nothing here; mentat-git reads and ties the pull request again (lib/mentat-git/gh-steps.sh).
 ci_before_rerun() { return 0; }
 # mentat ci [--rerun <job id>] [--require-ci] <PR>. With --require-ci, a head with no CI
 # checks, a conflicting pull request or an unreadable merge state exits 4 as in mentat review.
