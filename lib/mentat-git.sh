@@ -138,7 +138,7 @@
 #   ci <N> --agent <name> [--rerun <job id>] [--require-ci], build-record <N> --agent <name>
 #     --head <commit> [--model <id>] [--effort <level>] <name>..., wait-merge <N>... --agent
 #     <name>  From inside the repository worktree finds, checked as cleanup checks it, run
-#     mentat ci, mentat build-record and mentat wait-merge (lib/shared.sh, lib/build-record.sh,
+#     mentat ci, mentat build-record and mentat wait-merge (lib/shared/ci.sh, lib/build-record.sh,
 #     lib/wait-merge.sh), with their output and exits, on its pull requests, through Mentat's
 #     GitHub transport alone with the agent's read-only token cleanup reads with. The rerun
 #     and the build record each write once,

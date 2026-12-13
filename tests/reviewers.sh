@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for which outside reviewers run here (reviewers_state in lib/shared.sh) and
+# Behavior tests for which outside reviewers run here (reviewers_state in lib/shared/reviewers.sh) and
 # `mentat reviewers`: the list in ~/.config/mentat/config.json, which a repository's committed
 # .claude/settings.json only narrows, using real git origins and a stub gh that records any call.
 # Prints PASS/FAIL per case; exits 1 on any FAIL.

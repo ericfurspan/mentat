@@ -2,7 +2,7 @@
 # mentat check. Sourced by bin/mentat.
 
 # Check reads GitHub and changes nothing there. Locally it changes nothing but this: to
-# read whether outside reviewers are on here (reviewers_state in lib/shared.sh), it fetches
+# read whether outside reviewers are on here (reviewers_state in lib/shared/reviewers.sh), it fetches
 # origin's default branch into a temporary ref of its own, deleted after; fetched objects
 # and an empty ref folder may stay. It looks only for
 # what Mentat itself needs, plus, only when the kept-branches switch is on
@@ -184,7 +184,7 @@ c_claude_version() {
     c_problem "Claude Code $v is older than 2.1.295, so the merge hook does not block a call when it fails and the tool limits of mentat review may not hold: update Claude Code"
   fi
 }
-# Whether outside reviewers are on here (reviewers_state in lib/shared.sh), then each listed
+# Whether outside reviewers are on here (reviewers_state in lib/shared/reviewers.sh), then each listed
 # reviewer from the module's offline check (reviewers_listing), which names the command key of
 # one whose command is missing or not executable: a listed one that is not available or skipped
 # is a warning, as is none listed. No reviewer runs.

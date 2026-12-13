@@ -102,7 +102,7 @@ mg_review() {
     [ -z "$5" ] || args+=(--require-ci)
     mg_run mg_review_outside "$home" ${args[@]+"${args[@]}"} "$n"
   fi
-  # shellcheck disable=SC2034 # read by lib/shared.sh's read_request and wait_for_ci
+  # shellcheck disable=SC2034 # read by lib/shared/review.sh's read_request and lib/shared/ci.sh's wait_for_ci
   request_given=no request_file="" require_ci=no
   # shellcheck disable=SC2034
   [ -z "$4" ] || request_given=yes request_file=$mg_tmp/spec
@@ -160,7 +160,7 @@ mg_opinion_run() {
 # mg_opinion_reviewers, the gate's reviewers_here for a second opinion: origin's default branch
 # as github.com reports it now, fetched over https with the agent's read-only token into a ref of
 # the run's own, removed once read, is mg_opinion_commit, the one commit both the reviewer list
-# (its .claude/settings.json, as lib/shared.sh's reviewers_read reads it) and the reviewers read,
+# (its .claude/settings.json, as lib/shared/reviewers.sh's reviewers_read reads it) and the reviewers read,
 # so a merge between them changes neither. The caller's checkout is never read, so there is no
 # freshness check and no uncommitted change to name.
 mg_opinion_reviewers() {

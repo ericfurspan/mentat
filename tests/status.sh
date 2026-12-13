@@ -17,7 +17,7 @@ check() { if eval "$2"; then printf 'PASS: status %s\n' "$1"; else printf 'FAIL:
 
 # gh answers the reads mentat status makes from files in $STUB; any other call is
 # recorded in $STUB/writes and fails. git answers only the reads that find the outside
-# reviewers here (lib/shared.sh reviewers_state): outside any repository, so they are
+# reviewers here (lib/shared/reviewers.sh reviewers_state): outside any repository, so they are
 # unknown, unless $STUB/settings holds main's .claude/settings.json on origin, read through
 # a ref of the run's own that is then deleted. Any other git call is a write.
 cat >"$root/bin/gh" <<'STUBEOF'

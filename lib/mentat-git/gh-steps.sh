@@ -3,7 +3,7 @@
 # by lib/mentat-git.sh.
 
 # --- CI, build records, merge waits and the planning reads ---
-# They run Mentat's own commands (lib/shared.sh's ci, lib/build-record.sh and lib/wait-merge.sh)
+# They run Mentat's own commands (lib/shared/ci.sh's ci, lib/build-record.sh and lib/wait-merge.sh)
 # and the transport's pr and issue views on the repository worktree finds, through the
 # transport alone, its reads with the agent's read-only token and its one write (a job's rerun
 # or a build record) with the publisher token, to a repository the publisher token can push to.
@@ -29,8 +29,8 @@ ci_before_rerun() { (mg_cleanup() { :; }; mg_pr_tie "$1" "$mg_tie_agent"); }
 # The longest merge wait, in seconds: six hours, after which it exits 3 to be run again.
 mg_wait_max=21600
 
-# reviewers_here, which mentat status reads the outside reviewers with (lib/shared.sh's fetches
-# origin's default branch with the caller's git): here lib/shared.sh's reviewers_github, through
+# reviewers_here, which mentat status reads the outside reviewers with (lib/shared/reviewers.sh's fetches
+# origin's default branch with the caller's git): here lib/shared/reviewers.sh's reviewers_github, through
 # the transport with the read-only token, so a setting changed since the last fetch counts,
 # narrowing the list of the settings file in the account's own home (mg_reviewer_settings).
 reviewers_here() { reviewers_github "$mg_slug" "$mg_tmp/reviewers.err"; }
