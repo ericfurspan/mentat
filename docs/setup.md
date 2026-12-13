@@ -37,7 +37,7 @@ The `mentat-reviewers` module has other models review each pull request too. Ins
 claude plugin install mentat-reviewers@mentat --scope project
 ```
 
-Then list the reviewers in `~/.config/mentat/config.json`, as `"MENTAT_REVIEWERS": [...]`, and set each one up as [Outside reviewers](reviewers.md) says. A repository may commit `"env": {"MENTAT_REVIEWERS": "off"}` in its `.claude/settings.json` on the default branch to send nothing out. `mentat reviewers` says whether each listed reviewer is available, and why not.
+Then list the reviewers in `~/.config/mentat/config.json`, as `"MENTAT_REVIEWERS": [...]`, and set each one up as [Outside reviewers](../plugins/mentat-reviewers/README.md) says. A repository may commit `"env": {"MENTAT_REVIEWERS": "off"}` in its `.claude/settings.json` on the default branch to send nothing out. `mentat reviewers` says whether each listed reviewer is available, and why not.
 
 ## Git hooks
 

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Backlog items follow common tracker practice: an imperative title naming the change, never the symptom, and a description giving the problem and whom it affects, the outcome wanted and, once known, testable acceptance criteria.
 - Specs have a One-way doors section listing the decisions that are hard to undo, or None, each with the recommended choice and its main alternative; the final yes shows it first, so the maintainer's yes covers those items by name.
 - The architecture page is shorter and ends in a guardrails table: each rule code enforces, where, and the test that checks it. The settings page names only Claude Code's settings.
+- The outside reviewers page now lives in the reviewers module's README, `plugins/mentat-reviewers/README.md`.
 
 ### Removed
 

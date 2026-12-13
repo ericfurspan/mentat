@@ -14,7 +14,8 @@
 # "The session's model." when that definition's frontmatter pins no model; any
 # other as off ("Off...").
 # Settings are listed in docs/settings.md, or, for a reviewer with an adapter of its own, in
-# docs/reviewers.md, which names the reviewers the mentat-reviewers module's adapter files serve.
+# plugins/mentat-reviewers/README.md, which names the reviewers the mentat-reviewers module's
+# adapter files serve.
 # Prints PASS/FAIL per check; exits 1 on any FAIL.
 # shellcheck disable=SC2016
 # (File-wide: backticks and $ in single quotes are literal on purpose.)
@@ -28,7 +29,7 @@ fail() { printf 'FAIL: settings %s\n' "$1"; failures=$((failures + 1)); }
 doc=docs/settings.md
 # The settings of the reviewers with an adapter of their own are listed on the one page that
 # names reviewers.
-reviewers_doc=docs/reviewers.md
+reviewers_doc=plugins/mentat-reviewers/README.md
 
 # Names the code uses that are not settings, each with why: Mentat's code sets them for
 # itself, or only its tests set them.
@@ -51,8 +52,9 @@ MENTAT_COMMENT_WAIT_SECONDS only tests set it, to shorten how long a write waits
 MENTAT_REVIEWER_ the code builds MENTAT_REVIEWER_<N>_COMMAND from it, a row of its own"
 internal_names=$(printf '%s\n' "$internal" | cut -d' ' -f1)
 
-# The code: scripts, hooks, skills, agents and rules, tracked or new, never tests or docs.
-code_files=$(git ls-files --cached --others --exclude-standard -- bin lib hooks git-hooks plugins skills agents rules.md | sort -u)
+# The code: scripts, hooks, skills, agents and rules, tracked or new, never tests or docs (a
+# module's README is its docs).
+code_files=$(git ls-files --cached --others --exclude-standard -- bin lib hooks git-hooks plugins skills agents rules.md ':(exclude,glob)plugins/*/README.md' | sort -u)
 if [ -z "$code_files" ]; then
   fail "found no code files to scan"
   exit 1
@@ -194,8 +196,8 @@ for n in $refusing; do
   esac
 done
 
-# docs/reviewers.md names the reviewers the mentat-reviewers module has an adapter of its own
-# for, one per adapter file, in one phrase: "has its own adapter for: `<name>`, `<name>`."
+# plugins/mentat-reviewers/README.md names the reviewers the mentat-reviewers module has an
+# adapter of its own for, one per adapter file, in one phrase: "has its own adapter for: `<name>`, `<name>`."
 shipped=$(for f in plugins/mentat-reviewers/adapters/*.sh; do [ -f "$f" ] && basename "$f" .sh; done | sort)
 ships=$(grep -oE 'has its own adapter for: `[a-z0-9-]+`(, `[a-z0-9-]+`)*\.' "$reviewers_doc" | head -n 1)
 listed_reviewers=$(printf '%s\n' "$ships" | grep -oE '`[a-z0-9-]+`' | tr -d '`' | sort)
