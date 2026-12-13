@@ -496,8 +496,10 @@ status_heading lib/shared.sh '"REVIEW RESULT: NON-BLOCKING ONLY") printf '"'"'no
 status_heading lib/shared.sh '"REVIEW RESULT: BLOCKING") printf '"'"'blocking'"'"' ;;'
 status_heading lib/shared.sh '"REVIEW RESULT: INCOMPLETE - "*) printf '"'"'incomplete'"'"' ;;'
 # Its calls section is the pull request template's "Decisions and Risks" heading, where the calls
-# made without the maintainer are logged, or the older heading open pull requests may still have.
-if grep -qxF '## Decisions and Risks' skills/pr/SKILL.md && grep -qF "+(Decisions and Risks|Calls made without the maintainer)( +#+)? *\$'" lib/status.sh; then
+# made without the maintainer are logged, or the older heading open pull requests may still have
+# (that heading alone for mentat ready).
+if grep -qxF '## Decisions and Risks' skills/pr/SKILL.md && grep -qF "local headings='Decisions and Risks|Calls made without the maintainer'" lib/status.sh &&
+  grep -qF "|| headings='Decisions and Risks'" lib/status.sh; then
   pass "skills/pr/SKILL.md's template writes the Decisions and Risks heading mentat status reads"
 else
   fail "skills/pr/SKILL.md's template must write the heading \"## Decisions and Risks\" that lib/status.sh reads; update lib/status.sh and tests/status.sh with it"
@@ -529,6 +531,25 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
   fail "shellcheck not installed, tests/build-record.sh not checked"
 fi
+# mentat ready and mentat stats behave as specified (stub gh), and their test passes shellcheck.
+if command -v jq >/dev/null 2>&1; then
+  if out=$(tests/ready.sh 2>&1 </dev/null); then printf '%s\n' "$out"; else printf '%s\n' "$out"; fail tests/ready.sh; fi
+else
+  fail "jq not installed, mentat ready and mentat stats not tested"
+fi
+if command -v shellcheck >/dev/null 2>&1; then
+  if shellcheck tests/ready.sh; then pass "shellcheck tests/ready.sh"; else fail "shellcheck tests/ready.sh"; fi
+else
+  fail "shellcheck not installed, tests/ready.sh not checked"
+fi
+# A build run's own session records Ready only on a head the combined test passes, and a changed
+# planning draft needs a new yes.
+# shellcheck disable=SC2016
+for want in 'skills/review/ready-gate.md:in a `mentat:build` run'"'"'s own session, only once the head passes the combined test' \
+  'skills/build/helpers.md:then run `../review/ready-gate.md` step 2 on each passing head before writing' \
+  'skills/plan/SKILL.md:show the revised draft and its fingerprint and ask for a new yes, which publishing needs'; do
+  if grep -qF -- "${want#*:}" "${want%%:*}"; then pass "${want%%:*} says: ${want#*:}"; else fail "${want%%:*} must say: ${want#*:}"; fi
+done
 
 # Under .claude/ only the shared project settings are version-controlled; local settings
 # and worktrees are each person's own. A global ignore file does not count.
@@ -837,7 +858,7 @@ fi
 
 # mentat-git and its test pass shellcheck, its code given with its entry so the entry's source is followed.
 if command -v shellcheck >/dev/null 2>&1; then
-  mg_checked=(bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh lib/checkouts-folder.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh lib/review.sh tests/mentat-git.sh tests/mentat-git-publish.sh)
+  mg_checked=(bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh lib/checkouts-folder.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh lib/review.sh lib/ready.sh tests/mentat-git.sh tests/mentat-git-publish.sh)
   if shellcheck "${mg_checked[@]}"; then pass "shellcheck ${mg_checked[*]}"; else fail "shellcheck ${mg_checked[*]}"; fi
 else
   fail "shellcheck not installed, bin/mentat-git, tests/mentat-git.sh and tests/mentat-git-publish.sh not checked"

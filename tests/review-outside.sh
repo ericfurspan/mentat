@@ -155,6 +155,8 @@ case "$1 $2" in
         if [ -f "$STUB/no_record" ]; then printf '%s\n' "$c"
         else jq --arg h "$(cat "$STUB/head")" '[{user: {login: "agent-bot"}, body: "## Build record of \($h)\n\n- Built by: maintainer\n- Range: main..\($h) (from the base of the pull request)\n- Commits (1):\n  - \($h)"}] + .' <<<"$c"; fi ;;
       # The pull request's commits: $STUB/commits.json, else its head alone.
+      # The head's commit statuses, none (mentat status reads them).
+      */status) echo '{"state": "pending", "statuses": []}' ;;
       */pulls/*/commits) cat "$STUB/commits.json" 2>/dev/null || jq -n --arg h "$(cat "$STUB/head")" '[{sha: $h, parents: [{sha: "0000000000000000000000000000000000000000"}]}]' ;;
       *) exit 99 ;;
     esac ;;
@@ -654,6 +656,10 @@ guard_change guard-public-text 16 plugins/mentat-public-text/hooks/public-text
 HP=$(git -C "$root/seed" rev-parse guard-public-text)
 reset; echo "$HP" >"$STUB/head"; rc=$(run 16)
 check "guardrail path: a change to the public-text hook alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path plugins/mentat-public-text/hooks/public-text: alpha, beta"'
+guard_change guard-ready 17 lib/ready.sh
+HR=$(git -C "$root/seed" rev-parse guard-ready)
+reset; echo "$HR" >"$STUB/head"; rc=$(run 17)
+check "guardrail path: a change to lib/ready.sh, which mentat-git sources, alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/ready.sh: alpha, beta"'
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" alpha "$HG"; rc=$(run 11)
 check "guardrail path: a reviewer that implemented the head still never starts, its row saying so" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && row "alpha: builder (built ${HG:0:7})" && row "beta: clean"'
 reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run --all 7)

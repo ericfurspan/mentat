@@ -114,6 +114,10 @@
 #     the account that posts with the token pr create uses (status writes nothing), the outside
 #     reviewers from the default branch as github.com has it now, and with --request the spec on
 #     standard input (65536 bytes at most).
+#   mentat-git ready <N> --agent <name> --head <commit> [--request]  In the same repository, for a
+#     pull request checked and tied as build-record ties it, runs mentat ready with its output and
+#     exits, reading as status reads, the spec as status takes it, and adding its Ready check to
+#     the Mentat comment with build-record's token and checks.
 #   mentat-git review <N> --agent <name> [--request] [--require-ci]  In the same repository, for a
 #     pull request checked and tied as pr comment checks it, runs mentat review's local Claude
 #     review with its output and exits, reading and posting with build-record's tokens, the spec

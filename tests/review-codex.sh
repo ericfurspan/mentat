@@ -149,6 +149,8 @@ case "$1 $2" in
       # This account's build record naming the maintainer for the head comes first, so
       # Codex, listed, may review it; then the pull request's commits, its head alone.
       */comments) jq --arg h "$(cat "$STUB/head")" '[{user: {login: "agent-bot"}, body: "## Build record of \($h)\n\n- Built by: maintainer\n- Range: main..\($h) (from the base of the pull request)\n- Commits (1):\n  - \($h)"}] + .' <<<"$(cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]')" ;;
+      # The head's commit statuses, none (mentat status reads them).
+      */status) echo '{"state": "pending", "statuses": []}' ;;
       */pulls/*/commits) jq -n --arg h "$(cat "$STUB/head")" '[{sha: $h, parents: [{sha: "0000000000000000000000000000000000000000"}]}]' ;;
       *) exit 99 ;;
     esac ;;

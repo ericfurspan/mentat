@@ -42,6 +42,9 @@ gh_repo=""
 # The longest one request with the tokens may take, in seconds, so a stalled reply ends.
 gh_max_time=120
 gt_own_post=""
+# A function pr_comment_write sets for its write, run by gt_write_check after the push
+# permission read, as the last read before the write (mentat ready's head read).
+gt_write_last=""
 
 # github_use_tokens <read helper> <publish helper> <account home>: selects the token
 # backend, its writes checked with the private word list in the account home. 1 when either helper is
@@ -57,8 +60,8 @@ github_use_tokens() {
   gh_read_helper=$1 gh_publish_helper=$2 gh_home=$3 gh_backend=tokens
 }
 
-# gh_own_post <gh arguments>...: gh_call for a comment Mentat's own command writes (a review
-# or a build record), which may start with a reserved heading.
+# gh_own_post <gh arguments>...: gh_call for a comment Mentat's own command writes (a review,
+# a build record or a Ready check), which may start with a reserved heading.
 gh_own_post() {
   local gt_own_post=yes
   gh_call "$@"
@@ -348,11 +351,13 @@ gt_write_check() {
   fi
   [ -z "${2:-}" ] || gt_write_text "$1" "$repo" "$2"
   gt_can_push "$repo"
+  [ -z "$gt_write_last" ] || "$gt_write_last" || exit
 }
 
 # gt_write_text <URL> <owner/name> <body file>: the checks of the request body for
 # gt_write_check: the strict public-text check of its title and body, and a comment's
-# reserved headings.
+# reserved headings (Mentat's reviews, build records and Ready checks, which mentat status and
+# mentat stats read).
 gt_write_text() {
   local text first k
   for k in title body; do
@@ -365,8 +370,8 @@ gt_write_text() {
   case "$1" in */issues/[0-9]*/comments | */issues/comments/[0-9]* | */pulls/[0-9]*/comments/[0-9]*/replies) ;; *) return 0 ;; esac
   first=$(jq -r '.body // ""' "$3" | awk '{ sub(/\r$/, ""); sub(/^[ \t]+/, "") } /[^[:space:]]/ { print; exit }')
   case "$first" in
-    "## Local "* | "## Outside "* | "## Mentat review"* | "## Build record "*)
-      gt_fail "the comment starts with a heading reserved for Mentat's reviews and build records; nothing sent" ;;
+    "## Local "* | "## Outside "* | "## Mentat review"* | "## Build record "* | "## Ready check "*)
+      gt_fail "the comment starts with a heading reserved for Mentat's reviews, build records and Ready checks; nothing sent" ;;
   esac
 }
 
