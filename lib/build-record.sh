@@ -67,14 +67,15 @@ PR_COMMENT_JQ='
           + ([$rest[] | mark + (.text | escape)] | join("")) + "\n</details>\n" else "" end);'
 
 # pr_comments_json <repo> <pull request>: the pull request's comments, read from GitHub, as one
-# JSON array, each Mentat comment as one comment per entry, with the entry as its body, every
-# other comment as it is, oldest first: by the time each entry's marker gives (its comment's
+# JSON array, each Mentat comment as one comment per entry, with the entry as its body and the
+# time its marker gives (else the comment's) as its created_at, every other comment as it is,
+# oldest first: by the time each entry's marker gives (its comment's
 # creation for one with none) and each other comment's creation, in the order read for a tie.
 pr_comments_json() {
   local raw
   raw=$(gh_call api --paginate "repos/$1/issues/$2/comments") || return 1
   jq -cs "$PR_COMMENT_JQ"' [.[][] | (.created_at // "") as $at
-    | if mentat then . as $c | entries[] | {at: (.t // $at), c: ($c + {body: .text})} else {at: $at, c: .} end] | sort_by(.at) | map(.c)' <<<"$raw"
+    | if mentat then . as $c | entries[] | (.t // $at) as $t | {at: $t, c: ($c + {body: .text, created_at: $t})} else {at: $at, c: .} end] | sort_by(.at) | map(.c)' <<<"$raw"
 }
 
 # pr_comment_lock_root: the folder the lock on a pull request's comment is made in, the

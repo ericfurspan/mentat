@@ -1,7 +1,8 @@
 # shellcheck shell=bash
-# mentat ready. Sourced by bin/mentat; mentat-git sources it for its ready step.
+# mentat ready and mentat stats. Sourced by bin/mentat; mentat-git sources it for its ready step.
 
 READY_USAGE="usage: mentat ready <pull request number> --head <commit> [--request <file>]"
+STATS_USAGE="usage: mentat stats [--limit <n>]"
 
 # ready_at <pull request>: prints the pull request's state and head commit, "<STATE> <commit>".
 ready_at() { gh_call pr view "$1" --json state,headRefOid | jq -r '"\(.state // "") \(.headRefOid // "")"'; }
@@ -101,4 +102,59 @@ ready_command() {
   else
     printf 'Ready at %s: same-model review (Claude reviewed its own build): %s\n' "${head:0:7}" "$url"
   fi
+}
+
+# mentat stats [--limit <n>]: for the repository's last <n> merged pull requests by merge time
+# (20 by default, 1 to 100, from the 100 most recently opened that are merged), prints, read-only,
+# one row each and a total line: the hours from opened to the first Ready check entry (blank with
+# none), the reviewed heads as mentat status counts them, and the blocking reviews on a head that
+# is not the merged head (followed by a new head), all from this account's comments. 0 printed,
+# 1 a read failed, 64 usage.
+stats_command() {
+  local limit=20 repo me list number opened final comments lines commits first hours
+  local timed=0 total=0 sum_hours=0 sum_heads=0 sum_blocking=0 blocking
+  # shellcheck disable=SC2034 # set by review_rounds, review_own_need and status_heads
+  local round_lines round_head round_own round_need reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
+  # shellcheck disable=SC2034 # set by reviewers_here
+  local reviewers reviewers_list reviewers_why reviewers_def
+  case "$#:${1:-}" in
+    0:) ;;
+    2:--limit) limit=$2 ;;
+    *) die "$STATS_USAGE" 64 ;;
+  esac
+  case "$limit" in '' | 0* | *[!0-9]*) die "$STATS_USAGE" 64 ;; esac
+  [ "$limit" -le 100 ] || die "$STATS_USAGE" 64
+  command -v jq >/dev/null 2>&1 || die "jq is not installed"
+  if ! repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
+    die "could not read the repository with gh"
+  fi
+  if ! me=$(gh_login) || [ -z "$me" ]; then die "could not read which GitHub account gh is signed in as"; fi
+  list=$(gh_call pr list --state merged --limit 100 --json number,createdAt,mergedAt,headRefOid |
+    jq -r --argjson n "$limit" 'sort_by(.mergedAt) | reverse | .[:$n][] | "\(.number) \(.createdAt) \(.headRefOid)"') ||
+    die "could not read the merged pull requests"
+  review_own_need
+  printf '%-14s %-23s %-15s %s\n' "pull request" "hours to first Ready" "reviewed heads" "blocking reviews followed by a new head"
+  while read -r number opened final; do
+    [ -n "$number" ] || continue
+    comments=$(pr_comments_json "$repo" "$number") || die "could not read the comments on #$number"
+    lines=$(status_comments_json "$me" <<<"$comments") || die "could not read the comments on #$number"
+    commits=$(build_commits "$repo" "$number") || commits=""
+    review_rounds "$lines" "$comments" "$me" "$final" "$commits" "$round_own" "$round_need" || die "could not read the build records on #$number"
+    status_heads "$round_lines"
+    first=$(jq -r --arg me "$me" '[.[] | select(.user.login == $me and (.body | test("^## Ready check of [0-9a-f]{40}: "))) | .created_at // empty] | min // ""' <<<"$comments") ||
+      die "could not read the comments on #$number"
+    hours=""
+    if [ -n "$first" ]; then
+      hours=$(jq -rn --arg o "$opened" --arg r "$first" '(($r | fromdateiso8601) - ($o | fromdateiso8601)) / 360 | round / 10') ||
+        die "could not read the times of #$number"
+      timed=$((timed + 1))
+      sum_hours=$(jq -rn --argjson a "$sum_hours" --argjson b "$hours" '$a + $b')
+    fi
+    blocking=$(awk -v h="$final" '$2 != h && (($1 == "local" && ($3 == "blocking" || $3 == "findings")) || ($1 == "outside" && (";" $5 ";") ~ /=(blocking|findings);/)) { n++ } END { print n + 0 }' <<<"$round_lines")
+    printf '%-14s %-23s %-15s %s\n' "#$number" "$hours" "$reviewed_heads" "$blocking"
+    total=$((total + 1)) sum_heads=$((sum_heads + reviewed_heads)) sum_blocking=$((sum_blocking + blocking))
+  done <<<"$list"
+  printf 'total: %s pull requests, timing data for %s of %s' "$total" "$timed" "$total"
+  [ "$timed" = 0 ] || printf ', mean hours to first Ready %s' "$(jq -rn --argjson s "$sum_hours" --argjson t "$timed" '$s / $t * 10 | round / 10')"
+  printf ', reviewed heads %s, blocking reviews followed by a new head %s\n' "$sum_heads" "$sum_blocking"
 }
