@@ -1492,7 +1492,7 @@ nrun "" ready 5 --agent codex --head "$head"
 check "ready: a pull request whose branch another agent owns is refused, nothing written" 'grefused 1 "feat/x belongs to the agent antigravity"'
 gstart "$claude_review"
 prun "" ready 5 --agent codex --head "$head"
-check "ready: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder ~/.config/mentat/checkouts-folder names" && untouched'
+check "ready: run from outside the checkouts folder (3c), it is refused, nothing read" 'grefused 1 "is in no checkout in the folder MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json names" && untouched'
 for a in "" "5" "5 --agent codex" "5 --head $head" "05 --agent codex --head $head" "5 6 --agent codex --head $head" "5 --agent codex --head ${head:0:7}" \
   "5 --agent codex --head $head --head $head" "5 --agent codex --head $head --request $tmp/stdin" "5 --agent codex --head $head --request --request" "--agent codex --head $head"; do
   # shellcheck disable=SC2086 # Each case is its words.
