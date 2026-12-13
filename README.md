@@ -58,7 +58,7 @@ Prompts carry the workflow, but these rules hold in code:
 - **No outside self-review.** The review command refuses an outside reviewer that wrote the newest changes, and stops after three reviewed versions.
 - **One gate out of the sandbox.** A sandboxed agent commits, pushes and opens pull requests only through `mentat-git`, which never merges.
 
-The hooks catch mistakes; `mentat-git` is the security boundary. [Invariants](docs/invariants.md) lists every rule, where it lives and how it's checked.
+The hooks catch mistakes; `mentat-git` is the security boundary. [Architecture](docs/architecture.md#guardrails) lists each rule code enforces and the test that checks it.
 
 ## Optional modules
 
@@ -71,7 +71,7 @@ Install any of these with `claude plugin install <module>@mentat`:
 
 ## Docs
 
-[Setup](docs/setup.md) · [Settings](docs/settings.md) · [Outside reviewers](docs/reviewers.md) · [Architecture](docs/architecture.md) · [Invariants](docs/invariants.md) · [Decision records](docs/adr/) · [Changelog](CHANGELOG.md)
+[Setup](docs/setup.md) · [Settings](docs/settings.md) · [Outside reviewers](docs/reviewers.md) · [Architecture](docs/architecture.md) · [Decision records](docs/adr/) · [Changelog](CHANGELOG.md)
 
 ## License
 

@@ -23,8 +23,6 @@ Backlog work follows `mentat:backlog`; GitHub records are public-safe (`mentat:b
 ## What goes to the maintainer
 Outcomes, scope, cost and risk are theirs; settle the rest and log each call in the pull request (with none, in `mentat:build`'s final message). Read `mentat:plan`'s "Decisions" before asking. Only the maintainer's own choice or words count as their answer.
 
-In chat, name a pull request "PR #N" with its item's id, and an item by its full id. Name an item's next step, never a command or paste line that moves it on (wait steps excepted); do the step when asked.
-
 When relying on a past decision, give its reasons that still hold. Hold a recommendation unless new facts or found errors change its basis; reverse only after a fresh-context check.
 
 After agreement, stop for the maintainer only when the goal or a required safeguard needs a scope change, a review budget, eval or cost cap is spent, or only they can clear an external, irreversible or credential block.

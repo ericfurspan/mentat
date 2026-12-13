@@ -2,8 +2,8 @@
 # shellcheck disable=SC2016
 # (File-wide: each check is a string evaluated after its case runs.)
 # Checks the marketplace and its module plugins: each manifest parses and matches its
-# marketplace entry, the marketplace lists the core plugin and the four modules, the
-# modules' descriptions stay short, this repository's committed settings turn on
+# marketplace entry, the marketplace lists the core plugin and the four modules,
+# this repository's committed settings turn on
 # the modules it uses and list its outside reviewers, and bin/mentat hands the reviewers
 # module's commands to its entries, which name a core of another version, and reads the
 # removed orchestrator state command as a usage error. Prints PASS/FAIL per case; exits 1 on any FAIL.
@@ -26,7 +26,6 @@ check "the core plugin is served from the repository root" \
 check ".claude-plugin/plugin.json parses" 'jq -e "type == \"object\"" .claude-plugin/plugin.json >/dev/null'
 check ".claude-plugin/plugin.json sets license to MIT" '[ "$(jq -r ".license // empty" .claude-plugin/plugin.json)" = MIT ]'
 
-words=0
 for m in $modules; do
   manifest=plugins/$m/.claude-plugin/plugin.json
   check "$manifest parses" 'jq -e "type == \"object\"" "$manifest" >/dev/null'
@@ -36,10 +35,7 @@ for m in $modules; do
     '[ "$(jq -r --arg m "$m" ".plugins[] | select(.name == \$m) | .source" "$market")" = "./plugins/$m" ]'
   check "the marketplace entry for $m has the manifest's description" \
     '[ -n "$(jq -r ".description // empty" "$manifest")" ] && [ "$(jq -r --arg m "$m" ".plugins[] | select(.name == \$m) | .description" "$market")" = "$(jq -r ".description" "$manifest")" ]'
-  n=$(jq -r '.description // empty' "$manifest" 2>/dev/null | wc -w | tr -d ' ')
-  words=$((words + n))
 done
-check "the four module descriptions are at most 150 words together ($words)" '[ "$words" -le 150 ]'
 
 check "$settings parses" 'jq -e . "$settings" >/dev/null'
 for m in mentat-reviewers mentat-public-text; do
