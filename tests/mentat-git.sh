@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
-# Behavior tests for mentat-git commit, worktree, fetch, merge, combine, remove and cleanup (bin/mentat-git and lib/mentat-git.sh), on real git
+# Behavior tests for mentat-git commit, worktree, fetch, merge, combine, remove and cleanup (bin/mentat-git, lib/mentat-git.sh and lib/mentat-git/), on real git
 # repositories at paths with spaces. The caller's environment is tested through the entry
 # file alone, which reads the real account's checkouts folder setting and so refuses every invented
 # repository: a hostile environment must still end in that refusal, with no marker file
@@ -2189,6 +2189,21 @@ done
 before=$(wstate)
 (cd "$repo" && exec "$entry" fetch --agent "../codex") </dev/null >"$tmp/out" 2>&1; rc=$?
 check "o: the entry file refuses an invalid agent name, nothing changed" '[ "$rc" = 1 ] && grep -q "^mentat-git: ../codex is not a valid agent name" "$tmp/out" && [ "$(wstate)" = "$before" ]'
+# a. A copy of the install with each part file of lib/mentat-git/ and lib/shared/ missing in turn: loading
+# lib/mentat-git.sh fails, so the entry file stops there (exit 1, its line naming that file)
+# before any command runs, never reaching the usage it prints for commit with no arguments,
+# as the whole copy does (exit 64).
+inst="$tmp/install copy"
+mkdir -p "$inst" && cp -R "$root/bin" "$root/lib" "$root/git-hooks" "$inst/" || exit 1
+"$inst/bin/mentat-git" commit >"$tmp/out" 2>&1; rc=$?
+check "a: a whole copy of the install prints commit's usage and exits 64" '[ "$rc" = 64 ] && grep -q "^mentat-git: usage: " "$tmp/out"'
+for part in "$inst"/lib/mentat-git/*.sh "$inst"/lib/shared/*.sh; do
+  part=${part#"$inst/lib/"}
+  mv "$inst/lib/$part" "$inst/lib/$part.gone" || exit 1
+  "$inst/bin/mentat-git" commit >"$tmp/out" 2>&1; rc=$?
+  check "a: with lib/$part missing, the entry file exits 1 before any command runs" '[ "$rc" = 1 ] && grep -qF "$inst/lib/$part" "$tmp/out" && grep -qxF "mentat-git: missing $inst/lib/mentat-git.sh" "$tmp/out" && ! grep -q "usage: " "$tmp/out"'
+  mv "$inst/lib/$part.gone" "$inst/lib/$part" || exit 1
+done
 
 # docs/settings.md's checkouts folder entry says there is no default, and to name only a folder
 # no sandbox can write, holding only checkouts whose git folders no sandbox can write.

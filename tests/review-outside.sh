@@ -660,6 +660,16 @@ guard_change guard-ready 17 lib/ready.sh
 HR=$(git -C "$root/seed" rev-parse guard-ready)
 reset; echo "$HR" >"$STUB/head"; rc=$(run 17)
 check "guardrail path: a change to lib/ready.sh, which mentat-git sources, alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/ready.sh: alpha, beta"'
+# A file in the library folders mentat-git sources, lib/mentat-git/ (#18 alone would get alpha)
+# and lib/shared/ (#19 alone would get beta).
+guard_change guard-mg-folder 18 lib/mentat-git/core.sh
+HF=$(git -C "$root/seed" rev-parse guard-mg-folder)
+reset; echo "$HF" >"$STUB/head"; rc=$(run 18)
+check "guardrail path: a change to lib/mentat-git/core.sh alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/mentat-git/core.sh: alpha, beta"'
+guard_change guard-shared-folder 19 lib/shared/ci.sh
+HD=$(git -C "$root/seed" rev-parse guard-shared-folder)
+reset; echo "$HD" >"$STUB/head"; rc=$(run 19)
+check "guardrail path: a change to lib/shared/ci.sh alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/shared/ci.sh: alpha, beta"'
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" alpha "$HG"; rc=$(run 11)
 check "guardrail path: a reviewer that implemented the head still never starts, its row saying so" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && row "alpha: builder (built ${HG:0:7})" && row "beta: clean"'
 reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run --all 7)
@@ -670,9 +680,12 @@ check "--all without --outside, or given twice, is a usage error (exit 64); noth
 # runs as without --all, rotation choosing one reviewer, rather than stopping on the unset name.
 older="$root/older"
 mkdir -p "$older" && cp -R "$copy/bin" "$copy/lib" "$older/" &&
-  sed 's/outside_given=no all_given=no /outside_given=no /' "$copy/lib/shared.sh" >"$older/lib/shared.sh" || exit 1
+  sed 's/outside_given=no all_given=no /outside_given=no /' "$copy/lib/shared/review.sh" >"$older/lib/shared/review.sh" || exit 1
+# The older copy, loaded as its core loads it, really leaves all_given unset.
+older_all=$(bash -c '. "$1/lib/shared.sh" || exit 1; unset all_given; review_args "" 7; printf %s "${all_given-unset}"' _ "$older")
+check "the older-core copy's review_args, loaded through lib/shared.sh, leaves all_given unset" '[ "$older_all" = unset ]'
 reset; rc=$(cd "$root/work" && MENTAT_ROOT="$older" "$copy/plugins/mentat-reviewers/bin/mentat-review-outside" 7 >"$STUB/out" 2>"$STUB/err"; echo $?)
-check "an older core that never sets all_given: the module reviews by rotation, beta alone for #7" '! grep -q "all_given=no" "$older/lib/shared.sh" && [ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewer chosen by rotation for #7: beta"'
+check "an older core that never sets all_given: the module reviews by rotation, beta alone for #7" '! grep -q "all_given=no" "$older/lib/shared/review.sh" && [ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewer chosen by rotation for #7: beta"'
 
 # Second opinion: every listed, available reviewer, in parallel; 0 with a verdict, 1 with
 # none, 6 with none listed and nothing sent.

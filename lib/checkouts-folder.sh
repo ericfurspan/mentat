@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034 # cf_folder, cf_why, cf_entry and cf_label are for its callers.
 # The one reader of the checkouts folder, MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json,
-# for mentat-git (lib/mentat-git.sh's mg_checkouts, which refuses on it) and mentat check
+# for mentat-git (lib/mentat-git/core.sh's mg_checkouts, which refuses on it) and mentat check
 # (lib/check.sh's c_checkouts_folder, which warns on it), so the two never disagree about it
 # (docs/adr/0041-mentat-git-works-in-the-children-of-one-checkouts-folder.md). The key is read
 # with lib/public-text-match.sh's mentat_config_value, which both have loaded.

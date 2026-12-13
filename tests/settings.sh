@@ -35,13 +35,13 @@ reviewers_doc=plugins/mentat-reviewers/README.md
 # itself, or only its tests set them.
 internal="MENTAT_ROOT bin/mentat sets it for the reviewers module's entries, which find the shared code by it
 MENTAT_OWN_HOOK git-hooks/own-hook.sh sets it for the hooks it runs, so a hook does not run itself again
-MENTAT_PUBLISH_PUSH lib/mentat-git.sh sets it for Mentat's pre-push hook, which then refuses a push whose remote refs it cannot read
+MENTAT_PUBLISH_PUSH lib/mentat-git/publish.sh sets it for Mentat's pre-push hook, which then refuses a push whose remote refs it cannot read
 MENTAT_GIT_HOOKS_DIR only tests set it, to point at a copy of the git hooks
-MENTAT_SCAN_IN_TMP lib/mentat-git.sh sets it, so git-hooks/scan runs gitleaks outside the worktree
-MENTAT_GIT_COMMON lib/mentat-git.sh sets it, so git-hooks/own-hook.sh skips the hooks it lists without reading a worktree's files
-MENTAT_REPO lib/shared.sh sets it for the awk program it runs
-MENTAT_HEAD lib/shared.sh sets it for the awk program it runs
-MENTAT_ROOTS lib/shared.sh sets it for the awk program it runs
+MENTAT_SCAN_IN_TMP lib/mentat-git/core.sh sets it, so git-hooks/scan runs gitleaks outside the worktree
+MENTAT_GIT_COMMON lib/mentat-git/core.sh sets it, so git-hooks/own-hook.sh skips the hooks it lists without reading a worktree's files
+MENTAT_REPO lib/shared/review.sh sets it for the awk program it runs
+MENTAT_HEAD lib/shared/review.sh sets it for the awk program it runs
+MENTAT_ROOTS lib/shared/review.sh sets it for the awk program it runs
 MENTAT_REVIEW_MODEL_DEFAULT lib/review.sh assigns it, as the one place the review default is named
 MENTAT_REVIEW_INTERVAL_SECONDS only tests set it, to shorten how often a review polls CI
 MENTAT_CI_TIMEOUT_SECONDS only tests set it, to shorten the wait for CI
