@@ -203,6 +203,11 @@ reset; outside "$OLD" none "alpha, beta-2" "alpha: did not finish (timed out)" "
 outside "$H" none "alpha, beta-2" "alpha: clean" "beta-2: did not finish (out of quota)"; outside "$H" none beta-2 "beta-2: non-blocking only"; rc=$(run 7)
 check "a filled reviewer: the head counts once, a head with only did not finish results none" '[ "$rc" = 0 ] && grep -qF "reviewed heads 1 of 3, head reviewed: yes," "$STUB/out"'
 check "a filled reviewer: status shows the combined coverage of every outside comment on the head and spec" '[ "$rc" = 0 ] && line "head 2222222, reviewed heads 1 of 3, head reviewed: yes, outside: posted on 2222222 (alpha: clean, beta-2: non-blocking only; spec fingerprint none; reviewers alpha, beta-2), ci: none, owner review: not requested, calls section: missing"'
+# With --request, the requested spec's outside comments on the head are combined even when a
+# later outside comment there is for another spec.
+reset; outside "$H" "$REQ_FP" "alpha, beta-2" "alpha: clean" "beta-2: did not finish (out of quota)"; outside "$H" "$REQ_FP" beta-2 "beta-2: clean"
+outside "$H" 000000000000 alpha "alpha: did not finish (timed out)"; rc=$(run 7 --request "$root/work dir/agreed request.md")
+check "with --request, outside: combines the requested spec's comments on the head, not a later comment's other spec" '[ "$rc" = 0 ] && grep -qF "outside: posted on 2222222 (alpha: clean, beta-2: clean; spec fingerprint $REQ_FP, spec matches; reviewers alpha, beta-2)," "$STUB/out"'
 
 # spec: comes from the latest finished review on the head, whichever reviewer posted it.
 SPEC_OTHER=000000000000

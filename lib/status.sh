@@ -244,13 +244,15 @@ status_state() {
       outside_sha=$sha
     fi
   done <<<"$lines"
-  # Its spec is the latest comment's; every outside comment on that commit and spec adds to it,
-  # in the order the reviewers first appear, a reviewer's latest finished result outranking any
-  # other, so a rerun that fills a missing reviewer shows with the reviews before it.
+  # Its spec is the requested one when an outside comment on that commit has it, else the latest
+  # comment's; every outside comment on that commit and spec adds to it, in the order the
+  # reviewers first appear, a reviewer's latest finished result outranking any other, so a rerun
+  # that fills a missing reviewer shows with the reviews before it.
   if [ -n "$outside_sha" ]; then
-    combined=$(awk -v s="$outside_sha" '
-      $1 == "outside" && $2 == s { n++; F[n] = $3; L[n] = $4; R[n] = $5; fp = $3 }
+    combined=$(awk -v s="$outside_sha" -v want="$want_fp" '
+      $1 == "outside" && $2 == s { n++; F[n] = $3; L[n] = $4; R[n] = $5; fp = $3; if ($3 == want) has = 1 }
       END {
+        if (has) fp = want
         for (i = 1; i <= n; i++) {
           if (F[i] != fp) continue
           k = split(L[i], a, ",")
