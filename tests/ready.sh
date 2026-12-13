@@ -25,7 +25,8 @@ check() { if eval "$2"; then printf 'PASS: ready %s\n' "$1"; else printf 'FAIL: 
 # $STUB/settings. Pull request N's comments are $STUB/comments-N and commits
 # $STUB/commits-N; the head's check runs $STUB/checks and commit statuses $STUB/statuses (none
 # when missing); the owner's reads $STUB/pr; the
-# description $STUB/body; the merged pull requests $STUB/merged. pr comment adds the body to
+# description $STUB/body; page N of the closed pull requests by last update $STUB/pulls-N (none
+# when missing). pr comment adds the body to
 # pull request 7's comments as this account's, with the next id; api --method PATCH of a
 # comment replaces its body; each keeps the body in $STUB/posted. Every call is recorded in
 # $STUB/calls; any other fails.
@@ -58,7 +59,8 @@ case "$*" in
   "pr view 7 --json author,reviews") jq '{author, reviews}' "$STUB/pr" ;;
   "pr view 7 --json reviewRequests") jq '{reviewRequests}' "$STUB/pr" ;;
   "pr view 7 --json body --jq .body") cat "$STUB/body" ;;
-  "pr list --state merged --limit 100 --json number,createdAt,mergedAt,headRefOid") cat "$STUB/merged" ;;
+  "api repos/owner/repo/pulls?state=closed&sort=updated&direction=desc&per_page=100&page="*)
+    p=${2##*page=}; if [ -f "$STUB/pulls-$p" ]; then cat "$STUB/pulls-$p"; else echo '[]'; fi ;;
   "pr comment 7 --body-file "*)
     cp "$5" "$STUB/posted"
     jq --rawfile b "$5" '. + [{id: (length + 1), user: {login: "mentat-bot"}, created_at: "2026-02-01T00:00:00Z", body: $b}]' "$c7" >"$STUB/c.tmp" && mv "$STUB/c.tmp" "$c7"
@@ -245,14 +247,18 @@ check "a second Ready check on a new head: shown in place of the first, both und
 (cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err")
 check "mentat status reads the comment with its Ready checks as before" 'grep -q "^head 2222222, reviewed heads 2 of 3, head reviewed: yes, outside: none, ci: passed, owner review: requested, calls section: present$" "$STUB/out"'
 
-# 4. mentat stats: merged pull requests 11 and 12, listed by when they were opened, 12 first,
-# 11 merged last. 11 has a blocking review of an earlier head, then a new head reviewed, and two
-# Ready checks, the first 3.5 hours after it opened; 12 has no Ready check, and a blocking review
-# of the head it merged with, which no new head followed.
+# 4. mentat stats: merged pull requests 12, 11 merged after it, and 9, opened long before both
+# and merged last; the closed pull requests by last update list the three, then 97 closed
+# unmerged, filling the first page. 9 has no review; 11 has a blocking review of an earlier
+# head, then a new head reviewed, and two Ready checks, the first 3.5 hours after it opened; 12
+# has no Ready check, and a blocking review of the head it merged with, which no new head
+# followed.
 reset
-jq -n --arg h "$H" --arg n "$N" '[{number: 12, createdAt: "2026-01-02T00:00:00Z", mergedAt: "2026-01-02T12:00:00Z", headRefOid: $n},
-  {number: 11, createdAt: "2026-01-01T00:00:00Z", mergedAt: "2026-01-03T00:00:00Z", headRefOid: $h}]' >"$STUB/merged"
-commits "$STUB/commits-11" "$OLD" "$H"; commits "$STUB/commits-12" "$N"
+jq -n --arg h "$H" --arg n "$N" '[{number: 9, created_at: "2025-06-01T00:00:00Z", updated_at: "2026-01-04T00:00:00Z", merged_at: "2026-01-04T00:00:00Z", head: {sha: $n}},
+  {number: 11, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-03T00:00:00Z", merged_at: "2026-01-03T00:00:00Z", head: {sha: $h}},
+  {number: 12, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T12:00:00Z", merged_at: "2026-01-02T12:00:00Z", head: {sha: $n}}]
+  + [range(97) | {number: (100 + .), created_at: "2025-12-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", merged_at: null, head: {sha: $n}}]' >"$STUB/pulls-1"
+commits "$STUB/commits-11" "$OLD" "$H"; commits "$STUB/commits-12" "$N"; commits "$STUB/commits-9" "$N"; echo '[]' >"$STUB/comments-9"
 jq -n --arg o "$OLD" --arg h "$H" '[{id: 1, user: {login: "mentat-bot"}, created_at: "2026-01-01T00:30:00Z", body: ("## Mentat review\n\n<details><summary>History (4 entries)</summary>\n"
   + "\n<!-- mentat entry 1 2026-01-01T01:00:00Z -->\n## Local Claude review of \($o): blocking, spec fingerprint none\n"
   + "\n<!-- mentat entry 2 2026-01-01T02:00:00Z -->\n## Local Claude review of \($h): clean, spec fingerprint none\n"
@@ -262,13 +268,16 @@ jq -n --arg o "$OLD" --arg h "$H" '[{id: 1, user: {login: "mentat-bot"}, created
 jq -n --arg n "$N" '[{id: 3, user: {login: "mentat-bot"}, created_at: "2026-01-02T01:00:00Z", body: "## Local Claude review of \($n): blocking, spec fingerprint none\n"},
   {id: 4, user: {login: "mentat-bot"}, created_at: "2026-01-02T02:00:00Z", body: "## Local Claude review of \($n): clean, spec fingerprint none\n"}]' >"$STUB/comments-12"
 (cd "$root/work dir" && "$mentat" stats >"$STUB/out" 2>"$STUB/err"); rc=$?
-check "stats: one row per pull request by merge time, newest first, hours to the first Ready check, reviewed heads and blocking reviews followed by a new head, and the total (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "pull request   hours to first Ready    reviewed heads  blocking reviews followed by a new head
+check "stats: one row per pull request by merge time, newest first, an old one merged last included, hours to the first Ready check, reviewed heads and blocking reviews followed by a new head, and the total (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "pull request   hours to first Ready    reviewed heads  blocking reviews followed by a new head
+#9                                     0               0
 #11            3.5                     2               1
 #12                                    1               0
-total: 2 pull requests, timing data for 1 of 2, mean hours to first Ready 3.5, reviewed heads 3, blocking reviews followed by a new head 1" ]'
+total: 3 pull requests, timing data for 1 of 3, mean hours to first Ready 3.5, reviewed heads 3, blocking reviews followed by a new head 1" ]'
+check "stats: reads the second page, the first being full with fewer merged than the limit" 'grep -q "&page=2\$" "$STUB/calls"'
 check "stats: reads only, posting and editing nothing, and runs no git fetch or ref update" '! grep -q "^pr comment\|^api --method" "$STUB/calls" && [ ! -f "$STUB/unknown" ] && [ -z "$(ls -A "$GITDIR")" ] && [ ! -f "$STUB/git-writes" ]'
-(cd "$root/work dir" && "$mentat" stats --limit 1 >"$STUB/out" 2>"$STUB/err"); rc=$?
-check "stats --limit 1: the last merged alone" '[ "$rc" = 0 ] && [ "$(sed -n 2p "$STUB/out")" = "#11            3.5                     2               1" ] && [ "$(wc -l <"$STUB/out" | tr -d " ")" = 3 ] && grep -q "^total: 1 pull requests, timing data for 1 of 1," "$STUB/out"'
+rm -f "$STUB/calls"; (cd "$root/work dir" && "$mentat" stats --limit 2 >"$STUB/out" 2>"$STUB/err"); rc=$?
+check "stats --limit 2: the last two merged alone, read from the first page, whose last update is older than the second merge" '[ "$rc" = 0 ] && [ "$(sed -n 2p "$STUB/out")" = "#9                                     0               0" ] &&
+  [ "$(sed -n 3p "$STUB/out")" = "#11            3.5                     2               1" ] && [ "$(wc -l <"$STUB/out" | tr -d " ")" = 4 ] && grep -q "^total: 2 pull requests, timing data for 1 of 2," "$STUB/out" && ! grep -q "&page=2\$" "$STUB/calls"'
 for args in "x" "--limit" "--limit 0" "--limit 101" "--limit 05" "--limit 5 x"; do
   # shellcheck disable=SC2086 # split on purpose
   (cd "$root/work dir" && "$mentat" stats $args >"$STUB/out" 2>"$STUB/err"); rc=$?

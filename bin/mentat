@@ -167,11 +167,11 @@
 #     and none names it). 0 recorded, 1 a read or the write failed, 2 not ready (each failed
 #     condition printed as "not ready: <why>", nothing written), 64 usage.
 #   mentat stats [--limit <n>]  Prints, read-only, for the repository's last <n> merged pull
-#     requests by merge time (20 by default, at most 100, from the 100 last opened that are
-#     merged), one row each and a total line: hours from opened to the first Ready check entry
-#     (blank with none), reviewed heads as mentat status counts them, and blocking reviews of a
-#     head other than the merged one (followed by a new head), from this account's comments;
-#     the total says for how many there was timing data. 0 printed, 1 a read failed, 64 usage.
+#     requests by merge time (20 by default, at most 100), one row each and a total line: hours
+#     from opened to the first Ready check entry (blank with none), reviewed heads as mentat
+#     status counts them, and blocking reviews of a head other than the merged one (followed by
+#     a new head), from this account's comments; the total says for how many there was timing
+#     data. 0 printed, 1 a read failed, 64 usage.
 #   mentat reviewers  Prints whether outside reviewers are on in this repository and which
 #     it lists: "reviewers: on", then one line per listed name ("<name>: available",
 #     "<name>: not available (<why>)" or "<name>: skipped (<why>)", from the module's

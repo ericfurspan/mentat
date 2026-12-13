@@ -121,12 +121,31 @@ ready_command() {
   fi
 }
 
+# stats_merged <owner/name> <n>: the repository's last <n> merged pull requests by merge time,
+# newest first, "<number> <opened> <merged head>" each, from its closed pull requests by last
+# update, newest first, 100 a page: a merge updates a pull request, so once a page ends before
+# the <n>th merge found so far, no later page holds a later merge. 1 when a read fails.
+stats_merged() {
+  local page=1 got all='[]' rc
+  while :; do
+    got=$(gh_call api "repos/$1/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" |
+      jq -c '{n: length, last: (last.updated_at // ""), merged: [.[] | select(.merged_at != null) | {number, created_at, merged_at, sha: .head.sha}]}') || return 1
+    all=$(jq -c --argjson g "$got" '. + $g.merged | sort_by(.merged_at) | reverse' <<<"$all") || return 1
+    jq -e --argjson g "$got" --argjson n "$2" '$g.n < 100 or (length >= $n and $g.last < .[$n - 1].merged_at)' <<<"$all" >/dev/null
+    rc=$?
+    [ "$rc" = 1 ] || break
+    page=$((page + 1))
+  done
+  [ "$rc" = 0 ] || return 1
+  jq -r --argjson n "$2" '.[:$n][] | "\(.number) \(.created_at) \(.sha)"' <<<"$all"
+}
+
 # mentat stats [--limit <n>]: for the repository's last <n> merged pull requests by merge time
-# (20 by default, 1 to 100, from the 100 most recently opened that are merged), prints, read-only,
-# one row each and a total line: the hours from opened to the first Ready check entry (blank with
-# none), the reviewed heads as mentat status counts them, and the blocking reviews on a head that
-# is not the merged head (followed by a new head), all from this account's comments. 0 printed,
-# 1 a read failed, 64 usage.
+# (20 by default, 1 to 100, stats_merged), prints, read-only, one row each and a total line: the
+# hours from opened to the first Ready check entry (blank with none), the reviewed heads as
+# mentat status counts them, and the blocking reviews on a head that is not the merged head
+# (followed by a new head), all from this account's comments. 0 printed, 1 a read failed, 64
+# usage.
 stats_command() {
   local limit=20 repo me list number opened final comments lines commits first hours err
   local timed=0 total=0 sum_hours=0 sum_heads=0 sum_blocking=0 blocking
@@ -146,9 +165,7 @@ stats_command() {
     die "could not read the repository with gh"
   fi
   if ! me=$(gh_login) || [ -z "$me" ]; then die "could not read which GitHub account gh is signed in as"; fi
-  list=$(gh_call pr list --state merged --limit 100 --json number,createdAt,mergedAt,headRefOid |
-    jq -r --argjson n "$limit" 'sort_by(.mergedAt) | reverse | .[:$n][] | "\(.number) \(.createdAt) \(.headRefOid)"') ||
-    die "could not read the merged pull requests"
+  list=$(stats_merged "$repo" "$limit") || die "could not read the merged pull requests"
   # The outside reviewers from github.com, read only: no fetch, no ref (reviewers_github).
   err=$(mktemp) || die "could not make a temporary file"
   reviewers_github "$repo" "$err"
