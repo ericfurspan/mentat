@@ -39,20 +39,18 @@ c_finish() {
 # above 1 on an error. The command the warning prints reads the list where it was read.
 c_word_list_covers_repos() {
   # shellcheck disable=SC2088 # The paths as the user writes them.
-  local names plain exact left="" missing=0 rc=0 src='~/.config/mentat/private-words'
+  local names plain exact left="" missing=0 rc=0 src="<(jq -r '.MENTAT_PRIVATE_WORDS[]' ~/.config/mentat/config.json)"
   names=$(gh_call api -X GET 'user/repos?affiliation=owner,organization_member,collaborator&visibility=private&per_page=100' --paginate --jq '.[].name' 2>/dev/null) || rc=2
   if [ "$rc" = 0 ] && [ -n "$names" ]; then
     private_words "$HOME" || rc=2
   fi
-  # shellcheck disable=SC2154 # pw_list and pw_from are set by private_words.
+  # shellcheck disable=SC2154 # pw_list is set by private_words.
   if [ "$rc" = 0 ] && [ -n "$names" ]; then
     plain=$(printf '%s\n' "$pw_list" | grep -v -e '^[[:space:]]*$' -e '^#' -e '^exact:') || [ $? = 1 ] || rc=2
   fi
   if [ "$rc" = 0 ] && [ -n "$names" ]; then
     exact=$(printf '%s\n' "$pw_list" | sed -n 's/^exact:\(..*\)$/\1/p') || rc=2
   fi
-  # shellcheck disable=SC2154 # pw_from is set by private_words.
-  [ "$pw_from" != key ] || src="<(jq -r '.MENTAT_PRIVATE_WORDS[]' ~/.config/mentat/config.json)"
   if [ "$rc" = 0 ] && [ -n "$names" ]; then
     left=$(printf '%s\n' "$names" | grep -vixF -e "$plain" 2>/dev/null) || [ $? = 1 ] || rc=2
   fi
@@ -226,78 +224,54 @@ c_review_settings() {
   elif (PATH=$fixed; command -v jq >/dev/null 2>&1); then c_ok "jq is on mentat-git's fixed PATH, which reviews through mentat-git need"
   else c_warn "jq is not on mentat-git's fixed PATH ($fixed): mentat-git refuses every step, its reviews included"; fi
 }
-# c_old_file <old file> <key> <same>: a warning for an old settings file beside the key read
-# in its place, whether it says the same (<same> yes) or not. Says nothing with no old file.
-c_old_file() {
+# c_gone_file <old file> <key> <kind> [<value>]: a warning for an old settings file in
+# ~/.config/mentat, which nothing reads now, while <key> (of that kind, as mentat_config_value
+# reads it) is unset: to set it (<value>, such as " to true", says to what), then delete the
+# file. Nothing once <key> is set. Reads only whether the old file is there, never what it holds.
+c_gone_file() {
   # shellcheck disable=SC2088 # The paths as the user writes them.
-  local old="~/.config/mentat/$1" key="$2 in ~/.config/mentat/config.json"
+  local old="~/.config/mentat/$1" rc=0
   { [ -e "$HOME/.config/mentat/$1" ] || [ -L "$HOME/.config/mentat/$1" ]; } || return 0
-  if [ "$3" = yes ]; then c_warn "$old is not read, as $key is set: delete it (docs/settings.md)"
-  else c_warn "$old differs from $key, which is read in its place: delete it (docs/settings.md)"; fi
+  mentat_config_value "$HOME" "$2" "$3" || rc=$?
+  # shellcheck disable=SC2154 # mc_value is set by mentat_config_value.
+  [ "$rc" = 0 ] && { [ "$3" != string ] || [ -n "$mc_value" ]; } && return 0
+  c_warn "$old is no longer read: set $2${4:-} in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
 }
-# mentat-git's checkouts folder: MENTAT_CHECKOUTS_FOLDER, else ~/.config/mentat/checkouts-folder,
-# read by mentat-git's own reader (lib/checkouts-folder.sh), a warning when it would refuse
-# every repository and nothing when both are missing (only a sandboxed agent needs it); its
-# folder is not printed. The old file read, usable or not, is a warning naming the key to move
-# it to; beside the key, a warning to delete it (c_old_file). And a warning for each old list
-# file, which nothing reads now.
+# mentat-git's checkouts folder: MENTAT_CHECKOUTS_FOLDER, read by mentat-git's own reader
+# (lib/checkouts-folder.sh), a warning when it would refuse every repository and nothing when
+# it is not set (only a sandboxed agent needs it); its folder is not printed. And a warning for
+# the old ~/.config/mentat/checkouts-folder while it is there and the key is unset (c_gone_file).
 c_checkouts_folder() {
-  local label bad="" rc=0 from folder same=""
+  local bad="" rc=0
   cf_read "$HOME" || rc=$?
-  # shellcheck disable=SC2154 # cf_folder, cf_why, cf_label and cf_from are set by cf_read.
-  label=$cf_label from=$cf_from folder=$cf_folder
-  # shellcheck disable=SC2154 # cf_why is set by cf_read and cf_folder_path.
+  # shellcheck disable=SC2154 # cf_folder, cf_why and cf_label are set by cf_read and cf_folder_path.
   case "$rc" in
     0) cf_folder_path "$cf_folder" || bad=$cf_why ;;
     1) bad="it $cf_why" ;;
   esac
-  if [ -n "$bad" ]; then c_warn "$label cannot be used ($bad), so mentat-git refuses every repository (docs/settings.md)"
-  elif [ "$rc" = 0 ]; then c_ok "$label names one folder, whose checkouts mentat-git works in"; fi
-  if [ "$from" = file ] && [ "$rc" = 0 ] && [ -z "$bad" ]; then
-    # shellcheck disable=SC2088 # The path as the user writes it.
-    c_warn "~/.config/mentat/checkouts-folder is still read, as MENTAT_CHECKOUTS_FOLDER is not set: move its folder into MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
-  elif [ "$from" = file ] && [ "$rc" != 2 ]; then
-    # shellcheck disable=SC2088 # The path as the user writes it.
-    c_warn "~/.config/mentat/checkouts-folder is still read, as MENTAT_CHECKOUTS_FOLDER is not set: name the one folder your checkouts are in as MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
-  elif [ "$from" = key ] && [ "$rc" = 0 ]; then
-    if cf_read_file "$HOME" && [ "$cf_folder" = "$folder" ]; then same=yes; fi
-    c_old_file checkouts-folder MENTAT_CHECKOUTS_FOLDER "$same"
-  fi
+  # shellcheck disable=SC2154 # cf_label is set by cf_read.
+  if [ -n "$bad" ]; then c_warn "$cf_label cannot be used ($bad), so mentat-git refuses every repository (docs/settings.md)"
+  elif [ "$rc" = 0 ]; then c_ok "$cf_label names one folder, whose checkouts mentat-git works in"; fi
+  c_gone_file checkouts-folder MENTAT_CHECKOUTS_FOLDER string
 }
 # The private word list (private_words): an OK line when readable, setting list_ok, a warning
-# when its source cannot be read, nothing when there is none. The old file read, readable or
-# not, is a warning naming the key to move it to; beside the key, a warning to delete it
-# (c_old_file), the two the same when they hold the same lines but blank and # ones. Never
-# prints a word.
+# when the settings file that may hold it cannot be read, nothing when it is not set. And a
+# warning for the old ~/.config/mentat/private-words while it is there and the key is unset
+# (c_gone_file). Never prints a word.
 list_ok=""
 c_word_list() {
-  local rc=0 key same=""
+  local rc=0
   private_words "$HOME" || rc=$?
-  # shellcheck disable=SC2154 # pw_list, pw_from and pw_why are set by private_words.
+  # shellcheck disable=SC2154 # pw_why is set by private_words.
   case "$rc" in
     0) c_ok "the private word list is readable"; list_ok=1 ;;
-    2)
-      # shellcheck disable=SC2154 # pw_old is set by private_words.
-      if [ -n "$pw_old" ]; then
-        c_warn "the private word list $pw_why: until it is fixed, mentat-git refuses text for a public repository and the other public-text checks read only the old word file"
-      else
-        c_warn "the private word list $pw_why: until it is fixed, the public-text checks refuse or hold text for a public repository"
-      fi
-      ;;
+    2) c_warn "the private word list $pw_why: until it is fixed, the public-text checks refuse or hold text for a public repository" ;;
   esac
-  if [ "$pw_from" = file ]; then
-    # shellcheck disable=SC2088 # The path as the user writes it.
-    c_warn "~/.config/mentat/private-words is still read, as MENTAT_PRIVATE_WORDS is not set: move its lines into MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json, one string each, then delete it (docs/settings.md)"
-  elif [ "$pw_from" = key ] && [ "$rc" = 0 ]; then
-    key=$(printf '%s\n' "$pw_list" | grep -v -e '^[[:space:]]*$' -e '^#')
-    [ "$(grep -v -e '^[[:space:]]*$' -e '^#' "$HOME/.config/mentat/private-words" 2>/dev/null)" != "$key" ] || same=yes
-    c_old_file private-words MENTAT_PRIVATE_WORDS "$same"
-  fi
+  c_gone_file private-words MENTAT_PRIVATE_WORDS strings
 }
-# The kept-branches switch: MENTAT_WARN_KEPT_BRANCHES (true or false), else whether
-# ~/.config/mentat/warn-kept-branches exists, which is then a warning naming the key; beside the
-# key, a warning to delete it (c_old_file). Sets kept_on to yes when on; a key it cannot read is
-# a warning, and off.
+# The kept-branches switch: MENTAT_WARN_KEPT_BRANCHES, true or false. Sets kept_on to yes when
+# true; unset is off, and a key it cannot read is a warning, and off. And a warning for the old
+# ~/.config/mentat/warn-kept-branches while it is there and the key is unset (c_gone_file).
 kept_on=""
 c_kept_branches_switch() {
   local rc=0
@@ -305,17 +279,10 @@ c_kept_branches_switch() {
   mentat_config_value "$HOME" MENTAT_WARN_KEPT_BRANCHES boolean || rc=$?
   # shellcheck disable=SC2154 # mc_value, mc_subject and mc_why are set by mentat_config_value.
   case "$rc" in
-    0)
-      [ "$mc_value" != true ] || kept_on=yes
-      c_old_file warn-kept-branches MENTAT_WARN_KEPT_BRANCHES "$kept_on" ;;
+    0) [ "$mc_value" != true ] || kept_on=yes ;;
     2) c_warn "$mc_subject $mc_why, so check does not read whether merged head branches are deleted (docs/settings.md)" ;;
-    *)
-      if [ -e "$HOME/.config/mentat/warn-kept-branches" ]; then
-        kept_on=yes
-        # shellcheck disable=SC2088 # The path as the user writes it.
-        c_warn "~/.config/mentat/warn-kept-branches is still read, as MENTAT_WARN_KEPT_BRANCHES is not set: set MENTAT_WARN_KEPT_BRANCHES to true in ~/.config/mentat/config.json, then delete it (docs/settings.md)"
-      fi ;;
   esac
+  c_gone_file warn-kept-branches MENTAT_WARN_KEPT_BRANCHES boolean " to true"
 }
 check() {
   local repo tool v d

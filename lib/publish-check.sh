@@ -14,8 +14,8 @@
 # that is not a letter, digit or underscore or by the text's edge, so one whose
 # first or last character is not a letter, digit or underscore can miss. Blank
 # lines, lines starting with # and a line that is only exact: are skipped. A missing
-# list counts as empty. When no list can be read (private_words returns 2 with no old file read
-# in its place), any text without a hit prints "an unreadable private word list", so it is held.
+# list counts as empty. When the settings file that may hold it cannot be read (private_words
+# returns 2), any text without a home path prints "an unreadable private word list", so it is held.
 # Here-strings for the text, not pipes: under pipefail, grep -q stopping early on long text would
 # read as no hit.
 # For local paths it matches only this machine's home, ignoring case, as a substring
@@ -35,8 +35,7 @@ private_text() {
     { [ -n "$exact" ] && grep -aqFw -e "$exact" <<<"$1"; }; then
     printf 'a configured private name'; return 0
   fi
-  # shellcheck disable=SC2154 # pw_old is set by private_words.
-  if [ "$rc" = 2 ] && [ -z "$pw_old" ]; then printf 'an unreadable private word list'; return 0; fi
+  if [ "$rc" = 2 ]; then printf 'an unreadable private word list'; return 0; fi
   return 1
 }
 

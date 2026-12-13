@@ -14,8 +14,8 @@ export STUB="$root/stub"
 export HOME="$root/home"
 # Kept logs and held comments, and the folders the start sweep reads, are the test's own.
 export TMPDIR="$root/tmp" XDG_CACHE_HOME="$root/cache"
-LIST="$HOME/.config/mentat/private-words"
-mkdir -p "$STUB" "$root/tools/bin" "$(dirname "$LIST")" "$TMPDIR"
+CFG="$HOME/.config/mentat/config.json"
+mkdir -p "$STUB" "$root/tools/bin" "$(dirname "$CFG")" "$TMPDIR"
 # The stub gh stands for one signed in, as gh records a sign-in, so a failure names no
 # mentat-git step (lib/gate-hint.sh).
 export GH_CONFIG_DIR="$root/gh"
@@ -560,7 +560,7 @@ held() { # $1 category, $2 the match: not posted, not reviewed, kept whole, and 
   [ "$rc" = 1 ] && ! posted && grep -q "not reviewed: the comment holds $1, so it was not posted" "$STUB/out" &&
     grep -qiF -- "$2" "$(held_file)" && grep -q "^## Local Claude review of $H" "$(held_file)" && [ "$(last_in_fold "$(held_file)")" = "$(tail -n 1 "$STUB/reply")" ] && ! grep -qiF -- "$2" "$STUB/out"
 }
-printf '# a comment\n\nStubCodename\n' >"$LIST"
+printf '{"MENTAT_PRIVATE_WORDS": ["# a comment", "", "StubCodename"]}\n' >"$CFG"
 reset; printf -- '- (non-blocking) %s/notes.md\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' "$HOME" >"$STUB/reply"; rc=$(run)
 check "a comment with the home path is not posted, exits as not reviewed, is kept, and no message repeats it" 'held "a local path" "$HOME"'
 check "a hit looks up the reviewed repository" 'grep -qF "repo view owner/repo --json isPrivate" "$STUB/calls"'
@@ -578,7 +578,7 @@ reset; touch "$STUB/private"; printf -- '- (non-blocking) about stubcodename at 
 check "a private repository's comment is posted unchanged" '[ "$rc" = 0 ] && grep -qF "about stubcodename at $HOME/x" "$STUB/comment"'
 reset; rc=$(run)
 check "no hit: posts, with no visibility lookup" '[ "$rc" = 0 ] && posted && ! grep -q isPrivate "$STUB/calls"'
-rm "$LIST"
+rm "$CFG"
 reset; printf -- '- (non-blocking) about stubcodename\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' >"$STUB/reply"; rc=$(run)
 check "a missing word list never blocks" '[ "$rc" = 0 ] && grep -q "about stubcodename" "$STUB/comment"'
 reset; printf -- '- (non-blocking) %s/notes.md\n\nREVIEW RESULT: NON-BLOCKING ONLY\n' "$HOME" >"$STUB/reply"; rc=$(run)

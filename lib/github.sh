@@ -399,7 +399,7 @@ gh_can_push() {
 # with the read token, reports the repository private.
 gt_public() {
   local hit rc=0
-  hit=$(public_text_match "$gh_home" "$3" strict) || rc=$?
+  hit=$(public_text_match "$gh_home" "$3") || rc=$?
   case "$rc" in
     0) ;;
     1) return 0 ;;

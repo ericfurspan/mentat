@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
 # Behavior tests for the mentat-public-text module's PreToolUse hook, with a temporary
-# home, a stub word list and a stub gh that must never be called. Prints PASS/FAIL per
+# home, a stub word list in its settings file and a stub gh that must never be called. Prints PASS/FAIL per
 # case; exits 1 on any FAIL.
 set -uo pipefail
 
@@ -15,7 +15,7 @@ check() { if eval "$2"; then printf 'PASS: public-text %s\n' "$1"; else printf '
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 export HOME="$root/stub home" STUB="$root/stub" TMPDIR="$root/tmp"
-LIST="$HOME/.config/mentat/private-words"
+CFG="$HOME/.config/mentat/config.json" OLD="$HOME/.config/mentat/private-words"
 mkdir -p "$STUB" "$root/bin" "$TMPDIR" "$HOME/.config/mentat" "$root/work/sub"
 cat >"$root/bin/gh" <<'STUBEOF'
 #!/usr/bin/env bash
@@ -25,9 +25,13 @@ STUBEOF
 chmod +x "$root/bin/gh"
 export PATH="$root/bin:$PATH"
 
+# words <lines>: MENTAT_PRIVATE_WORDS in the settings file, one string per line of the printf
+# format given.
+# shellcheck disable=SC2059 # The lines are a printf format.
+words() { printf "$1" | jq -R . | jq -s '{MENTAT_PRIVATE_WORDS: .}' >"$CFG"; }
 reset() {
   rm -f "$STUB"/*
-  printf '# a comment names commentword\n\n   \nStubCodename\n-dashword\ntwo words\nlastword' >"$LIST"
+  words '# a comment names commentword\n\n   \nStubCodename\n-dashword\ntwo words\nlastword'
 }
 # output <command> [cwd]: prints what the hook prints for a Bash command.
 output() {
@@ -599,25 +603,35 @@ gh pr comment 7 --body ok"
 expect allow "# don't publish /Users/stubperson/x or stubcodename
 gh pr comment 7 --body ok"
 
-# The word list.
-reset; rm "$LIST"
-check "a missing list: a word is allowed with no output, a home path is still denied" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ "$(decision "gh pr comment 7 --body \"at /Users/stubperson/x\"")" = deny ]'
-reset; : >"$LIST"
-check "an empty list: a word is allowed, a home path is still denied" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ "$(decision "gh pr comment 7 --body \"at /home/stubperson/x\"")" = deny ]'
-# A settings file that cannot be read never blocks less than the old file alone: the old file is
-# still read, and with no list that can be read at all a listed write is refused, naming the list.
-CFG="$HOME/.config/mentat/config.json"
+# The word list: MENTAT_PRIVATE_WORDS alone. A missing list is an empty one.
+reset; rm "$CFG"
+check "no settings file: a word is allowed with no output, a home path is still denied" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ "$(decision "gh pr comment 7 --body \"at /Users/stubperson/x\"")" = deny ]'
+reset; printf '{}\n' >"$CFG"
+check "a settings file without MENTAT_PRIVATE_WORDS: a word is allowed with no output" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ]'
 no_list="Mentat: the private word list could not be read ("
+mcp_reason() { mcp "$@" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty'; }
+old_word_body='{"owner": "o", "repo": "r", "body": "about stubcodename"}'
+no_hit_body='{"owner": "o", "repo": "r", "body": "about nothing"}'
+# An empty list beside the old word list file holding that word: the old file is not read.
+reset; words ''; printf 'StubCodename\n' >"$OLD"
+check "an empty list beside the old word list file: its word is allowed through Bash and MCP, a home path is still denied" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ -z "$(mcp mcp__github__add_issue_comment "$old_word_body" 2>&1)" ] && [ "$(decision "gh pr comment 7 --body \"at /home/stubperson/x\"")" = deny ]'
+rm -f "$OLD"
+# The old word list file is never read: alone, beside a settings file without the key, and beside
+# one that cannot be read, where a listed write is refused, naming the list, through Bash and MCP.
+reset; rm "$CFG"; printf 'StubCodename\n' >"$OLD"
+check "the old word list file alone is not read: its word is allowed through Bash and MCP" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ -z "$(mcp mcp__github__add_issue_comment "$old_word_body" 2>&1)" ]'
+reset; printf '{}\n' >"$CFG"
+check "the old word list file beside a settings file without the key is not read: its word is allowed" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ]'
 reset; printf '{"MENTAT_PRIVATE_WORDS": [' >"$CFG"
-check "a settings file that is not JSON: the old file's word is still denied, text with no hit allowed" '[ "$(reason "gh pr comment 7 --body \"about stubcodename\"")" = "$word_hit" ] && [ -z "$(output "gh pr comment 7 --body \"about nothing\"" 2>&1)" ]'
-reset; rm "$LIST"; printf '{"MENTAT_PRIVATE_WORDS": [' >"$CFG"
-check "a settings file that is not JSON and no old file: a listed write is refused, naming the list, a read allowed" 'case "$(reason "gh pr comment 7 --body \"about nothing\"")" in "$no_list"*"config.json is not valid JSON"*) true ;; *) false ;; esac && [ -z "$(output "gh pr view 7" 2>&1)" ]'
-reset; rm "$LIST"; printf '{"MENTAT_PRIVATE_WORDS": ["stubcodename"], "MENTAT_PRIVATE_WORDS": []}' >"$CFG"
-check "MENTAT_PRIVATE_WORDS set twice and no old file: a listed write is refused, naming the key set twice" 'case "$(reason "gh pr comment 7 --body \"about stubcodename\"")" in "$no_list"*"sets MENTAT_PRIVATE_WORDS twice"*) true ;; *) false ;; esac'
-reset; rm -f "$CFG"; chmod 000 "$LIST"
-check "an unreadable old file and no settings file: a listed write is refused" 'case "$(reason "gh pr comment 7 --body \"about nothing\"")" in "$no_list"*) true ;; *) false ;; esac'
-chmod 600 "$LIST"
-reset; printf 'exact:StubExact\n' >"$LIST"
+check "a settings file that is not JSON beside an intact old word list file: a listed Bash write is refused, naming the list, a read allowed" 'case "$(reason "gh pr comment 7 --body \"about nothing\"")" in "$no_list"*"config.json is not valid JSON"*) true ;; *) false ;; esac && [ -z "$(output "gh pr view 7" 2>&1)" ]'
+check "a settings file that is not JSON beside an intact old word list file: an MCP write is refused, naming the list" 'case "$(mcp_reason mcp__github__add_issue_comment "$no_hit_body")" in "$no_list"*"config.json is not valid JSON"*) true ;; *) false ;; esac'
+check "the refusal names MENTAT_PRIVATE_WORDS to fix, not the old file" 'r=$(reason "gh pr comment 7 --body \"about nothing\"") && case "$r" in "$no_list"*MENTAT_PRIVATE_WORDS*) true ;; *) false ;; esac && case "$r" in *private-words*) false ;; *) true ;; esac'
+reset; printf '{"MENTAT_PRIVATE_WORDS": ["stubcodename"], "MENTAT_PRIVATE_WORDS": []}' >"$CFG"
+check "MENTAT_PRIVATE_WORDS set twice beside the old file: a listed write is refused, naming the key set twice" 'case "$(reason "gh pr comment 7 --body \"about stubcodename\"")" in "$no_list"*"sets MENTAT_PRIVATE_WORDS twice"*) true ;; *) false ;; esac'
+reset; chmod 000 "$CFG"
+check "an unreadable settings file beside the old file: a listed write is refused" 'case "$(reason "gh pr comment 7 --body \"about nothing\"")" in "$no_list"*"config.json is unreadable"*) true ;; *) false ;; esac'
+chmod 600 "$CFG"; rm -f "$OLD"
+reset; words 'exact:StubExact\n'
 check "a marked entry is denied only in its case and as a whole word" '[ "$(decision "gh pr comment 7 --body \"about StubExact\"")" = deny ] && [ -z "$(decision "gh pr comment 7 --body \"about stubexact\"")" ] && [ -z "$(decision "gh pr comment 7 --body \"about StubExacts\"")" ]'
 reset
 long=$(printf 'stubcodename\n%0100000d\n%0100000d' 0 0)

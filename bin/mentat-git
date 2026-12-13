@@ -1,9 +1,8 @@
 #!/usr/bin/env -S -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin /bin/bash --noprofile --norc
 # shellcheck shell=bash
 # mentat-git: the git commands an agent's sandbox may run outside the sandbox, on a
-# repository directly in the checkouts folder (MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json,
-# else ~/.config/mentat/checkouts-folder), without the sandbox
-# writing its git directory. This is a boundary a sandbox crosses, unlike Mentat's hooks
+# repository directly in the checkouts folder (MENTAT_CHECKOUTS_FOLDER in ~/.config/mentat/config.json),
+# without the sandbox writing its git directory. This is a boundary a sandbox crosses, unlike Mentat's hooks
 # (docs/adr/0018-mentat-git-is-a-boundary-a-sandbox-crosses.md).
 #   mentat-git commit <worktree> --tree <id> --base <commit>  Commits the tree <id> that the
 #     agent staged inside its sandbox first with mentat-stage, its objects as a pack in
