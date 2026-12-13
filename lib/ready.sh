@@ -7,20 +7,6 @@ STATS_USAGE="usage: mentat stats [--limit <n>]"
 # ready_at <pull request>: prints the pull request's state and head commit, "<STATE> <commit>".
 ready_at() { gh_call pr view "$1" --json state,headRefOid | jq -r '"\(.state // "") \(.headRefOid // "")"'; }
 
-# mentat ready <PR> --head <commit> [--request <file>]: the mechanical part of the Ready check
-# (skills/review/ready-gate.md). It reads the pull request as mentat status does (status_state)
-# and passes only when it is open with head <commit> at the start and right before the write, a
-# finished review by a reviewer eligible on that head covers it (and, with --request, matches the
-# file's fingerprint, as mentat status --request's "spec: matches"), CI passed on it or none ran,
-# the owner review is neither "not requested" nor "unknown" and the Decisions and Risks section
-# is present. On a pass it adds a Ready check entry to the pull request's Mentat comment:
-#   "## Ready check of <commit>: <independent|same-model>, reviewers <names>, spec fingerprint <fp|none>"
-# independent when a counted reviewer did not build the head's round (an outside reviewer, or
-# Claude when the build records cover the round and none names it), same-model when a record
-# names Claude (reviewing its own build, which counts only with outside reviewers off or none
-# listed), and not ready when the records cannot tell.
-# 0 recorded, 1 a read or the write failed, 2 not ready (each failed condition printed on
-# standard output as "not ready: <why>", nothing written), 64 usage.
 # ready_unmoved, pr_comment_write's check for ready_command: pull request $pr still open at $want,
 # read now, else 2, saying so on file descriptor 3 (ready_command's standard output).
 ready_unmoved() {
@@ -31,6 +17,21 @@ ready_unmoved() {
   return 2
 }
 
+# mentat ready <PR> --head <commit> [--request <file>]: the mechanical part of the Ready check
+# (skills/review/ready-gate.md). It reads the pull request as mentat status does (status_state)
+# and passes only when it is open with head <commit> at the start and right before the write
+# (ready_unmoved), a finished review by a reviewer eligible on that head covers it (and, with
+# --request, matches the file's fingerprint, as mentat status --request's "spec: matches"), CI
+# (status_state's ci) passed on it or none ran, the owner review is neither "not requested" nor
+# "unknown" and the Decisions and Risks heading is present. On a pass it adds a Ready check
+# entry to the pull request's Mentat comment:
+#   "## Ready check of <commit>: <independent|same-model>, reviewers <names>, spec fingerprint <fp|none>"
+# independent when a counted reviewer did not build the head's round (an outside reviewer, or
+# Claude when the build records cover the round and none names it), same-model when a record
+# names Claude (reviewing its own build, which counts only with outside reviewers off or none
+# listed), and not ready when the records cannot tell.
+# 0 recorded, 1 a read or the write failed, 2 not ready (each failed condition printed on
+# standard output as "not ready: <why>", nothing written), 64 usage.
 ready_command() {
   local pr="" want="" request_file="" given=no fp="" at why="" names="" strength kind sha a b c n r body url held pr_comment_check
   # shellcheck disable=SC2034 # set and read by status_state
