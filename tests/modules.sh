@@ -2,8 +2,8 @@
 # shellcheck disable=SC2016
 # (File-wide: each check is a string evaluated after its case runs.)
 # Checks the marketplace and its module plugins: each manifest parses and matches its
-# marketplace entry, the marketplace lists the core plugin and the four modules, the
-# modules' descriptions stay short, this repository's committed settings turn on
+# marketplace entry, the marketplace lists the core plugin and the four modules,
+# this repository's committed settings turn on
 # the modules it uses and list its outside reviewers, and bin/mentat hands the reviewers
 # module's commands to its entries, which name a core of another version, and reads the
 # removed orchestrator state command as a usage error. Prints PASS/FAIL per case; exits 1 on any FAIL.

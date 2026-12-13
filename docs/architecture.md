@@ -31,6 +31,6 @@ Prompts (`rules.md`, the skills and the agent file) carry the workflow; the tabl
 | A head not covered by the current spec's fingerprint needs another review. | `lib/review.sh`, `lib/status.sh` | `tests/fingerprint.sh`, `tests/status.sh` |
 | A planning draft with an open marker, in a git work tree or changed since your yes is refused. | `mentat spec check` (`lib/spec.sh`) | `tests/spec.sh` |
 | An implementer leaves the main checkout untouched, and a run's pull requests pass tested together. | `mentat worktree` (`lib/worktree.sh`) | `tests/worktree-check.sh`, `tests/worktree-merge.sh` |
-| The pull request description keeps the Status line and headings `mentat status` reads. | `lib/status.sh` | `tests/status.sh`, `tests/run` |
+| The pull request description keeps the `## Decisions and Risks` heading `mentat status` reads. | `lib/status.sh` | `tests/status.sh`, `tests/run` |
 | The rules' approval and never-do sections, which no `AGENTS.md` loosens, stay word for word. | `rules.md` | `tests/run`, against `tests/fixtures/rules-safety.md` |
 | CI declares its permissions and pins its actions. | `.github/workflows/tests.yml` | `tests/run` |
