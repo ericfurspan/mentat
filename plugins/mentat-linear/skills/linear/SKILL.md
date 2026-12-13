@@ -30,7 +30,7 @@ An item's type is one of the team's labels `Bug`, `Feature` or `Improvement`; th
 
 For `mentat:backlog` "Marking a wait": the mark, in any stage, is the `Waiting on you` label with the item assigned to the project's lead, for the lead's "My issues" list, naming no user; a merge wait is marked as below instead. Remove the label once no wait block, review stop or blocking decision remains; clear the assignee, if still the lead, once none of those and no merge wait remains.
 
-Merge wait: "Ready to merge: #N" sets In Review, assigns the lead and writes #N's full URL in the `Now:` line, adding no label; a label another wait needs stays. Unable to set In Review (no such status, or the write fails), tell the maintainer and mark the merge wait no other way. Every end of the merge wait but Done sets In Progress; when #N merges with nothing left, the session marks the item Done itself.
+Merge wait: "Ready to merge: #N" sets In Review, assigns the lead and writes #N's full URL in the `Now:` line, adding no label; a label another wait needs stays. Unable to set In Review (no such status, or the write fails), tell the maintainer and mark the merge wait no other way. Every end of the merge wait but Done sets In Progress.
 
 ## Pull request and issue references
 
@@ -50,7 +50,7 @@ For `mentat:backlog` "Where the spec lives": an item's spec is its one issue doc
 
 ## Agent records
 
-For `records.md` in `mentat:backlog`'s folder, "Agent records": post each record event as its own append-only comment (`save_comment` without `id`), never editing one monolithic `Agent records` comment in place; keep open maintainer decisions in the description's exempt `## Decision for the maintainer` section. Upload a file, such as evidence a record points to, with the connector:
+For `records.md` in `mentat:backlog`'s folder, "Agent records": post each record event as its own append-only comment (`save_comment` without `id`). Upload a file, such as evidence a record points to, with the connector:
 
 1. Call `prepare_attachment_upload` for the item with the file's name, content type and exact size in bytes.
 2. Within 60 seconds, send the file from disk to the upload URL it returned with `curl -X PUT --data-binary @<file>` and every signed header it returned, verbatim.
