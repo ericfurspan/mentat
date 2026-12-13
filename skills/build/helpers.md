@@ -10,7 +10,7 @@ Fix a problem at the cause the evidence supports, checking related cases in prop
 
 ## Worktree
 
-Make the item's branch with `mentat worktree branch <branch>` (exits: `SKILL.md` step 5); it carries the item id as the adapter says. Each implementer runs in a worktree the host makes, switches to the branch and reports its absolute path, `<path>` below; a host making no worktree uses the path `mentat-git worktree` prints, with `--resume` for a branch this session holds.
+Make the item's branch with `mentat worktree branch <branch>` (exits: `SKILL.md` step 5); it carries the item id as the adapter says. Each implementer runs in a worktree the host makes and reports its absolute path, `<path>` below; a host making no worktree uses the path `mentat-git worktree` prints, with `--resume` for a branch this session holds.
 
 The main session never changes directory into a worktree; it uses `git -C <path>`. Once the round is finished and `git -C <path> status --porcelain` prints nothing, take `<head>` from `git -C <path> rev-parse HEAD`, test it ("Testing"), and push it with `git -C <path> push origin <head>:refs/heads/<branch>` (a host making no worktree: `mentat-git push <path> --agent <your name> --head <head>`). Then remove the worktree with `git worktree remove <path>` (a host making no worktree: `mentat-git remove <path> --agent <your name>`), never `--force`; a refused removal keeps it, listed as unfinished.
 
@@ -18,9 +18,9 @@ Before a head is reviewed, `mentat build-record <N> --head <head> [--model <id>]
 
 ## One implementer per branch
 
-A pull request has one implementer at a time, each round a fresh one started in the background. The main checkout is the parent of `git rev-parse --path-format=absolute --git-common-dir`. When an implementer ends, run the main-checkout check.
+Each round is a fresh implementer, started in the background. The main checkout is the parent of `git rev-parse --path-format=absolute --git-common-dir`. When an implementer ends, run the main-checkout check.
 
-A round is finished only when its report says the work is done and committed. A report that it needs an earlier item's change goes as "Needs an earlier item" says. Any other report, or none, leaves the round unfinished: nothing of it is tested, pushed or reviewed, and it goes on as "Unfinished" says (with no worktree, as "Recovery" says). Only a stop the session cannot resolve, such as one needing a change of scope, goes to the maintainer, its worktree kept as it is until they answer.
+A round is finished only when its report says the work is done and committed. A report that it needs an earlier item's change goes as "Needs an earlier item" says. Any other report, or none, leaves the round unfinished: nothing of it is tested, pushed or reviewed, and it goes on as "Unfinished" says (with no worktree, as "Recovery" says). Only a stop the session cannot resolve, such as one needing a change of scope, goes to the maintainer.
 
 ## Needs an earlier item
 
@@ -36,7 +36,7 @@ Before pushing, test the commit with a clean working tree yourself, not trusting
 
 ## Combined test
 
-In the session that ran the run, right before a message that would give Ready lines, test the candidates (heads `../review/ready-gate.md` marked eligible) together with the run's other open Ready pull requests, when they number two or more. With fewer, nothing extra runs, and the candidate passes once step 1's read finds its pull request open at that same head. A candidate gets its Ready state, merge wait and Ready line only after it passes.
+In the session that ran the run, right before a message that would give Ready lines, test the candidates (heads `../review/ready-gate.md` marked eligible) together with the run's other open Ready pull requests, when they number two or more. With fewer, nothing extra runs, and the candidate passes once step 1's read finds its pull request open at that same head.
 
 1. Inputs: fetch origin and take its default branch's commit as the base, then the run's open Ready heads in Ready order, then the candidates in queue order. A candidate whose head moved (`mentat pr view <N> --json state,headRefOid`) goes back to `mentat:review`; a pull request no longer open leaves.
 2. Run `mentat worktree merge <base> <head>...` in this checkout (a host making no worktree: `mentat-git combine --agent <your name> <base> <head>...`, its worktree removed with `mentat-git remove <path> --agent <your name>`). Exit 2 or 64, or combine's 1, is a blocker: no Ready lines; tell the maintainer what it printed.
@@ -74,6 +74,6 @@ A worktree is unfinished with uncommitted changes, unpushed commits, or an unfin
 
 ## After merge
 
-Where a background command's end wakes the session, the wait (`mentat:backlog` "Ending a session") is one background `mentat wait-merge` over its Ready, held and blocked pull requests not handed over, replacing any running one. Exit 0: each pull request it names counts as the maintainer's merge word (`../review/after-ready.md`), or, after a compaction or resume since the wait started, as a merge the recovery read found, as `SKILL.md` "Held items" limits. Exit 2: say in one line that merges go unnoticed until the maintainer says so, and start no new wait in that turn. Exit 3: run it again. Others: any step it names. A wake waits for a running implementer, review or test step and leaves an open question open.
+Where a background command's end wakes the session, the wait (`mentat:backlog` "Ending a session") is one background `mentat wait-merge` over its Ready, held and blocked pull requests not handed over, replacing any running one. Exit 0: each pull request it names counts as the maintainer's merge word (`../review/after-ready.md`), or, after a compaction or resume since the wait started, as a merge the recovery read found, as `SKILL.md` "Held items" limits. Exit 2: say in one line that merges go unnoticed until the maintainer says so, and start no new wait in that turn. Exit 3: run it again. Others: any step it names. A wake leaves an open question open.
 
 When #N is found merged, run `mentat worktree cleanup <N> <branch>` for this session's branch only (a host making no worktree: `mentat-git cleanup <N> <branch> --agent <your name>`). Exit 0: done. Exit 1: keep what it names and list it for the maintainer. Exit 2 or 64: change nothing and say so. A branch whose pull request closed without merging is kept until the maintainer says to drop it.
