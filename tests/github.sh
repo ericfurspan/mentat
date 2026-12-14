@@ -607,9 +607,28 @@ scope_code() {
     [ "${fx#* => }" = - ] || scope_try "${fx#* => }"
   done <<<"$fixtures"
 }
-# scope_text <file>...: runs each `mentat pr|issue|api ...` span in the files, its placeholders
-# given invented values, or for prose its scope_prose forms, naming each the token backend
-# refuses and each that is not a plain command.
+# scope_spans <file>...: each `mentat pr|issue|api ...` span in the files, as
+# "<file>:<line>:<span>", and each such command in a fenced block (``` or ~~~), from mentat to
+# the line's end, continuation lines joined, as a span of its own.
+scope_spans() {
+  local f
+  for f in "$@"; do
+    F=$f awk '/^[[:space:]]*(```|~~~)/ { fenced = !fenced; cont = ""; next }
+      !fenced { rest = $0
+        while (match(rest, /`mentat (pr|issue|api)( [^`]*)?`/)) {
+          print ENVIRON["F"] ":" NR ":" substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH) }
+        next }
+      { if (cont == "") start = NR; line = (cont != "" ? cont " " : "") $0
+        if (line ~ /\\$/) { sub(/\\$/, "", line); cont = line; next }
+        cont = ""
+        if (match(line, /(^|[^A-Za-z0-9_.\/-])mentat (pr|issue|api)( |$)/)) {
+          line = substr(line, RSTART); if (line !~ /^mentat/) line = substr(line, 2)
+          sub(/[[:space:]]+$/, "", line); print ENVIRON["F"] ":" start ":`" line "`" } }' "$f"
+  done
+}
+# scope_text <file>...: runs each span scope_spans finds in the files, its placeholders given
+# invented values, or for prose its scope_prose forms, naming each the token backend refuses
+# and each that is not a plain command.
 scope_text() {
   local span words url found fx
   while IFS= read -r span; do
@@ -629,7 +648,7 @@ scope_text() {
       *[\<\>\;\|\&\$\`\(\)\\]*) printf 'not a plain command: %s\n' "$span" ;;
       *) scope_try "$words" ;;
     esac
-  done < <(grep -noE '`mentat (pr|issue|api)( [^`]*)?`' "$@")
+  done < <(scope_spans "$@")
 }
 
 scope_files=()
@@ -667,5 +686,11 @@ printf '%s\n' '# x=$(gh_call pr view "$pr" --json projectItems)' '  # gh_login)'
 scope_code 'gh_call pr view "$pr" --json headRefOid --jq .headRefOid => pr view 5 --json headRefOid --jq .headRefOid' "$root/planted dir/two.sh" >"$root/scope-planted"
 check "a planted second call with no fixture on a line whose first has one fails the scan, and comment lines are no calls" \
   '[ "$(cat "$root/scope-planted")" = "no fixture for $root/planted dir/two.sh:3: gh_call pr view \"\$pr\" --json projectItems)" ] || { cat "$root/scope-planted"; false; }'
+# A fenced example: its plain form is run, and its refused one fails.
+printf '%s\n' 'Run:' '' '```bash' 'mentat pr view <N> --json state' '  mentat pr view <N> --json projectItems' '```' >"$root/planted dir/fenced.md"
+scope_n=0
+scope_text "$root/planted dir/fenced.md" >"$root/scope-planted"
+check "a planted refused form in a fenced example fails the scan, and the plain one beside it is run" \
+  '[ "$scope_n" = 2 ] && [ "$(cat "$root/scope-planted")" = "refused (exit 1): pr view 5 --json projectItems: mentat: the tokens do not read the field projectItems of pr view" ] || { echo "$scope_n run"; cat "$root/scope-planted"; false; }'
 
 [ "$failures" -eq 0 ] || exit 1
