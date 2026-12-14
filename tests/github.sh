@@ -35,7 +35,7 @@ cat >"$root/bin/gh" <<'STUBEOF'
 printf '%s\n' "$*" >>"$STUB/gh"
 prev=""
 for a in "$@"; do
-  case "$prev:$a" in --body-file:* | -F:/* | *:body=@*) f=${a#body=@}; cat -- "$f" >"$STUB/sent" 2>/dev/null ;; esac
+  case "$prev:$a" in --body-file:* | -F:/* | *:body=@* | *:--field=body=@*) f=${a#--field=}; f=${f#body=@}; cat -- "$f" >"$STUB/sent" 2>/dev/null ;; esac
   prev=$a
 done
 case "$*" in
@@ -505,6 +505,21 @@ rc=$(cmd api --method PATCH repos/example-org/example-repo/issues/comments/9 -F 
 check "an api comment edit's clean body file reaches gh as the checked copy" '[ "$rc" = 0 ] && ! grep -q "body=@body.md" "$STUB/gh" && sent_is'
 rc=$(cmd pr comment 5 --body ok)
 check "a clean --body reaches gh as given" '[ "$rc" = 0 ] && [ "$(cat "$STUB/gh")" = "pr comment 5 --body ok" ]'
+# gh fills {owner}, {repo} and {branch} in a typed -F value, not in a file's text, so an api
+# comment edit's body always reaches gh as -F (or --field=) body=@ the checked copy, holding the
+# text as given.
+while IFS= read -r line; do
+  eval "set -- $line"
+  rc=$(cmd api --method PATCH repos/example-org/example-repo/issues/comments/9 "$@")
+  check "an api comment edit given $1 reaches gh as a -F body=@ field of its checked copy, placeholders unfilled" \
+    '[ "$rc" = 0 ] && grep -qE "^api --method PATCH repos/example-org/example-repo/issues/comments/9 (-F |--field=)body=@/" "$STUB/gh" && [ "$(cat "$STUB/sent")" = "about {owner} {repo} {branch}" ]'
+done <<'EOF'
+-F "body=about {owner} {repo} {branch}"
+-f "body=about {owner} {repo} {branch}"
+--field "body=about {owner} {repo} {branch}"
+--raw-field=body="about {owner} {repo} {branch}"
+--field=body="about {owner} {repo} {branch}"
+EOF
 
 # A create or comment without its text is refused, so gh never asks for unchecked text.
 while IFS= read -r line; do

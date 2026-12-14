@@ -155,10 +155,19 @@ gh_publish() {
     v=${p_fields[0]#?body=}
     if [ "${p_fields[0]:0:1}" = F ] && [ "${v:0:1}" = @ ]; then
       gp_copy "${v#@}"
-      args[p_field_at - 1]=${p_field_pre}body=@$gp_tmp/body
-      v=$gp_text
+    else
+      printf '%s' "$v" >"$gp_tmp/body" || gt_fail "could not copy the body; nothing sent"
+      gp_text=$v
     fi
-    gp_check "the body" "$v"
+    # gh fills {owner}, {repo} and {branch} in a typed -F value but not in a file's text, so
+    # gh gets the checked copy as -F body=@<copy>, however the body was given.
+    if [ -n "$p_field_pre" ]; then
+      args[p_field_at - 1]=--field=body=@$gp_tmp/body
+    else
+      args[p_field_at - 2]=-F
+      args[p_field_at - 1]=body=@$gp_tmp/body
+    fi
+    gp_check "the body" "$gp_text"
   fi
   gh_call "${args[@]}" || rc=$?
   exit "$rc"
