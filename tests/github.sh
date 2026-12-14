@@ -480,8 +480,10 @@ check "mentat-git loads none of the code whose calls always run gh" '[ -z "$load
 
 # Each transport call in that code: the text from the call to where it ends (a closing
 # parenthesis, a pipe, a redirection, && or ||, or the line's end), " => ", then a form it sends,
-# as shell words; a call with several forms has a line for each. "-" marks mg_gh's own call,
-# which sends the forms of mg_gh's callers.
+# as shell words; a call with several forms has a line for each. "-" marks a call whose forms
+# are run another way: mg_gh's own call, which sends the forms of mg_gh's callers, and
+# mentat-git pr edit's, whose arguments are built in shell and run below through the real
+# mg_pr_write.
 scope_fixtures=$(
   cat <<'EOF'
 gh_call "$@" => -
@@ -534,9 +536,7 @@ mg_gh "read the token's scopes" api -i user => api -i user
 mg_gh "list the open pull requests of $mg_slug" api "repos/$mg_slug/pulls?state=open&head=$head_q&per_page=100" => api 'repos/example-org/example-repo/pulls?state=open&head=example-org%3Afeat%2Fexample&per_page=100'
 mg_gh "open a pull request from $mg_branch in $mg_slug" pr create -R "$mg_slug" ${draft:+--draft} --title "$title" --body-file "$mg_tmp/body" --base "$base" --head "$mg_branch" => pr create -R example-org/example-repo --title "Example title" --body-file body.md --base main --head feat/example
 mg_gh "open a pull request from $mg_branch in $mg_slug" pr create -R "$mg_slug" ${draft:+--draft} --title "$title" --body-file "$mg_tmp/body" --base "$base" --head "$mg_branch" => pr create -R example-org/example-repo --draft --title "Example title" --body-file body.md --base main --head feat/example
-mg_gh "edit pull request #$n of $mg_slug" "${args[@]}" => pr edit 5 -R example-org/example-repo --title "Example title"
-mg_gh "edit pull request #$n of $mg_slug" "${args[@]}" => pr edit 5 -R example-org/example-repo --body-file body.md
-mg_gh "edit pull request #$n of $mg_slug" "${args[@]}" => pr edit 5 -R example-org/example-repo --title "Example title" --body-file body.md
+mg_gh "edit pull request #$n of $mg_slug" "${args[@]}" => -
 mg_gh "comment on pull request #$n of $mg_slug" pr comment "$n" -R "$mg_slug" --body-file "$mg_tmp/body" => pr comment 5 -R example-org/example-repo --body-file body.md
 mg_gh "reply in the review thread of comment $cid on pull request #$n of $mg_slug" api --method POST "repos/$mg_slug/pulls/$n/comments/$cid/replies" -F "body=@$mg_tmp/body" --jq '.html_url // ""' => api --method POST repos/example-org/example-repo/pulls/5/comments/77/replies -F body=@body.md --jq '.html_url // ""'
 mg_gh "close pull request #$n of $mg_slug" pr close "$n" -R "$mg_slug" => pr close 5 -R example-org/example-repo
@@ -657,6 +657,26 @@ scope_code "$scope_fixtures" "${scope_files[@]}" >"$root/scope-code"
 code_n=$scope_n
 check "each of the $code_n forms of the transport calls mentat-git runs is one the token backend takes, and each call has a fixture" \
   '[ "$code_n" -gt 50 ] && [ ! -s "$root/scope-code" ] || { cat "$root/scope-code"; false; }'
+# mentat-git pr edit builds its arguments in shell (mg_pr_write in lib/mentat-git/publish.sh),
+# so the real function builds them here, sending them through the pinned token dispatch, with
+# a title, a body and both; a change to what it builds that the token backend refuses fails.
+# scope_edit <title given> <body given>: prints the exit status; the output in $root/out.
+scope_edit() {
+  reset
+  (cd "$root/repo" && /bin/bash -c '. "$1/lib/github.sh" && . "$1/lib/mentat-git/core.sh" && . "$1/lib/mentat-git/publish.sh" || exit 70
+    github_use_tokens "$2" "$3" "$4" || exit 71
+    gh_repo=$5 mg_slug=$5 mg_home=$4 mg_item=example-item mg_body="Body text." mg_tmp=$(mktemp -d) || exit 72
+    printf "%s\n" "$mg_body" >"$mg_tmp/body" || exit 72
+    mg_pr_write 5 "" "$6" "Example title" "$7" edit' _ \
+    "$top" "$root/helpers/read" "$root/helpers/publish" "$acct" "$scope_slug" "$1" "$2") >"$root/out" 2>"$root/err"
+  echo $?
+}
+for e in "yes::a title" ":yes:a body" "yes:yes:a title and a body"; do
+  IFS=: read -r titled bodied given <<<"$e"
+  rc=$(scope_edit "$titled" "$bodied")
+  check "mentat-git pr edit's own arguments with $given are a form the token backend takes" \
+    '[ "$rc" = 0 ] && grep -qx "PATCH $scope_api/pulls/5 publish" "$STUB/requests" && grep -q "^mentat-git: edited pull request #5: " "$root/out" || { cat "$root/err"; false; }'
+done
 scope_files=("$top/rules.md")
 while IFS= read -r f; do scope_files+=("$top/$f"); done < <(cd "$top" && git ls-files -- 'skills/*.md' 'agents/*.md' 'plugins/*/skills/*.md' 'plugins/*/agents/*.md')
 scope_n=0
