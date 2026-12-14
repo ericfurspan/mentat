@@ -22,6 +22,7 @@ One line per breaking change below, with its steps.
 
 ### Changed
 
+- With GitHub issues as the backlog, your own instructions may name another home for the Inbox: undecided ideas and leftover scope go there and never become GitHub issues, are held when it cannot be reached, and an accepted one becomes a new issue with a public-safe summary ([0051](docs/adr/0051-the-inbox-home-is-the-maintainers-choice.md)).
 - Ready is a recorded check: `mentat ready <N> --head <commit>` (`mentat-git ready` in a sandbox) passes only on an unmoved head with an eligible finished review, CI passed or none, no missing owner review and a Decisions and Risks section, and records it in the Mentat comment before the Status line goes Ready ([0049](docs/adr/0049-ready-is-a-recorded-check-and-planning-takes-one-yes.md)).
 - `mentat pr`, `issue` and `api` writes check the text they publish when they run, in every repository, refusing a private word or home path unless GitHub confirms the target private; the `mentat-public-text` module now denies raw `gh` writes, steering them to those commands, and reads the command line only to find commands, checking the `mentat` a write runs and a graphql query file, not the text they publish ([0050](docs/adr/0050-public-text-is-checked-in-mentats-publish-commands.md)).
 - New read-only `mentat stats [--limit <n>]` shows, for recent merged pull requests, hours to the first Ready check, reviewed heads and blocking reviews followed by a new head.

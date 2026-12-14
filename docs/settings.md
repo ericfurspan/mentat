@@ -53,3 +53,5 @@ Mentat reads from a repository's `AGENTS.md`:
 - A `## Code Review Rules` section, the rules reviewers apply.
 
 Moving a backlog to Linear: [steps](../plugins/mentat-linear/skills/linear/new-project.md#moving-to-linear).
+
+Keeping the Inbox out of GitHub issues: with GitHub issues as the backlog, your own instructions, such as your user `CLAUDE.md`, may name another home for the Inbox; Mentat then files every undecided idea there, never as a GitHub issue, holds and reports one when that home cannot be reached, and on accepting one opens a new issue with a public-safe summary. Without such an instruction, ideas are `idea` issues.

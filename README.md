@@ -22,7 +22,7 @@
 - **You merge.** Agents open and fix PRs; a hook rejects their merge commands.
 - **Secret scanning.** With `gitleaks` installed, hooks refuse commits holding a likely secret.
 - **One way out.** Once [set up](docs/setup.md#sandboxed-agents), sandboxed agents write to git and GitHub only via `mentat-git`.
-- **Your tracker.** GitHub issues, or Linear with a module.
+- **Your tracker.** GitHub issues, or Linear with a module. With GitHub issues, your own instructions can keep undecided ideas in another Inbox, so none is published ([settings](docs/settings.md#agentsmd-lines)).
 
 ## Requirements
 

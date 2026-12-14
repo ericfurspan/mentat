@@ -612,7 +612,7 @@ check "every mentat pr view, pr list and issue view in skill, agent or rules tex
 scope_slug=example-org/example-repo
 scope_api=https://api.github.com/repos/$scope_slug
 printf 'Body text.\n' >"$root/repo/body.md"
-# Replies for the reads and the rerun the fixture forms below send.
+# Replies for the reads, the rerun and the issue create the fixture and prose forms below send.
 printf '%s\t%s\n' \
   "GET $scope_api/pulls/5/commits" '200 []' \
   "GET $scope_api/pulls/5/reviews?per_page=100" '200 []' \
@@ -626,7 +626,8 @@ printf '%s\t%s\n' \
   "GET $scope_api/check-runs/5/annotations" '200 []' \
   "GET $scope_api/git/ref/heads/main" '200 {"object":{"sha":"abc123"}}' \
   "GET $scope_api/contents/.claude/settings.json?ref=main" '200 {}' \
-  "POST $scope_api/actions/jobs/5/rerun" '201 {}' >"$STUB/more-replies"
+  "POST $scope_api/actions/jobs/5/rerun" '201 {}' \
+  "POST $scope_api/issues" '201 {"html_url":"https://github.com/example-org/example-repo/issues/9"}' >"$STUB/more-replies"
 
 # The code whose calls always run gh, which the scan leaves out: lib/github.sh is the transport
 # itself; mentat check's account reads (lib/check.sh), mentat worktree cleanup (lib/worktree.sh)
@@ -706,6 +707,7 @@ scope_prose=$(
   cat <<'EOF'
 pr create => pr create --title "Example title" --body-file body.md --head feat/example
 pr edit => pr edit 5 --body-file body.md
+issue create => issue create --title "Example title" --body-file body.md
 EOF
 )
 
