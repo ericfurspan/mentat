@@ -561,22 +561,27 @@ scope_try() {
   rc=$(pinned "$@" </dev/null)
   [ "$rc" = 0 ] || printf 'refused (exit %s): %s: %s\n' "$rc" "$form" "$(head -n 1 "$root/err")"
 }
-# scope_sites <file>...: each line of the files that calls the transport, as
-# "<file>:<line>: <text>", continuation lines joined, comments left out, each run of blanks one.
+# scope_sites <file>...: each transport call in the files, as "<file>:<line>: <text>", the text
+# from the call's name to the line's end, continuation lines joined, each run of blanks one; a
+# line with several calls gives one for each, and comment lines none, left out before the file
+# name is attached, as it may hold anything.
 scope_sites() {
   local f
   for f in "$@"; do
-    awk -v f="$f" '{ if (cont == "") start = NR; line = (cont != "" ? cont " " : "") $0
+    F=$f awk '{ if (cont == "") { if ($0 ~ /^[[:space:]]*#/) next; start = NR }
+      line = (cont != "" ? cont " " : "") $0
       if (line ~ /\\$/) { sub(/\\$/, "", line); cont = line; next }
-      cont = ""; print f ":" start ": " line }' "$f"
-  done | grep -E '[^A-Za-z_]((gh_call|gh_own_post|mg_gh) |gh_login\))' | grep -vE '^[^ ]*: *#' | sed 's/[[:space:]][[:space:]]*/ /g'
+      cont = ""; gsub(/[[:space:]]+/, " ", line); rest = " " line
+      while (match(rest, /[^A-Za-z_]((gh_call|gh_own_post|mg_gh) |gh_login\))/)) {
+        rest = substr(rest, RSTART + 1); print ENVIRON["F"] ":" start ": " rest; rest = substr(rest, 2) } }' "$f"
+  done
 }
-# scope_ends <text> <call>: the text makes the call, which ends where the text ends or at a
-# closing parenthesis, ;, a pipe (|| included), a redirection or &&.
+# scope_ends <text> <call>: the text, from a call's name on, is the call, which ends where the
+# text ends or at a closing parenthesis, ;, a pipe (|| included), a redirection or &&.
 scope_ends() {
   local rest
-  case "$1" in *"$2"*) ;; *) return 1 ;; esac
-  rest=${1#*"$2"}
+  case "$1" in "$2"*) ;; *) return 1 ;; esac
+  rest=${1#"$2"}
   case "$rest" in "" | ")"* | ";"* | " |"* | " >"* | " 2>"* | " &&"*) return 0 ;; esac
   return 1
 }
@@ -650,9 +655,17 @@ check "a planted text form the token backend refuses fails the scan" \
 printf 'x=$(gh_call pr view "$pr" --json projectItems) || exit 1\n' >"$root/planted.sh"
 scope_code 'gh_login => api user --jq .login' "$root/planted.sh" >"$root/scope-planted"
 check "a planted transport call with no fixture fails the scan" \
-  'grep -qF "no fixture for $root/planted.sh:1: x=\$(gh_call pr view \"\$pr\" --json projectItems) || exit 1" "$root/scope-planted"'
+  'grep -qF "no fixture for $root/planted.sh:1: gh_call pr view \"\$pr\" --json projectItems) || exit 1" "$root/scope-planted"'
 scope_code 'gh_call pr view "$pr" --json projectItems => pr view 5 --json projectItems' "$root/planted.sh" >"$root/scope-planted"
 check "a planted fixture form the token backend refuses fails the scan" \
   '[ "$(cat "$root/scope-planted")" = "refused (exit 1): pr view 5 --json projectItems: mentat: the tokens do not read the field projectItems of pr view" ]'
+# In a folder whose path holds a space, as a checkout's may: a second call on a line whose
+# first has a fixture, and comment lines naming a call, which are no calls.
+mkdir -p "$root/planted dir"
+printf '%s\n' '# x=$(gh_call pr view "$pr" --json projectItems)' '  # gh_login)' \
+  'h=$(gh_call pr view "$pr" --json headRefOid --jq .headRefOid) && x=$(gh_call pr view "$pr" --json projectItems)' >"$root/planted dir/two.sh"
+scope_code 'gh_call pr view "$pr" --json headRefOid --jq .headRefOid => pr view 5 --json headRefOid --jq .headRefOid' "$root/planted dir/two.sh" >"$root/scope-planted"
+check "a planted second call with no fixture on a line whose first has one fails the scan, and comment lines are no calls" \
+  '[ "$(cat "$root/scope-planted")" = "no fixture for $root/planted dir/two.sh:3: gh_call pr view \"\$pr\" --json projectItems)" ] || { cat "$root/scope-planted"; false; }'
 
 [ "$failures" -eq 0 ] || exit 1
