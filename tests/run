@@ -200,6 +200,26 @@ else
   fail "rules.md, agents and skills must load a skill they hand off to, not call it (at: $called)"
 fi
 
+# Where the Inbox lives is a choice the maintainer's own instructions may set: with none, Inbox entries stay
+# the default GitHub issues; with another home named, every idea and leftover scope goes there, never into a
+# GitHub issue, and is held and reported when that home cannot be reached. Each line is <file>|<text it holds>.
+# shellcheck disable=SC2016
+inbox_lines='skills/backlog/SKILL.md|with GitHub issues the maintainer'"'"'s own instructions may name another home (`github.md` "Inbox home")
+skills/backlog/SKILL.md|that scope goes to the Inbox, in its home (Stages), as one entry naming the item
+skills/backlog/github.md|Inbox home: the default Inbox as Stages says (`idea` issues), unless the maintainer'"'"'s own instructions name another home for the Inbox.
+skills/backlog/github.md|Then every Inbox entry, scope left from a closed issue included, goes there, reached as those instructions say, and never into a GitHub issue
+skills/backlog/github.md|when that home cannot be reached, hold the entry and report it to the maintainer, never filing it on GitHub
+skills/backlog/github.md|Accept creates the item as a new issue with `mentat issue create`, holding a fresh public-safe summary
+skills/backlog/github.md|leaves the idea'"'"'s own text in the Inbox
+skills/backlog/github.md|file that scope as one Inbox entry naming it, in the Inbox home'
+while IFS='|' read -r f text; do
+  if grep -q -F -- "$text" "$f"; then
+    pass "$f holds: $text"
+  else
+    fail "$f must hold: $text"
+  fi
+done <<<"$inbox_lines"
+
 # Planning starts a change when the agent calls it, and the maintainer types it to plan backlog work: it is in
 # the / menu, callable by the agent, and lists its argument.
 f=skills/plan/SKILL.md

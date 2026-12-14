@@ -24,7 +24,7 @@ Reach an external tracker with its tools, by the name AGENTS.md gives. Without t
 
 ## Stages
 
-- Inbox: undecided ideas, not items yet. The maintainer, in chat, accepts, closes, merges or defers each, written as the adapter says.
+- Inbox: undecided ideas, not items yet, kept where the adapter says; with GitHub issues the maintainer's own instructions may name another home (`github.md` "Inbox home"). The maintainer, in chat, accepts, closes, merges or defers each, written as the adapter says.
 - Backlog: accepted, not committed; also parked items and items holding only a decision for the maintainer.
 - Todo: agreed with a spec. Only the maintainer's final yes in `mentat:plan` moves an item here.
 - In Progress: a branch or pull request exists.
@@ -65,7 +65,7 @@ When the maintainer's final yes in `mentat:plan` passes `mentat spec check`:
 3. Read the spec back from the tracker into a temporary file and run `mentat fingerprint <file>`. Record that fingerprint in the agent records, citing the agreement, with `; waits` after it; the maintainer's later word to implement the item removes `; waits`. Record beside it, as its own record, the fingerprint shown with the final yes. Record both again when an agreed change of scope rewrites the spec.
 4. Move the item to Todo on a first agreement. It moves to In Progress when its branch exists; link each pull request from the item.
 
-Scope triage merged into a Todo item joins its spec only once agreed through `mentat:plan`; if the item ends first, that scope goes to the Inbox as one entry naming the item.
+Scope triage merged into a Todo item joins its spec only once agreed through `mentat:plan`; if the item ends first, that scope goes to the Inbox, in its home (Stages), as one entry naming the item.
 
 ## Titles
 
