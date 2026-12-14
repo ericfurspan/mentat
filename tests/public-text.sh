@@ -2,8 +2,8 @@
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
 # Behavior tests for the mentat-public-text module's PreToolUse hook, with a temporary
-# home, a stub word list in its settings file and a stub gh that must never be called. Prints PASS/FAIL per
-# case; exits 1 on any FAIL.
+# home, a stub word list in its settings file, a stub gh the hook must never call, and
+# Mentat's own bin/mentat on PATH. Prints PASS/FAIL per case; exits 1 on any FAIL.
 set -uo pipefail
 
 root_dir="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,13 +16,20 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 export HOME="$root/stub home" STUB="$root/stub" TMPDIR="$root/tmp"
 CFG="$HOME/.config/mentat/config.json" OLD="$HOME/.config/mentat/private-words"
-mkdir -p "$STUB" "$root/bin" "$TMPDIR" "$HOME/.config/mentat" "$root/work/sub"
+mkdir -p "$STUB" "$root/bin" "$TMPDIR" "$HOME/.config/mentat" "$root/work/sub" "$root/old"
+# gh: records each call, keeps the text of a --body-file it is given, and answers false.
 cat >"$root/bin/gh" <<'STUBEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB/gh_calls"
+prev=""
+for a in "$@"; do [ "$prev" != --body-file ] || cat -- "$a" >"$STUB/sent"; prev=$a; done
 echo false
 STUBEOF
 chmod +x "$root/bin/gh"
+ln -s "$root_dir/bin/mentat" "$root/bin/mentat"
+# A mentat older than the run-time check: no line saying it checks.
+printf '#!/bin/sh\nexit 0\n' >"$root/old/mentat"
+chmod +x "$root/old/mentat"
 export PATH="$root/bin:$PATH"
 
 # words <lines>: MENTAT_PRIVATE_WORDS in the settings file, one string per line of the printf
@@ -42,637 +49,177 @@ reason() { output "$@" | jq -r '.hookSpecificOutput.permissionDecisionReason // 
 # mcp <tool> <tool_input JSON>: prints what the hook prints for an MCP tool call.
 mcp() { jq -n --arg t "$1" --argjson i "$2" '{hook_event_name: "PreToolUse", tool_name: $t, tool_input: $i}' | "$hook"; }
 mcp_decision() { mcp "$@" | jq -r '.hookSpecificOutput.permissionDecision // empty'; }
+mcp_reason() { mcp "$@" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty'; }
+# body <text>: a GitHub MCP comment's input with that body.
+body() { jq -n --arg b "$1" '{owner: "o", repo: "r", body: $b}'; }
 word_hit="Mentat: this text for a public repository holds a configured private name, so it was not published. Take it out of the text, or of the file the text comes from."
 path_hit="Mentat: this text for a public repository holds a local path, so it was not published. Take it out of the text, or of the file the text comes from."
+raw="Mentat: raw gh writes are not checked for private words or home paths while mentat-public-text is on"
+steer="$raw, so this one was not run. Run it as "
+plain="$raw, and no mentat command takes this one, so it was not run."
+unsure="Mentat: this gh command's name, group, command or method comes from a variable or a command, so the check cannot tell whether it writes to GitHub, and it was not run. Write it out literally."
+skew="Mentat: the mentat this command runs does not check the text it publishes (it is older than this module, or could not be found), so this write was not run. Update Mentat, then retry."
 
 reset
-# Each listed form, with a hit in its command text.
-while IFS= read -r form; do
-  check "denies a word in the text: $form" '[ "$(decision "$form --body \"about stubcodename\"")" = deny ]'
-  check "denies the home path in the text: $form" '[ "$(decision "$form --body \"at $HOME/x\"")" = deny ]'
-  check "allows text with no hit: $form" '[ -z "$(output "$form --body \"about nothing\"")" ]'
-done <<'FORMS'
-gh pr create --title t
-gh pr edit 7
-gh pr comment 7
-gh pr review 7 --comment
-gh issue create --title t
-gh issue edit 7
-gh issue comment 7
-gh -R owner/repo pr comment 7
-gh api -X POST repos/o/r/issues/7/comments
-gh api --method=PATCH repos/o/r/issues/7
-gh api repos/o/r/issues/7/comments -f body=x
-mentat pr create --title t
-mentat pr edit 7
-mentat pr comment 7
-mentat issue create --title t
-mentat issue edit 7
-mentat issue comment 7
-mentat issue close 7 --comment x
-mentat api --method PATCH repos/o/r/issues/comments/9
-FORMS
-check "denies a word starting with a dash, one with a space, and a last line with no newline" '[ "$(decision "gh pr comment 7 --body \"a -DASHWORD b\"")" = deny ] && [ "$(decision "gh pr comment 7 --body \"Two Words\"")" = deny ] && [ "$(decision "gh pr comment 7 --body LASTWORD")" = deny ]'
-
-# Home paths written out, by any name.
-while IFS= read -r p; do
-  check "denies a home path written out: $p" '[ "$(reason "gh pr comment 7 --body \"see $p\"")" = "$path_hit" ]'
-done <<'PATHS'
-/Users/stubperson/notes.md
-/home/stubperson/notes.md
-(/Users/stub.person/x)
-/Users/username2/x
-/home/runners/x
-/Users/Shared2/x
-see /Users/Shared/x and /Users/stubperson/x
-PATHS
-# ~/, a shared folder, a CI runner's home and a placeholder name name no person.
-while IFS= read -r p; do
-  check "allows text that only looks like a home path: $p" '[ -z "$(output "gh pr comment 7 --body \"see $p\"")" ]'
-done <<'NOTPATHS'
-/Users/<name>/
-https://example.com/home/stubpage/
-/Users
-a~/b
-~/notes.md
-~/.config/mentat/private-words
-/home/runner/work/repo
-/Users/Shared/x
-/Users/you/x
-/home/me/x
-/Users/user/x
-/home/username/x
-/Users/name/x
-/Users/you/ and /home/runner/ and /Users/Shared/
-/Users/runner/work/r/r
-/home/linuxbrew/.linuxbrew/bin/jq
-/home/ubuntu/app
-/home/node/app
-/home/vscode/x
-/home/ec2-user/x
-NOTPATHS
-check "allows a home folder's name inside another path" '[ -z "$(HOME=/stubroot output "gh pr comment 7 --body \"see docs/stubroot.md and /stubroots/x\"")" ]'
-check "denies a home folder at the end of the text or before a non-word character" '[ "$(HOME=/stubroot decision "gh pr comment 7 --body \"in /stubroot\"")" = deny ] && [ "$(HOME=/stubroot decision "gh pr comment 7 --body \"(/STUBROOT)\"")" = deny ]'
-check "allows a git -C ~/ command before gh when nothing else hits" '[ -z "$(output "git -C ~/x push && gh pr create --body ok")" ]'
-
-# Commands that publish nothing, or are not listed, and other tools.
+# Raw gh writes are denied whatever their text, naming the mentat command that takes the
+# same write and checks its text when it runs.
+while IFS='|' read -r form cmd; do
+  check "denies $cmd, naming $form" '[ "$(reason "$cmd")" = "$steer\`$form\` with the same arguments instead, which checks its text when it runs." ]'
+done <<'EOF'
+mentat pr create|gh pr create --title t --body ok
+mentat pr create|gh pr new --title t --body ok
+mentat pr edit|gh pr edit 7 --body ok
+mentat pr comment|gh pr comment 7 --body ok
+mentat pr comment|gh pr comment 7 --body "about stubcodename"
+mentat pr close|gh pr close 7 --comment ok
+mentat issue create|gh issue create --title t --body ok
+mentat issue create|gh issue new --title t --body ok
+mentat issue edit|gh issue edit 7 --body ok
+mentat issue comment|gh issue comment 7 --body ok
+mentat issue close|gh issue close 7 -c ok
+mentat pr comment|gh -R owner/repo pr comment 7 --body ok
+mentat pr comment|gh pr --repo owner/repo comment 7 --body ok
+mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>|gh api -X PATCH repos/o/r/issues/comments/9 -f body=ok
+mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>|gh api --method=patch /repos/o/r/issues/comments/9 -F body=@x.md
+EOF
+# Raw gh writes no mentat command takes are refused plainly.
 while IFS= read -r cmd; do
-  check "allows a hit outside the listed writes: $cmd" '[ -z "$(output "$cmd")" ]'
-done <<'PASS'
+  check "denies $cmd plainly" '[ "$(reason "$cmd")" = "$plain" ]'
+done <<'EOF'
+gh pr review 7 --approve
+gh release create v1 --notes ok
+gh release edit v1 --notes-file n.md
+gh api -X PATCH repos/o/r/issues/7 -f title=x
+gh api -X POST repos/o/r/issues/7/comments -f body=ok
+gh api repos/o/r/issues/7/comments -f body=ok
+gh api repos/o/r/issues/7/comments --input body.json
+gh api -X DELETE repos/o/r/issues/comments/9
+gh api -X PUT repos/o/r/pulls/5/merge
+gh api graphql -f query='mutation { addComment(input: {body: "x"}) { clientMutationId } }'
+gh api graphql -F query=@query.graphql
+gh api graphql --input query.json
+gh api graphql -f query="$Q"
+gh api graphql -f query='query { viewer { login } }' --input more.json
+gh api repos/o/r/issues/7/comments -F"$FIELD"
+gh api repos/o/r/issues/7/comments -f"$FIELD"
+gh api graphql -f"$FIELD"
+EOF
+# A write whose name, group, command or method is not written out may be one.
+while IFS= read -r cmd; do
+  check "denies as it cannot tell: $cmd" '[ "$(reason "$cmd")" = "$unsure" ]'
+done <<'EOF'
+V=comment; gh pr $V 7 --body ok
+M=POST; gh api -X $M repos/o/r/issues/7/comments
+gh api -X"$M" repos/o/r/issues/7/comments
+G=gh; $G pr comment 7 --body ok
+gh "$GROUP" comment 7
+EOF
+
+# The shell is read as it runs: commands after separators, in subshells, $( ) and <( ),
+# after wrappers, assignments and keywords, quoted or split however the shell joins them.
+while IFS= read -r cmd; do
+  check "denies a gh write the shell runs: ${cmd//$'\n'/ \\n }" '[ "$(decision "$(printf "$cmd")")" = deny ]'
+done <<'EOF'
+command gh pr comment 7 --body ok
+env GH_PAGER= gh pr comment 7 --body ok
+env -i PATH=/bin gh pr comment 7 --body ok
+X=1 gh pr comment 7 --body ok
+nohup gh pr comment 7 --body ok
+time gh pr comment 7 --body ok
+exec gh pr comment 7 --body ok
+/usr/local/bin/gh pr comment 7 --body ok
+echo x && gh pr comment 7 --body ok
+false || gh pr comment 7 --body ok
+echo x; gh pr comment 7 --body ok
+echo x & gh pr comment 7 --body ok
+echo x | gh pr comment 7 -F -
+echo x |& gh pr comment 7 -F -
+(cd sub && gh pr comment 7 -F x.md)
+x=$(gh pr comment 7 --body ok)
+echo "$(gh pr comment 7 --body ok)"
+echo "a $(echo "$(gh pr comment 7 --body ok)")"
+diff <(gh pr comment 7 --body ok) x.md
+f() { gh pr comment 7 --body ok; }; f
+if true; then gh pr comment 7 --body ok; fi
+while false; do gh pr comment 7 --body ok; done
+! gh pr comment 7 --body ok
+{ gh pr comment 7 --body ok; }
+gh "pr" comment 7 --body ok
+gh p''r comment 7 --body ok
+gh $'pr' comment 7 --body ok
+gh pr comment 7 --body about\\ stub\\codename
+gh pr\\\n comment 7 --body ok
+gh pr comment 7 \\\n  --body ok
+> out.txt gh pr comment 7 --body ok
+gh pr comment 7 --body ok 2>&1 >/dev/null
+gh api -XPOST repos/o/r/issues/7/comments
+gh api --method post repos/o/r/issues/7/comments
+gh api repos/o/r/x -f body=ok -X GET; gh api repos/o/r/issues/7/comments -f body=x
+n=$((1<<4))\ngh pr comment 7 --body ok
+(( x = 1 << 4 ))\ngh pr comment 7 --body ok
+echo "ends with $' here"; gh pr comment 7 --body "it's ok"
+cat > x.md <<'END'\nclean\nEND\ngh pr create -t t -F x.md
+cat <<'END' | gh pr comment 7 -F -\nclean\nEND
+gh pr create --title t --body "$(cat <<'END'\nit's "quoted" and `ticked`\nEND\n)"
+EOF
+# Reads, mentat's own commands, and gh named only in data are allowed with no output.
+while IFS= read -r cmd; do
+  check "allows: ${cmd//$'\n'/ \\n }" '[ -z "$(output "$(printf "$cmd")" 2>&1)" ]'
+done <<'EOF'
+gh pr view 7
 gh pr view 7 --json title --jq stubcodename
 gh pr list --search stubcodename
+gh pr diff 7
+gh pr ready 7
+gh pr checks 7
+gh issue view 7
+gh release view v1 --json body -q stubcodename
+gh api user
 gh api repos/o/r/issues --jq stubcodename
 gh api -X GET search/issues -f q=stubcodename
 gh api repos/o/r/x -f q=stubcodename -X GET
-echo stubcodename
-grep stubcodename README
-git commit -m stubcodename
-PASS
-check "a blank line and a comment in the list match nothing" '[ -z "$(decision "gh pr comment 7 --body \"about commentword\"")" ] && [ -z "$(decision "gh pr comment 7 --body \"# a b\"")" ]'
-other_tool() { jq -n '{tool_name: "Read", tool_input: {command: "gh pr comment 7 --body stubcodename", file_path: "/Users/stubperson/x"}}' | "$hook" 2>&1; }
-check "an unrelated tool is allowed with no output" '[ -z "$(other_tool)" ]'
-
-# Files the command names: their text is published, their names are not.
-printf 'about StubCodename\n' >"$root/work/word.md"
-printf 'from /Users/stubperson/x\n' >"$root/work/path.md"
-printf 'clean\n' >"$root/work/clean.md"
-cp "$root/work/clean.md" "$HOME/clean.md"
-cp "$root/work/word.md" "$root/work/sub/word.md"
-while IFS= read -r cmd; do
-  check "denies a hit in a file: $cmd" '[ "$(decision "$cmd")" = deny ]'
-done <<'FILES'
-gh pr create --body-file word.md
-gh pr create --body-file=word.md
-gh pr comment 7 -F word.md
-gh pr create --body-file path.md
-gh pr edit 7 --notes-file word.md
-gh api repos/o/r/issues/7/comments -F body=@word.md
-gh api repos/o/r/issues/7/comments --field=body=@word.md
-cd sub && gh pr comment 7 --body-file word.md
-mentat pr create --title t --body-file word.md
-mentat pr comment 7 --body-file path.md
-mentat api --method PATCH repos/o/r/issues/comments/9 -F body=@word.md
-FILES
-# Mentat's own commands that write no GitHub text are not checked, as gh's reads are not.
-check "allows mentat reads and its other commands with a word in their arguments" '[ -z "$(output "mentat pr view 7 --json stubcodename")" ] && [ -z "$(output "mentat api repos/o/stubcodename")" ] && [ -z "$(output "mentat review --request word.md 7")" ]'
-check "allows a clean file named under the home folder, as the path, ~/ or \$HOME/" '[ -z "$(output "gh pr comment 7 --body-file \"$HOME/clean.md\"")" ] && [ -z "$(output "gh pr comment 7 --body-file ~/clean.md")" ] && [ -z "$(output "gh pr comment 7 --body-file \$HOME/clean.md")" ]'
-mkdir -p "$HOME/repo"; cp "$root/work/clean.md" "$HOME/repo/clean.md"
-check "allows a leading cd under the home folder, and reads a relative file from there" '[ -z "$(output "cd \"$HOME/repo\" && gh pr comment 7 --body-file clean.md")" ] && [ -z "$(output "cd ~/repo && gh pr create --body ok")" ]'
-check "denies a hit after a leading cd" '[ "$(decision "cd \"$HOME/repo\" && gh pr comment 7 --body \"at $HOME/x\"")" = deny ]'
-tdir="$TMPDIR/StubCodename"
-mkdir -p "$tdir"; cp "$root/work/clean.md" "$tdir/pr.md"
-while IFS= read -r c; do
-  check "allows a temp path holding a word that only locates a clean file: $c" '[ -z "$(output "$c" 2>/dev/null)" ]'
-done <<EOF
-gh pr edit 1 --body-file $tdir/pr.md
-printf x > $tdir/out.md && gh pr edit 1 --body-file $tdir/pr.md
-EOF
-
-# Only a gh write is checked: its own words but the repository and the gh api endpoint,
-# and the files it reads.
-# unchecked <command> <note>: the hook allows the command with that note on stderr.
-unchecked() { out=$(output "$1" 2>"$STUB/err"); rc=$?; [ "$rc" = 0 ] && [ -z "$out" ] && grep -q "^mentat-public-text: .*$2.*allowed unchecked" "$STUB/err"; }
-# Text a gh write publishes that the hook cannot read from the command alone is denied
-# with the retry for its kind.
-text_unread="Mentat: this command builds text for a public repository from a variable or a command, which the check cannot read from the command alone, so it was not published. Write the text to a file in an earlier call, then pass that file by a path written out (--body-file, --notes-file, -F field=@file or --input)."
-value_unread="Mentat: a value this command publishes to a public repository, or one that makes it a write, comes from a variable or a command, which the check cannot read from the command alone, so it was not published. Write the value out literally."
-stdin_unread="Mentat: this command passes text for a public repository on standard input, which the check cannot read, so it was not published. Write the text to a file in an earlier call, then pass that file in place of -."
-place_unread="Mentat: this command names a file for a public repository by a relative path after a cd the check cannot follow, so it cannot read it and it was not published. Name the file by its full path, or write out the folder the cd moves to."
-changed_unread="Mentat: a file this command publishes to a public repository is written, or may be changed, earlier in the same command, so the check cannot read it and it was not published. Write the file in an earlier call, then publish it in a call of its own."
-# expect <deny|allow|text|value|stdin|place|changed> <command>: checks the hook's decision
-# for the command. allow means no output at all; text, value, stdin, place and changed mean
-# a deny with that kind's reason.
-expect() {
-  local want=$1 cmd=$2 label=${2//$'\n'/ \\n } r
-  case "$want" in
-    text) r=$text_unread ;;
-    value) r=$value_unread ;;
-    stdin) r=$stdin_unread ;;
-    place) r=$place_unread ;;
-    changed) r=$changed_unread ;;
-  esac
-  case "$want" in
-    deny) check "denies: $label" '[ "$(decision "$cmd")" = deny ]' ;;
-    allow) check "allows: $label" '[ -z "$(output "$cmd" 2>&1)" ]' ;;
-    *) check "denies as $want it cannot read: $label" '[ "$(reason "$cmd")" = "$r" ]' ;;
-  esac
-}
-# A file a gh write names is read and checked, by each path form the hook resolves: a
-# clean one is allowed, one with a hit denied.
-cp "$root/work/clean.md" "$TMPDIR/clean.md"
-cp "$root/work/word.md" "$TMPDIR/word.md"
-cp "$root/work/word.md" "$HOME/word.md"
-printf '{"body": "clean"}\n' >"$root/work/clean.json"
-cp "$root/work/clean.json" "$HOME/clean.json"
-printf '{"body": "about StubCodename"}\n' >"$HOME/word.json"
-while IFS= read -r c; do
-  expect allow "${c//FILE/clean}"
-  expect deny "${c//FILE/word}"
-done <<EOF
-gh pr comment 7 --body-file FILE.md
-gh pr comment 7 --body-file $root/work/FILE.md
-gh pr comment 7 --body-file ~/FILE.md
-gh pr comment 7 --body-file "\$HOME/FILE.md"
-gh pr comment 7 --body-file "\${HOME}/FILE.md"
-gh pr comment 7 --body-file "\$PWD/FILE.md"
-gh pr comment 7 --body-file "\$(pwd)/FILE.md"
-gh pr comment 7 --body-file "\$TMPDIR/FILE.md"
-gh pr comment 7 -F "\$HOME/FILE.md"
-gh release edit v1 --notes-file "\$TMPDIR/FILE.md"
-gh api repos/o/r/issues/7/comments -F body=@"\$HOME/FILE.md"
-gh api repos/o/r/issues/7/comments --input "\$HOME/FILE.json"
-EOF
-# A file is read by its path as written, as gh opens it, through a linked folder too.
-mkdir -p "$root/work/real/dir"
-ln -s real/dir "$root/work/link"
-printf 'about StubCodename\n' >"$root/work/real/linked.md"
-expect deny "gh pr comment 7 -F link/../linked.md"
-# A file written by one name is changed under every name that leads to it: a linked
-# file, a linked folder, and .. after a linked folder.
-printf 'clean\n' >"$root/work/target.md"
-ln -s target.md "$root/work/alias.md"
-printf 'clean\n' >"$root/work/real/dir/inner.md"
-printf 'clean\n' >"$root/work/real/plain.md"
-while IFS= read -r c; do expect changed "$c"; done <<'EOF'
-printf x > target.md; gh pr comment 7 -F alias.md
-printf x > alias.md; gh pr comment 7 -F target.md
-printf x > link/inner.md; gh pr comment 7 -F real/dir/inner.md
-printf x > real/dir/inner.md; gh pr comment 7 -F link/inner.md
-printf x > link/../plain.md; gh pr comment 7 -F real/plain.md
-EOF
-# A clean file only a reader names earlier in the line is read too.
-while IFS= read -r c; do expect allow "$c"; done <<'EOF'
-cat clean.md; gh pr comment 7 -F clean.md
-grep -c x clean.md && gh pr comment 7 --body-file clean.md
-[ -f clean.md ] && gh pr comment 7 -F clean.md
-sed -n 1p clean.md; awk 'NR<2' clean.md; gh pr comment 7 -F clean.md
-EOF
-# A clean file a command earlier in the line writes, or may write, is not read.
-while IFS= read -r c; do expect changed "$c"; done <<EOF
-printf 'clean\n' > fresh.md && gh pr comment 7 -F fresh.md
-printf 'more\n' >> clean.md; gh pr comment 7 -F clean.md
-cp clean.md copy.md && gh pr comment 7 -F copy.md
-echo ok | tee clean.md; gh pr comment 7 -F clean.md
-sed -i '' 's/a/b/' $tdir/pr.md; gh pr edit 1 --body-file $tdir/pr.md
-printf x > sub/../clean.md; gh pr comment 7 -F clean.md
-printf x > clean.md; gh pr comment 7 -F sub/./../clean.md
-printf x > ./sub//../clean.md; gh pr comment 7 -F "\$PWD/clean.md"
-EOF
-expect changed "cat > fresh.md <<'EOF'
-clean
-EOF
-gh pr comment 7 -F fresh.md"
-# A file written by a name the hook cannot read may be any file the line publishes later.
-expect changed "F=new.md; cat > \$F <<'EOF'
-about StubCodename
-EOF
-gh pr comment 7 -F new.md"
-expect changed "F=clean.md; cat > \$F <<'EOF'
-clean
-EOF
-gh pr comment 7 -F clean.md"
-expect changed "cp word.md \"\$D\" && gh pr comment 7 -F clean.md"
-# So may a file written by a relative name after a cd the hook cannot follow, even when
-# the line publishes it by its full path.
-expect changed "cd \"\$(git rev-parse --show-toplevel)\" && cat > unplaced.md <<'EOF'
-about StubCodename
-EOF
-gh pr create --title t --body-file $root/work/unplaced.md"
-expect changed "D=sub; cd \$D; printf 'clean\n' > clean.md; gh pr comment 7 -F $root/work/clean.md"
-# Text, a file name or another published value that holds an expansion, and text gh
-# reads from standard input, cannot be read from the command alone.
-while IFS= read -r c; do expect text "$c"; done <<EOF
-S=$tdir; gh pr edit 1 --body-file \$S/pr.md
-S=$tdir; gh pr edit 1 --body "see \$S"
-gh pr comment 7 --body "\$NOTES"
-gh pr comment 7 --body="\$NOTES"
-gh pr comment 7 -b"\$NOTES"
-gh pr comment 7 --body "\$(git log -1 --format=%s)"
-gh pr comment 7 --body \`date\`
-gh pr comment 7 --body "costs \$ 5"
-gh pr comment 7 --body-file "\$F"
-gh pr comment 7 --body-file "\${PWD}/clean.md"
-gh pr comment 7 --body-file "\${PWD}/word.md"
-gh pr comment 7 --body-file "\${TMPDIR}/clean.md"
-gh pr comment 7 --body-file "\${TMPDIR}/word.md"
-gh pr comment 7 -F "\$F"
-gh release create v1 --notes "\$N"
-gh release edit v1 --notes-file "\$(git rev-parse --show-toplevel)/n.md"
-gh api repos/o/r/issues/7/comments -f body="\$B"
-gh api repos/o/r/issues/7/comments -F body=@"\$F"
-gh api repos/o/r/issues/7/comments --input "\$F"
-gh api graphql -f query="\$Q"
-gh pr comment 7 -F"\$F"
-gh pr comment 7 --body-file"\$F"
-gh api repos/o/r/issues/7/comments -F"\$FIELD"
-gh api repos/o/r/issues/7/comments -f"\$FIELD"
-gh api graphql --input"\$F"
-gh pr comment 7 -F <(cat clean.md)
-gh pr comment 7 -F<(cat clean.md)
-gh pr comment 7 -F >(cat)
-gh pr comment 7 --body-file <(cat clean.md)
-gh pr comment 7 --body-file=<(cat clean.md)
-gh pr comment 7 --body <(cat clean.md)
-gh release edit v1 --notes-file <(cat clean.md)
-gh api repos/o/r/issues/7/comments -F body=@<(cat clean.md)
-gh api repos/o/r/issues/7/comments -f body=<(cat clean.md)
-gh api repos/o/r/issues/7/comments --input <(cat clean.json)
-EOF
-# Once the line assigns the home, working or temporary folder's variable, a path using it
-# is unknown, however it is assigned.
-printf 'about StubCodename\n' >"$root/work/sub/reassigned.md"
-while IFS= read -r c; do expect text "$c"; done <<EOF
-export TMPDIR="$root/work/sub"; gh pr comment 7 -F "\$TMPDIR/reassigned.md"
-HOME="$root/work/sub"; gh pr comment 7 --body-file "\${HOME}/reassigned.md"
-declare -x TMPDIR="$root/work/sub"; gh pr comment 7 -F "\$TMPDIR/reassigned.md"
-HOME="$root/work/sub"; gh pr comment 7 -F "\$HOME/reassigned.md"
-export HOME="$root/work/sub" && gh pr comment 7 -F ~/reassigned.md
-export PWD="$root/work/sub"; gh pr comment 7 -F "\$PWD/reassigned.md"
-EOF
-expect text "cat <<'EOF' >/dev/null; export TMPDIR=\"$root/work/sub\"; gh pr comment 7 -F \"\$TMPDIR/reassigned.md\"
-x
-EOF"
-# A relative file after a cd the hook cannot follow is not read either.
-while IFS= read -r c; do expect place "$c"; done <<EOF
-cd - && gh pr comment 7 -F clean.md
-D=sub; cd \$D && gh pr comment 7 -F clean.md
-cd "\$(git rev-parse --show-toplevel)" && gh pr create --title t --body-file clean.md
-mkdir -p new && cd new && gh pr comment 7 -F clean.md
-HOME="$root/work/sub"; cd && gh pr comment 7 -F reassigned.md
-EOF
-while IFS= read -r c; do expect value "$c"; done <<'EOF'
-gh pr create --title "$T" --body ok
-gh pr comment "$N" --body ok
-gh pr create --title t --body ok --head "$BRANCH"
-gh pr edit 7 --add-label "$L"
-gh pr close 7 -c "$X"
-gh release create "$TAG" --notes ok
-gh release create v1 "$F" --notes ok
-gh api -X POST repos/o/r/issues/7/comments -H "X-Note: $V"
-V=comment; gh pr $V 7 --body ok
-M=POST; gh api -X $M repos/o/r/issues/7/comments -H "X-Note: ok"
-gh api -X"$M" repos/o/r/issues/7/comments
-gh release create v1 -t"$T"
-G=gh; $G pr comment 7 --body ok
-EOF
-while IFS= read -r c; do expect stdin "$c"; done <<'EOF'
-gh pr comment 7 --body-file - < clean.md
-gh pr comment 7 --body-file=- < clean.md
-gh pr comment 7 -F- < clean.md
-cat clean.md | gh pr comment 7 -F -
-gh release edit v1 --notes-file - < clean.md
-gh api repos/o/r/issues/7/comments --input - < clean.json
-gh api repos/o/r/issues/7/comments -F body=@- < clean.md
-jq -n '{body: "ok"}' | gh api repos/o/r/issues/7/comments --input -
-gh pr comment 7 -F - < <(cat clean.md)
-EOF
-expect stdin "gh pr comment 7 -F - <<'EOF'
-clean
-EOF"
-# What the hook can read, or need not, is allowed.
-while IFS= read -r c; do expect allow "$c"; done <<'EOF'
-gh pr comment 7 --body ok <<< "x"
-gh pr create --fill
-gh release create v1 --generate-notes
-gh release create v1 --notes-from-tag
-gh release create v1 "$TMPDIR/app.tgz" --notes ok
-gh pr comment 7 --body $'two\nlines'
-gh pr comment 7 --body "costs \$5"
-gh pr view 7 -q "$Q"
-gh api "repos/$O/$R/issues/7/comments" -f body=ok
-gh api -X POST repos/o/r/issues/7/comments -f body=ok --jq "$Q"
-gh pr create -R "$REPO" --title t --body ok --template "$T"
-X=$(date) gh pr comment 7 --body ok
-$EDITOR x.md; gh pr comment 7 --body ok
-G=gh; $G pr view 7
+gh api repos/o/r/x -f q=stubcodename -XGET
+gh api --method=get repos/o/r/x -F per_page=5
+gh api graphql -f query='query { viewer { login } }'
+gh api graphql -f query='{ viewer { login } }' -f note=stubcodename -f o="$OWNER"
+gh api graphql -F query='query { repository(owner: "o", name: "r") { id } }'
+gh api graphql -X POST -f query='query { viewer { login } }'
 gh run "$CMD" 7
-gh pr comment 7 -R"$REPO" --body ok
-gh pr comment 7 --body ok > "$OUT"
-gh pr comment 7 -F "$HOME/missing.md"
-gh pr comment 7 --body ok < <(cat clean.md)
-diff <(cat clean.md) <(cat clean.md); gh pr comment 7 -F clean.md
-comm <(cat clean.md) <(cat clean.md); gh pr comment 7 -F clean.md
-echo x | tee >(cat); gh pr comment 7 -F clean.md
-while read -r l; do :; done < <(cat clean.md); gh pr comment 7 -F clean.md
-EOF
-printf '{"body": "about StubCodename"}\n' >"$root/work/word.json"
-printf 'about StubCodename\n' >"$root/work/sub/only-sub.md"
-printf 'mutation { addComment(input: {body: "StubCodename"}) { clientMutationId } }\n' >"$root/work/mutation.graphql"
-printf 'query { repository(owner: "o", name: "StubCodename") { id } }\n' >"$root/work/query.graphql"
-while IFS= read -r c; do expect allow "$c"; done <<'NOPUBLISH'
-git -C /Users/stubperson/repo commit -m "fix: handle gh pr comment in the hook"
-git commit -m "docs: say gh issue create needs a title" && git -C /Users/stubperson/r push
+G=gh; $G pr view 7
+gh pr view 7 > /Users/stubperson/out.txt
+echo "gh pr create --title x"
+echo gh pr create --title x
+git commit -m "fix: handle gh pr comment in the hook"
 grep -rn "gh pr create --title" /Users/stubperson/x
 rg -n 'gh issue comment ' /Users/stubperson/x
 echo "gh pr edit 7 --body x" >> /Users/stubperson/notes.txt
-cat /Users/stubperson/notes.md; gh pr comment 7 --body "hello"
-git -C /Users/stubperson/r push -u origin HEAD && gh pr create --title t --body ok
-gh pr diff 7 > /Users/stubperson/d.patch; gh pr review 7 --approve
-(cd sub && git status) && gh pr comment 7 -F only-sub.md
-echo stubcodename && gh pr comment 7 --body ok
-GH_DEBUG=stubcodename gh pr comment 7 --body ok
-gh pr comment 7 --body ok > /Users/stubperson/out.txt
-gh pr comment 7 -R o/stubcodename --body ok
-gh pr comment 7 --repo=o/stubcodename --body ok
-gh -R o/stubcodename pr comment 7 --body ok
-gh api repos/o/stubcodename/issues/7/comments -f body=ok
-gh api -H "Accept: x" repos/o/stubcodename/issues/7/comments -f body=ok
-gh api -f body=ok repos/o/stubcodename/issues/7/comments
-gh api repos/o/r/x -f q=stubcodename -XGET
-gh pr create --title t --body-file /Users/stubperson/missing.md
-gh pr comment 7 --body ok <<< "stubcodename"
-gh pr comment 7 --body 'see $HOME/x'
-gh api graphql -f query='query { repository(owner: "o", name: "stubcodename") { id } }'
-gh api graphql -F query=@query.graphql
-gh api graphql -f query='{ viewer { login } }' > /Users/stubperson/out.json
-gh api graphql -f query='query { viewer { login } }' -f note=stubcodename -f o="$OWNER"
-gh pr create --title t --body ok --template /Users/stubperson/t.md
-gh pr create --title t --body ok -T /Users/stubperson/t.md
-gh issue create --title t --body ok --template=/Users/stubperson/t.md
-gh pr create --title t --body ok --recover /Users/stubperson/r.json
-gh release create v1 /Users/stubperson/dist/app.tgz --notes ok
-gh release view v1 --json body -q stubcodename
-cp clean.md word.md; gh pr comment 7 --body ok
-gh api -X POST repos/o/r/issues/7/comments -f body=ok --jq '.user.login | select(. != "stubcodename")'
-gh api -X POST repos/o/r/issues/7/comments -f body=ok -q .stubcodename
-gh api -X POST repos/o/r/issues/7/comments -f body=ok --jq=.stubcodename
-gh api -X POST repos/o/r/issues/7/comments -f body=ok -q.stubcodename
-gh api -X POST repos/o/r/issues/7/comments -f body=ok -t '{{.html_url}} stubcodename'
-gh api -X POST repos/o/r/issues/7/comments -f body=ok --template='{{.html_url}} stubcodename'
-gh api -X POST repos/o/r/issues/7/comments -f body=ok -t'{{.html_url}} stubcodename'
-NOPUBLISH
-# Text from a variable, a command or standard input, which the hook does not follow.
-while IFS= read -r c; do expect text "$c"; done <<'EOF'
-gh pr comment 7 --body "$(git log -1 --format=%s)"
-gh pr comment 7 --body "$NOTES"
-cp clean.md word.md; gh pr comment 7 --body "$(cat word.md)"
+# don't run gh pr comment 7 --body x\ngh pr view 7
+cat > notes.md <<'END'\ngh pr create --title x --body stubcodename\nEND
+cat > notes.md <<-END\n\tgh issue comment 7 --body x\n\tEND\ngh pr view 7
+[[ -f x.md && -s x.md ]] && gh pr view 7
+mentat pr create --title t --body-file x.md
+mentat pr comment 7 --body "about stubcodename"
+mentat issue close 7 --comment x
+mentat api --method PATCH repos/o/r/issues/comments/9 -F body=@x.md
+mentat pr view 7 --json title
+mentat review 7
 EOF
-expect text "gh pr create --title t --body \"\$(cat <<EOF
-Line one
-about StubCodename
-EOF
-)\""
-while IFS= read -r c; do expect stdin "$c"; done <<'EOF'
-jq -n '{body: "stubcodename"}' | gh api repos/o/r/issues/7/comments --input -
-while read -r l; do :; done < word.md | gh pr comment 7 -F -
-cp clean.md word.md; cat word.md | gh pr comment 7 -F -
-cp clean.md word.md; gh pr comment 7 -F - < word.md
-EOF
-# A command that can write a file makes its text unknown, so the gh write it feeds is
-# denied.
-while IFS= read -r c; do expect changed "$c"; done <<'CHANGED'
-gh pr view 7 --json body -q .body > /Users/stubperson/b.md && gh pr edit 7 --body-file /Users/stubperson/b.md
-gh pr view 7 --json body -q .body > word.md && gh pr edit 7 --body-file word.md
-sed -i '' 's/StubCodename/it/' word.md && gh pr comment 7 -F word.md
-sed -i '' 's/StubCodename/it/' ./word.md && gh pr comment 7 -F word.md
-sed -i.bak 's/StubCodename/it/' word.md && gh pr comment 7 -F word.md
-sed -Ei 's/StubCodename/it/' word.md && gh pr comment 7 -F word.md
-sed -I '' 's/StubCodename/it/' word.md && gh pr comment 7 -F word.md
-sed --in-place=.bak 's/StubCodename/it/' word.md && gh pr comment 7 -F word.md
-awk -i inplace '{ print }' word.md && gh pr comment 7 -F word.md
-perl -pi -e 's/StubCodename/it/' word.md && gh pr comment 7 -F word.md
-cp clean.md word.md && gh pr comment 7 -F word.md
-mv clean.md word.md && gh pr comment 7 -F word.md
-echo clean | tee word.md && gh pr comment 7 -F word.md
-dd if=clean.md of=word.md && gh pr comment 7 -F word.md
-npx prettier --write word.md && gh pr comment 7 -F word.md
-printf 'clean\n' > word.md && gh pr comment 7 -F word.md
-cp clean.md word.md; cat word.md > copy.md; gh pr comment 7 -F copy.md
-cp clean.md query.graphql; gh api graphql -F query=@query.graphql
-CHANGED
-while IFS= read -r c; do expect deny "$c"; done <<'PUBLISH'
-gh pr new --title t --body "about stubcodename"
-gh issue new --title t --body "about stubcodename"
-gh pr close 7 --comment "about stubcodename"
-gh issue close 7 -c "about stubcodename"
-gh api repos/o/r/issues/7/comments --input word.json
-gh api -X POST repos/o/r/issues/7/comments --input=word.json
-gh pr create -t t -F - < word.md
-gh pr comment 7 --body-file - < word.md
-cat word.md | gh pr comment 7 -F -
-gh api repos/o/r/issues/7/comments --input - < word.json
-cat word.json | gh api repos/o/r/issues/7/comments --input -
-gh api repos/o/r/issues/7/comments -F body=@- < word.md
-gh pr create -t t -Fword.md
-gh api repos/o/r/issues/7/comments -fbody="about stubcodename"
-gh api repos/o/r/issues/7/comments -Fbody=@word.md
-gh pr comment 7 --body "$(cat word.md)"
-B=$(cat word.md); gh pr comment 7 --body "$B"
-git add . && cd sub && gh pr create -t t -F only-sub.md
-(cd sub && gh pr comment 7 -F only-sub.md)
-gh pr comment 7 --body "see $HOME/x"
-gh pr comment 7 --body "see ${HOME}/x"
-gh pr comment 7 --body "in $PWD"
-gh pr comment 7 --body "in $(pwd)"
-gh api repos/o/r/issues/7/comments --input - <<< '{"body": "stubcodename"}'
-gh "pr" comment 7 --body "about stubcodename"
-gh p''r comment 7 --body "about stubcodename"
-gh pr comment 7 --body about\ stub\codename
-gh api --method post repos/o/r/issues/7/comments -f body="about stubcodename"
-gh api -XPOST repos/o/r/issues/7/comments -H "X-Note: about stubcodename"
-gh api repos/o/r/issues/7/comments -f body=ok -X GET; gh api repos/o/r/issues/7/comments -f body=stubcodename
-command gh pr comment 7 -F word.md
-env GH_PAGER= gh pr comment 7 -F word.md
-gh pr create --title t --body x --head stubcodename-branch
-gh api graphql -f query='mutation { addComment(input: {body: "stubcodename"}) { clientMutationId } }'
-gh api graphql -F query=@mutation.graphql
-f() { gh pr comment 7 --body "about stubcodename"; }; f
-gh api graphql -f query="$MUT" -f body="about stubcodename"
-gh api graphql -F query=@missing.graphql -F body=@word.md
-gh release create v1 --notes "about stubcodename"
-gh release edit v1 --notes-file word.md
-gh pr comment 7 --body "$(< word.md)"
-echo "ends with $' here"; gh pr comment 7 --body "it's about stubcodename"
-[ -f word.md ] && gh pr comment 7 -F word.md
-test -s word.md && gh pr comment 7 -F word.md
-grep -c x word.md; gh pr comment 7 -F word.md
-git add word.md && git commit -m x && gh pr create --title t --body-file word.md
-git commit -F word.md && gh pr create --title t --body-file word.md
-git diff --stat -- word.md; gh pr comment 7 -F word.md
-jq . word.json && gh api repos/o/r/issues/7/comments --input word.json
-sed -n 1,5p word.md; gh pr comment 7 -F word.md
-diff word.md clean.md; gh pr comment 7 -F word.md
-rg -n x word.md; gh pr comment 7 -F word.md
-awk 'NR<3' word.md; gh pr comment 7 -F word.md
-echo word.md; printf '%s\n' word.md; gh pr comment 7 -F word.md
-chmod 644 word.md; chown "$USER" word.md; touch word.md; open word.md; gh pr comment 7 -F word.md
-[[ -f word.md && -s word.md ]] && gh pr comment 7 -F word.md
-if [[ -f word.md || -s word.md ]]; then gh pr comment 7 -F word.md; fi
-[[ -f clean.md ]] && gh pr comment 7 --body "about stubcodename"
-echo [[ && gh pr comment 7 --body "about stubcodename"
-git add word.md; cat word.md | gh pr comment 7 -F -
-git add word.md; gh pr comment 7 --body "$(cat word.md)"
-git add word.md; gh pr comment 7 -F - < word.md
-cp clean.md query.graphql; gh api graphql -F query=@query.graphql -f body="about stubcodename"
-jq -n '{query: "query { x }"}' | gh api graphql --input - -f body="about stubcodename"
-gh pr create -t stubcodename --body x
-D=sub; cd $D && gh pr comment 7 -F only-sub.md
-V=comment; gh pr $V 7 --body "about stubcodename"
-M=POST; gh api -X $M repos/o/r/issues/7/comments -H "X-Note: about stubcodename"
-G=gh; $G pr comment 7 --body "about stubcodename"
-F=word.md; gh pr comment 7 -F"$F"
-M=POST; gh api -X"$M" repos/o/r/issues/7/comments -H "X-Note: about stubcodename"
-R=o/r; gh pr comment 7 -R"$R" --body-file word.md
-cp clean.md copy.md; gh api graphql -f query='query { viewer { login } }' -F note=@copy.md -f body="about stubcodename"
-PUBLISH
-expect deny "cat > x.md <<'EOF'
-about stubcodename
-EOF
-git add x.md && gh pr create -t t -F x.md"
-expect deny "cat > x.md <<'EOF'
-about stubcodename
-EOF
-chmod 644 x.md
-gh pr comment 7 -F x.md"
-expect deny 'n=$((1<<4))
-gh pr comment 7 --body "about stubcodename"'
-expect deny '(( x = 1 << 4 ))
-gh pr comment 7 --body "about stubcodename"'
-expect stdin 'gh pr comment 7 -F - <<EOF
-see \$HOME/x and \${HOME} and \$(pwd)
-EOF'
-expect deny 'gh pr\
- comment 7 --body "about stubcodename"'
-expect deny 'gh pr comment 7 \
-  --body "about stubcodename"'
-expect deny "gh pr create -t t -F - <<'EOF'
-about stubcodename
-EOF"
-expect deny "cat <<'EOF' | gh pr comment 7 -F -
-about stubcodename
-EOF"
-expect deny 'gh pr comment 7 -F - <<EOF
-see $HOME/x
-EOF'
-expect stdin "gh pr comment 7 -F - <<'EOF'
-see \$HOME/x
-EOF"
-expect deny "gh pr create --title t --body \"\$(cat <<'EOF'
-it's \"quoted\" and \`ticked\`
-about stubcodename
-EOF
-)\""
-expect deny "cat > \"\$TMPDIR/new.md\" <<'EOF'
-about stubcodename
-EOF
-gh pr create --title t --body-file \"\$TMPDIR/new.md\""
-expect allow "cat > \"\$TMPDIR/notes.md\" <<'EOF'
-run gh pr create from /Users/stubperson/repo, it's stubcodename
-EOF
-gh pr comment 7 --body ok"
-expect allow "# don't publish /Users/stubperson/x or stubcodename
-gh pr comment 7 --body ok"
-
-# The word list: MENTAT_PRIVATE_WORDS alone. A missing list is an empty one.
-reset; rm "$CFG"
-check "no settings file: a word is allowed with no output, a home path is still denied" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ "$(decision "gh pr comment 7 --body \"at /Users/stubperson/x\"")" = deny ]'
-reset; printf '{}\n' >"$CFG"
-check "a settings file without MENTAT_PRIVATE_WORDS: a word is allowed with no output" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ]'
-no_list="Mentat: the private word list could not be read ("
-mcp_reason() { mcp "$@" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty'; }
-old_word_body='{"owner": "o", "repo": "r", "body": "about stubcodename"}'
-no_hit_body='{"owner": "o", "repo": "r", "body": "about nothing"}'
-# An empty list beside the old word list file holding that word: the old file is not read.
-reset; words ''; printf 'StubCodename\n' >"$OLD"
-check "an empty list beside the old word list file: its word is allowed through Bash and MCP, a home path is still denied" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ -z "$(mcp mcp__github__add_issue_comment "$old_word_body" 2>&1)" ] && [ "$(decision "gh pr comment 7 --body \"at /home/stubperson/x\"")" = deny ]'
-rm -f "$OLD"
-# The old word list file is never read: alone, beside a settings file without the key, and beside
-# one that cannot be read, where a listed write is refused, naming the list, through Bash and MCP.
-reset; rm "$CFG"; printf 'StubCodename\n' >"$OLD"
-check "the old word list file alone is not read: its word is allowed through Bash and MCP" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ] && [ -z "$(mcp mcp__github__add_issue_comment "$old_word_body" 2>&1)" ]'
-reset; printf '{}\n' >"$CFG"
-check "the old word list file beside a settings file without the key is not read: its word is allowed" '[ -z "$(output "gh pr comment 7 --body stubcodename" 2>&1)" ]'
-reset; printf '{"MENTAT_PRIVATE_WORDS": [' >"$CFG"
-check "a settings file that is not JSON beside an intact old word list file: a listed Bash write is refused, naming the list, a read allowed" 'case "$(reason "gh pr comment 7 --body \"about nothing\"")" in "$no_list"*"config.json is not valid JSON"*) true ;; *) false ;; esac && [ -z "$(output "gh pr view 7" 2>&1)" ]'
-check "a settings file that is not JSON beside an intact old word list file: an MCP write is refused, naming the list" 'case "$(mcp_reason mcp__github__add_issue_comment "$no_hit_body")" in "$no_list"*"config.json is not valid JSON"*) true ;; *) false ;; esac'
-check "the refusal names MENTAT_PRIVATE_WORDS to fix, not the old file" 'r=$(reason "gh pr comment 7 --body \"about nothing\"") && case "$r" in "$no_list"*MENTAT_PRIVATE_WORDS*) true ;; *) false ;; esac && case "$r" in *private-words*) false ;; *) true ;; esac'
-reset; printf '{"MENTAT_PRIVATE_WORDS": ["stubcodename"], "MENTAT_PRIVATE_WORDS": []}' >"$CFG"
-check "MENTAT_PRIVATE_WORDS set twice beside the old file: a listed write is refused, naming the key set twice" 'case "$(reason "gh pr comment 7 --body \"about stubcodename\"")" in "$no_list"*"sets MENTAT_PRIVATE_WORDS twice"*) true ;; *) false ;; esac'
-reset; chmod 000 "$CFG"
-check "an unreadable settings file beside the old file: a listed write is refused" 'case "$(reason "gh pr comment 7 --body \"about nothing\"")" in "$no_list"*"config.json is unreadable"*) true ;; *) false ;; esac'
-chmod 600 "$CFG"; rm -f "$OLD"
-reset; words 'exact:StubExact\n'
-check "a marked entry is denied only in its case and as a whole word" '[ "$(decision "gh pr comment 7 --body \"about StubExact\"")" = deny ] && [ -z "$(decision "gh pr comment 7 --body \"about stubexact\"")" ] && [ -z "$(decision "gh pr comment 7 --body \"about StubExacts\"")" ]'
+other_tool() { jq -n '{tool_name: "Read", tool_input: {command: "gh pr comment 7 --body stubcodename", file_path: "/Users/stubperson/x"}}' | "$hook" 2>&1; }
+check "an unrelated tool is allowed with no output" '[ -z "$(other_tool)" ]'
+check "a raw gh write is denied whatever the word list holds, and the list is not read for Bash" \
+  'rm -f "$CFG" && [ "$(decision "gh pr comment 7 --body ok")" = deny ] && printf "[" >"$CFG" && [ "$(decision "gh pr comment 7 --body ok")" = deny ] && [ -z "$(output "mentat pr comment 7 --body ok" 2>&1)" ] && [ -z "$(output "gh pr view 7" 2>&1)" ]'
 reset
-long=$(printf 'stubcodename\n%0100000d\n%0100000d' 0 0)
-printf '%s\n' "$long" >"$root/work/long.md"
-check "a hit early in a long file is denied under pipefail" '[ "$(decision "gh pr comment 7 -F long.md")" = deny ]'
 
-# Limits: a file over 1 MB, a command over 50 KB outside heredocs, or deep nesting is
-# allowed unchecked with a note, and a file whose text reaches no gh write is not read.
-{ printf 'about StubCodename\n'; head -c 1100000 /dev/zero | tr '\0' x; } >"$root/work/big.md"
-{ printf 'about StubCodename\n'; head -c 900000 /dev/zero | tr '\0' x; } >"$root/work/under.md"
-check "allows a gh write fed a file over 1 MB, with a note" 'unchecked "gh pr comment 7 -F big.md" "over 1 MB"'
-head -c 1100000 /dev/zero | tr '\0' x >"$root/work/big-clean.md"
-check "denies a hit elsewhere in a gh write fed a file over 1 MB" '[ "$(decision "gh pr create --title \"stubcodename rollout\" --body-file big-clean.md")" = deny ]'
-check "denies a hit in a later gh write after one fed a file over 1 MB" '[ "$(decision "gh pr comment 7 -F big-clean.md; gh pr comment 8 --body stubcodename")" = deny ]'
-check "denies a hit in a graphql call whose query is a file over 1 MB" '[ "$(decision "gh api graphql -F query=@big-clean.md -f body=stubcodename")" = deny ]'
-check "denies a hit in a file under 1 MB" '[ "$(decision "gh pr comment 7 -F under.md")" = deny ]'
-wide=$(head -c 60000 /dev/zero | tr '\0' x)
-check "allows a command over 50 KB outside heredocs, with a note" 'unchecked "gh pr comment 7 --body \"stubcodename $wide\"" "over 50 KB"'
-many=$(printf 'a %.0s' $(seq 7000))
-check "allows a command with too many steps to read, with a note" 'unchecked "echo $many; gh pr comment 7 --body stubcodename" "over 6000 steps"'
-deep=$(printf '%03000d' 0 | sed 's/0/$(/g')
-check "allows a command nested too deep, with a note" 'unchecked "gh pr comment 7 --body ok; echo $deep" "nested"'
-# nested <levels>: a command with that many nested $( ) before a gh write with a hit.
-nested() { printf 'x=%s1%s; gh pr comment 7 --body stubcodename' "$(printf '$(echo %.0s' $(seq "$1"))" "$(printf ')%.0s' $(seq "$1"))"; }
-check "denies a hit after 100 nested levels" '[ "$(decision "$(nested 100)")" = deny ]'
-check "allows a command nested 101 levels deep, with a note" 'unchecked "$(nested 101)" "nested over 100 levels"'
-mkdir "$root/logbin"
-for t in cat head; do
-  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$STUB/reads"\nexec %s "$@"\n' "$(command -v "$t")" >"$root/logbin/$t"
-  chmod +x "$root/logbin/$t"
-done
-# read_word <command>: succeeds when the hook reads word.md for the command.
-read_word() { rm -f "$STUB/reads"; PATH="$root/logbin:$PATH" output "$1" >/dev/null 2>&1; grep -qF word.md "$STUB/reads" 2>/dev/null; }
-check "reads a file whose text reaches a gh write" 'read_word "gh pr comment 7 -F word.md"'
-while IFS= read -r c; do
-  check "does not read a file whose text reaches no gh write: $c" '! read_word "$c"'
-done <<'NOREAD'
-docker load < word.md # high
-cat word.md | grep -c x; gh pr comment 7 --body ok
-gh pr view 7 < word.md
-NOREAD
+# Version skew: a mentat pr, issue or api write runs only with a mentat that checks its text
+# when it runs: the one on PATH, or the path the command names.
+mkdir "$root/jqonly"; ln -s "$(command -v jq)" "$root/jqonly/jq"
+check "denies a mentat write when the mentat on PATH lacks the run-time check, saying to update" \
+  '[ "$(PATH="$root/old:$PATH" reason "mentat pr create --title t --body-file x.md")" = "$skew" ] && [ "$(PATH="$root/old:$PATH" decision "mentat api --method PATCH repos/o/r/issues/comments/9 -F body=@x.md")" = deny ]'
+check "allows a mentat read, and its other commands, with a mentat lacking the run-time check" \
+  '[ -z "$(PATH="$root/old:$PATH" output "mentat pr view 7 --json title" 2>&1)" ] && [ -z "$(PATH="$root/old:$PATH" output "mentat review 7" 2>&1)" ]'
+check "denies a mentat write when no mentat can be found" '[ "$(PATH="$root/jqonly:/usr/bin:/bin" reason "mentat pr comment 7 --body ok")" = "$skew" ]'
+check "reads the mentat a written path names, from the working folder too" \
+  '[ "$(reason "$root/old/mentat pr comment 7 --body ok")" = "$skew" ] && [ -z "$(output "$root_dir/bin/mentat pr comment 7 --body ok" 2>&1)" ] && [ -z "$(output "bin/mentat issue comment 7 --body ok" "$root_dir" 2>&1)" ] && [ "$(reason "old/mentat pr comment 7 --body ok" "$root")" = "$skew" ]'
 
 # GitHub MCP writes: every text value but owner and repo.
 reset
@@ -696,15 +243,94 @@ gist='{"description": "d", "files": {"a.md": {"content": "about stubcodename"}}}
 gist_edit='{"gist_id": "1", "content": "about stubcodename"}'
 new_repo='{"name": "stubcodename"}'
 check "denies a word in a gist or a new repository, which have no owner and repo" '[ "$(mcp_decision mcp__github__create_gist "$gist")" = deny ] && [ "$(mcp_decision mcp__github__update_gist "$gist_edit")" = deny ] && [ "$(mcp_decision mcp__github__create_repository "$new_repo")" = deny ]'
+check "denies a word starting with a dash, one with a space, and a last line with no newline" \
+  '[ "$(mcp_decision mcp__github__add_issue_comment "$(body "a -DASHWORD b")")" = deny ] && [ "$(mcp_decision mcp__github__add_issue_comment "$(body "Two Words")")" = deny ] && [ "$(mcp_decision mcp__github__add_issue_comment "$(body LASTWORD)")" = deny ]'
+check "a blank line and a comment in the list match nothing" '[ -z "$(mcp mcp__github__add_issue_comment "$(body "about commentword")")" ] && [ -z "$(mcp mcp__github__add_issue_comment "$(body "# a b")")" ]'
+
+# Home paths written out, by any name.
+while IFS= read -r p; do
+  check "denies a home path written out: $p" '[ "$(mcp_reason mcp__github__add_issue_comment "$(body "see $p")")" = "$path_hit" ]'
+done <<'PATHS'
+/Users/stubperson/notes.md
+/home/stubperson/notes.md
+(/Users/stub.person/x)
+/Users/username2/x
+/home/runners/x
+/Users/Shared2/x
+see /Users/Shared/x and /Users/stubperson/x
+PATHS
+# ~/, a shared folder, a CI runner's home and a placeholder name name no person.
+while IFS= read -r p; do
+  check "allows text that only looks like a home path: $p" '[ -z "$(mcp mcp__github__add_issue_comment "$(body "see $p")")" ]'
+done <<'NOTPATHS'
+/Users/<name>/
+https://example.com/home/stubpage/
+/Users
+a~/b
+~/notes.md
+/home/runner/work/repo
+/Users/Shared/x
+/Users/you/x
+/home/me/x
+/Users/user/x
+/home/username/x
+/Users/name/x
+/Users/runner/work/r/r
+/home/linuxbrew/.linuxbrew/bin/jq
+/home/ubuntu/app
+/home/node/app
+/home/vscode/x
+/home/ec2-user/x
+NOTPATHS
+check "denies the home folder at the end of the text or before a non-word character" \
+  '[ "$(HOME=/stubroot mcp_decision mcp__github__add_issue_comment "$(body "in /stubroot")")" = deny ] && [ "$(HOME=/stubroot mcp_decision mcp__github__add_issue_comment "$(body "(/STUBROOT)")")" = deny ] && [ -z "$(HOME=/stubroot mcp mcp__github__add_issue_comment "$(body "see docs/stubroot.md and /stubroots/x")")" ]'
+
+# The word list: MENTAT_PRIVATE_WORDS alone. A missing list is an empty one.
+no_list="Mentat: the private word list could not be read ("
+reset; rm "$CFG"
+check "no settings file: a word is allowed, a home path is still denied" '[ -z "$(mcp mcp__github__add_issue_comment "$word_body" 2>&1)" ] && [ "$(mcp_decision mcp__github__add_issue_comment "$nested_path")" = deny ]'
+reset; printf '{}\n' >"$CFG"
+check "a settings file without MENTAT_PRIVATE_WORDS: a word is allowed with no output" '[ -z "$(mcp mcp__github__add_issue_comment "$word_body" 2>&1)" ]'
+# The old word list file is never read: beside an empty list, alone, and beside a settings file
+# that cannot be read, where an MCP write is refused, naming the list.
+reset; words ''; printf 'StubCodename\n' >"$OLD"
+check "an empty list beside the old word list file: its word is allowed" '[ -z "$(mcp mcp__github__add_issue_comment "$word_body" 2>&1)" ]'
+reset; rm "$CFG"; printf 'StubCodename\n' >"$OLD"
+check "the old word list file alone is not read" '[ -z "$(mcp mcp__github__add_issue_comment "$word_body" 2>&1)" ]'
+reset; printf '{"MENTAT_PRIVATE_WORDS": [' >"$CFG"
+check "a settings file that is not JSON beside the old file: an MCP write is refused, naming the list and MENTAT_PRIVATE_WORDS, not the old file" \
+  'r=$(mcp_reason mcp__github__add_issue_comment "$clean_body") && case "$r" in "$no_list"*"config.json is not valid JSON"*MENTAT_PRIVATE_WORDS*) true ;; *) false ;; esac && case "$r" in *private-words*) false ;; *) true ;; esac'
+reset; printf '{"MENTAT_PRIVATE_WORDS": ["stubcodename"], "MENTAT_PRIVATE_WORDS": []}' >"$CFG"
+check "MENTAT_PRIVATE_WORDS set twice: an MCP write is refused, naming the key set twice" 'case "$(mcp_reason mcp__github__add_issue_comment "$word_body")" in "$no_list"*"sets MENTAT_PRIVATE_WORDS twice"*) true ;; *) false ;; esac'
+reset; chmod 000 "$CFG"
+check "an unreadable settings file: an MCP write is refused" 'case "$(mcp_reason mcp__github__add_issue_comment "$clean_body")" in "$no_list"*"config.json is unreadable"*) true ;; *) false ;; esac'
+chmod 600 "$CFG"; rm -f "$OLD"
+reset; words 'exact:StubExact\n'
+check "a marked entry is denied only in its case and as a whole word" '[ "$(mcp_decision mcp__github__add_issue_comment "$(body "about StubExact")")" = deny ] && [ -z "$(mcp mcp__github__add_issue_comment "$(body "about stubexact")")" ] && [ -z "$(mcp mcp__github__add_issue_comment "$(body "about StubExacts")")" ]'
+reset
+long=$(printf 'stubcodename\n%0100000d\n%0100000d' 0 0)
+check "a hit early in a long text is denied under pipefail" '[ "$(mcp_decision mcp__github__add_issue_comment "$(body "$long")")" = deny ]'
 
 # What it prints: a deny with the category, never an ask, never the match.
-reset
-check "the reason names the category, for a word" '[ "$(reason "gh pr comment 7 --body stubcodename")" = "$word_hit" ]'
-check "the reason names the category, for a path" '[ "$(reason "gh pr comment 7 --body \"at $HOME/x\"")" = "$path_hit" ]'
-check "the output is a PreToolUse deny" 'output "gh pr comment 7 --body stubcodename" | jq -e ".hookSpecificOutput.hookEventName == \"PreToolUse\" and .hookSpecificOutput.permissionDecision == \"deny\"" >/dev/null'
-check "nothing printed repeats the match" '! output "gh pr comment 7 --body \"StubCodename at /Users/stubperson/x\"" | grep -qiF -e stubcodename -e stubperson && ! output "gh pr comment 7 --body-file word.md" | grep -qiF stubcodename'
-check "never looks up the repository" '[ ! -f "$STUB/gh_calls" ]'
+check "the reason names the category, for a word and a path" '[ "$(mcp_reason mcp__github__add_issue_comment "$word_body")" = "$word_hit" ] && [ "$(mcp_reason mcp__github__add_issue_comment "$nested_path")" = "$path_hit" ]'
+check "the output is a PreToolUse deny" 'output "gh pr comment 7 --body ok" | jq -e ".hookSpecificOutput.hookEventName == \"PreToolUse\" and .hookSpecificOutput.permissionDecision == \"deny\"" >/dev/null'
+check "nothing printed repeats the match" '! mcp mcp__github__add_issue_comment "$(body "StubCodename at /Users/stubperson/x")" | grep -qiF -e stubcodename -e stubperson && ! output "gh pr comment 7 --body \"StubCodename at /Users/stubperson/x\"" | grep -qiF -e stubcodename -e stubperson'
 check "the hook never asks" '! grep -q "\"ask\"" "$hook"'
+
+# Limits: a command over 50 KB or 6,000 steps outside heredocs, or nesting over 100 levels,
+# is allowed unchecked with a note.
+# unchecked <command> <note>: the hook allows the command with that note on stderr.
+unchecked() { out=$(output "$1" 2>"$STUB/err"); rc=$?; [ "$rc" = 0 ] && [ -z "$out" ] && grep -q "^mentat-public-text: .*$2.*allowed unchecked" "$STUB/err"; }
+wide=$(head -c 60000 /dev/zero | tr '\0' x)
+check "allows a command over 50 KB outside heredocs, with a note" 'unchecked "gh pr comment 7 --body \"$wide\"" "over 50 KB"'
+heredoc=$(printf 'cat > x.md <<END\n%s\nEND\ngh pr comment 7 --body ok' "$wide")
+check "denies a gh write after a heredoc over 50 KB" '[ "$(decision "$heredoc")" = deny ]'
+many=$(printf 'a %.0s' $(seq 7000))
+check "allows a command with too many steps to read, with a note" 'unchecked "echo $many; gh pr comment 7 --body ok" "over 6000 steps"'
+# nested <levels>: a command with that many nested $( ) before a gh write.
+nested() { printf 'x=%s1%s; gh pr comment 7 --body ok' "$(printf '$(echo %.0s' $(seq "$1"))" "$(printf ')%.0s' $(seq "$1"))"; }
+check "denies a gh write after 100 nested levels" '[ "$(decision "$(nested 100)")" = deny ]'
+check "allows a command nested 101 levels deep, with a note" 'unchecked "$(nested 101)" "nested over 100 levels"'
 
 # Input it cannot read is allowed, with a note on stderr.
 note() { printf '%s' "$1" | "$hook" 2>"$STUB/err"; }
@@ -720,6 +346,26 @@ check "allows empty input with no output" 'out=$(printf "" | "$hook" 2>&1); [ $?
 mkdir "$root/nojq"; ln -s "$root/bin/gh" "$root/nojq/gh"
 json=$(jq -n '{tool_name: "Bash", tool_input: {command: "gh pr comment 7 --body stubcodename"}}')
 check "allows without jq, with a note" 'out=$(PATH="$root/nojq:/bin" "$hook" <<<"$json" 2>"$STUB/err"); [ $? = 0 ] && [ -z "$out" ] && grep -q "jq is not installed" "$STUB/err"'
+check "never runs gh itself" '[ ! -f "$STUB/gh_calls" ]'
+
+# End to end: a body file written and posted with mentat pr create in one call passes the
+# hook; mentat then sends a clean body to gh and refuses one holding a listed word, writing
+# nothing.
+# e2e <body line>: the hook's output for the call, then the call run in the work folder.
+e2e() {
+  local c
+  c=$(printf "cat > body.md <<'EOF'\n%s\nEOF\nmentat pr create --title Example --body-file body.md" "$1")
+  rm -f "$STUB/gh_calls" "$STUB/sent"
+  e2e_out=$(output "$c" 2>&1)
+  (cd "$root/work" && bash -c "$c") >/dev/null 2>"$STUB/e2e_err"
+  e2e_rc=$?
+}
+e2e "Clean text."
+check "a body file written and posted with mentat pr create in one call passes the hook, and its clean body reaches gh" \
+  '[ -z "$e2e_out" ] && [ "$e2e_rc" = 0 ] && grep -q "^pr create --title Example --body-file " "$STUB/gh_calls" && [ "$(cat "$STUB/sent")" = "Clean text." ]'
+e2e "About StubCodename."
+check "a body file holding a listed word, written and posted in one call, passes the hook and is refused by mentat, writing nothing" \
+  '[ -z "$e2e_out" ] && [ "$e2e_rc" = 1 ] && ! grep -q "^pr create" "$STUB/gh_calls" && [ ! -f "$STUB/sent" ] && grep -q "for a public repository holds a configured private name" "$STUB/e2e_err"'
 
 # The wiring: Bash and the listed MCP tool names, under any server name, run the hook,
 # which then checks only the GitHub server's calls.

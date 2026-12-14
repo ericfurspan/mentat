@@ -1,118 +1,61 @@
 #!/usr/bin/env bash
-# PreToolUse hook: denies GitHub text an agent is about to publish when it holds a word
-# from the private word list (MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json) or a
-# local home path, or when the settings file that may hold the list cannot be read, or when it
-# cannot read that text from the command alone. It never asks. Turning the module on in a repository is
-# what says that repository's text is public.
-# For Bash it reads the command as the shell would and checks only gh writes: pr create,
-# new, edit, comment, review and close; issue create, new, edit, comment and close;
-# release create and edit; and gh api with a write method, or with fields and no GET,
-# where graphql counts unless its query is known and is no mutation; and the same writes
-# through mentat pr, issue and api, which take gh's arguments. It checks that
-# command's own words but its -R/--repo, --template and --recover values, the api
-# endpoint and api --jq and --template values, which only format the reply, and a release
-# asset's folder; and the files it reads (--body-file, -F, --notes-file, --input,
-# field=@file), named literally or under ~/, $HOME, ${HOME}, $PWD, $(pwd) or $TMPDIR
-# unless the line assigns that variable, from where a cd before it in the line moved.
-# Text gh derives itself, standard input gh does not read, missing or unreadable files and
-# other commands' words are not checked.
-# It denies, with the retry in the reason, a gh write whose text it cannot read: a
-# variable, $( ), backticks, or any $ in double quotes, in body, notes or field text or in
-# a file's name, also a flag's attached value as in -F"$f", and a <( ) or >( ) given as
-# that text or file (write the text to a file and
-# pass that); the same in another word it publishes or that makes it a write, such as a
-# title, number, branch, label or the gh command itself (write the value out literally);
-# text gh reads from standard input (-); a relative file after a cd it cannot follow (name
-# the file by its full path, or write the cd's folder out); and a file a command before
-# it in the line writes or may write, by any name leading to it, through a link too
-# (write it in an earlier call): one written by > or
-# >>, or one named, also after = as in of=file, by any command other than cat, cd, pwd,
-# gh, [, [[, test, ls, wc, grep, head, tail, stat, git, jq, diff, echo, printf, rg, chmod,
-# chown, touch, open, sed without -i, -I or --in-place, and awk without -i or --include,
-# and any file once such a command names one by a variable or a command, or by a relative
-# name after a cd it cannot follow.
+# PreToolUse hook: keeps GitHub text an agent publishes free of words from the private word
+# list (MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json) and local home paths. It never
+# asks. Turning the module on in a repository is what says that repository's text is public.
+# For Bash it denies raw gh writes, whose text it does not read: pr create, new, edit,
+# comment, review and close; issue create, new, edit, comment and close; release create and
+# edit; and gh api with a write method, or with fields or --input and no GET, where graphql
+# counts unless its query is written out and is no mutation. The reason names the mentat
+# command that takes the same write, if any (mentat pr, issue and api check their text when
+# they run). A gh command whose name, group, command or method is not written out is denied
+# when it may be such a write. mentat pr, issue and api writes are allowed only when the
+# mentat they run (the path written, else the one on PATH) holds mentat_line, else denied,
+# saying to update Mentat. It finds each command as the shell would: after ;, &, |, &&, ||
+# and newlines, in ( ), { }, $( ) and <( ), after wrappers (command, exec, env, nohup, time,
+# builtin, export), assignments and keywords; quoted text, comments and heredocs are data.
 # For the GitHub MCP server's writes that carry free text (issues, pull requests, reviews,
-# comments, merges, gists, files and repositories), under current and older tool names,
-# it looks at every text value but owner and repo. A call is that server's when its input
-# has owner and repo, or when it makes a gist or a repository.
+# comments, merges, gists, files and repositories), under current and older tool names, it
+# denies a hit in any text value but owner and repo, or any such write while the settings
+# file that may hold the list cannot be read. A call is that server's when its input has
+# owner and repo, or when it makes a gist or a repository.
 # The reason gives the category, never the match. This is a net for mistakes, not a
 # security boundary: other routes exist. When it cannot read its input, jq is missing, or
-# the command is over 50 KB or 6,000 steps outside heredocs or nests over 100 levels
-# below the top level (a subshell, $( ) or <( ) each counts one), it allows the call and
-# says so on stderr. A file over 1 MB feeding a gh write is not checked, with a note on
-# stderr; the rest of the call is.
+# the command is over 50 KB or 6,000 steps outside heredocs or nests over 100 levels below
+# the top level (a subshell, $( ) or <( ) each counts one), it allows the call and says so.
 set -uo pipefail
-
-# Notes for text a gh write lets through unchecked, printed when the call is allowed.
-notes=""
-note() { case "$notes" in *"$1"*) ;; *) notes+="mentat-public-text: $1, so that file's text is allowed unchecked"$'\n' ;; esac; }
-allow() { printf '%smentat-public-text: %s; the call is allowed unchecked\n' "$notes" "$1" >&2; exit 0; }
+mentat_line='# Checks public text: mentat pr, issue and api writes check the text they publish when they run.'
+allow() { printf 'mentat-public-text: %s; the call is allowed unchecked\n' "$1" >&2; exit 0; }
 command -v jq >/dev/null 2>&1 || allow "jq is not installed"
 input=$(cat)
 tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || allow "could not read the hook input"
-
 home=${HOME:-}
-lc_set=${LC_ALL+x} lc_val=${LC_ALL-}
-
 refuse() {
   jq -n --arg r "Mentat: $1" \
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
   exit 0
 }
-# shellcheck source=plugins/mentat-public-text/hooks/lib/match.sh
-. "${0%/*}/lib/match.sh" 2>/dev/null || refuse "mentat-public-text could not load hooks/lib/match.sh, so it blocks this call."
-
-# Prints the category of the first hit in text $1, or returns 1 with none. Delegates
-# to the shared strict matcher (hooks/lib/match.sh, kept identical to Mentat core's
-# lib/public-text-match.sh; tests/private-match.sh checks both). Restores the caller's
-# locale before matching, since the shell walk below sets LC_ALL=C.
-private_text() {
-  if [ -n "$lc_set" ]; then LC_ALL=$lc_val; else unset LC_ALL; fi
-  public_text_match "$home" "$1"
-}
-deny() { refuse "this text for a public repository holds $1, so it was not published. Take it out of the text, or of the file the text comes from."; }
-# check_text <text>: denies text with a hit, and text when the word list cannot be read (the
-# matcher's status 2), naming why, never a word.
-check_text() {
-  local hit rc=0
-  hit=$(private_text "$1") || rc=$?
-  case "$rc" in
-    0) deny "$hit" ;;
-    2)
-      private_words "$home" || :
-      # shellcheck disable=SC2154 # pw_why is set by private_words.
-      refuse "the private word list could not be read ($pw_why), so this text for a public repository was not checked or published. Fix ~/.config/mentat/config.json, which holds MENTAT_PRIVATE_WORDS, then retry."
-      ;;
-  esac
-}
-# unread_deny <class>: denies a gh write whose text the hook cannot read, saying how to
-# retry.
-unread_deny() {
-  case "$1" in
-    text) refuse "this command builds text for a public repository from a variable or a command, which the check cannot read from the command alone, so it was not published. Write the text to a file in an earlier call, then pass that file by a path written out (--body-file, --notes-file, -F field=@file or --input)." ;;
-    value) refuse "a value this command publishes to a public repository, or one that makes it a write, comes from a variable or a command, which the check cannot read from the command alone, so it was not published. Write the value out literally." ;;
-    stdin) refuse "this command passes text for a public repository on standard input, which the check cannot read, so it was not published. Write the text to a file in an earlier call, then pass that file in place of -." ;;
-    place) refuse "this command names a file for a public repository by a relative path after a cd the check cannot follow, so it cannot read it and it was not published. Name the file by its full path, or write out the folder the cd moves to." ;;
-    *) refuse "a file this command publishes to a public repository is written, or may be changed, earlier in the same command, so the check cannot read it and it was not published. Write the file in an earlier call, then publish it in a call of its own." ;;
-  esac
-}
-
 # The GitHub MCP server's writes, by tool name under any server name. A call is the GitHub
 # server's when its input has owner and repo, or when it makes a gist or a repository.
 mcp_writes='^mcp__.+__(add_comment_to_pending_review|add_issue_comment|add_reply_to_pull_request_comment|create_gist|create_issue|create_or_update_file|create_pull_request|create_pull_request_review|create_pull_request_with_copilot|create_repository|discussion_comment_write|issue_write|merge_pull_request|pull_request_review_write|push_files|sub_issue_write|submit_pending_pull_request_review|update_gist|update_issue|update_issue_comment|update_pull_request)$'
 if [[ $tool =~ $mcp_writes ]]; then
-  case "$tool" in
-    *__create_gist | *__update_gist | *__create_repository) ;;
-    *)
-      github=$(printf '%s' "$input" | jq -r '.tool_input | type == "object" and has("owner") and has("repo")' 2>/dev/null) ||
-        allow "could not read the tool input"
-      [ "$github" = true ] || exit 0
-      ;;
+  # The shared strict matcher (hooks/lib/match.sh, kept identical to Mentat core's
+  # lib/public-text-match.sh; tests/private-match.sh checks both).
+  # shellcheck source=plugins/mentat-public-text/hooks/lib/match.sh
+  . "${0%/*}/lib/match.sh" 2>/dev/null || refuse "mentat-public-text could not load hooks/lib/match.sh, so it blocks this call."
+  case "$tool" in *__create_gist | *__update_gist | *__create_repository) github=true ;; *)
+    github=$(printf '%s' "$input" | jq -r '.tool_input | type == "object" and has("owner") and has("repo")' 2>/dev/null) || allow "could not read the tool input" ;;
   esac
+  [ "$github" = true ] || exit 0
   text=$(printf '%s' "$input" | jq -r '[.tool_input | paths(type == "string") as $p
     | select(($p | last) as $k | $k != "owner" and $k != "repo") | getpath($p)] | join("\n")' 2>/dev/null) ||
     allow "could not read the tool input"
-  check_text "$text"
+  rc=0
+  hit=$(public_text_match "$home" "$text") || rc=$?
+  # shellcheck disable=SC2154 # pw_why is set by private_words.
+  case "$rc" in
+    0) refuse "this text for a public repository holds $hit, so it was not published. Take it out of the text, or of the file the text comes from." ;;
+    2) private_words "$home" || :; refuse "the private word list could not be read ($pw_why), so this text for a public repository was not checked or published. Fix ~/.config/mentat/config.json, which holds MENTAT_PRIVATE_WORDS, then retry." ;;
+  esac
   exit 0
 fi
 [ "$tool" = Bash ] || exit 0
@@ -123,21 +66,17 @@ re_gh='(^|[^[:alnum:]_.-])(gh|mentat)([^[:alnum:]_.-]|$)'
 [[ $cmd =~ $re_gh ]] || exit 0
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null) || allow "could not read the working folder"
 [ -n "$cwd" ] || cwd=$PWD
-
 # The walk's time grows with the text it reads outside heredocs times its steps (a word,
 # quote, expansion or operator each), so it stops past this many bytes or steps, and past
 # this many levels nested below the top.
 walk_max=50000 step_max=6000 depth_max=100
 cmd_len=${#cmd} h_used=0 steps=0 depth=-1
 case "$cmd" in *'<<'*) ;; *) [ "$cmd_len" -le "$walk_max" ] || allow "the command is over 50 KB outside heredocs" ;; esac
-# over: stops the walk once it has read more than walk_max bytes outside heredocs.
-over() { [ $((cmd_len - ${#src} - h_used)) -le "$walk_max" ] || allow "the command is over 50 KB outside heredocs"; }
 tick() {
   steps=$((steps + 1))
   [ "$steps" -le "$step_max" ] || allow "the command takes over $step_max steps to read outside heredocs"
-  [ $((steps % 64)) -ne 0 ] || over
+  [ $((steps % 64)) -ne 0 ] || [ $((cmd_len - ${#src} - h_used)) -le "$walk_max" ] || allow "the command is over 50 KB outside heredocs"
 }
-
 sq="'" bq='`' nl=$'\n' tab=$'\t'
 re_blank=$'^([ \t]|\\\\\n)+'
 re_plain="^[^ $tab$nl;&|()<>$sq\"\\\\\$$bq]+"
@@ -148,42 +87,19 @@ re_bq="^$bq([^$bq\\\\]|\\\\.)*$bq?"
 re_line="^[^$nl]*"
 re_comment="^#[^$nl]*"
 re_name='^[A-Za-z_][A-Za-z0-9_]*'
-re_assign='^[A-Za-z_][A-Za-z0-9_]*='
-re_folder='^(HOME|PWD|TMPDIR)(\[[^]=]*\])?\+?='
+re_assign='^[A-Za-z_][A-Za-z0-9_]*(\[[^]=]*\])?\+?='
 re_brace='^\$\{([^}]*)\}'
-re_pwd='^\$\([[:space:]]*pwd[[:space:]]*\)'
 re_op='^(&&|\|\||\|&|;;|&>>|&>|[;&|])'
 re_redir='^(<<<|<<-|<<|<>|<&|<\(|>>|>&|>\||>\(|<|>)'
 re_fd='^([0-9]+)[<>]'
 re_mutation='(^|[^A-Za-z0-9_])mutation([^A-Za-z0-9_]|$)'
 re_parens='^[^()]+'
-file_max=1048576
-
-# What the walk keeps. A word has its text as published, its text as a file name, whether
-# that name is known (no expansion in it but the home, working and temporary folders),
-# and whether it is literal (no expansion at all). A command has its words and the words
-# its > and >> redirects name. The files the line writes or may write are kept by name,
-# and f_any is set once it writes one by a name the walk cannot read or place.
+re_comment_edit='^/?repos/[^/]+/[^/]+/issues/comments/[0-9]+$'
+# What the walk keeps: each word's text, whether it is literal (no expansion in it) and
+# whether it is an assignment; the heredocs whose bodies the line's end starts.
 src=$cmd
-w_text=() w_path=() w_ok=() w_lit=() w_quoted=() w_assign=() w_ps=() nw=0
-c_words=() c_outs=() nc=0
+w_text=() w_lit=() w_assign=() nw=0
 h_delim=() h_strip=() nh=0 pend=""
-f_path=() f_raw=() f_phys=() nf=0 f_any=""
-# The folder variables the line assigns, each as " NAME ".
-v_set=""
-
-# value <name>: sets x_path for $name, the home, working or temporary folder; any other
-# name, or one of those the line assigns, leaves it unknown.
-value() {
-  case "$v_set" in *" $1 "*) x_ok=""; return ;; esac
-  case "$1" in
-    HOME) x_path=$home ;;
-    PWD) x_path=$cwd; [ -n "$cwd" ] || x_ok="" ;;
-    TMPDIR) if [ -n "${TMPDIR:-}" ]; then x_path=$TMPDIR; else x_ok=""; fi ;;
-    *) x_ok="" ;;
-  esac
-}
-close() { [ "${src:0:1}" != ')' ] || src=${src:1}; }
 # arith: skips arithmetic from just after its (( to just after the matching )).
 arith() {
   local open=2
@@ -194,130 +110,82 @@ arith() {
     src=${src:1}
   done
 }
-# sublist: reads a list up to its ), which runs in a subshell.
-sublist() {
-  local saved=$cwd
-  parse_list ')'
-  cwd=$saved
-  close
-}
-# dollar: reads a $ form into x_text, x_path, x_ok and x_lit. Only $'...' and a $ that
-# starts nothing are literal; $(pwd) is the working folder.
+# sublist: reads a list up to its ), whose commands run too.
+sublist() { parse_list ')'; [ "${src:0:1}" != ')' ] || src=${src:1}; }
+# dollar: reads a $ form into x_text and x_lit. Only $'...' and a $ that starts nothing are
+# literal; the commands in $( ) are read.
 dollar() {
-  local rest name
-  x_text="" x_path="" x_ok=1 x_lit=""
+  local rest
   case "${src:1:1}" in
-    '(')
-      if [ "${src:2:1}" = '(' ]; then src=${src:3}; arith; x_ok=""; return; fi
-      if [[ $src =~ $re_pwd ]]; then src=${src:${#BASH_REMATCH[0]}}; value PWD; return; fi
-      src=${src:2}; sublist; x_ok=""
-      ;;
-    '{')
-      if [[ $src =~ $re_brace ]]; then
-        # Of the braced forms only ${HOME} is a known folder.
-        if [ "${BASH_REMATCH[1]}" = HOME ]; then value HOME; else x_ok=""; fi
-        src=${src:${#BASH_REMATCH[0]}}
-      else
-        x_text='$' x_path='$' x_lit=1 src=${src:1}
-      fi
-      ;;
-    "$sq") [[ $src =~ $re_ansi ]]; x_text=${BASH_REMATCH[1]} x_path=${BASH_REMATCH[1]} x_lit=1 src=${src:${#BASH_REMATCH[0]}} ;;
-    [A-Za-z_]) rest=${src:1}; [[ $rest =~ $re_name ]]; name=${BASH_REMATCH[0]}; src=${src:$((${#name} + 1))}; value "$name" ;;
-    [0-9] | [?\$!#@*-]) src=${src:2}; x_ok="" ;;
-    *) x_text='$' x_path='$' x_lit=1 src=${src:1} ;;
+    '(') if [ "${src:2:1}" = '(' ]; then src=${src:3}; arith; else src=${src:2}; sublist; fi; x_text="" x_lit="" ;;
+    '{') if [[ $src =~ $re_brace ]]; then src=${src:${#BASH_REMATCH[0]}} x_text="" x_lit=""; else src=${src:1} x_text='$' x_lit=1; fi ;;
+    "$sq") [[ $src =~ $re_ansi ]]; x_text=${BASH_REMATCH[1]} x_lit=1 src=${src:${#BASH_REMATCH[0]}} ;;
+    [A-Za-z_]) rest=${src:1}; [[ $rest =~ $re_name ]]; src=${src:$((${#BASH_REMATCH[0]} + 1))} x_text="" x_lit="" ;;
+    [0-9] | [?\$!#@*-]) src=${src:2} x_text="" x_lit="" ;;
+    *) src=${src:1} x_text='$' x_lit=1 ;;
   esac
 }
 backtick() { [[ $src =~ $re_bq ]]; src=${src:${#BASH_REMATCH[0]}}; }
-# dquote: reads the rest of a double-quoted string into d_text, d_path and d_ok. Any $ or
-# backtick in it makes it not literal.
+# dquote: reads the rest of a double-quoted string into d_text and d_lit.
 dquote() {
-  local text="" path="" ok=1 t c
-  d_lit=1
+  local text="" lit=1 t c
   while [ -n "$src" ]; do
     tick
-    if [[ $src =~ $re_dq ]]; then t=${BASH_REMATCH[0]}; text+=$t path+=$t src=${src:${#t}}; continue; fi
+    if [[ $src =~ $re_dq ]]; then t=${BASH_REMATCH[0]}; text+=$t src=${src:${#t}}; continue; fi
     c=${src:0:1}
     case "$c" in
       '"') src=${src:1}; break ;;
       \\)
-        c=${src:1:1}; src=${src:2}
-        case "$c" in
-          "$nl") ;;
-          '$' | "$bq" | '"' | \\) text+=$c path+=$c ;;
-          *) text+=\\$c path+=\\$c ;;
-        esac
+        c=${src:1:1} src=${src:2}
+        case "$c" in "$nl") ;; '$' | "$bq" | '"' | \\) text+=$c ;; *) text+=\\$c ;; esac
         ;;
       '$')
-        d_lit=""
         # $' and $" are a plain $ inside double quotes.
-        case "${src:1:1}" in "$sq" | '"') text+='$' path+='$' src=${src:1}; continue ;; esac
-        dollar; text+=$x_text path+=$x_path; [ -n "$x_ok" ] || ok=""
+        case "${src:1:1}" in "$sq" | '"') text+='$' src=${src:1}; continue ;; esac
+        dollar; text+=$x_text lit=""
         ;;
-      *) backtick; ok="" d_lit="" ;;
+      *) backtick; lit="" ;;
     esac
   done
-  d_text=$text d_path=$path d_ok=$ok
+  d_text=$text d_lit=$lit
 }
-# word: reads one word; $wi is its index, and w_moved is set when it read any text. ~ at
-# its start is the home folder as a file name, and stays ~ as text.
+# word: reads one word; $wi is its index, and w_moved is set when it read any text.
 word() {
-  local text="" path="" ok=1 lit=1 quoted="" assign="" ps="" t c saved
+  local text="" lit=1 assign="" t c
   w_moved=""
-  if [[ $src =~ $re_assign ]]; then assign=1; fi
-  # An assignment to a folder variable, in any command, makes it unknown from here on.
-  if [[ $src =~ $re_folder ]]; then v_set+=" ${BASH_REMATCH[1]} "; fi
-  if [ "${src:0:1}" = '~' ]; then
-    case "${src:1:1}" in '' | / | ' ' | "$tab" | "$nl" | ';' | '&' | '|' | ')' | '<' | '>') text='~' path=$home src=${src:1} w_moved=1 ;; esac
-    case "$v_set" in *" HOME "*) ok="" ;; esac
-  fi
+  [[ ! $src =~ $re_assign ]] || assign=1
   while [ -n "$src" ]; do
     tick
-    if [[ $src =~ $re_plain ]]; then t=${BASH_REMATCH[0]}; text+=$t path+=$t src=${src:${#t}} w_moved=1; continue; fi
+    if [[ $src =~ $re_plain ]]; then t=${BASH_REMATCH[0]}; text+=$t src=${src:${#t}} w_moved=1; continue; fi
+    # A <( ) or >( ) in a word, at its start too, runs its commands.
+    case "${src:0:2}" in '<(' | '>(') src=${src:2}; sublist; lit="" w_moved=1; continue ;; esac
     c=${src:0:1}
-    # A <( ) or >( ) in a word, at its start too, is a file name the walk cannot read.
-    case "${src:0:2}" in
-      '<(' | '>(')
-        src=${src:2} saved=$cwd; parse_list ')'; cwd=$saved; close
-        ps=1 lit="" w_moved=1
-        continue
-        ;;
-    esac
     case "$c" in \\ | "$sq" | '"' | '$' | "$bq") w_moved=1 ;; *) break ;; esac
     case "$c" in
-      \\) c=${src:1:1}; src=${src:2}; quoted=1; [ "$c" = "$nl" ] || { text+=$c path+=$c; } ;;
-      "$sq") src=${src:1}; [[ $src =~ $re_sq ]]; t=${BASH_REMATCH[0]}; text+=$t path+=$t src=${src:$((${#t} + 1))} quoted=1 ;;
-      '"') src=${src:1}; dquote; text+=$d_text path+=$d_path quoted=1; [ -n "$d_ok" ] || ok=""; [ -n "$d_lit" ] || lit="" ;;
+      \\) c=${src:1:1} src=${src:2}; [ "$c" = "$nl" ] || text+=$c ;;
+      "$sq") src=${src:1}; [[ $src =~ $re_sq ]]; t=${BASH_REMATCH[0]}; text+=$t src=${src:$((${#t} + 1))} ;;
+      '"') src=${src:1}; dquote; text+=$d_text; [ -n "$d_lit" ] || lit="" ;;
       '$')
         if [ "${src:1:1}" = '"' ]; then src=${src:1}; continue; fi
-        dollar; text+=$x_text path+=$x_path; [ -n "$x_ok" ] || ok=""; [ -n "$x_lit" ] || lit=""
+        dollar; text+=$x_text; [ -n "$x_lit" ] || lit=""
         ;;
-      "$bq") backtick; ok="" lit="" ;;
+      *) backtick; lit="" ;;
     esac
   done
   wi=$nw nw=$((nw + 1))
-  w_text[wi]=$text w_path[wi]=$path w_ok[wi]=$ok w_lit[wi]=$lit w_quoted[wi]=$quoted w_assign[wi]=$assign w_ps[wi]=$ps
+  w_text[wi]=$text w_lit[wi]=$lit w_assign[wi]=$assign
 }
-new_cmd() { cur=$nc c_words[nc]="" c_outs[nc]="" nc=$((nc + 1)); }
-# redirect [operator]: reads a redirect of the current command, keeping the word of a >
-# or >> and the delimiter of a heredoc.
+# redirect [operator]: reads a redirect, keeping the delimiter of a heredoc.
 redirect() {
-  local op=${1-} saved
+  local op=${1-}
   if [ -z "$op" ]; then [[ $src =~ $re_redir ]]; op=${BASH_REMATCH[0]}; src=${src:${#op}}; fi
-  [ -n "$cur" ] || new_cmd
-  case "$op" in '<(' | '>(') saved=$cwd; parse_list ')'; cwd=$saved; close; return ;; esac
+  case "$op" in '<(' | '>(') sublist; return ;; esac
   if [[ $src =~ $re_blank ]]; then src=${src:${#BASH_REMATCH[0]}}; fi
-  # A <( ) or >( ) a redirect reads or writes is no word of the command.
-  case "${src:0:2}" in '<(' | '>(') src=${src:2}; redirect "${op:0:1}("; return ;; esac
+  case "${src:0:2}" in '<(' | '>(') src=${src:2}; sublist; return ;; esac
   case "${src:0:1}" in '' | "$nl" | ';' | '&' | '|' | '(' | ')' | '<' | '>') return ;; esac
   word
   case "$op" in
-    '<<' | '<<-')
-      h_delim[nh]=${w_text[wi]} h_strip[nh]=""
-      [ "$op" = '<<' ] || h_strip[nh]=1
-      pend+=" $nh" nh=$((nh + 1))
-      ;;
-    '>&') [[ ${w_text[wi]} =~ ^([0-9]+|-)$ ]] || c_outs[cur]+=" $wi" ;;
-    '>' | '>>' | '>|') c_outs[cur]+=" $wi" ;;
+    '<<' | '<<-') h_delim[nh]=${w_text[wi]} h_strip[nh]=""; [ "$op" = '<<' ] || h_strip[nh]=1; pend+=" $nh" nh=$((nh + 1)) ;;
   esac
 }
 # heredocs: skips the bodies of the heredocs started on the line just ended.
@@ -332,27 +200,12 @@ heredocs() {
   done
   pend=""
 }
-end_cmd() { [ -z "$cur" ] || pipe+=" $cur"; cur=""; }
-end_pipe() {
-  end_cmd
-  [ -n "$pipe" ] || return 0
-  queue+=$pipe$nl pipe=""
-}
-# flush: runs the pipelines read so far, in order.
-flush() {
-  local p
-  [ -n "$queue" ] || return 0
-  over
-  while IFS= read -r p; do
-    # shellcheck disable=SC2086 # p holds command numbers.
-    [ -z "$p" ] || run_pipe $p
-  done <<<"$queue"
-  queue=""
-}
-# parse_list <stop>: reads commands up to the end, or up to a ) when stop is ). It runs
-# each pipeline once its line's heredocs are read.
+# end_cmd: checks the command read so far, if any.
+# shellcheck disable=SC2086 # cur holds word numbers.
+end_cmd() { [ -z "$cur" ] || run_cmd $cur; cur=""; }
+# parse_list <stop>: reads commands up to the end, or up to a ) when stop is ).
 parse_list() {
-  local stop=$1 queue="" pipe="" cur="" c t saved lead="" in_test=""
+  local stop=$1 cur="" c t
   depth=$((depth + 1))
   [ "$depth" -le "$depth_max" ] || allow "the command is nested over $depth_max levels deep"
   while :; do
@@ -360,376 +213,150 @@ parse_list() {
     if [[ $src =~ $re_blank ]]; then src=${src:${#BASH_REMATCH[0]}}; fi
     [ -n "$src" ] || break
     c=${src:0:1}
-    # A <( ) or >( ) starts a word.
     case "${src:0:2}" in '<(' | '>(') c=w ;; esac
     case "$c" in
-      "$nl") src=${src:1} lead="" in_test=""; end_pipe; heredocs; flush ;;
+      "$nl") src=${src:1}; end_cmd; heredocs ;;
       '#') [[ $src =~ $re_comment ]]; src=${src:${#BASH_REMATCH[0]}} ;;
-      ')') [ "$stop" != ')' ] || break; src=${src:1}; end_pipe; [ -n "$pend" ] || flush ;;
+      ')') [ "$stop" != ')' ] || break; src=${src:1}; end_cmd ;;
       '(')
-        # An arithmetic command prints nothing.
+        # An arithmetic command, or a subshell or the () of a function definition.
         if [ -z "$cur" ] && [ "${src:1:1}" = '(' ]; then src=${src:2}; arith; continue; fi
-        # A subshell, or the () of a function definition, whose body is a new command.
-        src=${src:1}; t=$cur
-        [ -n "$cur" ] || new_cmd
-        saved=$cwd; parse_list ')'; cwd=$saved; close
-        [ -z "$t" ] || end_pipe
+        end_cmd; src=${src:1}; sublist
         ;;
       ';' | '&' | '|')
         [[ $src =~ $re_op ]]; t=${BASH_REMATCH[0]}; src=${src:${#t}}
-        # && and || inside [[ ]] join its tests.
-        if [ -n "$in_test" ]; then
-          case "$t" in '&&' | '||') continue ;; esac
-        fi
-        lead="" in_test=""
-        case "$t" in
-          '&>' | '&>>') redirect "${t#&}" ;;
-          '|' | '|&') end_cmd ;;
-          *) end_pipe; [ -n "$pend" ] || flush ;;
-        esac
+        case "$t" in '&>' | '&>>') redirect "${t#&}" ;; *) end_cmd ;; esac
         ;;
       '<' | '>') redirect ;;
       *)
         if [[ $src =~ $re_fd ]]; then src=${src:${#BASH_REMATCH[1]}}; continue; fi
         word
         [ -n "$w_moved" ] || src=${src:1}
-        [ -n "$cur" ] || { new_cmd; lead=1; }
-        c_words[cur]+=" $wi"
-        # A [[ that starts a command, after any keywords, opens a test up to its ]].
-        t=${w_text[wi]}
-        [ -z "${w_quoted[wi]}" ] || t=""
-        if [ -n "$lead" ]; then
-          case "$t" in
-            '[[') in_test=1 lead="" ;;
-            if | elif | while | until | '!' | then | do | else | '{' | time) ;;
-            *) lead="" ;;
-          esac
-        elif [ "$t" = ']]' ]; then
-          in_test=""
-        fi
+        cur+=" $wi"
         ;;
     esac
   done
-  end_pipe
+  end_cmd
   [ -n "$stop" ] || heredocs
-  flush
   depth=$((depth - 1))
 }
-run_pipe() {
-  local id
-  for id in "$@"; do run_cmd "$id" "$#"; done
-}
-
-# full_path <path>: sets fp to the path from /, with its ., .. and empty parts resolved by
-# name alone, so one file has one path. Returns 1 when the working folder is unknown.
-full_path() {
-  local rest part
-  fp=$1
-  case "$fp" in /*) ;; *) [ -n "$cwd" ] || return 1; fp=$cwd/$fp ;; esac
-  case "$fp" in */. | */./* | */.. | */../* | *//*) ;; *) return 0 ;; esac
-  rest=${fp#/} fp=""
-  while [ -n "$rest" ]; do
-    part=${rest%%/*}
-    case "$rest" in */*) rest=${rest#*/} ;; *) rest="" ;; esac
-    case "$part" in
-      '' | .) ;;
-      ..) fp=${fp%/*} ;;
-      *) fp+=/$part ;;
-    esac
-  done
-  [ -n "$fp" ] || fp=/
-}
-# physical <path from />: sets pp to where the path leads on disk, its folder resolved by
-# cd -P and a linked last part followed, a bounded number of times. Returns 1 when its
-# folder does not exist or the links do not end.
-physical() {
-  local p=$1 dir base t n=0
-  while [ "$n" -lt 16 ]; do
-    n=$((n + 1))
-    dir=${p%/*} base=${p##*/}
-    [ -n "$dir" ] || dir=/
-    case "$base" in '' | . | ..) dir=$p base="" ;; esac
-    dir=$(cd -P -- "$dir" 2>/dev/null && pwd -P) || return 1
-    if [ -z "$base" ]; then pp=$dir; return 0; fi
-    p=${dir%/}/$base
-    if [ ! -L "$p" ]; then pp=$p; return 0; fi
-    t=$(readlink "$p") || return 1
-    case "$t" in /*) p=$t ;; *) p=${dir%/}/$t ;; esac
-  done
-  return 1
-}
-# changed <full path> <path as written, from />: succeeds when a command before this one
-# in the line writes or may write that file, named by the same path or by one leading to
-# the same place on disk, through a link too.
-changed() {
-  local k=$nf mine=""
-  [ -z "$f_any" ] || return 0
-  while [ "$k" -gt 0 ]; do
-    k=$((k - 1))
-    [ "${f_path[k]}" != "$1" ] || return 0
-    # Where each path leads is looked up only here, once, as few gh writes read files.
-    if [ -z "$mine" ]; then if physical "$2"; then mine=$pp; else mine=-; fi; fi
-    [ "$mine" != - ] || continue
-    if [ -z "${f_phys[k]}" ]; then if physical "${f_raw[k]}"; then f_phys[k]=$pp; else f_phys[k]=-; fi; fi
-    [ "${f_phys[k]}" != "$mine" ] || return 0
-  done
-  return 1
-}
-# touched <word>...: a command that may write the files it names, as a word or after an =
-# (of=file, --output=file), or that a > or >> names, may change them from here on.
-touched() {
-  local i p
-  for i in "$@"; do
-    # A name it cannot read may be any file.
-    [ -n "${w_ok[i]}" ] || { f_any=1; continue; }
-    p=${w_path[i]}
-    record "$p"
-    case "$p" in *=*) p=${p#*=} ;; *) continue ;; esac
-    [ -z "$p" ] || record "$p"
-  done
-}
-# record <path>: keeps a file the line may change, by its full path and by its path as
-# written, from /. One it cannot place, a relative name after a cd it cannot follow, may
-# be any file.
-record() {
-  full_path "$1" || { f_any=1; return 0; }
-  f_path[nf]=$fp f_phys[nf]=""
-  case "$1" in /*) f_raw[nf]=$1 ;; *) f_raw[nf]=$cwd/$1 ;; esac
-  nf=$((nf + 1))
-}
-# writes <command> <word>...: succeeds unless the command is one the header lists as not
-# writing the files it names.
-writes() {
-  local name=$1 i
-  shift
-  case "$name" in
-    cat | pwd | '[' | '[[' | test | ls | wc | grep | head | tail | stat | git | jq | diff | echo | printf | rg | chmod | chown | touch | open) return 1 ;;
-    sed) for i in "$@"; do case "${w_text[i]}" in --in-place* | -[!-]*[iI]* | -[iI]*) return 0 ;; esac; done; return 1 ;;
-    awk) for i in "$@"; do case "${w_text[i]}" in -i* | --include*) return 0 ;; esac; done; return 1 ;;
-  esac
-}
-change_dir() {
-  local p
-  while [ $# -gt 0 ]; do case "${w_text[$1]}" in -L | -P | -e | -@) shift ;; *) break ;; esac; done
-  if [ $# -eq 0 ]; then
-    case "$v_set" in *" HOME "*) cwd=""; return ;; esac
-    p=$home
-  else
-    { [ -n "${w_ok[$1]}" ] && [ "${w_text[$1]}" != - ]; } || { cwd=""; return; }
-    p=${w_path[$1]}
-    case "$p" in /*) ;; *) [ -n "$cwd" ] || return 0; p=$cwd/$p ;; esac
-  fi
-  if [ -d "$p" ]; then cwd=$p; else cwd=""; fi
-}
-
-# What gh_write gathers: why is the first reason its text cannot be read, rd the files
-# it reads.
-# unread <class>: notes why a gh write's text cannot be read, keeping the first reason.
-unread() { [ -n "$why" ] || why=$1; }
-# file <word> <value> <path> [query]: the file a flag names, or standard input for -. A
-# graphql query that cannot be read is unknown.
-file() {
-  local q=${4-} raw
-  if [ "$2" = - ]; then unread stdin
-  elif [ -z "${w_ok[$1]}" ] || [ -n "${w_ps[$1]}" ]; then unread text
-  elif ! full_path "$3"; then unread place
-  else
-    # Read by the path as written, as gh opens it: through a link, .. need not lead
-    # where the name alone says.
-    case "$3" in /*) raw=$3 ;; *) raw=$cwd/$3 ;; esac
-    if changed "$fp" "$raw"; then unread changed; q=1
-    elif [ -f "$raw" ] && [ -r "$raw" ]; then rd[nrd]=$raw nrd=$((nrd + 1)); return
-    fi
-  fi
-  [ -z "$q" ] || q_unknown=1
-}
-# armed: a flag whose value came attached to it in an expansion, as -F"$f", takes no
-# next word, and its value is unread.
-armed() {
-  case "$next" in
-    file | field | raw) unread text ;;
-    input) unread text; q_seen=1 q_unknown=1 ;;
-    method) unsure=1 ;;
-    text) unread "$a_cls" ;;
-  esac
-  next=""
-}
-# field <word> <key=value> [raw]: adds a gh api field: the file after =@, unless raw, else
-# the text.
-field() {
-  local q=""
-  case "$2" in query=*) q_seen=1 q=1 ;; esac
-  if [ -z "${3-}" ]; then
-    case "$2" in *=@*) file "$1" "${2#*=@}" "${w_path[$1]#*=@}" "$q"; return ;; esac
-  fi
-  pub+=$2$nl
-  [ -n "${w_lit[$1]}" ] || { unread text; [ -z "$q" ] || q_unknown=1; }
-}
-# put <word> <class> [text]: publishes a word, or the text given for it; any expansion in
-# it is unread text of that class.
-put() {
-  pub+=${3-${w_text[$1]}}$nl
-  [ -n "${w_lit[$1]}" ] || unread "$2"
-}
-# gh_write <maybe> <word>...: denies a gh write whose text has a hit or cannot be read.
-# maybe is set when the command's name is not literal, so it may be gh. A group, a pr,
-# issue or release command, or a method that is not literal makes the call unsure, so
-# it counts as a write.
-gh_write() {
-  local maybe=$1 unsure="" i t v p prev="" group="" verb="" tag="" endpoint="" next="" method="" fields="" pub="" got="" hit cls
-  local q_seen="" q_unknown="" why="" over="" rd=() nrd=0 k a_lit=1 a_cls=""
-  shift
-  for i in "$@"; do
-    t=${w_text[i]} p=$prev prev=$t
-    # Body and notes text have a file form; other values do not. A word's text holds only
-    # its literal part, so -b"$x" reads as -b.
-    case "$p" in -b | --body | -n | --notes) cls=text ;; *) cls=value ;; esac
-    case "$t" in --body=* | -b* | --notes=* | -n*) cls=text ;; esac
-    [ -z "$next" ] || [ -n "$a_lit" ] || armed
-    a_lit=${w_lit[i]} a_cls=$cls
-    case "$next" in
-      skip) next=""; continue ;;
-      file) next=""; file "$i" "$t" "${w_path[i]}"; continue ;;
-      input) next="" q_seen=1; file "$i" "$t" "${w_path[i]}" 1; continue ;;
-      field) next=""; field "$i" "$t"; continue ;;
-      raw) next=""; field "$i" "$t" raw; continue ;;
-      method) next="" method=$t; [ -n "${w_lit[i]}" ] || unsure=1; continue ;;
-      text) next=""; put "$i" "$cls"; continue ;;
-    esac
-    case "$t" in
-      -R | --repo) next=skip; continue ;;
-      -R?* | --repo=*) continue ;;
-      --body-file | --notes-file) next="file"; continue ;;
-      --body-file=* | --notes-file=*) file "$i" "${t#*=}" "${w_path[i]#*=}"; continue ;;
-    esac
-    if [ -z "$group" ]; then
-      case "$t" in
-        -*) put "$i" value ;;
-        *) group=$t; [ -n "${w_lit[i]}" ] || unsure=1 ;;
-      esac
-      continue
-    fi
-    if [ "$group" = api ]; then
-      case "$t" in
-        -X | --method) next=method; continue ;;
-        -X?* | --method=*) v=${t#--method=}; v=${v#-X}; method=${v#=}; [ -n "${w_lit[i]}" ] || unsure=1; continue ;;
-        -F | --field) next=field fields=1; continue ;;
-        -F?* | --field=*) v=${t#--field=}; v=${v#-F}; fields=1; field "$i" "${v#=}"; continue ;;
-        -f | --raw-field) next=raw fields=1; continue ;;
-        -f?* | --raw-field=*) v=${t#--raw-field=}; v=${v#-f}; fields=1; field "$i" "$v" raw; continue ;;
-        --input) next=input fields=1; continue ;;
-        --input=*) fields=1 q_seen=1; file "$i" "${t#*=}" "${w_path[i]#*=}" 1; continue ;;
-        # --jq and --template only format the reply here.
-        -q | --jq | -t | --template) next=skip; continue ;;
-        -q?* | --jq=* | -t?* | --template=*) continue ;;
-        -H | --header | --cache | -p | --preview | --hostname) next=text ;;
-        -*) ;;
-        *) if [ -z "$endpoint" ]; then endpoint=$t; continue; fi ;;
-      esac
-    else
-      # A template and a recover file only fill in the form; a release's assets publish
-      # only their names.
-      case "$t" in
-        -F) next="file"; continue ;;
-        -F?*) v=${w_path[i]#-F}; file "$i" "${t#-F}" "${v#=}"; continue ;;
-        -T | --template | --recover) next=skip; continue ;;
-        -T?* | --template=* | --recover=*) continue ;;
-        -t | --title | -n | --notes | --target | --discussion-category | --notes-start-tag) [ "$group" != release ] || next=text ;;
-        -*) ;;
-        *)
-          if [ -z "$verb" ]; then
-            verb=$t
-            [ -n "${w_lit[i]}" ] || case "$group" in pr | issue | release) unsure=1 ;; esac
-            continue
-          fi
-          if [ "$group" = release ]; then
-            if [ -n "$tag" ]; then
-              if [ -n "${w_ok[i]}" ]; then pub+=${w_path[i]##*/}$nl; else unread value; fi
-              continue
-            fi
-            tag=1
-          fi
-          ;;
-      esac
-    fi
-    put "$i" "$cls"
-  done
-  [ -z "$next" ] || [ -n "$a_lit" ] || armed
-  if [ -n "$maybe" ]; then
-    case "$group" in pr | issue | release | api) ;; *) return 0 ;; esac
-  fi
-  if [ -z "$unsure" ]; then
-    case "$group" in
-      pr) case "$verb" in create | new | edit | comment | review | close) ;; *) return 0 ;; esac ;;
-      issue) case "$verb" in create | new | edit | comment | close) ;; *) return 0 ;; esac ;;
-      release) case "$verb" in create | edit) ;; *) return 0 ;; esac ;;
-      api)
-        case "$method" in
-          "") [ -n "$fields" ] || return 0 ;;
-          [Pp][Oo][Ss][Tt] | [Pp][Uu][Tt] | [Pp][Aa][Tt][Cc][Hh] | [Dd][Ee][Ll][Ee][Tt][Ee]) ;;
-          *) return 0 ;;
-        esac
-        ;;
-      *) return 0 ;;
-    esac
-  fi
-  [ -z "$unsure$maybe" ] || unread value
-  # A file's text is read only once the command is known to be a write.
-  k=0
-  while [ "$k" -lt "$nrd" ]; do
-    t=$(head -c $((file_max + 1)) "${rd[k]}")
-    k=$((k + 1))
-    if [ "${#t}" -gt "$file_max" ]; then over=1; continue; fi
-    got+=$t$nl
-  done
-  # A graphql call is a write only for a mutation, so a query fully known to be
-  # something else publishes nothing.
-  if [ -z "$unsure" ] && [ "$group" = api ] && [ "$endpoint" = graphql ] && [ -n "$q_seen" ] &&
-    [ -z "$q_unknown" ] && [ -z "$over" ] && ! [[ $pub$got =~ $re_mutation ]]; then
-    return 0
-  fi
-  check_text "$pub$got"
-  [ -z "$why" ] || unread_deny "$why"
-  [ -z "$over" ] || note "a file over 1 MB feeds a gh write"
-}
-# run_cmd <command> <pipeline length>: runs what the walk follows: cd, gh, mentat, a command whose
-# name is not literal, which may be gh, and writes to files. Any other command that may
-# write the files it names marks them changed.
+# run_cmd <word>...: checks a command: gh, mentat, or a name not written out, which may be gh.
 run_cmd() {
-  local id=$1 n=$2 name
-  # shellcheck disable=SC2086 # The list holds word numbers.
-  set -- ${c_words[id]}
   while [ $# -gt 0 ]; do
     if [ -n "${w_assign[$1]}" ]; then shift; continue; fi
     case "${w_text[$1]}" in
       command | exec | nohup | time | builtin | export | '!' | '{' | '}' | if | then | elif | else | do | while | until | fi | done | 'esac') shift ;;
-      env) shift; while [ $# -gt 0 ] && [ "${w_text[$1]:0:1}" = - ]; do shift; done ;;
+      env) shift; while [ $# -gt 0 ] && { [ "${w_text[$1]:0:1}" = - ] || [ -n "${w_assign[$1]}" ]; }; do shift; done ;;
       *) break ;;
     esac
   done
-  if [ $# -eq 0 ]; then
-    :
-  elif [ -n "${w_ok[$1]}" ]; then
-    name=${w_path[$1]}; name=${name##*/}; shift
-    case "$name" in
-      cd) [ "$n" -ne 1 ] || change_dir "$@" ;;
-      gh) gh_write "" "$@" ;;
-      mentat)
-        # mentat pr, issue and api take gh's own arguments (lib/github.sh).
-        if [ $# -gt 0 ] && [ -n "${w_lit[$1]}" ]; then
-          case "${w_text[$1]}" in pr | issue | api) gh_write "" "$@" ;; esac
-        fi
-        ! writes "$name" "$@" || touched "$@"
-        ;;
-      *) ! writes "$name" "$@" || touched "$@" ;;
-    esac
-  else
-    shift; gh_write 1 "$@"; touched "$@"
+  [ $# -gt 0 ] || return 0
+  if [ -z "${w_lit[$1]}" ]; then
+    shift
+    if gh_kind "$@"; then case "$group" in pr | issue | release | api) refuse "$unsure_why" ;; esac; fi
+    return 0
   fi
-  # shellcheck disable=SC2086 # The list holds word numbers.
-  touched ${c_outs[id]}
+  case "${w_text[$1]##*/}" in
+    gh) shift; ! gh_kind "$@" || gh_deny ;;
+    mentat) mentat_write "$@" ;;
+  esac
 }
-
+unsure_why="this gh command's name, group, command or method comes from a variable or a command, so the check cannot tell whether it writes to GitHub, and it was not run. Write it out literally."
+# gh_kind <word>...: succeeds when gh's arguments make a write of the listed set, setting
+# group, verb, method and endpoint, and unsure when a word that decides it is not literal.
+gh_kind() {
+  local i t v next="" fields="" input="" query="" q_unknown=""
+  group="" verb="" method="" endpoint="" unsure=""
+  for i in "$@"; do
+    t=${w_text[i]}
+    case "$next" in
+      skip) next=""; continue ;;
+      method) next="" method=$t; [ -n "${w_lit[i]}" ] || unsure=1; continue ;;
+      F | f) field "$i" "$t" "$next"; next=""; continue ;;
+    esac
+    if [ -z "$group" ] || { [ "$group" != api ] && [ -z "$verb" ]; }; then
+      case "$t" in
+        -R | --repo) next=skip ;;
+        -*) ;;
+        *)
+          if [ -n "$group" ]; then verb=$t; case "$group" in pr | issue | release) ;; *) continue ;; esac; else group=$t; fi
+          [ -n "${w_lit[i]}" ] || unsure=1 ;;
+      esac
+    elif [ "$group" = api ]; then
+      case "$t" in
+        -X | --method) next=method ;;
+        -X?* | --method=*) v=${t#--method=}; v=${v#-X}; method=${v#=}; [ -n "${w_lit[i]}" ] || unsure=1 ;;
+        -F | --field) next=F ;;
+        -F?* | --field=*) v=${t#--field=}; field "$i" "${v#-F}" F ;;
+        -f | --raw-field) next=f ;;
+        -f?* | --raw-field=*) v=${t#--raw-field=}; field "$i" "${v#-f}" f ;;
+        --input) input=1 next=skip ;;
+        --input=*) input=1 ;;
+        -q | --jq | -t | --template | -H | --header | --cache | -p | --preview | --hostname) next=skip ;;
+        -*) ;;
+        *) [ -n "$endpoint" ] || endpoint=$t ;;
+      esac
+    fi
+    # A flag whose value came attached in an expansion, as -F"$f", takes no next word, and
+    # its value is unknown.
+    if [ -n "$next" ] && [ -z "${w_lit[i]}" ]; then
+      case "$next" in method) unsure=1 ;; F | f) fields=1 q_unknown=1 ;; esac
+      next=""
+    fi
+  done
+  [ -z "$unsure" ] || return 0
+  case "$group:$verb" in
+    pr:create | pr:new | pr:edit | pr:comment | pr:review | pr:close | issue:create | issue:new | issue:edit | issue:comment | issue:close | release:create | release:edit) return 0 ;;
+    api:*) ;;
+    *) return 1 ;;
+  esac
+  case "$method" in
+    "") [ -n "$fields$input" ] || return 1 ;;
+    [Pp][Oo][Ss][Tt] | [Pp][Uu][Tt] | [Pp][Aa][Tt][Cc][Hh] | [Dd][Ee][Ll][Ee][Tt][Ee]) ;;
+    *) return 1 ;;
+  esac
+  # A graphql query written out that is no mutation publishes nothing.
+  ! { [ "${endpoint#/}" = graphql ] && [ -n "$query" ] && [ -z "$input$q_unknown" ] && ! [[ $query =~ $re_mutation ]]; }
+}
+# field <word> <key=value> <F|f>: a gh api field. A query known only from text written out.
+field() {
+  fields=1
+  case "$2" in
+    query=*) if [ -n "${w_lit[$1]}" ] && ! [[ $3$2 =~ ^Fquery=@ ]]; then query+=${2#query=}$nl; else q_unknown=1; fi ;;
+    [A-Za-z0-9_]*=*) ;;
+    *) [ -n "${w_lit[$1]}" ] || q_unknown=1 ;;
+  esac
+}
+# gh_deny: denies the raw gh write gh_kind read, naming the mentat command for it, if any.
+gh_deny() {
+  local form="" raw="raw gh writes are not checked for private words or home paths while mentat-public-text is on"
+  [ -z "$unsure" ] || refuse "$unsure_why"
+  case "$group:$verb" in
+    pr:new | issue:new) form="mentat $group create" ;;
+    pr:create | pr:edit | pr:comment | pr:close | issue:create | issue:edit | issue:comment | issue:close) form="mentat $group $verb" ;;
+    api:*)
+      case "$method" in [Pp][Aa][Tt][Cc][Hh]) ;; *) endpoint="" ;; esac
+      [[ ! $endpoint =~ $re_comment_edit ]] || form="mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>"
+      ;;
+  esac
+  [ -n "$form" ] || refuse "$raw, and no mentat command takes this one, so it was not run."
+  refuse "$raw, so this one was not run. Run it as \`$form\` with the same arguments instead, which checks its text when it runs."
+}
+# mentat_write <name word> <word>...: a mentat pr, issue or api write runs only with a mentat
+# that holds mentat_line: the path the command names, from the working folder, else on PATH.
+mentat_write() {
+  local bin=${w_text[$1]}
+  shift
+  [ $# -gt 0 ] || return 0
+  case "${w_text[$1]}" in pr | issue | api) ;; *) [ -z "${w_lit[$1]}" ] || return 0 ;; esac
+  gh_kind "$@" || return 0
+  case "$bin" in
+    /*) ;;
+    */*) bin=$cwd/$bin ;;
+    *) bin=$(command -v mentat 2>/dev/null) || bin="" ;;
+  esac
+  [ -z "$bin" ] || ! [ -f "$bin" ] || ! grep -qxF -e "$mentat_line" -- "$bin" 2>/dev/null || return 0
+  refuse "the mentat this command runs does not check the text it publishes (it is older than this module, or could not be found), so this write was not run. Update Mentat, then retry."
+}
 parse_list ""
-printf '%s' "$notes" >&2
 exit 0
