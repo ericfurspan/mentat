@@ -282,7 +282,7 @@
 #     failed after it (the branch left named), 2 the pull request could not be read (gh
 #     failing or signed out, no such number; nothing changed), 64 usage.
 #   mentat worktree merge <base commit> [<head commit>...]  In the current repository,
-#     makes the combined commit of "Combined test" in skills/build/helpers.md: the base,
+#     makes the combined commit of "Combined test" in skills/build/batch.md: the base,
 #     then each head merged in the order given (full commit ids), with git merge-tree
 #     --write-tree and git commit-tree, so no worktree, index, branch or other ref changes.
 #     A head that conflicts is left out. Prints "merged <head>" or "left out <head>:

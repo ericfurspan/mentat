@@ -31,7 +31,7 @@ Remove Mentat with `claude plugin uninstall mentat@mentat --scope <scope>`.
 
 ## Outside reviews
 
-The `mentat-reviewers` module has other models review each pull request too. Install it at project scope:
+By default Claude reviews each pull request in a fresh session that did not write it, and the Ready check records that review as same-model. With the `mentat-reviewers` module, the outside reviewers you list review a pull request Claude built instead of Claude, never one recorded as having built the change, so the Ready check records an independent review. Install it at project scope:
 
 ```bash
 claude plugin install mentat-reviewers@mentat --scope project
@@ -54,3 +54,20 @@ They also need `jq`, a JSON tool in macOS 15 and later ([earlier versions](../RE
 To see whether they are on, and why not, run `mentat check` in a Claude Code session.
 
 To stop Mentat turning them on, set `MENTAT_GIT_HOOKS` to `off` in the `env` block of your settings. Set it to `on` to use them in place of a global or system `core.hooksPath`. A hooks path in a `GIT_CONFIG_*` entry, such as from managed settings, applies either way.
+
+## Sandboxed agents
+
+`mentat-git` is for agents whose sandbox cannot write a repository's `.git`, such as Codex: they stage inside the sandbox with `mentat-stage`, and `mentat-git` commits, pushes and writes pull requests for them outside it, never merging. Its guarantee holds only once the host blocks the sandbox's own `git` and GitHub writes and runs the installed `mentat-git` outside the sandbox, through the host's own allow rule for it.
+
+It needs these, each in [Settings](settings.md):
+
+- `MENTAT_CHECKOUTS_FOLDER` in the [settings file](settings.md#the-settings-file): the folder holding the repositories it works in, each directly inside it. Name a folder no sandbox can write, holding only checkouts whose git folders no sandbox can write ([Other choices](settings.md#other-choices)).
+- `MENTAT_PRIVATE_WORDS` in the settings file: required, as `mentat-git` refuses to push or write pull requests without it; an empty list is fine.
+- Two macOS Keychain items ([Other choices](settings.md#other-choices)): service `mentat-read-github`, with the agent's name as account, holding a read-only GitHub token for fetches and reads; and service `mentat-publish-github`, holding the token it pushes and writes pull requests with, which must be able to push to the repository.
+- `gitleaks` and `jq` on `mentat-git`'s fixed `PATH`, which its first line sets, since it ignores the caller's; `brew install gitleaks jq` puts them there.
+
+To check it, run `mentat check` in a Claude Code session, which reports the checkouts folder, the private word list and `jq` on that `PATH`. Then, from a checkout in the folder, read a pull request through the gate:
+
+```bash
+mentat-git pr view <N> --agent <name> --json state
+```

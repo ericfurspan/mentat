@@ -63,6 +63,6 @@ Pointers: only `mentat:review`'s final check (a `mentat:build` run's included) l
 
 ## Writing the Test plan
 
-When `../build/helpers.md` "Testing" left the test run to CI, the Test plan reports the implementer's run. After a combined test (`../build/helpers.md` "Combined test"), one line gives its result with the base and heads tested.
+When `../build/helpers.md` "Testing" left the test run to CI, the Test plan reports the implementer's run. After a combined test (`../build/batch.md` "Combined test"), one line gives its result with the base and heads tested.
 
 The requirement table has one row per numbered Done check of the spec, and none with no spec (an older spec's numbered requirements count as Done checks; an older item with no numbered list is read as each requirement it states).

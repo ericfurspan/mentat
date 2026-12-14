@@ -11,17 +11,17 @@
 
 **Mentat is a Claude Code workflow plugin for planning changes with Claude, implementing them in worktrees, reviewing pull requests, and merging them yourself.**
 
-![How Mentat works: 1, you approve the plan; 2, an agent builds it; 3, an agent that didn't write it reviews it; 4, you merge.](docs/images/how-it-works.svg#gh-light-mode-only)![How Mentat works: 1, you approve the plan; 2, an agent builds it; 3, an agent that didn't write it reviews it; 4, you merge.](docs/images/how-it-works-dark.svg#gh-dark-mode-only)
+![How Mentat works: 1, you approve the plan; 2, an agent builds it; 3, Claude reviews it in a fresh session, or outside reviewers you add review it; 4, you merge.](docs/images/how-it-works.svg#gh-light-mode-only)![How Mentat works: 1, you approve the plan; 2, an agent builds it; 3, Claude reviews it in a fresh session, or outside reviewers you add review it; 4, you merge.](docs/images/how-it-works-dark.svg#gh-dark-mode-only)
 
 ## Features
 
 - **Spec first.** A change that needs a spec waits for your yes.
 - **Isolated builds.** Each change gets its own git worktree.
-- **Cross-agent review.** A different agent reviews every PR.
+- **Fresh-session review.** Claude reviews each PR in a fresh session that did not write it, recorded as same-model; with the optional `mentat-reviewers` module, outside reviewers you list review a PR Claude built instead, never one recorded as having built the change, recorded as independent.
 - **Second opinions.** Another model can check a plan first.
 - **You merge.** Agents open and fix PRs; a hook rejects their merge commands.
 - **Secret scanning.** With `gitleaks` installed, hooks refuse commits holding a likely secret.
-- **One way out.** Sandboxed agents write to git and GitHub only via `mentat-git`.
+- **One way out.** Once [set up](docs/setup.md#sandboxed-agents), sandboxed agents write to git and GitHub only via `mentat-git`.
 - **Your tracker.** GitHub issues, or Linear with a module.
 
 ## Requirements
@@ -40,7 +40,15 @@ Inside the repository that will use Mentat, run:
 claude plugin install mentat --marketplace ericfurspan/mentat --scope local
 ```
 
-Then start Claude Code there and ask for a change.
+Then start Claude Code there and ask for a change. A first run looks like this:
+
+1. You ask: `Add a --json flag to the export command.`
+2. Claude asks its plan questions one at a time, then shows a short spec. You answer them and say `yes`. The spec goes on an item in your tracker, say #42, and nothing is built yet.
+3. You ask: `Implement #42.`
+4. An implementer agent builds it in its own worktree, Claude opens the pull request, the review runs and blocking findings get fixed.
+5. Claude reports `🔔 Ready to merge: #43 (#42)`, and you merge it on GitHub.
+
+[#693](https://github.com/ericfurspan/mentat/pull/693) in this repository shows the result: its description, and its Mentat comment with the build records, the finished review and the Ready check. It used outside review, through `mentat-reviewers`.
 
 `--scope local` installs Mentat for that repository only. For a project scope install, updates, or repositories that require approving reviews, see [Setup](docs/setup.md).
 
@@ -48,7 +56,7 @@ Then start Claude Code there and ask for a change.
 
 **Plan.** Claude interviews you one question at a time and drafts a short spec outside the repository. When you ask, or a real doubt needs it, another model gives a second opinion. On your yes, the spec goes on an item in your tracker (GitHub issues by default) until you ask for it to be implemented. A small change skips the spec; review still runs.
 
-**Implement and review.** An implementer agent makes the change in its own git worktree, leaving your checkout untouched, and Claude opens the pull request. An agent that didn't write the newest changes reviews it: Claude in a fresh session, or another model you list. Blocking findings get fixed and reviewed again, for up to three reviewed versions of the pull request.
+**Implement and review.** An implementer agent makes the change in its own git worktree, leaving your checkout untouched, and Claude opens the pull request. By default Claude reviews it in a fresh session that never saw the build; the same model wrote it, so the Ready check records the review as same-model. With the optional `mentat-reviewers` module, the outside reviewers you list review a pull request Claude built instead of Claude, never one recorded as having built the change, and the Ready check records an independent review. Blocking findings get fixed and reviewed again, for up to three reviewed versions of the pull request.
 
 **Ship.** When the pull request is ready, Claude reports `🔔 Ready to merge: #43 (#42)`. You merge it on GitHub; Claude then deletes the branch and its worktree.
 
@@ -59,7 +67,7 @@ Prompts carry the workflow, but these rules hold in code:
 - **No agent merges.** A hook denies merge commands, merge API calls and merge tools, and denies when it can't tell.
 - **Secret scans and branch protection.** Once `gitleaks` is installed ([setup](docs/setup.md#git-hooks)), git hooks refuse agents' commits and pushes that hold a likely secret, and agents' pushes to a remote's default branch.
 - **No outside self-review.** The review command refuses an outside reviewer that wrote the newest changes, and stops after three reviewed versions.
-- **One gate out of the sandbox.** A sandboxed agent commits, pushes and opens pull requests only through `mentat-git`, which never merges.
+- **One gate out of the sandbox.** Once [set up](docs/setup.md#sandboxed-agents), a sandboxed agent commits, pushes and opens pull requests only through `mentat-git`, which never merges.
 
 The hooks catch mistakes; `mentat-git` is the security boundary. [Architecture](docs/architecture.md#guardrails) lists each rule code enforces and the test that checks it.
 
