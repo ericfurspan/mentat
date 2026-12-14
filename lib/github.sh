@@ -89,7 +89,8 @@ gh_login() { gh_call api user --jq .login; }
 GITHUB_USAGE="usage: mentat pr view|list|diff|create|edit|ready|close|comment ... | mentat issue view|create|edit|close|comment ... | mentat api [--method GET] [--paginate] [-i] [--jq <filter>] <path> | mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>, each as gh takes it; never a merge"
 
 # github_command <pr|issue|api> <arguments>...: checks the form against gt_parse's allowlist,
-# then runs it with gh_call. 64 for any other form, a merge included, running nothing.
+# then runs it with gh_call; on the gh backend a write first passes gh_publish. 64 for any
+# other form, a merge included, running nothing.
 github_command() {
   gt_bad_code=64
   gt_parse "$@"
@@ -113,18 +114,135 @@ github_command() {
     *) gt_usage "$GITHUB_USAGE" ;;
   esac
   [ "$p_web" = no ] || gt_usage "mentat opens no browser"
+  case "$1:$p_verb:$p_method" in
+    pr:create:* | pr:edit:* | pr:close:* | pr:comment:* | issue:create:* | issue:edit:* | issue:close:* | issue:comment:* | api::PATCH)
+      [ "$gh_backend" = tokens ] || gh_publish "$@" ;;
+  esac
   gh_call "$@"
   exit
 }
 
 gt_usage() { printf 'mentat: %s\n' "$1" >&2; exit 64; }
 
+# gh_publish <pr|issue|api> <arguments>...: a write of mentat pr, issue or api on the gh
+# backend (the token backend checks its requests in gt_write_text), run here and never
+# returning. Each value it publishes (title, body, close comment, head, base, labels, and an
+# api comment edit's body field) passes gh_public_check with HOME's private word list, a hit
+# passing only when GitHub confirms the target private (gp_private). A body from a file or
+# standard input is read once into a temporary copy, which is what is checked and what gh
+# gets. A create without --title and --body-file, or a comment without --body or
+# --body-file, is a usage error, so gh never asks for text. Refuses (1) with nothing sent.
+gh_publish() {
+  local args=("$@") rc=0 label v
+  case "$1:$p_verb" in
+    pr:create | issue:create) [ -n "$p_title" ] && [ -n "$p_body_file" ] || gt_usage "$1 create needs --title and --body-file, so gh asks for no text" ;;
+    *:comment) [ -n "$p_body$p_body_file" ] || gt_usage "$1 comment needs --body or --body-file, so gh asks for no text" ;;
+  esac
+  gp_vis="" gp_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mentat-publish.XXXXXX") || gt_fail "could not make a temporary folder; nothing sent"
+  # Expanded when it runs: the folder's path, in TMPDIR, can hold a checkout's name.
+  trap 'rm -rf "$gp_tmp"' EXIT
+  if [ -n "$p_body_file" ]; then
+    gp_copy "$p_body_file"
+    args[p_body_file_at - 1]=$p_body_file_pre$gp_tmp/body
+    gp_check "the body" "$gp_text"
+  fi
+  [ -z "$p_body" ] || gp_check "the body" "$p_body"
+  [ -z "$p_title" ] || gp_check "the title" "$p_title"
+  [ -z "$p_comment" ] || gp_check "the comment" "$p_comment"
+  [ "$1:$p_verb" != pr:create ] || { [ -z "$p_head" ] || gp_check "the head branch" "$p_head"; [ -z "$p_base" ] || gp_check "the base branch" "$p_base"; }
+  for label in ${p_labels[@]+"${p_labels[@]}"}; do gp_check "a label" "$label"; done
+  if [ "$1" = api ]; then
+    v=${p_fields[0]#?body=}
+    if [ "${p_fields[0]:0:1}" = F ] && [ "${v:0:1}" = @ ]; then
+      gp_copy "${v#@}"
+      args[p_field_at - 1]=${p_field_pre}body=@$gp_tmp/body
+      v=$gp_text
+    fi
+    gp_check "the body" "$v"
+  fi
+  gh_call "${args[@]}" || rc=$?
+  exit "$rc"
+}
+
+# gp_copy <file, or - for standard input>: reads it once into $gp_tmp/body and gp_text.
+gp_copy() {
+  if [ "$1" = - ]; then
+    cat >"$gp_tmp/body" || gt_fail "could not read standard input; nothing sent"
+  else
+    { [ -r "$1" ] && [ ! -d "$1" ] && cat -- "$1" >"$gp_tmp/body"; } || gt_fail "could not read $1; nothing sent"
+  fi
+  gp_text=$(cat "$gp_tmp/body" && printf x) || gt_fail "could not read $1; nothing sent"
+  gp_text=${gp_text%x}
+}
+
+# gp_check <what> <text>: gh_public_check of a value gh_publish sends, with HOME's word list.
+gp_check() { gh_public_check "${HOME:-}" "$1" "$2" gp_private || gt_fail "$gh_why"; }
+
+# gp_private: whether GitHub confirms private, read once, every repository the write goes to:
+# the api endpoint's; else a URL's and -R's, each that is given; else GH_REPO, else gh's own
+# default. A read that fails or says anything but true is not private.
+gp_private() {
+  local t=$p_target
+  if [ -z "$gp_vis" ]; then
+    gp_vis=no
+    if [ "$p_group" = api ]; then
+      [[ ${p_endpoint#/} =~ ^repos/([^/]+/[^/]+)/ ]] && gp_is_private api "repos/${BASH_REMATCH[1]}" --jq .private && gp_vis=yes
+    else
+      case "$t" in
+        http://* | https://*)
+          t=${t%/} t=${t%/*} t=${t%/*}
+          gp_is_private repo view "$t" --json isPrivate --jq .isPrivate || return 1
+          [ -n "$p_repo" ] || { gp_vis=yes; return 0; }
+          ;;
+      esac
+      t=${p_repo:-${GH_REPO:-}}
+      if [ -n "$t" ]; then
+        gp_is_private repo view "$t" --json isPrivate --jq .isPrivate && gp_vis=yes
+      else
+        gp_is_private repo view --json isPrivate --jq .isPrivate && gp_vis=yes
+      fi
+    fi
+  fi
+  [ "$gp_vis" = yes ]
+}
+# gp_is_private <gh arguments>...: the read prints true.
+gp_is_private() {
+  local out
+  out=$(gh_call "$@" 2>/dev/null) && [ "$out" = true ] && return 0
+  [ "$out" = false ] || printf 'mentat: could not read whether the repository is private\n' >&2
+  return 1
+}
+
+# gh_public_check <home> <what> <text> <private command>...: the strict public-text check of
+# one value a write publishes, for both backends: 0 when the text holds no local path and no
+# word of <home>'s private word list, or holds one and <private command>, run only then,
+# succeeds, GitHub confirming the target repository private. Else 1 with gh_why saying why,
+# never the match; a word list that cannot be read fails every text.
+gh_why=""
+gh_public_check() {
+  local home=$1 what=$2 text=$3 hit rc=0
+  shift 3
+  hit=$(public_text_match "$home" "$text") || rc=$?
+  case "$rc" in
+    0) ;;
+    1) return 0 ;;
+    2) private_words "$home" || :; gh_why="$what could not be checked, as ${pw_why:-the private word list is unreadable}; nothing sent"; return 1 ;;
+    *) gh_why="$what could not be checked (the public-text check failed); nothing sent"; return 1 ;;
+  esac
+  ! "$@" || return 0
+  gh_why="$what for a public repository holds $hit; nothing sent"
+  return 1
+}
+
 # gt_parse <group> <arguments>...: reads a gh command of the forms the transport takes into
 # the p_ variables. Exits gt_bad_code, saying why, for any flag or form it does not take.
 gt_parse() {
-  local group=$1 f v
+  local group=$1 f v n0=$# at v_at pre
   shift
   p_group=$group p_verb="" p_target="" p_repo="" p_json="" p_jq="" p_title="" p_body_file="" p_body=""
+  # Where the body file's and the last field's values are among the arguments (from 1, the
+  # group first) and what precedes each in its word, for github_command's checked copy.
+  p_body_file_at="" p_body_file_pre="" p_field_at="" p_field_pre=""
   p_base="" p_head="" p_draft=no p_state="" p_limit="" p_reason="" p_comment="" p_paginate=no p_method=""
   p_endpoint="" p_web=no p_include=no
   p_reviewers=() p_labels=() p_rm_labels=() p_blocked=() p_fields=()
@@ -139,8 +257,9 @@ gt_parse() {
   esac
   [ "$group:$p_verb" != pr:merge ] || gt_bad "Mentat never merges a pull request"
   while [ $# -gt 0 ]; do
-    f=$1 v="" has_v=no
-    case "$f" in --*=*) v=${f#*=} f=${f%%=*} has_v=yes ;; esac
+    f=$1 v="" has_v=no at=$((n0 - $# + 1))
+    v_at=$at pre=""
+    case "$f" in --*=*) v=${f#*=} f=${f%%=*} has_v=yes pre="${f%%=*}=" ;; esac
     shift
     # A flag that takes a value takes the next word, unless it came after =.
     case "$f" in
@@ -149,7 +268,7 @@ gt_parse() {
         --remove-label | --add-blocked-by | -X | --method | -f | --raw-field | --field)
         if [ "$has_v" = no ]; then
           [ $# -gt 0 ] || gt_bad "$f needs a value"
-          v=$1
+          v=$1 v_at=$((at + 1))
           shift
         fi
         ;;
@@ -162,7 +281,8 @@ gt_parse() {
       pr:view:-q | pr:view:--jq | pr:list:-q | pr:list:--jq | issue:view:-q | issue:view:--jq | repo:view:-q | repo:view:--jq | api::-q | api::--jq) p_jq=$v ;;
       pr:create:-t | pr:create:--title | pr:edit:-t | pr:edit:--title | issue:create:-t | issue:create:--title | issue:edit:-t | issue:edit:--title) p_title=$v ;;
       pr:create:-F | pr:create:--body-file | pr:edit:-F | pr:edit:--body-file | pr:comment:-F | pr:comment:--body-file | \
-        issue:create:-F | issue:create:--body-file | issue:edit:-F | issue:edit:--body-file | issue:comment:-F | issue:comment:--body-file) p_body_file=$v ;;
+        issue:create:-F | issue:create:--body-file | issue:edit:-F | issue:edit:--body-file | issue:comment:-F | issue:comment:--body-file)
+        p_body_file=$v p_body_file_at=$v_at p_body_file_pre=$pre ;;
       pr:comment:-b | pr:comment:--body | issue:comment:-b | issue:comment:--body) p_body=$v ;;
       pr:create:-B | pr:create:--base | pr:list:-B | pr:list:--base) p_base=$v ;;
       pr:create:-H | pr:create:--head | pr:list:-H | pr:list:--head) p_head=$v ;;
@@ -178,8 +298,8 @@ gt_parse() {
       api::-X | api::--method) p_method=$(printf '%s' "$v" | tr '[:lower:]' '[:upper:]') ;;
       api::--paginate) p_paginate=yes ;;
       api::-i | api::--include) p_include=yes ;;
-      api::-F | api::--field) p_fields+=("F$v") ;;
-      api::-f | api::--raw-field) p_fields+=("f$v") ;;
+      api::-F | api::--field) p_fields+=("F$v") p_field_at=$v_at p_field_pre=$pre ;;
+      api::-f | api::--raw-field) p_fields+=("f$v") p_field_at=$v_at p_field_pre=$pre ;;
       *:-*) gt_bad "$group ${p_verb:+$p_verb }does not take $f here" ;;
       *)
         if [ "$group" = api ]; then
@@ -394,21 +514,13 @@ gh_can_push() {
   (gt_begin && gt_repo "$1" && gt_can_push "$gt_owner/$gt_name")
 }
 
-# gt_public <owner/name> <what> <text>: the strict public-text check, with the account
-# home's private word list, as mentat-git push runs it: a hit passes only when GitHub, read
-# with the read token, reports the repository private.
-gt_public() {
-  local hit rc=0
-  hit=$(public_text_match "$gh_home" "$3") || rc=$?
-  case "$rc" in
-    0) ;;
-    1) return 0 ;;
-    2) private_words "$gh_home" || :; gt_fail "$2 could not be checked, as ${pw_why:-the private word list is unreadable}; nothing sent" ;;
-    *) gt_fail "$2 could not be checked (the public-text check failed); nothing sent" ;;
-  esac
+# gt_public <owner/name> <what> <text>: gh_public_check with the account home's private word
+# list, as mentat-git push runs it: a hit passes only when GitHub, read with the read token,
+# reports the repository private (gt_private).
+gt_public() { gh_public_check "$gh_home" "$2" "$3" gt_private "$1" || gt_fail "$gh_why"; }
+gt_private() {
   gt_req read GET "https://api.github.com/repos/$1"
-  [ "$(jq -r '.private == true' "$gt_tmp/reply" 2>/dev/null)" != true ] || return 0
-  gt_fail "$2 for a public repository holds $hit; nothing sent"
+  [ "$(jq -r '.private == true' "$gt_tmp/reply" 2>/dev/null)" = true ]
 }
 
 # gt_next: the next page's URL from the last reply's Link header, if any.

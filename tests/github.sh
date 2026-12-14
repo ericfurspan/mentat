@@ -27,11 +27,22 @@ printf '#!/bin/sh\n[ "$1" = header ] || exit 1\nprintf '"'"'Authorization: Beare
 chmod +x "$root/helpers/read" "$root/helpers/publish"
 
 # gh: records each call's arguments, one call per line, and answers api user and a pr view.
+# A repository's visibility read answers true for one under private-org, or any while
+# $STUB/private exists, and fails while $STUB/no-visibility exists. A --body-file or a
+# body=@ field's text is kept in $STUB/sent, as gh reads it.
 cat >"$root/bin/gh" <<'STUBEOF'
 #!/bin/bash
 printf '%s\n' "$*" >>"$STUB/gh"
+prev=""
+for a in "$@"; do
+  case "$prev:$a" in --body-file:* | -F:/* | *:body=@*) f=${a#body=@}; cat -- "$f" >"$STUB/sent" 2>/dev/null ;; esac
+  prev=$a
+done
 case "$*" in
   "api user --jq .login") echo gh-account-example ;;
+  "repo view"*"--json isPrivate --jq .isPrivate" | "api repos/"*" --jq .private")
+    [ ! -f "$STUB/no-visibility" ] || exit 1
+    case "$*" in *private-org/*) echo true ;; *) if [ -f "$STUB/private" ]; then echo true; else echo false; fi ;; esac ;;
   *) echo gh-stub-output ;;
 esac
 STUBEOF
@@ -114,7 +125,7 @@ acct="$root/account home"
 mkdir -p "$acct/.config/mentat"
 printf '{"MENTAT_PRIVATE_WORDS": ["StubPrivateWord"]}\n' >"$acct/.config/mentat/config.json"
 
-reset() { rm -f "$STUB/gh" "$STUB/curl-argv" "$STUB/requests" "$STUB/bodies"; }
+reset() { rm -f "$STUB/gh" "$STUB/curl-argv" "$STUB/requests" "$STUB/bodies" "$STUB/sent"; }
 # tok <gh arguments>...: the transport with the token backend selected, in the stub
 # repository; stdout in $root/out, stderr in $root/err; prints the exit status.
 tok() {
@@ -388,23 +399,131 @@ pr view 5 --json reviews,headRefOid
 pr view https://github.com/example-org/example-repo/pull/5 --json headRefOid,state
 pr list --head feat/example --state all --json number,state,headRefOid,body
 pr diff 5
-pr create --title Example --body-file body.md
-pr edit 5 --body-file body.md
 pr edit 5 --add-reviewer owner-example
 pr ready 5
-pr comment 5 --body-file body.md
 issue view 5
 issue view 5 --json blockedBy
 issue view https://github.com/example-org/example-repo/issues/7 --json state,stateReason
 issue edit 5 --add-blocked-by 7
 issue close 5 --reason "not planned"
 issue close 5 --reason duplicate
-issue comment 5 --body-file body.md
 api user
 api -i user
-api --method PATCH repos/example-org/example-repo/issues/comments/9 -F body=@body.md
 api --paginate repos/example-org/example-repo/issues/5/comments
 EOF
+
+# Writes on the gh backend check, when they run, every value they publish with the private
+# word list in HOME's settings: a hit is refused, nothing written, unless GitHub confirms
+# the exact target repository private, and refused when that cannot be read. Text from a
+# file or standard input is read once, and that checked copy is what gh gets.
+mkdir -p "$HOME/.config/mentat"
+words_cfg="$HOME/.config/mentat/config.json"
+printf '{"MENTAT_PRIVATE_WORDS": ["StubSecretWord"]}\n' >"$words_cfg"
+printf 'Clean body.\n' >"$root/repo/body.md"
+printf 'About stubsecretword.\n' >"$root/repo/secret.md"
+# gh_wrote: gh got a call other than a visibility read.
+gh_wrote() { grep -qv -e '^repo view.*--json isPrivate --jq .isPrivate$' -e '^api repos/[^ ]* --jq .private$' "$STUB/gh" 2>/dev/null; }
+# cmd_in <file> <mentat arguments>...: as cmd, with the file on standard input.
+cmd_in() {
+  local f=$1
+  shift
+  reset
+  (cd "$root/repo" && /bin/bash "$mentat" "$@" <"$f") >"$root/out" 2>"$root/err"
+  echo $?
+}
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  eval "set -- $line"
+  rm -f "$STUB/private" "$STUB/no-visibility"
+  rc=$(cmd "$@")
+  check "mentat $line refuses a hit for a public repository, writing nothing" \
+    '[ "$rc" = 1 ] && ! gh_wrote && grep -q "^repo view\|^api repos/" "$STUB/gh" && grep -q "for a public repository holds" "$root/err" && ! grep -qi stubsecretword "$root/err"'
+  : >"$STUB/private"
+  rc=$(cmd "$@")
+  check "mentat $line passes a hit for a repository GitHub confirms private" '[ "$rc" = 0 ] && gh_wrote'
+  rm -f "$STUB/private"; : >"$STUB/no-visibility"
+  rc=$(cmd "$@")
+  check "mentat $line refuses a hit when the repository's visibility cannot be read" '[ "$rc" = 1 ] && ! gh_wrote'
+  rm -f "$STUB/no-visibility"
+done <<'EOF'
+pr create --title "About StubSecretWord" --body-file body.md
+pr create --title Example --body-file secret.md
+pr create --title Example --body-file body.md --head stubsecretword-branch
+pr create --title Example --body-file body.md --base stubsecretword
+pr edit 5 --title "About StubSecretWord"
+pr edit 5 --body-file=secret.md
+pr comment 5 --body "about stubsecretword"
+pr comment 5 --body "see /Users/stubperson/notes"
+pr close 5 --comment "about stubsecretword"
+issue create --title Example --body-file body.md --label ok,stubsecretword
+issue edit 5 --add-label stubsecretword
+issue comment 5 -F secret.md
+issue close 5 -c "about stubsecretword"
+api --method PATCH repos/example-org/example-repo/issues/comments/9 -F body=@secret.md
+api --method PATCH repos/example-org/example-repo/issues/comments/9 --field=body=@secret.md
+api --method PATCH repos/example-org/example-repo/issues/comments/9 -F "body=about stubsecretword"
+api --method PATCH repos/example-org/example-repo/issues/comments/9 -f "body=about stubsecretword"
+EOF
+rc=$(cmd_in "$root/repo/secret.md" issue comment 5 --body-file -)
+check "a hit on standard input is refused for a public repository, writing nothing" '[ "$rc" = 1 ] && ! gh_wrote'
+rc=$(cmd_in "$root/repo/secret.md" api --method PATCH repos/example-org/example-repo/issues/comments/9 -F body=@-)
+check "a hit in an api body field read from standard input is refused, writing nothing" '[ "$rc" = 1 ] && ! gh_wrote'
+
+# The visibility read names the exact target: a URL's repository, -R, GH_REPO, else gh's own
+# default; with a URL and -R both, each must be private.
+hit_body=(--body "about stubsecretword")
+rc=$(cmd pr comment https://github.com/private-org/private-repo/pull/5 "${hit_body[@]}")
+check "a hit passes for a pull request URL in a private repository, read by that URL's repository" \
+  '[ "$rc" = 0 ] && grep -qx "repo view https://github.com/private-org/private-repo --json isPrivate --jq .isPrivate" "$STUB/gh" && gh_wrote'
+rc=$(cmd pr comment 5 -R private-org/private-repo "${hit_body[@]}")
+check "a hit passes for -R naming a private repository" '[ "$rc" = 0 ] && grep -qx "repo view private-org/private-repo --json isPrivate --jq .isPrivate" "$STUB/gh" && gh_wrote'
+rc=$(GH_REPO=private-org/private-repo cmd pr comment 5 "${hit_body[@]}")
+check "a hit passes for GH_REPO naming a private repository" '[ "$rc" = 0 ] && grep -qx "repo view private-org/private-repo --json isPrivate --jq .isPrivate" "$STUB/gh" && gh_wrote'
+rc=$(GH_REPO=private-org/private-repo cmd pr comment 5 -R example-org/example-repo "${hit_body[@]}")
+check "-R, not GH_REPO, is the target a hit is read for" '[ "$rc" = 1 ] && grep -qx "repo view example-org/example-repo --json isPrivate --jq .isPrivate" "$STUB/gh" && ! gh_wrote'
+rc=$(cmd pr comment https://github.com/private-org/private-repo/pull/5 -R example-org/example-repo "${hit_body[@]}")
+check "with a URL and -R, a hit needs both private" '[ "$rc" = 1 ] && ! gh_wrote'
+rc=$(cmd pr comment 5 "${hit_body[@]}")
+check "with no repository named, a hit is read for gh's own default repository" '[ "$rc" = 1 ] && grep -qx "repo view --json isPrivate --jq .isPrivate" "$STUB/gh" && ! gh_wrote'
+rc=$(cmd api --method PATCH repos/private-org/private-repo/issues/comments/9 -F body=@secret.md)
+check "an api comment edit's hit is read for the endpoint's repository" '[ "$rc" = 0 ] && grep -qx "api repos/private-org/private-repo --jq .private" "$STUB/gh" && gh_wrote'
+
+# Clean text reads no visibility, and gh gets the checked copy, not the file named.
+sent_is() { [ "$(cat "$STUB/sent" 2>/dev/null)" = "Clean body." ]; }
+rc=$(cmd pr create --title Example --body-file body.md)
+copy=$(sed -n 's/^pr create --title Example --body-file //p' "$STUB/gh" 2>/dev/null)
+check "pr create's clean body file reaches gh as the checked copy, removed after, with no visibility read" \
+  '[ "$rc" = 0 ] && [ "$(wc -l <"$STUB/gh")" -eq 1 ] && [ -n "$copy" ] && [ "$copy" != body.md ] && [ ! -e "$copy" ] && sent_is'
+rc=$(cmd_in "$root/repo/body.md" issue comment 5 --body-file -)
+check "clean text on standard input reaches gh as the checked copy" '[ "$rc" = 0 ] && ! grep -q -- "--body-file -" "$STUB/gh" && sent_is'
+rc=$(cmd api --method PATCH repos/example-org/example-repo/issues/comments/9 -F body=@body.md)
+check "an api comment edit's clean body file reaches gh as the checked copy" '[ "$rc" = 0 ] && ! grep -q "body=@body.md" "$STUB/gh" && sent_is'
+rc=$(cmd pr comment 5 --body ok)
+check "a clean --body reaches gh as given" '[ "$rc" = 0 ] && [ "$(cat "$STUB/gh")" = "pr comment 5 --body ok" ]'
+
+# A create or comment without its text is refused, so gh never asks for unchecked text.
+while IFS= read -r line; do
+  eval "set -- $line"
+  rc=$(cmd "$@")
+  check "mentat $line exits 64 and runs no gh" '[ "$rc" = 64 ] && [ ! -f "$STUB/gh" ]'
+done <<'EOF'
+pr create --title Example
+pr create --body-file body.md
+issue create --title Example
+pr comment 5
+issue comment 5
+EOF
+rc=$(cmd pr comment 5 --body-file missing.md)
+check "an unreadable body file is refused, writing nothing" '[ "$rc" = 1 ] && [ ! -f "$STUB/gh" ]'
+# An absent word list is empty; one that cannot be read refuses every write with text.
+chmod 000 "$words_cfg"
+rc=$(cmd pr comment 5 --body ok)
+check "an unreadable word list refuses a write, naming the settings file" '[ "$rc" = 1 ] && [ ! -f "$STUB/gh" ] && grep -q "config.json is unreadable" "$root/err"'
+chmod 600 "$words_cfg"; rm -f "$words_cfg"
+rc=$(cmd pr comment 5 --body "about stubsecretword")
+check "with no word list, a word passes" '[ "$rc" = 0 ] && gh_wrote'
+rc=$(cmd pr comment 5 --body "see /Users/stubperson/notes")
+check "with no word list, a home path is still refused for a public repository" '[ "$rc" = 1 ] && ! gh_wrote'
 
 # Forms outside the allowlist are usage errors, and gh never runs.
 while IFS= read -r line; do
