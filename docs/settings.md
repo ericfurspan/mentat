@@ -51,4 +51,4 @@ Mentat reads from a repository's `AGENTS.md`:
 - The one test command: ``The one test command is `<command>`.``
 - A `## Code Review Rules` section, the rules reviewers apply.
 
-Moving a backlog to Linear: [steps](../plugins/mentat-linear/skills/linear/SKILL.md#moving-to-linear).
+Moving a backlog to Linear: [steps](../plugins/mentat-linear/skills/linear/new-project.md#moving-to-linear).
