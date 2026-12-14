@@ -465,7 +465,7 @@ $st
 }
 
 # mentat worktree merge <base> [<head>...]: makes the combined commit that the combined test
-# in skills/build/helpers.md runs on: the base, then each head merged in the order given,
+# in skills/build/batch.md runs on: the base, then each head merged in the order given,
 # with git merge-tree --write-tree and git commit-tree, so no worktree, index, branch or
 # other ref changes (only new objects are written). Each head is checked against the base
 # alone first: one that conflicts with it is left out as such, even when it would merge onto

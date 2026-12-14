@@ -13,7 +13,7 @@ fail() { printf 'FAIL: %s\n' "$1"; failures=$((failures + 1)); }
 # own statuses, fields, labels or buttons. The list is the Linear adapter's own words; the core writes "triage" in lowercase.
 linear_words="Waiting on you|In Review|Priority|No priority|Urgent|Mark as duplicate|Decline|Snooze|Linear's Accept|[a-z,;(] Triage|[(]Triage|Triage status"
 tracker_words=$( { printf '%s\n' rules.md agents/builder.md; git ls-files -- skills 'plugins/*/skills/*'; } |
-  grep -v -x -e plugins/mentat-linear/skills/linear/SKILL.md -e skills/backlog/github.md | tr '\n' '\0' |
+  grep -v -x -e plugins/mentat-linear/skills/linear/SKILL.md -e plugins/mentat-linear/skills/linear/new-project.md -e skills/backlog/github.md | tr '\n' '\0' |
   xargs -0 grep -n -E -e "$linear_words")
 if [ -z "$tracker_words" ]; then
   pass "no tracker's own words outside the tracker adapters"
@@ -557,7 +557,7 @@ fi
 # planning draft needs a new yes.
 # shellcheck disable=SC2016
 for want in 'skills/review/ready-gate.md:in a `mentat:build` run'"'"'s own session, only once the head passes the combined test' \
-  'skills/build/helpers.md:then run `../review/ready-gate.md` step 2 on each passing head before writing' \
+  'skills/build/batch.md:then run `../review/ready-gate.md` step 2 on each passing head before writing' \
   'skills/plan/SKILL.md:show the revised draft and its fingerprint and ask for a new yes, which publishing needs'; do
   if grep -qF -- "${want#*:}" "${want%%:*}"; then pass "${want%%:*} says: ${want#*:}"; else fail "${want%%:*} must say: ${want#*:}"; fi
 done
