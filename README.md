@@ -48,7 +48,7 @@ Then start Claude Code there and ask for a change. A first run looks like this:
 4. An implementer agent builds it in its own worktree, Claude opens the pull request, the review runs and blocking findings get fixed.
 5. Claude reports `🔔 Ready to merge: #43 (#42)`, and you merge it on GitHub.
 
-[#693](https://github.com/ericfurspan/mentat/pull/693) in this repository shows the result: its description, and its Mentat comment with the build records, the finished review and the Ready check. It used outside review (Codex and Antigravity, through `mentat-reviewers`).
+[#693](https://github.com/ericfurspan/mentat/pull/693) in this repository shows the result: its description, and its Mentat comment with the build records, the finished review and the Ready check. It used outside review, through `mentat-reviewers`.
 
 `--scope local` installs Mentat for that repository only. For a project scope install, updates, or repositories that require approving reviews, see [Setup](docs/setup.md).
 
