@@ -321,7 +321,14 @@
 #     issue view, create, edit, close and comment; api reads, and a PATCH of
 #     repos/<owner>/<repo>/issues/comments/<id> with only its body. Any other form, a merge
 #     (mentat pr merge) or a browser included, prints why and exits 64, running nothing;
-#     otherwise it exits as gh does.
+#     so is a create without --title and --body-file or a comment without --body or
+#     --body-file. A write first checks each value it publishes for a local path or a word of
+#     the private word list (MENTAT_PRIVATE_WORDS): a hit exits 1, nothing sent, unless gh
+#     reads the target repository as private; a body file or standard input is read once and
+#     gh gets that checked copy. Otherwise it exits as gh does.
+# The mentat-public-text hook lets a mentat pr, issue or api write run only when the mentat
+# it runs holds the next line exactly, so an older Mentat without the check above is not trusted.
+# Checks public text: mentat pr, issue and api writes check the text they publish when they run.
 set -uo pipefail
 
 # Find this file's real location through any symlinks (macOS's bash 3.2 and BSD

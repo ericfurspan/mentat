@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Ready is a recorded check: `mentat ready <N> --head <commit>` (`mentat-git ready` in a sandbox) passes only on an unmoved head with an eligible finished review, CI passed or none, no missing owner review and a Decisions and Risks section, and records it in the Mentat comment before the Status line goes Ready ([0049](docs/adr/0049-ready-is-a-recorded-check-and-planning-takes-one-yes.md)).
+- `mentat pr`, `issue` and `api` writes check the text they publish when they run, in every repository, refusing a private word or home path unless GitHub confirms the target private; the `mentat-public-text` module now denies raw `gh` writes, steering them to those commands, and reads the command line only to find commands, checking the `mentat` a write runs and a graphql query file, not the text they publish ([0050](docs/adr/0050-public-text-is-checked-in-mentats-publish-commands.md)).
 - New read-only `mentat stats [--limit <n>]` shows, for recent merged pull requests, hours to the first Ready check, reviewed heads and blocking reviews followed by a new head.
 - Planning asks only what changes goals, scope, risk, cost, the Done checks or a one-way door; the rest become numbered `Assumed` lines that one yes on the draft settles ([0049](docs/adr/0049-ready-is-a-recorded-check-and-planning-takes-one-yes.md)).
 - Specs list their one-way doors (or None), each with the recommended choice and its main alternative, and the final yes shows them first.
