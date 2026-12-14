@@ -714,7 +714,7 @@ check "a planted refused form in a fenced example fails the scan, and the plain 
   '[ "$scope_n" = 2 ] && [ "$(cat "$root/scope-planted")" = "refused (exit 1): pr view 5 --json projectItems: mentat: the tokens do not read the field projectItems of pr view" ] || { echo "$scope_n run"; cat "$root/scope-planted"; false; }'
 # A fenced example continued after mentat onto an indented line, with a tab between later words:
 # any shell whitespace between command words, once lines are joined, still makes a command.
-printf '%s\n' '```bash' 'mentat \' '    pr view <N>	--json projectItems' '```' >"$root/planted dir/continued.md"
+printf '```bash\nmentat \\\n    pr view <N>\t--json projectItems\n```\n' >"$root/planted dir/continued.md"
 scope_n=0
 scope_text "$root/planted dir/continued.md" >"$root/scope-planted"
 check "a planted refused form in a fenced example continued after mentat fails the scan" \
