@@ -70,7 +70,7 @@ Install any of these with `claude plugin install <module>@mentat`:
 - `mentat-reviewers`: other models you list review pull requests they didn't write and give planning's second opinion. Needs [setup](docs/setup.md#outside-reviews).
 - `mentat-lead`: picks up agreed work another session left, after `mentat takeover` checks its branch against the hand-over record.
 - `mentat-linear`: keeps planned work in Linear instead of GitHub issues ([setup](docs/settings.md#agentsmd-lines)).
-- `mentat-public-text`: blocks agent posts to GitHub that contain the home folder path or words marked private.
+- `mentat-public-text`: blocks raw `gh` writes, steering them to `mentat pr`, `issue` and `api`, which refuse text holding the home folder path or words marked private, and checks GitHub MCP writes the same way.
 
 ## Docs
 

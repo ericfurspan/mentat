@@ -1,6 +1,6 @@
 {
   "name": "mentat-public-text",
-  "description": "Mentat module: blocks GitHub text an agent is about to publish when it holds a word from MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json or a local home path.",
+  "description": "Mentat module: blocks raw gh writes, steering them to mentat pr, issue and api, which refuse text holding a word from MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json or a local home path, and checks GitHub MCP writes the same way.",
   "author": { "name": "ericfurspan" },
   "repository": "https://github.com/ericfurspan/mentat",
   "license": "MIT"
