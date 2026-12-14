@@ -126,11 +126,11 @@ gt_usage() { printf 'mentat: %s\n' "$1" >&2; exit 64; }
 
 # gh_publish <pr|issue|api> <arguments>...: a write of mentat pr, issue or api on the gh
 # backend (the token backend checks its requests in gt_write_text), run here and never
-# returning. Each value it publishes (title, body, close comment, head, base, labels, and an
-# api comment edit's body field) passes gh_public_check with HOME's private word list, a hit
-# passing only when GitHub confirms the target private (gp_private). A body from a file or
-# standard input is read once into a temporary copy, which is what is checked and what gh
-# gets. A create without --title and --body-file, or a comment without --body or
+# returning. Each value it publishes (title, body, close comment, head (gp_head), base,
+# labels, and an api comment edit's body field) passes gh_public_check with HOME's private
+# word list, a hit passing only when GitHub confirms the target private (gp_private). A body
+# from a file or standard input is read once into a temporary copy, which is what is checked
+# and what gh gets. A create without --title and --body-file, or a comment without --body or
 # --body-file, is a usage error, so gh never asks for text. Refuses (1) with nothing sent.
 gh_publish() {
   local args=("$@") rc=0 label v
@@ -149,7 +149,7 @@ gh_publish() {
   [ -z "$p_body" ] || gp_check "the body" "$p_body"
   [ -z "$p_title" ] || gp_check "the title" "$p_title"
   [ -z "$p_comment" ] || gp_check "the comment" "$p_comment"
-  [ "$1:$p_verb" != pr:create ] || { [ -z "$p_head" ] || gp_check "the head branch" "$p_head"; [ -z "$p_base" ] || gp_check "the base branch" "$p_base"; }
+  [ "$1:$p_verb" != pr:create ] || { gp_head; [ -z "$p_base" ] || gp_check "the base branch" "$p_base"; }
   for label in ${p_labels[@]+"${p_labels[@]}"}; do gp_check "a label" "$label"; done
   if [ "$1" = api ]; then
     v=${p_fields[0]#?body=}
@@ -182,6 +182,19 @@ gp_copy() {
   fi
   gp_text=$(cat "$gp_tmp/body" && printf x) || gt_fail "could not read $1; nothing sent"
   gp_text=${gp_text%x}
+}
+
+# gp_head: checks the head branch pr create publishes: --head, else the one gh takes, the
+# checkout's current branch, and its upstream's name when one is set. With no current
+# branch it refuses, nothing sent.
+gp_head() {
+  local b up
+  if [ -n "$p_head" ]; then gp_check "the head branch" "$p_head"; return; fi
+  b=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) && [ -n "$b" ] ||
+    gt_fail "could not tell which branch gh would name as the head, as the checkout is on none; name it with --head; nothing sent"
+  gp_check "the head branch" "$b"
+  up=$(git config --get "branch.$b.merge" 2>/dev/null) || return 0
+  gp_check "the head branch" "${up#refs/heads/}"
 }
 
 # gp_check <what> <text>: gh_public_check of a value gh_publish sends, with HOME's word list.

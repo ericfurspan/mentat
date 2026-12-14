@@ -521,6 +521,23 @@ done <<'EOF'
 --field=body="about {owner} {repo} {branch}"
 EOF
 
+# pr create without --head names the checkout's current branch, and its upstream's name when
+# set, which are checked too; with no current branch it is refused, nothing sent.
+git -C "$root/repo" symbolic-ref HEAD refs/heads/stubsecretword-local
+rc=$(cmd pr create --title Example --body-file body.md)
+check "pr create without --head refuses a hit in the current branch's name, writing nothing" '[ "$rc" = 1 ] && ! gh_wrote && grep -q "the head branch for a public repository holds" "$root/err"'
+git -C "$root/repo" symbolic-ref HEAD refs/heads/example-local
+git -C "$root/repo" config branch.example-local.merge refs/heads/stubsecretword-up
+rc=$(cmd pr create --title Example --body-file body.md)
+check "pr create without --head refuses a hit in the current branch's upstream name, writing nothing" '[ "$rc" = 1 ] && ! gh_wrote && grep -q "the head branch for a public repository holds" "$root/err"'
+git -C "$root/repo" config --unset branch.example-local.merge
+mkdir "$root/detached"
+git -C "$root/detached" init -q
+git -C "$root/detached" -c user.name=Example -c user.email=example@example.com commit -q --allow-empty -m example
+git -C "$root/detached" checkout -q --detach
+rc=$(reset; cd "$root/detached" && /bin/bash "$mentat" pr create --title Example --body-file "$root/repo/body.md" >"$root/out" 2>"$root/err"; echo $?)
+check "pr create without --head and with no current branch is refused, nothing sent" '[ "$rc" = 1 ] && [ ! -f "$STUB/gh" ] && grep -q -- "--head" "$root/err"'
+
 # A create or comment without its text is refused, so gh never asks for unchecked text.
 while IFS= read -r line; do
   eval "set -- $line"
