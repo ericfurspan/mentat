@@ -54,4 +54,4 @@ Push notice: every repeat or forward of the Ready line keeps it word for word, i
 
 ## After "Ready to merge: #N"
 
-Read `after-ready.md` before acting on anything for #N, and again after a compaction. Only it applies until `../build/helpers.md` "Blocked pull requests" does.
+Read `after-ready.md` before acting on anything for #N, and again after a compaction. Only it applies until `../build/batch.md` "Blocked pull requests" does.
