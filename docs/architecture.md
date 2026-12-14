@@ -17,6 +17,14 @@ You plan a change with Claude (`/mentat:plan`); on your final yes, `mentat spec 
 
 Prompts (`rules.md`, the skills and the agent file) carry the workflow; the table below is what code enforces. The hooks are nets for mistakes, not security boundaries: another command form can get past them. `mentat-git` runs outside an agent's sandbox, so it is a boundary: it starts with no environment, reads its settings from your account's own home, takes a commit as a staged tree it checks as a git server checks a push, and never merges ([0018](adr/0018-mentat-git-is-a-boundary-a-sandbox-crosses.md), [0022](adr/0022-mentat-git-commit-takes-a-staged-tree.md), [0044](adr/0044-mentat-git-replaces-mentat-publish.md)).
 
+## GitHub backends
+
+Every GitHub read and write Mentat makes goes through `gh_call` in `lib/github.sh`, which takes `gh`'s own arguments. By default it runs `gh` with the session's sign-in. A sandboxed agent has no `gh` sign-in, and its tokens must never sit in an argument, a file or a log, so `mentat-git` switches `gh_call` to a second backend: Mentat's own `curl` requests with the Keychain tokens, which take only the `gh` forms Mentat uses and refuse any other, sending nothing ([0026](adr/0026-skills-and-commands-call-mentats-gh-shaped-transport.md)).
+
+The token backend serves `mentat-git`'s own calls, and through them the Mentat code it runs (`ci`, `build-record`, `wait-merge`, `status`, `ready`, `review` and the `pr` and `issue` views and writes), which is how a skill's `mentat pr`, `mentat issue` or `mentat api` command reaches it when the skill names a `mentat-git` fallback for a host that cannot run it. Everything else always uses `gh`: `mentat check`'s account reads, `mentat worktree cleanup`, and the skills' `mentat` commands on a host signed in to `gh`.
+
+`tests/github.sh` keeps the two in step: it runs each `mentat pr`, `mentat issue` and `mentat api` command the rules, agents and skills name, and each transport call in the code `mentat-git` runs, through the token backend offline, and fails on any form it refuses or any call it has no fixture for.
+
 ## Guardrails
 
 | Rule | Enforced by | Tested by |

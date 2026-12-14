@@ -94,12 +94,18 @@ case "$method $url" in
     case "$body" in
       *markPullRequestReadyForReview*) reply='{"data":{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false}}}}' ;;
       *pullRequests\(*) reply='{"data":{"repository":{"pullRequests":{"nodes":[{"number":5,"state":"OPEN","headRefOid":"abc123"}]}}}}' ;;
-      *pullRequest\(*) reply='{"data":{"repository":{"pullRequest":{"state":"MERGED","headRefOid":"abc123","author":{"__typename":"User","login":"author-example","id":"U_1","name":"A"},"mergedBy":{"__typename":"Bot","login":"merger-example","id":"B_1"},"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"owner-example"}}]},"closingIssuesReferences":{"nodes":[{"number":3,"repository":{"name":"example-repo","owner":{"login":"example-org"}}}]}}}}}' ;;
+      *pullRequest\(*) reply='{"data":{"repository":{"pullRequest":{"state":"MERGED","headRefOid":"abc123","reviews":{"nodes":[{"id":"R_1","author":{"login":"owner-example"},"state":"APPROVED","commit":{"oid":"abc123"}}]},"author":{"__typename":"User","login":"author-example","id":"U_1","name":"A"},"mergedBy":{"__typename":"Bot","login":"merger-example","id":"B_1"},"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"owner-example"}}]},"closingIssuesReferences":{"nodes":[{"number":3,"repository":{"name":"example-repo","owner":{"login":"example-org"}}}]}}}}}' ;;
       *issue\(*) reply='{"data":{"repository":{"issue":{"title":"Example","state":"CLOSED","stateReason":"DUPLICATE","blockedBy":{"nodes":[{"number":7,"url":"https://github.com/example-org/example-repo/issues/7"}],"totalCount":1}}}}}' ;;
       *) code=400 reply='{"message":"unexpected query"}' ;;
     esac ;;
   *) code=404 reply='{"message":"Not Found"}' ;;
 esac
+# Requests the table has none for may be answered from $STUB/more-replies, which a block below
+# writes: "<method> <url>", a tab, then "<status> <reply>" on each line.
+if [ "$code" = 404 ] && [ -f "$STUB/more-replies" ] &&
+  more=$(awk -F '\t' -v k="$method $url" '$1 == k { print $2; exit }' "$STUB/more-replies") && [ -n "$more" ]; then
+  code=${more%% *} reply=${more#* }
+fi
 [ -z "$hdr" ] || { printf 'HTTP/2 %s\r\n' "$code"; [ -z "$link" ] || printf 'link: %s\r\n' "$link"; [ -z "$extra" ] || printf '%s\r\n' "$extra"; printf '\r\n'; } >"$hdr"
 if [ -n "$out" ]; then printf '%s' "$reply" >"$out"; else printf '%s' "$reply"; fi
 printf '%s' "$code"
@@ -437,5 +443,216 @@ check "no skill, agent or rules text names gh pr, gh issue or gh api" '[ -z "$le
 bare=$(cd "$top" && { printf '%s\0' rules.md; git ls-files -z -- 'skills/*.md' 'agents/*.md' 'plugins/*/skills/*.md' 'plugins/*/agents/*.md'; } |
   xargs -0 grep -noE '`mentat (pr (view|list)|issue view)[^`]*`' | grep -v -e '--json ')
 check "every mentat pr view, pr list and issue view in skill, agent or rules text names its --json fields" '[ -z "$bare" ] || { printf "%s\n" "$bare"; false; }'
+
+# --- The token backend's scope: each form Mentat sends it, kept in step with the code and text ---
+# Each complete `mentat pr|issue|api` command the rules, agents and skills (modules' included)
+# name, and each transport call in the code mentat-git runs, goes through the real token
+# dispatch, offline, with the repository pinned as mentat-git pins it, and must succeed: a form
+# the token backend refuses fails here. Calls assembled in shell, and prose that names a
+# command without its arguments, get concrete forms in the fixture tables below; a call with no
+# fixture fails. Planted forms show each scan fails on a refused or unlisted one.
+scope_slug=example-org/example-repo
+scope_api=https://api.github.com/repos/$scope_slug
+printf 'Body text.\n' >"$root/repo/body.md"
+# Replies for the reads and the rerun the fixture forms below send.
+printf '%s\t%s\n' \
+  "GET $scope_api/pulls/5/commits" '200 []' \
+  "GET $scope_api/pulls/5/reviews?per_page=100" '200 []' \
+  "GET $scope_api/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1" '200 []' \
+  "GET $scope_api/pulls?state=open&head=example-org%3Afeat%2Fexample&per_page=100" '200 []' \
+  "GET $scope_api/commits/abc123/check-runs" '200 {"check_runs":[]}' \
+  "GET $scope_api/commits/abc123/status" '200 {"statuses":[]}' \
+  "GET $scope_api/actions/jobs/5" '200 {"id":5,"run_id":5}' \
+  "GET $scope_api/actions/runs/5" '200 {"status":"completed"}' \
+  "GET $scope_api/actions/runs/5/jobs?filter=all" '200 {"jobs":[]}' \
+  "GET $scope_api/check-runs/5/annotations" '200 []' \
+  "GET $scope_api/git/ref/heads/main" '200 {"object":{"sha":"abc123"}}' \
+  "GET $scope_api/contents/.claude/settings.json?ref=main" '200 {}' \
+  "POST $scope_api/actions/jobs/5/rerun" '201 {}' >"$STUB/more-replies"
+
+# The code whose calls always run gh, which the scan leaves out: lib/github.sh is the transport
+# itself; mentat check's account reads (lib/check.sh), mentat worktree cleanup (lib/worktree.sh)
+# and the host's held_comment (lib/publish-check.sh) are the host's alone, which mentat-git never
+# loads (checked below), replacing held_comment with its write path's own check.
+scope_gh_only='lib/(github|check|worktree|publish-check)\.sh'
+loaded=$(cd "$top" && grep -nE '(lib|\})/(check|worktree|publish-check)\.sh"' lib/mentat-git.sh lib/shared.sh)
+check "mentat-git loads none of the code whose calls always run gh" '[ -z "$loaded" ] || { printf "%s\n" "$loaded"; false; }'
+
+# Each transport call in that code: the text from the call to where it ends (a closing
+# parenthesis, a pipe, a redirection, && or ||, or the line's end), " => ", then a form it sends,
+# as shell words; a call with several forms has a line for each. "-" marks mg_gh's own call,
+# which sends the forms of mg_gh's callers.
+scope_fixtures=$(
+  cat <<'EOF'
+gh_call "$@" => -
+gh_login => api user --jq .login
+gh_call repo view --json nameWithOwner --jq .nameWithOwner => repo view --json nameWithOwner --jq .nameWithOwner
+gh_call pr view "$pr" --json headRefOid --jq .headRefOid => pr view 5 --json headRefOid --jq .headRefOid
+gh_call pr view "$2" --json headRefOid --jq .headRefOid => pr view 5 --json headRefOid --jq .headRefOid
+gh_call pr view "$pr" --json headRefOid,baseRefName => pr view 5 --json headRefOid,baseRefName
+gh_call pr view "$pr" --json headRefOid,baseRefName,title,body,closingIssuesReferences => pr view 5 --json headRefOid,baseRefName,title,body,closingIssuesReferences
+gh_call pr view "$1" --json state,headRefOid => pr view 5 --json state,headRefOid
+gh_call pr view "$2" --json mergeable --jq .mergeable => pr view 5 --json mergeable --jq .mergeable
+gh_call pr view "$2" --json author,reviews => pr view 5 --json author,reviews
+gh_call pr view "$2" --json reviewRequests => pr view 5 --json reviewRequests
+gh_call pr view "$1" --json body --jq .body => pr view 5 --json body --jq .body
+gh_call pr view "$n" --json state,mergedBy => pr view 5 --json state,mergedBy
+gh_call pr view "$n" -R "$mg_slug" --json state,headRefName,headRefOid => pr view 5 -R example-org/example-repo --json state,headRefName,headRefOid
+gh_call "$kind" view "$n" -R "$mg_slug" --json "$5" => pr view 5 -R example-org/example-repo --json state,headRefOid
+gh_call "$kind" view "$n" -R "$mg_slug" --json "$5" => issue view 5 -R example-org/example-repo --json title,body
+gh_call pr diff "$n" -R "$mg_slug" => pr diff 5 -R example-org/example-repo
+gh_call issue view "$n" --repo "$irepo" --json title,body --jq '"Issue '"$irepo"'#'"$n"': \(.title)\n\n\(.body)"' => issue view 5 --repo example-org/example-repo --json title,body --jq '"Issue example-org/example-repo#5: \(.title)\n\n\(.body)"'
+gh_call pr edit "$n" -R "$mg_slug" --add-reviewer "$owner" => pr edit 5 -R example-org/example-repo --add-reviewer owner-example
+gh_own_post pr comment "$2" --body-file "$out" => pr comment 5 --body-file body.md
+gh_own_post api --method PATCH "repos/$1/issues/comments/$id" -F "body=@$out" --jq .html_url => api --method PATCH repos/example-org/example-repo/issues/comments/9 -F body=@body.md --jq .html_url
+gh_call api --paginate "repos/$1/issues/$2/comments" => api --paginate repos/example-org/example-repo/issues/5/comments
+gh_call api --paginate "repos/$1/pulls/$2/commits" => api --paginate repos/example-org/example-repo/pulls/5/commits
+gh_call api "repos/$1" --jq .owner.type => api repos/example-org/example-repo --jq .owner.type
+gh_call api "repos/$1" --jq .default_branch => api repos/example-org/example-repo --jq .default_branch
+gh_call api "repos/$mg_slug" --jq .default_branch => api repos/example-org/example-repo --jq .default_branch
+gh_call api "repos/$mg_slug" --jq '.owner.type // ""' => api repos/example-org/example-repo --jq '.owner.type // ""'
+gh_call api "repos/$repo" => api repos/example-org/example-repo
+gh_call api "repos/$1/contents/.claude/settings.json?ref=$ref" => api 'repos/example-org/example-repo/contents/.claude/settings.json?ref=main'
+gh_call api "repos/$1/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" => api 'repos/example-org/example-repo/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1'
+gh_call api --paginate "repos/$mg_slug/pulls/$n/reviews?per_page=100" => api --paginate 'repos/example-org/example-repo/pulls/5/reviews?per_page=100'
+gh_call api --paginate "repos/$repo/commits/$head/status" => api --paginate repos/example-org/example-repo/commits/abc123/status
+gh_call api --paginate "repos/$1/commits/$2/check-runs" => api --paginate repos/example-org/example-repo/commits/abc123/check-runs
+gh_call api "repos/$1/actions/jobs/${ns#replaced:}" => api repos/example-org/example-repo/actions/jobs/5
+gh_call api "repos/$1/actions/jobs/$2" => api repos/example-org/example-repo/actions/jobs/5
+gh_call api "repos/$1/actions/jobs/$job" => api repos/example-org/example-repo/actions/jobs/5
+gh_call api "repos/$repo/actions/jobs/$job" => api repos/example-org/example-repo/actions/jobs/5
+gh_call api "repos/$1/check-runs/$2/annotations" => api repos/example-org/example-repo/check-runs/5/annotations
+gh_call api "repos/$1/check-runs/$cr/annotations" => api repos/example-org/example-repo/check-runs/5/annotations
+gh_call api --paginate "repos/$1/actions/runs/$run_id/jobs?filter=all" => api --paginate 'repos/example-org/example-repo/actions/runs/5/jobs?filter=all'
+gh_call api --paginate "repos/$repo/actions/runs/$run/jobs?filter=all" => api --paginate 'repos/example-org/example-repo/actions/runs/5/jobs?filter=all'
+gh_call api "repos/$repo/actions/runs/$run" => api repos/example-org/example-repo/actions/runs/5
+gh_call api "repos/$repo/git/ref/heads/$base" => api repos/example-org/example-repo/git/ref/heads/main
+gh_call api -X POST "repos/$repo/actions/jobs/$job/rerun" => api -X POST repos/example-org/example-repo/actions/jobs/5/rerun
+mg_gh "read $mg_slug" repo view "$mg_slug" --json isPrivate,defaultBranchRef => repo view example-org/example-repo --json isPrivate,defaultBranchRef
+mg_gh "read pull request #$n of $mg_slug" api "repos/$mg_slug/pulls/$n" => api repos/example-org/example-repo/pulls/5
+mg_gh "read the token's scopes" api -i user => api -i user
+mg_gh "list the open pull requests of $mg_slug" api "repos/$mg_slug/pulls?state=open&head=$head_q&per_page=100" => api 'repos/example-org/example-repo/pulls?state=open&head=example-org%3Afeat%2Fexample&per_page=100'
+mg_gh "open a pull request from $mg_branch in $mg_slug" pr create -R "$mg_slug" ${draft:+--draft} --title "$title" --body-file "$mg_tmp/body" --base "$base" --head "$mg_branch" => pr create -R example-org/example-repo --title "Example title" --body-file body.md --base main --head feat/example
+mg_gh "open a pull request from $mg_branch in $mg_slug" pr create -R "$mg_slug" ${draft:+--draft} --title "$title" --body-file "$mg_tmp/body" --base "$base" --head "$mg_branch" => pr create -R example-org/example-repo --draft --title "Example title" --body-file body.md --base main --head feat/example
+mg_gh "edit pull request #$n of $mg_slug" "${args[@]}" => pr edit 5 -R example-org/example-repo --title "Example title"
+mg_gh "edit pull request #$n of $mg_slug" "${args[@]}" => pr edit 5 -R example-org/example-repo --body-file body.md
+mg_gh "edit pull request #$n of $mg_slug" "${args[@]}" => pr edit 5 -R example-org/example-repo --title "Example title" --body-file body.md
+mg_gh "comment on pull request #$n of $mg_slug" pr comment "$n" -R "$mg_slug" --body-file "$mg_tmp/body" => pr comment 5 -R example-org/example-repo --body-file body.md
+mg_gh "reply in the review thread of comment $cid on pull request #$n of $mg_slug" api --method POST "repos/$mg_slug/pulls/$n/comments/$cid/replies" -F "body=@$mg_tmp/body" --jq '.html_url // ""' => api --method POST repos/example-org/example-repo/pulls/5/comments/77/replies -F body=@body.md --jq '.html_url // ""'
+mg_gh "close pull request #$n of $mg_slug" pr close "$n" -R "$mg_slug" => pr close 5 -R example-org/example-repo
+mg_gh "mark pull request #$n of $mg_slug ready" pr ready "$n" -R "$mg_slug" => pr ready 5 -R example-org/example-repo
+EOF
+)
+# Prose that names a command without its arguments, and forms that stand for it.
+scope_prose=$(
+  cat <<'EOF'
+pr create => pr create --title "Example title" --body-file body.md --head feat/example
+pr edit => pr edit 5 --body-file body.md
+EOF
+)
+
+scope_n=0
+# scope_try <form>: the form's words through the pinned token dispatch; names the form when it
+# fails, with the transport's line saying why.
+scope_try() {
+  local form=$1 rc
+  scope_n=$((scope_n + 1))
+  eval "set -- $form"
+  rc=$(pinned "$@" </dev/null)
+  [ "$rc" = 0 ] || printf 'refused (exit %s): %s: %s\n' "$rc" "$form" "$(head -n 1 "$root/err")"
+}
+# scope_sites <file>...: each line of the files that calls the transport, as
+# "<file>:<line>: <text>", continuation lines joined, comments left out, each run of blanks one.
+scope_sites() {
+  local f
+  for f in "$@"; do
+    awk -v f="$f" '{ if (cont == "") start = NR; line = (cont != "" ? cont " " : "") $0
+      if (line ~ /\\$/) { sub(/\\$/, "", line); cont = line; next }
+      cont = ""; print f ":" start ": " line }' "$f"
+  done | grep -E '[^A-Za-z_]((gh_call|gh_own_post|mg_gh) |gh_login\))' | grep -vE '^[^ ]*: *#' | sed 's/[[:space:]][[:space:]]*/ /g'
+}
+# scope_ends <text> <call>: the text makes the call, which ends where the text ends or at a
+# closing parenthesis, ;, a pipe (|| included), a redirection or &&.
+scope_ends() {
+  local rest
+  case "$1" in *"$2"*) ;; *) return 1 ;; esac
+  rest=${1#*"$2"}
+  case "$rest" in "" | ")"* | ";"* | " |"* | " >"* | " 2>"* | " &&"*) return 0 ;; esac
+  return 1
+}
+# scope_code <fixtures> <file>...: names each transport call in the files no fixture matches and
+# each fixture that matches no call, and runs each fixture's forms, naming any refused.
+scope_code() {
+  local fixtures=$1 sites site fx found lit
+  shift
+  sites=$(scope_sites "$@")
+  while IFS= read -r site; do
+    found=no
+    while IFS= read -r fx; do
+      if scope_ends "${site#*: }" "${fx%% => *}"; then found=yes; break; fi
+    done <<<"$fixtures"
+    [ "$found" = yes ] || printf 'no fixture for %s\n' "$site"
+  done <<<"$sites"
+  while IFS= read -r fx; do
+    lit=${fx%% => *} found=no
+    while IFS= read -r site; do
+      if scope_ends "${site#*: }" "$lit"; then found=yes; break; fi
+    done <<<"$sites"
+    [ "$found" = yes ] || printf 'a fixture matches no call: %s\n' "$lit"
+    [ "${fx#* => }" = - ] || scope_try "${fx#* => }"
+  done <<<"$fixtures"
+}
+# scope_text <file>...: runs each `mentat pr|issue|api ...` span in the files, its placeholders
+# given invented values, or for prose its scope_prose forms, naming each the token backend
+# refuses and each that is not a plain command.
+scope_text() {
+  local span words url found fx
+  while IFS= read -r span; do
+    words=${span#*\`mentat } words=${words%\`}
+    found=no
+    while IFS= read -r fx; do
+      [ "${fx%% => *}" = "$words" ] || continue
+      found=yes
+      scope_try "${fx#* => }"
+    done <<<"$scope_prose"
+    [ "$found" = no ] || continue
+    url=https://github.com/$scope_slug/pull/5
+    case "$words" in issue\ *) url=https://github.com/$scope_slug/issues/5 ;; esac
+    words=$(printf '%s' "$words" | sed -e "s#<owner>/<repo>#$scope_slug#g" -e "s#<[Uu][Rr][Ll]>#$url#g" \
+      -e 's#<N>#5#g; s#<pr>#5#g; s#<issue>#5#g; s#<M>#7#g; s#<id>#9#g; s#<branch>#feat/example#g; s#<owner>#owner-example#g; s#<file>#body.md#g')
+    case "$words" in
+      *[\<\>\;\|\&\$\`\(\)\\]*) printf 'not a plain command: %s\n' "$span" ;;
+      *) scope_try "$words" ;;
+    esac
+  done < <(grep -noE '`mentat (pr|issue|api)( [^`]*)?`' "$@")
+}
+
+scope_files=()
+while IFS= read -r f; do scope_files+=("$top/$f"); done < <(cd "$top" && git ls-files -- 'lib/*' 'bin/*' 'plugins/*/lib/*' 'plugins/*/bin/*' | grep -vxE "$scope_gh_only")
+scope_code "$scope_fixtures" "${scope_files[@]}" >"$root/scope-code"
+code_n=$scope_n
+check "each of the $code_n forms of the transport calls mentat-git runs is one the token backend takes, and each call has a fixture" \
+  '[ "$code_n" -gt 50 ] && [ ! -s "$root/scope-code" ] || { cat "$root/scope-code"; false; }'
+scope_files=("$top/rules.md")
+while IFS= read -r f; do scope_files+=("$top/$f"); done < <(cd "$top" && git ls-files -- 'skills/*.md' 'agents/*.md' 'plugins/*/skills/*.md' 'plugins/*/agents/*.md')
+scope_n=0
+scope_text "${scope_files[@]}" >"$root/scope-text"
+text_n=$scope_n
+check "each of the $text_n mentat pr, issue and api forms the rules, agents and skills name is one the token backend takes" \
+  '[ "$text_n" -gt 15 ] && [ ! -s "$root/scope-text" ] || { cat "$root/scope-text"; false; }'
+
+# Planted forms: a refused one in text, a call with no fixture and a fixture form refused each
+# fail the scan that reads them.
+printf 'Read it with `mentat pr view <N> --json projectItems` first.\n' >"$root/planted.md"
+scope_text "$root/planted.md" >"$root/scope-planted"
+check "a planted text form the token backend refuses fails the scan" \
+  'grep -q "^refused (exit 1): pr view 5 --json projectItems: mentat: the tokens do not read the field projectItems" "$root/scope-planted"'
+printf 'x=$(gh_call pr view "$pr" --json projectItems) || exit 1\n' >"$root/planted.sh"
+scope_code 'gh_login => api user --jq .login' "$root/planted.sh" >"$root/scope-planted"
+check "a planted transport call with no fixture fails the scan" \
+  'grep -qF "no fixture for $root/planted.sh:1: x=\$(gh_call pr view \"\$pr\" --json projectItems) || exit 1" "$root/scope-planted"'
+scope_code 'gh_call pr view "$pr" --json projectItems => pr view 5 --json projectItems' "$root/planted.sh" >"$root/scope-planted"
+check "a planted fixture form the token backend refuses fails the scan" \
+  '[ "$(cat "$root/scope-planted")" = "refused (exit 1): pr view 5 --json projectItems: mentat: the tokens do not read the field projectItems of pr view" ]'
 
 [ "$failures" -eq 0 ] || exit 1
