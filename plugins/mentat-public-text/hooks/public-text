@@ -2,26 +2,27 @@
 # PreToolUse hook: keeps GitHub text an agent publishes free of words from the private word
 # list (MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json) and local home paths. It never
 # asks. Turning the module on in a repository is what says that repository's text is public.
-# For Bash it denies raw gh writes, whose text it does not read: pr create, new, edit,
-# comment, review and close; issue create, new, edit, comment and close; release create and
-# edit; and gh api with a write method, or with fields or --input and no GET, where graphql
-# counts unless its query is written out and is no mutation. The reason names the mentat
-# command that takes the same write, if any (mentat pr, issue and api check their text when
-# they run). A gh command whose name, group, command or method is not written out is denied
-# when it may be such a write. mentat pr, issue and api writes are allowed only when the
-# mentat they run (the path written, else the one on PATH) holds mentat_line, else denied,
-# saying to update Mentat. It finds each command as the shell would: after ;, &, |, &&, ||
-# and newlines, in ( ), { }, $( ) and <( ), after wrappers (command, exec, env, nohup, time,
+# For Bash it denies raw gh writes, whose text it does not read: pr create, new, edit, comment,
+# review and close; issue create, new, edit, comment and close; release create and edit; and
+# gh api with a write method, or fields or --input and no GET, where graphql counts unless its
+# query, written out or in a file it reads when it runs, is no mutation (a query file it cannot
+# read then is denied, saying to write it in an earlier call). The reason names the mentat
+# command that takes the write with the same arguments, if any (mentat pr, issue and api check
+# their text when they run). A gh command whose name, group, command or method is not written
+# out is denied when it may be such a write. mentat pr, issue and api writes are allowed only
+# when the mentat they run (the path written, else the one on PATH) holds mentat_line, else
+# denied, saying to update Mentat. It finds each command as the shell would: after ;, &, |, &&,
+# || and newlines, in ( ), { }, $( ) and <( ), after wrappers (command, exec, env, nohup, time,
 # builtin, export), assignments and keywords; quoted text, comments and heredocs are data.
 # For the GitHub MCP server's writes that carry free text (issues, pull requests, reviews,
 # comments, merges, gists, files and repositories), under current and older tool names, it
-# denies a hit in any text value but owner and repo, or any such write while the settings
-# file that may hold the list cannot be read. A call is that server's when its input has
-# owner and repo, or when it makes a gist or a repository.
-# The reason gives the category, never the match. This is a net for mistakes, not a
-# security boundary: other routes exist. When it cannot read its input, jq is missing, or
-# the command is over 50 KB or 6,000 steps outside heredocs or nests over 100 levels below
-# the top level (a subshell, $( ) or <( ) each counts one), it allows the call and says so.
+# denies a hit in any text value but owner and repo, or any such write while the settings file
+# that may hold the list cannot be read. A call is that server's when its input has owner and
+# repo, or when it makes a gist or a repository. The reason gives the category, never the
+# match. This is a net for mistakes, not a security boundary: other routes exist. When it
+# cannot read its input, jq is missing, or the command is over 50 KB or 6,000 steps outside
+# heredocs or nests over 100 levels below the top (a subshell, $( ) or <( ) each counts one),
+# it allows the call and says so.
 set -uo pipefail
 mentat_line='# Checks public text: mentat pr, issue and api writes check the text they publish when they run.'
 allow() { printf 'mentat-public-text: %s; the call is allowed unchecked\n' "$1" >&2; exit 0; }
@@ -34,12 +35,10 @@ refuse() {
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
   exit 0
 }
-# The GitHub MCP server's writes, by tool name under any server name. A call is the GitHub
-# server's when its input has owner and repo, or when it makes a gist or a repository.
+# The GitHub MCP server's writes, by tool name under any server name.
 mcp_writes='^mcp__.+__(add_comment_to_pending_review|add_issue_comment|add_reply_to_pull_request_comment|create_gist|create_issue|create_or_update_file|create_pull_request|create_pull_request_review|create_pull_request_with_copilot|create_repository|discussion_comment_write|issue_write|merge_pull_request|pull_request_review_write|push_files|sub_issue_write|submit_pending_pull_request_review|update_gist|update_issue|update_issue_comment|update_pull_request)$'
 if [[ $tool =~ $mcp_writes ]]; then
-  # The shared strict matcher (hooks/lib/match.sh, kept identical to Mentat core's
-  # lib/public-text-match.sh; tests/private-match.sh checks both).
+  # The shared matcher, kept identical to lib/public-text-match.sh (tests/private-match.sh).
   # shellcheck source=plugins/mentat-public-text/hooks/lib/match.sh
   . "${0%/*}/lib/match.sh" 2>/dev/null || refuse "mentat-public-text could not load hooks/lib/match.sh, so it blocks this call."
   case "$tool" in *__create_gist | *__update_gist | *__create_repository) github=true ;; *)
@@ -66,9 +65,8 @@ re_gh='(^|[^[:alnum:]_.-])(gh|mentat)([^[:alnum:]_.-]|$)'
 [[ $cmd =~ $re_gh ]] || exit 0
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null) || allow "could not read the working folder"
 [ -n "$cwd" ] || cwd=$PWD
-# The walk's time grows with the text it reads outside heredocs times its steps (a word,
-# quote, expansion or operator each), so it stops past this many bytes or steps, and past
-# this many levels nested below the top.
+# The walk's time grows with the bytes it reads outside heredocs times its steps (a word,
+# quote, expansion or operator each), so it stops past these, and past this nesting depth.
 walk_max=50000 step_max=6000 depth_max=100
 cmd_len=${#cmd} h_used=0 steps=0 depth=-1
 case "$cmd" in *'<<'*) ;; *) [ "$cmd_len" -le "$walk_max" ] || allow "the command is over 50 KB outside heredocs" ;; esac
@@ -94,7 +92,7 @@ re_redir='^(<<<|<<-|<<|<>|<&|<\(|>>|>&|>\||>\(|<|>)'
 re_fd='^([0-9]+)[<>]'
 re_mutation='(^|[^A-Za-z0-9_])mutation([^A-Za-z0-9_]|$)'
 re_parens='^[^()]+'
-re_comment_edit='^/?repos/[^/]+/[^/]+/issues/comments/[0-9]+$'
+re_comment_edit='^[Pp][Aa][Tt][Cc][Hh]/?repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/issues/comments/[0-9]+$'
 # What the walk keeps: each word's text, whether it is literal (no expansion in it) and
 # whether it is an assignment; the heredocs whose bodies the line's end starts.
 src=$cmd
@@ -112,8 +110,7 @@ arith() {
 }
 # sublist: reads a list up to its ), whose commands run too.
 sublist() { parse_list ')'; [ "${src:0:1}" != ')' ] || src=${src:1}; }
-# dollar: reads a $ form into x_text and x_lit. Only $'...' and a $ that starts nothing are
-# literal; the commands in $( ) are read.
+# dollar: reads a $ form into x_text and x_lit; only $'...' and a lone $ are literal.
 dollar() {
   local rest
   case "${src:1:1}" in
@@ -266,7 +263,8 @@ unsure_why="this gh command's name, group, command or method comes from a variab
 # group, verb, method and endpoint, and unsure when a word that decides it is not literal.
 gh_kind() {
   local i t v next="" fields="" input="" query="" q_unknown=""
-  group="" verb="" method="" endpoint="" unsure=""
+  # api_ok: mentat api takes every word; n_fields, n_body: fields, body fields.
+  group="" verb="" method="" endpoint="" unsure="" api_ok=1 n_fields=0 n_body=0 q_missing=""
   for i in "$@"; do
     t=${w_text[i]}
     case "$next" in
@@ -276,8 +274,8 @@ gh_kind() {
     esac
     if [ -z "$group" ] || { [ "$group" != api ] && [ -z "$verb" ]; }; then
       case "$t" in
-        -R | --repo) next=skip ;;
-        -*) ;;
+        -R | --repo) next=skip api_ok="" ;;
+        -*) api_ok="" ;;
         *)
           if [ -n "$group" ]; then verb=$t; case "$group" in pr | issue | release) ;; *) continue ;; esac; else group=$t; fi
           [ -n "${w_lit[i]}" ] || unsure=1 ;;
@@ -285,20 +283,20 @@ gh_kind() {
     elif [ "$group" = api ]; then
       case "$t" in
         -X | --method) next=method ;;
-        -X?* | --method=*) v=${t#--method=}; v=${v#-X}; method=${v#=}; [ -n "${w_lit[i]}" ] || unsure=1 ;;
+        -X?* | --method=*) v=${t#--method=}; v=${v#-X}; method=${v#=}; [ -n "${w_lit[i]}" ] || unsure=1; [ "$t" = "${t#-X}" ] || api_ok="" ;;
         -F | --field) next=F ;;
-        -F?* | --field=*) v=${t#--field=}; field "$i" "${v#-F}" F ;;
+        -F?* | --field=*) v=${t#--field=}; field "$i" "${v#-F}" F; [ "$t" = "${t#-F}" ] || api_ok="" ;;
         -f | --raw-field) next=f ;;
-        -f?* | --raw-field=*) v=${t#--raw-field=}; field "$i" "${v#-f}" f ;;
-        --input) input=1 next=skip ;;
-        --input=*) input=1 ;;
-        -q | --jq | -t | --template | -H | --header | --cache | -p | --preview | --hostname) next=skip ;;
-        -*) ;;
-        *) [ -n "$endpoint" ] || endpoint=$t ;;
+        -f?* | --raw-field=*) v=${t#--raw-field=}; field "$i" "${v#-f}" f; [ "$t" = "${t#-f}" ] || api_ok="" ;;
+        --input | --input=*) input=1 api_ok=""; [ "$t" != --input ] || next=skip ;;
+        -q | --jq) next=skip ;;
+        -t | --template | -H | --header | --cache | -p | --preview | --hostname) next=skip api_ok="" ;;
+        --jq=* | --paginate | -i | --include) ;;
+        -*) api_ok="" ;;
+        *) if [ -z "$endpoint" ]; then endpoint=$t; else api_ok=""; fi ;;
       esac
     fi
-    # A flag whose value came attached in an expansion, as -F"$f", takes no next word, and
-    # its value is unknown.
+    # A flag attached to an expansion, as -F"$f", takes no next word; its value is unknown.
     if [ -n "$next" ] && [ -z "${w_lit[i]}" ]; then
       case "$next" in method) unsure=1 ;; F | f) fields=1 q_unknown=1 ;; esac
       next=""
@@ -315,14 +313,26 @@ gh_kind() {
     [Pp][Oo][Ss][Tt] | [Pp][Uu][Tt] | [Pp][Aa][Tt][Cc][Hh] | [Dd][Ee][Ll][Ee][Tt][Ee]) ;;
     *) return 1 ;;
   esac
-  # A graphql query written out that is no mutation publishes nothing.
-  ! { [ "${endpoint#/}" = graphql ] && [ -n "$query" ] && [ -z "$input$q_unknown" ] && ! [[ $query =~ $re_mutation ]]; }
+  # A known graphql query with no mutation publishes nothing, unless a query file is unread.
+  if [ "${endpoint#/}" != graphql ] || [ -n "$input$q_unknown" ] || [[ $query =~ $re_mutation ]]; then q_missing=""; return 0; fi
+  [ -n "$q_missing" ] || [ -z "$query" ]
 }
-# field <word> <key=value> <F|f>: a gh api field. A query known only from text written out.
+# field <word> <key=value> <F|f>: a gh api field. A query is known from text written out, or
+# from a file -F names, from the working folder, that it can read now and is at most 1 MB.
 field() {
-  fields=1
+  local f=${2#query=@} q
+  fields=1 n_fields=$((n_fields + 1))
   case "$2" in
-    query=*) if [ -n "${w_lit[$1]}" ] && ! [[ $3$2 =~ ^Fquery=@ ]]; then query+=${2#query=}$nl; else q_unknown=1; fi ;;
+    body=*) n_body=$((n_body + 1)) ;;
+    query=*)
+      if [ -z "${w_lit[$1]}" ]; then q_unknown=1
+      elif [[ $3$2 =~ ^Fquery=@ ]]; then
+        case "$f" in -) q_unknown=1; return ;; /*) ;; *) f=$cwd/$f ;; esac
+        if ! [ -f "$f" ] || ! [ -r "$f" ]; then q_missing=1
+        elif [ "$(wc -c <"$f" 2>/dev/null)" -gt 1000000 ] 2>/dev/null || ! q=$(cat -- "$f" 2>/dev/null); then q_unknown=1
+        else query+=$q$nl; fi
+      else query+=${2#query=}$nl; fi
+      ;;
     [A-Za-z0-9_]*=*) ;;
     *) [ -n "${w_lit[$1]}" ] || q_unknown=1 ;;
   esac
@@ -331,13 +341,12 @@ field() {
 gh_deny() {
   local form="" raw="raw gh writes are not checked for private words or home paths while mentat-public-text is on"
   [ -z "$unsure" ] || refuse "$unsure_why"
+  [ -z "$q_missing" ] || refuse "the query file this graphql call reads could not be read when the check ran, so the check cannot tell whether it is a mutation, and it was not run. Write the query file in an earlier call, then run this call in one of its own."
   case "$group:$verb" in
     pr:new | issue:new) form="mentat $group create" ;;
     pr:create | pr:edit | pr:comment | pr:close | issue:create | issue:edit | issue:comment | issue:close) form="mentat $group $verb" ;;
-    api:*)
-      case "$method" in [Pp][Aa][Tt][Cc][Hh]) ;; *) endpoint="" ;; esac
-      [[ ! $endpoint =~ $re_comment_edit ]] || form="mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>"
-      ;;
+    # Only the one write mentat api takes, with the same arguments.
+    api:*) [ -z "$api_ok" ] || [ "$n_fields:$n_body" != 1:1 ] || [[ ! $method$endpoint =~ $re_comment_edit ]] || form="mentat api" ;;
   esac
   [ -n "$form" ] || refuse "$raw, and no mentat command takes this one, so it was not run."
   refuse "$raw, so this one was not run. Run it as \`$form\` with the same arguments instead, which checks its text when it runs."
@@ -350,11 +359,7 @@ mentat_write() {
   [ $# -gt 0 ] || return 0
   case "${w_text[$1]}" in pr | issue | api) ;; *) [ -z "${w_lit[$1]}" ] || return 0 ;; esac
   gh_kind "$@" || return 0
-  case "$bin" in
-    /*) ;;
-    */*) bin=$cwd/$bin ;;
-    *) bin=$(command -v mentat 2>/dev/null) || bin="" ;;
-  esac
+  case "$bin" in /*) ;; */*) bin=$cwd/$bin ;; *) bin=$(command -v mentat 2>/dev/null) || bin="" ;; esac
   [ -z "$bin" ] || ! [ -f "$bin" ] || ! grep -qxF -e "$mentat_line" -- "$bin" 2>/dev/null || return 0
   refuse "the mentat this command runs does not check the text it publishes (it is older than this module, or could not be found), so this write was not run. Update Mentat, then retry."
 }

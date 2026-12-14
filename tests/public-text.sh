@@ -58,9 +58,13 @@ raw="Mentat: raw gh writes are not checked for private words or home paths while
 steer="$raw, so this one was not run. Run it as "
 plain="$raw, and no mentat command takes this one, so it was not run."
 unsure="Mentat: this gh command's name, group, command or method comes from a variable or a command, so the check cannot tell whether it writes to GitHub, and it was not run. Write it out literally."
+q_missing="Mentat: the query file this graphql call reads could not be read when the check ran, so the check cannot tell whether it is a mutation, and it was not run. Write the query file in an earlier call, then run this call in one of its own."
 skew="Mentat: the mentat this command runs does not check the text it publishes (it is older than this module, or could not be found), so this write was not run. Update Mentat, then retry."
 
 reset
+printf 'query { viewer { login } }\n' >"$root/work/query.graphql"
+printf 'mutation { addComment(input: {body: "x"}) { clientMutationId } }\n' >"$root/work/mutation.graphql"
+printf 'Clean text.\n' >"$root/work/x.md"
 # Raw gh writes are denied whatever their text, naming the mentat command that takes the
 # same write and checks its text when it runs.
 while IFS='|' read -r form cmd; do
@@ -79,9 +83,34 @@ mentat issue comment|gh issue comment 7 --body ok
 mentat issue close|gh issue close 7 -c ok
 mentat pr comment|gh -R owner/repo pr comment 7 --body ok
 mentat pr comment|gh pr --repo owner/repo comment 7 --body ok
-mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>|gh api -X PATCH repos/o/r/issues/comments/9 -f body=ok
-mentat api --method PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>|gh api --method=patch /repos/o/r/issues/comments/9 -F body=@x.md
+mentat api|gh api -X PATCH repos/o/r/issues/comments/9 -f body=ok
+mentat api|gh api --method=patch /repos/o/r/issues/comments/9 -F body=@x.md
+mentat api|gh api --method PATCH repos/o/r/issues/comments/9 --field=body=@x.md --jq .id
 EOF
+# A gh api write is steered to mentat api only when mentat api takes the same arguments: a
+# PATCH of repos/<owner>/<repo>/issues/comments/<id> with one body field and no flag it
+# does not take. Run through mentat (with the stub gh), the steered ones pass its parser and
+# the others are usage errors.
+steered_api="gh api -X PATCH repos/o/r/issues/comments/9 -f body=ok
+gh api --method=patch /repos/o/r/issues/comments/9 -F body=@x.md
+gh api --method PATCH repos/o/r/issues/comments/9 --field=body=@x.md --jq .id"
+plain_api="gh api -XPATCH repos/o/r/issues/comments/9 -f body=ok
+gh api -X PATCH repos/o/r/issues/comments/9 -Fbody=ok
+gh api -X PATCH repos/o/r/issues/comments/9 -f body=ok -f note=ok
+gh api -X PATCH repos/o/r/issues/comments/9 -f note=ok
+gh api -X PATCH repos/o/r/issues/comments/9
+gh api -X PATCH repos/o/r/issues/comments/9 -H Accept:x -f body=ok
+gh api -X PATCH repos/o/r/issues/comments/9 --input body.json
+gh api -X PATCH repos/o/r/issues/comments/9 extra -f body=ok
+gh api -X PATCH repos/o/r/issues/comments/x9 -f body=ok
+gh api -X PATCH repos/o/r/issues/9 -f body=ok"
+while IFS= read -r cmd; do
+  check "denies $cmd plainly, as mentat api does not take it" '[ "$(reason "$cmd")" = "$plain" ]'
+  check "mentat api refuses as a usage error what the hook refuses plainly: ${cmd#gh }" '(cd "$root/work" && mentat ${cmd#gh }) >/dev/null 2>&1; [ $? = 64 ]'
+done <<<"$plain_api"
+while IFS= read -r cmd; do
+  check "mentat api takes what the hook steers to it: ${cmd#gh }" '(cd "$root/work" && mentat ${cmd#gh }) >/dev/null 2>&1; [ $? = 0 ]'
+done <<<"$steered_api"
 # Raw gh writes no mentat command takes are refused plainly.
 while IFS= read -r cmd; do
   check "denies $cmd plainly" '[ "$(reason "$cmd")" = "$plain" ]'
@@ -96,7 +125,8 @@ gh api repos/o/r/issues/7/comments --input body.json
 gh api -X DELETE repos/o/r/issues/comments/9
 gh api -X PUT repos/o/r/pulls/5/merge
 gh api graphql -f query='mutation { addComment(input: {body: "x"}) { clientMutationId } }'
-gh api graphql -F query=@query.graphql
+gh api graphql -F query=@mutation.graphql
+gh api graphql -F query=@- < query.graphql
 gh api graphql --input query.json
 gh api graphql -f query="$Q"
 gh api graphql -f query='query { viewer { login } }' --input more.json
@@ -184,6 +214,9 @@ gh api graphql -f query='query { viewer { login } }'
 gh api graphql -f query='{ viewer { login } }' -f note=stubcodename -f o="$OWNER"
 gh api graphql -F query='query { repository(owner: "o", name: "r") { id } }'
 gh api graphql -X POST -f query='query { viewer { login } }'
+gh api graphql -F query=@query.graphql
+gh api graphql --field=query=@query.graphql -F owner=o
+gh api graphql -f query=@query.graphql
 gh run "$CMD" 7
 G=gh; $G pr view 7
 gh pr view 7 > /Users/stubperson/out.txt
@@ -204,6 +237,18 @@ mentat api --method PATCH repos/o/r/issues/comments/9 -F body=@x.md
 mentat pr view 7 --json title
 mentat review 7
 EOF
+# A graphql query in a file is read when the hook runs, from the working folder; one it cannot
+# read then, as one the same call writes, is denied, saying to write it in an earlier call.
+check "allows a graphql query file named by its full path" '[ -z "$(output "gh api graphql -F query=@$root/work/query.graphql" "$root" 2>&1)" ]'
+check "denies a graphql mutation file named by its full path" '[ "$(reason "gh api graphql -F query=@$root/work/mutation.graphql" "$root")" = "$plain" ]'
+check "denies a graphql query file that is missing, saying to write it in an earlier call" '[ "$(reason "gh api graphql -F query=@missing.graphql")" = "$q_missing" ]'
+check "denies a graphql query file written in the same call, as it is missing when the hook runs" \
+  '[ "$(reason "$(printf "cat > new.graphql <<END\nquery { viewer { login } }\nEND\ngh api graphql -F query=@new.graphql")")" = "$q_missing" ]'
+chmod 000 "$root/work/query.graphql"
+check "denies a graphql query file it cannot read, saying to write it in an earlier call" '[ "$(reason "gh api graphql -F query=@query.graphql")" = "$q_missing" ]'
+chmod 644 "$root/work/query.graphql"
+{ printf 'query { viewer { login } }\n'; head -c 1000001 /dev/zero | tr '\0' ' '; } >"$root/work/big.graphql"
+check "denies plainly a graphql query file over 1 MB" '[ "$(reason "gh api graphql -F query=@big.graphql")" = "$plain" ]'
 other_tool() { jq -n '{tool_name: "Read", tool_input: {command: "gh pr comment 7 --body stubcodename", file_path: "/Users/stubperson/x"}}' | "$hook" 2>&1; }
 check "an unrelated tool is allowed with no output" '[ -z "$(other_tool)" ]'
 check "a raw gh write is denied whatever the word list holds, and the list is not read for Bash" \
