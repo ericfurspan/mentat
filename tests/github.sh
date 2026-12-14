@@ -609,7 +609,7 @@ scope_code() {
 }
 # scope_spans <file>...: each `mentat pr|issue|api ...` span in the files, as
 # "<file>:<line>:<span>", and each such command in a fenced block (``` or ~~~), from mentat to
-# the line's end, continuation lines joined, as a span of its own.
+# the line's end, continuation lines joined and each run of blanks one, as a span of its own.
 scope_spans() {
   local f
   for f in "$@"; do
@@ -620,7 +620,7 @@ scope_spans() {
         next }
       { if (cont == "") start = NR; line = (cont != "" ? cont " " : "") $0
         if (line ~ /\\$/) { sub(/\\$/, "", line); cont = line; next }
-        cont = ""
+        cont = ""; gsub(/[[:space:]]+/, " ", line)
         if (match(line, /(^|[^A-Za-z0-9_.\/-])mentat (pr|issue|api)( |$)/)) {
           line = substr(line, RSTART); if (line !~ /^mentat/) line = substr(line, 2)
           sub(/[[:space:]]+$/, "", line); print ENVIRON["F"] ":" start ":`" line "`" } }' "$f"
@@ -712,5 +712,12 @@ scope_n=0
 scope_text "$root/planted dir/fenced.md" >"$root/scope-planted"
 check "a planted refused form in a fenced example fails the scan, and the plain one beside it is run" \
   '[ "$scope_n" = 2 ] && [ "$(cat "$root/scope-planted")" = "refused (exit 1): pr view 5 --json projectItems: mentat: the tokens do not read the field projectItems of pr view" ] || { echo "$scope_n run"; cat "$root/scope-planted"; false; }'
+# A fenced example continued after mentat onto an indented line, with a tab between later words:
+# any shell whitespace between command words, once lines are joined, still makes a command.
+printf '%s\n' '```bash' 'mentat \' '    pr view <N>	--json projectItems' '```' >"$root/planted dir/continued.md"
+scope_n=0
+scope_text "$root/planted dir/continued.md" >"$root/scope-planted"
+check "a planted refused form in a fenced example continued after mentat fails the scan" \
+  '[ "$scope_n" = 1 ] && [ "$(cat "$root/scope-planted")" = "refused (exit 1): pr view 5 --json projectItems: mentat: the tokens do not read the field projectItems of pr view" ] || { echo "$scope_n run"; cat "$root/scope-planted"; false; }'
 
 [ "$failures" -eq 0 ] || exit 1
