@@ -31,7 +31,7 @@ Remove Mentat with `claude plugin uninstall mentat@mentat --scope <scope>`.
 
 ## Outside reviews
 
-By default Claude reviews each pull request in a fresh session that did not write it, and the Ready check records that review as same-model. The `mentat-reviewers` module has other models you list review each pull request too, never one recorded as having built the change, so the Ready check records an independent review. Install it at project scope:
+By default Claude reviews each pull request in a fresh session that did not write it, and the Ready check records that review as same-model. With the `mentat-reviewers` module, the outside reviewers you list review a pull request Claude built instead of Claude, never one recorded as having built the change, so the Ready check records an independent review. Install it at project scope:
 
 ```bash
 claude plugin install mentat-reviewers@mentat --scope project

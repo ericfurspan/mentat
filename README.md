@@ -17,7 +17,7 @@
 
 - **Spec first.** A change that needs a spec waits for your yes.
 - **Isolated builds.** Each change gets its own git worktree.
-- **Fresh-session review.** Claude reviews each PR in a fresh session that did not write it, recorded as same-model; the optional `mentat-reviewers` module adds outside reviewers, never one recorded as having built the change.
+- **Fresh-session review.** Claude reviews each PR in a fresh session that did not write it, recorded as same-model; with the optional `mentat-reviewers` module, outside reviewers you list review a PR Claude built instead, never one recorded as having built the change, recorded as independent.
 - **Second opinions.** Another model can check a plan first.
 - **You merge.** Agents open and fix PRs; a hook rejects their merge commands.
 - **Secret scanning.** With `gitleaks` installed, hooks refuse commits holding a likely secret.
@@ -56,7 +56,7 @@ Then start Claude Code there and ask for a change. A first run looks like this:
 
 **Plan.** Claude interviews you one question at a time and drafts a short spec outside the repository. When you ask, or a real doubt needs it, another model gives a second opinion. On your yes, the spec goes on an item in your tracker (GitHub issues by default) until you ask for it to be implemented. A small change skips the spec; review still runs.
 
-**Implement and review.** An implementer agent makes the change in its own git worktree, leaving your checkout untouched, and Claude opens the pull request. By default Claude reviews it in a fresh session that never saw the build; the same model wrote it, so the Ready check records the review as same-model. With the optional `mentat-reviewers` module, other models you list review it as well, never one recorded as having built the change, and the Ready check records an independent review. Blocking findings get fixed and reviewed again, for up to three reviewed versions of the pull request.
+**Implement and review.** An implementer agent makes the change in its own git worktree, leaving your checkout untouched, and Claude opens the pull request. By default Claude reviews it in a fresh session that never saw the build; the same model wrote it, so the Ready check records the review as same-model. With the optional `mentat-reviewers` module, the outside reviewers you list review a pull request Claude built instead of Claude, never one recorded as having built the change, and the Ready check records an independent review. Blocking findings get fixed and reviewed again, for up to three reviewed versions of the pull request.
 
 **Ship.** When the pull request is ready, Claude reports `🔔 Ready to merge: #43 (#42)`. You merge it on GitHub; Claude then deletes the branch and its worktree.
 
