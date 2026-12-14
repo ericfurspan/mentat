@@ -352,6 +352,11 @@ chmod 000 "$acct/.config/mentat/config.json"
 rc=$(tok issue comment 5 --body-file "$root/body file")
 chmod 644 "$acct/.config/mentat/config.json"
 check "the token write path refuses every write while the private word list is unreadable" '[ "$rc" = 1 ] && no_write && grep -q "config.json is unreadable" "$root/err"'
+printf 'Notes in %s/x.\n' "$acct" >"$root/path body"
+chmod 000 "$acct/.config/mentat/config.json"
+rc=$(tok issue comment 5 -R private-org/private-repo --body-file "$root/path body")
+chmod 644 "$acct/.config/mentat/config.json"
+check "the token write path refuses a local path for a private repository while the private word list is unreadable" '[ "$rc" = 1 ] && no_write && grep -q "config.json is unreadable" "$root/err"'
 printf '\n  ## Build record of 0123456\n\nInvented.\n' >"$root/record body"
 rc=$(tok pr comment 5 --body-file "$root/record body")
 check "the token write path refuses a comment starting with the build record heading" '[ "$rc" = 1 ] && no_write && grep -q "reserved" "$root/err"'
@@ -519,6 +524,8 @@ check "an unreadable body file is refused, writing nothing" '[ "$rc" = 1 ] && [ 
 chmod 000 "$words_cfg"
 rc=$(cmd pr comment 5 --body ok)
 check "an unreadable word list refuses a write, naming the settings file" '[ "$rc" = 1 ] && [ ! -f "$STUB/gh" ] && grep -q "config.json is unreadable" "$root/err"'
+rc=$(cmd pr comment 5 -R private-org/private-repo --body "see /Users/stubperson/notes")
+check "an unreadable word list refuses a local path for a private repository too" '[ "$rc" = 1 ] && [ ! -f "$STUB/gh" ] && grep -q "config.json is unreadable" "$root/err"'
 chmod 600 "$words_cfg"; rm -f "$words_cfg"
 rc=$(cmd pr comment 5 --body "about stubsecretword")
 check "with no word list, a word passes" '[ "$rc" = 0 ] && gh_wrote'

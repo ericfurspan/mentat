@@ -222,6 +222,10 @@ gh_why=""
 gh_public_check() {
   local home=$1 what=$2 text=$3 hit rc=0
   shift 3
+  # The list is read first: a local path matches before it, and must not pass as private then.
+  private_words "$home" || rc=$?
+  [ "$rc" != 2 ] || { gh_why="$what could not be checked, as $pw_why; nothing sent"; return 1; }
+  rc=0
   hit=$(public_text_match "$home" "$text") || rc=$?
   case "$rc" in
     0) ;;
