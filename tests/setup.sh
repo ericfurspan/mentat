@@ -18,7 +18,8 @@ want="## Project scope install
 ## Approving reviews
 ## Updates and removal
 ## Outside reviews
-## Git hooks"
+## Git hooks
+## Sandboxed agents"
 got=$(grep '^## ' "$doc")
 if [ "$got" = "$want" ]; then pass "$doc has its sections, in order"; else fail "$doc's sections are: $(printf '%s' "$got" | tr '\n' ' ')"; fi
 
