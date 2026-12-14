@@ -351,6 +351,9 @@ check "never runs gh itself" '[ ! -f "$STUB/gh_calls" ]'
 # End to end: a body file written and posted with mentat pr create in one call passes the
 # hook; mentat then sends a clean body to gh and refuses one holding a listed word, writing
 # nothing.
+# The work folder is a checkout on a branch, which pr create without --head names.
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git init -q "$root/work"
+git -C "$root/work" symbolic-ref HEAD refs/heads/example-branch
 # e2e <body line>: the hook's output for the call, then the call run in the work folder.
 e2e() {
   local c
