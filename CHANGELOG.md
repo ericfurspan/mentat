@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-14
+
 ### Upgrade notes
+
+One line per breaking change below, with its steps.
 
 - **Breaking:** the checkouts folder, the private word list and the kept-branches switch are read only from `~/.config/mentat/config.json` ([the settings file](docs/settings.md#the-settings-file)). Move each old file into its key, then delete it: `~/.config/mentat/checkouts-folder` to `MENTAT_CHECKOUTS_FOLDER`, each line of `~/.config/mentat/private-words` to one string of `MENTAT_PRIVATE_WORDS` (tabs are fine), and a `~/.config/mentat/warn-kept-branches` file to `"MENTAT_WARN_KEPT_BRANCHES": true`.
 - Until you do, `mentat-git` refuses every repository, the public-text checks match no private word and the kept-branches check is off; `mentat check` warns while an old file is left and its key is unset.
@@ -113,5 +117,6 @@ One line per breaking change below, with its steps.
 - No automatic failover between reviewers: `mentat review --outside` starts no other reviewer in place of one that does not finish. The session may rerun it or another eligible reviewer within the 3-head budget; with no independent review finished, the pull request stops as Not reviewed.
 - `mentat takeover` reads origin's branch as last fetched and never fetches itself, so it does not see a push made after that fetch.
 
-[Unreleased]: https://github.com/ericfurspan/mentat/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/ericfurspan/mentat/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/ericfurspan/mentat/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/ericfurspan/mentat/releases/tag/v1.0.0
