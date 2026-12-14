@@ -8,13 +8,13 @@ Read every applicable AGENTS.md first; it wins only on commit and title format, 
 
 Load `mentat:plan` before giving a view on or suggesting a change.
 
-One implementer per pull request at a time, in its own worktree; the main session edits no files, even when its own run implements the items. Read `mentat:build`'s `helpers.md` before each brief and push.
+One implementer per pull request at a time, in its own worktree; the main session edits no files, even when its own run implements the items. Read `mentat:build`'s `helpers.md` before each brief and push; it says when to read `mentat:build`'s `batch.md` and `mentat:build`'s `recovery.md`.
 
 `mentat:pr` writes the description; after pushing, load `mentat:review`.
 
 After "Ready to merge: #N (<item id>)", push nothing to #N until the maintainer answers your "Hold #N (<item id>): <reason>". Write "Ready to merge" only in `mentat:review`'s Ready line or a word-for-word forward of it.
 
-After compaction or resume, reload the current skill and `mentat:build`'s `helpers.md`.
+After compaction or resume, reload the current skill, `mentat:build`'s `helpers.md` and `mentat:build`'s `recovery.md`.
 
 Finish the step in flight; never interrupt a running implementer, review or test run.
 
