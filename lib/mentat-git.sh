@@ -159,7 +159,9 @@
 #     publisher token in the Keychain item of service mentat-publish-github, which writes nothing
 #     here, and all else with the read-only token; the outside reviewers from .claude/settings.json
 #     on the default branch as github.com has it now, read with that token (off when it has no
-#     such file, unknown when a read fails), with no fetch. With --request, the spec comes on standard input
+#     such file, unknown when a read fails), with no fetch; where an outside review stopped at its
+#     quota, the head and base branch are fetched with that token for the merge base a fallback
+#     review needs. With --request, the spec comes on standard input
 #     alone (65536 bytes at most, not blank, no NUL byte), read as mentat status --request reads
 #     its file; mentat-git reads no file the caller names. It reads the settings file as review
 #     does, and refuses on a fault in it.
