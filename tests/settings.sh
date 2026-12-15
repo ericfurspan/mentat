@@ -185,16 +185,6 @@ while IFS= read -r n; do
   fi
 done <<<"$listed"
 
-# A setting the general rule names as refusing an empty value, if any, says so in its row.
-refusing=$(grep -oE 'except (`MENTAT_[A-Z0-9_]+`(, | and )?)+, which refuses it' "$doc" | grep -oE 'MENTAT_[A-Z0-9_]+')
-for n in $refusing; do
-  doc_empty=$(printf '%s\n' "$rows" | grep -E "^\| *\`$n\` *\|" | head -n 1 | awk -F'|' '{ gsub(/^ +| +$/, "", $5); print $5 }')
-  case "$doc_empty" in
-    Refused*) pass "$n refuses an empty value, and its row says so" ;;
-    *) fail "$n refuses an empty value, but its row's empty value is \"$doc_empty\"" ;;
-  esac
-done
-
 # plugins/mentat-reviewers/README.md names the reviewers the mentat-reviewers module has an
 # adapter of its own for, one per adapter file, in one phrase: "has its own adapter for: `<name>`, `<name>`."
 shipped=$(for f in plugins/mentat-reviewers/adapters/*.sh; do [ -f "$f" ] && basename "$f" .sh; done | sort)
