@@ -1,9 +1,12 @@
 # shellcheck shell=bash
 # mentat spec check <draft> [<approved fingerprint>]: the local mistake net before a planning
 # draft (skills/plan) is published as an item's spec. It writes nothing and reads no tracker.
-# mentat spec dir: prints the drafts folder, created when missing, after the same folder
-# checks, so a draft is written only there: 1 a folder inside a git work tree, 2 when the
-# settings file cannot be read or the folder cannot be made, 64 usage.
+# mentat spec dir [--local]: prints the drafts folder, created when missing, after the same folder
+# checks, so a draft is written only there; with --local, the subfolder <owner>/<repo> of it that
+# holds the drafts of this repository's local backlog items (skills/backlog/local.md), the
+# repository named from origin's github.com URL (repo_slug): 1 a folder inside a git work tree,
+# or with --local an origin that is no github.com repository, 2 when the settings file cannot be
+# read or the folder cannot be made, 64 usage.
 #
 # The drafts folder is drafts_dir in ~/.config/mentat/config.json (lib/review.sh review_config),
 # else $XDG_DATA_HOME/mentat/drafts, else ~/.local/share/mentat/drafts. The publishable text is
@@ -11,55 +14,105 @@
 # it, and without its "## Clarifications" section, from that heading to the next "## " heading
 # or the end. A line inside a fenced code block (``` or ~~~, at any indent) is never a marker or a heading.
 #
-# Refuses (1) when the drafts folder is missing or inside a git work tree, the draft is not in
-# it, a [NEEDS CLARIFICATION marker is left outside a fence, the publishable text is blank, or
+# Refuses (1) when the drafts folder is missing or inside a git work tree, the draft is neither
+# in it nor in a folder two levels below it (<owner>/<repo>, a local item's), a [NEEDS
+# CLARIFICATION marker is left outside a fence, the publishable text is blank, or
 # its fingerprint (mentat fingerprint's) differs from the approved one. With no approved
 # fingerprint it prints that fingerprint; with one, on a pass, the publishable text. 2 when the
 # draft or the settings file cannot be read, 64 usage.
 
-spec_usage="usage: mentat spec check <draft> [<approved fingerprint>] | mentat spec dir"
+spec_usage="usage: mentat spec check <draft> [<approved fingerprint>] | mentat spec dir [--local]"
 
 spec_command() {
-  local spec_folder spec_real
+  local spec_folder spec_real slug
   case "${1:-}" in
     check) shift; spec_check "$@" ;;
-    dir) [ $# -eq 1 ] || die "$spec_usage" 64; spec_dir create; printf '%s\n' "$spec_folder" ;;
+    dir)
+      case "$#:${2:-}" in
+        1:) spec_dir create; printf '%s\n' "$spec_folder" ;;
+        2:--local)
+          slug=$(repo_slug) || die "origin is not a github.com repository, which names the local drafts' folder" 1
+          spec_dir create
+          (umask 077 && mkdir -p -- "$spec_folder/$slug") || die "could not create the drafts folder: $spec_folder/$slug" 2
+          printf '%s\n' "$spec_folder/$slug" ;;
+        *) die "$spec_usage" 64 ;;
+      esac ;;
     *) die "$spec_usage" 64 ;;
   esac
 }
 
+# repo_slug: prints origin's github.com repository as <owner>/<repo>, lowercased, as GitHub's
+# names are case-insensitive, read from origin's URL alone (https, ssh or scp-like, with or
+# without .git); 1 when origin is missing or names no github.com repository.
+repo_slug() {
+  local url path
+  url=$(git remote get-url origin 2>/dev/null) || return 1
+  case "$url" in
+    https://github.com/* | http://github.com/*) path=${url#*://github.com/} ;;
+    https://*@github.com/*) path=${url#*@github.com/} ;;
+    git@github.com:*) path=${url#git@github.com:} ;;
+    ssh://git@github.com/*) path=${url#ssh://git@github.com/} ;;
+    *) return 1 ;;
+  esac
+  path=${path%/}
+  path=${path%.git}
+  slug_check "$path"
+}
+# slug_check <owner/repo>: prints it lowercased when it is one GitHub repository's name, each
+# part letters, digits, ., _ and -, not starting with . or -; else 1.
+slug_check() {
+  local o=${1%%/*} r=${1#*/}
+  case "$1" in */*/* | *[!A-Za-z0-9._/-]*) return 1 ;; esac
+  [ "$o" != "$1" ] && [ -n "$o" ] && [ -n "$r" ] || return 1
+  case "$o" in .* | -*) return 1 ;; esac
+  case "$r" in .* | -*) return 1 ;; esac
+  printf '%s\n' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+}
+
 # spec_dir [create]: sets spec_folder to the drafts folder as configured and spec_real to its
-# real path, refusing one inside a git work tree. A missing folder is refused, or with create
-# made, private to the user, once its nearest existing parent passes the same check.
+# real path, after private_dir's checks.
 # shellcheck disable=SC2154 # config_why and config_drafts_dir are set by review_config_try
 spec_dir() {
-  local dir probe where
-  command -v git >/dev/null 2>&1 || die "git is not installed, which the check needs" 2
   review_config_try || die "$config_why; nothing checked" 2
-  dir=$config_drafts_dir
+  private_dir "drafts folder" drafts_dir "$config_drafts_dir" drafts draft "${1:-}"
+  spec_folder=$private_folder spec_real=$private_real
+}
+
+# private_dir <name> <key> <configured folder> <leaf> <what it holds> [create|check]: sets
+# private_folder to the folder <key> configures, else $XDG_DATA_HOME/mentat/<leaf>, else
+# ~/.local/share/mentat/<leaf>, and private_real to its real path, refusing one inside a git
+# work tree, where <what it holds> could be committed. A missing folder is refused, or with
+# create made, private to the user, once its nearest existing parent passes the same check;
+# with check, that parent is checked and private_real left empty.
+# The drafts folder (spec_dir) and the local backlog (lib/item.sh) are checked alike.
+private_dir() {
+  local name=$1 key=$2 dir=$3 leaf=$4 what=$5 probe where
+  command -v git >/dev/null 2>&1 || die "git is not installed, which the check needs" 2
   if [ -z "$dir" ]; then
     case "${XDG_DATA_HOME:-}" in
-      /*) dir=$XDG_DATA_HOME/mentat/drafts ;;
-      *) [ -n "${HOME:-}" ] || die "HOME is not set, so the drafts folder is unknown" 2
-        dir=$HOME/.local/share/mentat/drafts ;;
+      /*) dir=$XDG_DATA_HOME/mentat/$leaf ;;
+      *) [ -n "${HOME:-}" ] || die "HOME is not set, so the $name is unknown" 2
+        dir=$HOME/.local/share/mentat/$leaf ;;
     esac
   fi
   probe=$dir
-  if [ "${1:-}" = create ]; then
+  if [ -n "${6:-}" ]; then
     while [ ! -d "$probe" ]; do probe=$(dirname -- "$probe"); done
   fi
-  spec_real=$(unset CDPATH; cd -P -- "$probe" 2>/dev/null && pwd -P) || die "the drafts folder does not exist: $dir" 1
+  private_real=$(unset CDPATH; cd -P -- "$probe" 2>/dev/null && pwd -P) || die "the $name does not exist: $dir" 1
   # Only the folder's own place decides, never a repository this environment points git at.
-  where=$(unset GIT_DIR GIT_WORK_TREE GIT_CEILING_DIRECTORIES; GIT_DISCOVERY_ACROSS_FILESYSTEM=1 git -C "$spec_real" rev-parse --is-inside-work-tree --is-inside-git-dir 2>/dev/null)
+  where=$(unset GIT_DIR GIT_WORK_TREE GIT_CEILING_DIRECTORIES; GIT_DISCOVERY_ACROSS_FILESYSTEM=1 git -C "$private_real" rev-parse --is-inside-work-tree --is-inside-git-dir 2>/dev/null)
   # Two lines, true or false each: a work tree, or a git folder.
   case "$where" in
-    *true*) die "the drafts folder is inside a git work tree, where a draft could be committed: $dir (set drafts_dir in ~/.config/mentat/config.json)" 1 ;;
+    *true*) die "the $name is inside a git work tree, where a $what could be committed: $dir (set $key in ~/.config/mentat/config.json)" 1 ;;
   esac
-  if [ "$probe" != "$dir" ]; then
-    (umask 077 && mkdir -p -- "$dir") || die "could not create the drafts folder: $dir" 2
-    spec_real=$(unset CDPATH; cd -P -- "$dir" 2>/dev/null && pwd -P) || die "could not read the drafts folder: $dir" 2
+  if [ "$probe" != "$dir" ] && [ "${6:-}" = check ]; then
+    private_real=""
+  elif [ "$probe" != "$dir" ]; then
+    (umask 077 && mkdir -p -- "$dir") || die "could not create the $name: $dir" 2
+    private_real=$(unset CDPATH; cd -P -- "$dir" 2>/dev/null && pwd -P) || die "could not read the $name: $dir" 2
   fi
-  spec_folder=$dir
+  private_folder=$dir
 }
 
 # spec_parse <mode> <file>: one pass over the draft, tracking fenced code blocks. Mode markers
@@ -112,7 +165,9 @@ spec_check() {
   [ -f "$draft" ] && [ -r "$draft" ] || die "could not read the draft: $draft" 2
   spec_dir
   draft_dir=$(unset CDPATH; cd -P -- "$(dirname -- "$draft")" 2>/dev/null && pwd -P) || die "could not read the draft: $draft" 2
-  [ "$draft_dir" = "$spec_real" ] || die "the draft is not in the drafts folder $spec_folder: $draft" 1
+  # The drafts folder itself, or a local item's <owner>/<repo> folder two levels below it.
+  [ "$draft_dir" = "$spec_real" ] || [ "$(dirname -- "$(dirname -- "$draft_dir")")" = "$spec_real" ] ||
+    die "the draft is not in the drafts folder $spec_folder: $draft" 1
   lines=$(spec_parse markers "$draft") || die "could not read the draft: $draft" 2
   [ -z "$lines" ] || die "the draft still holds a [NEEDS CLARIFICATION] marker, on line $(printf '%s' "$lines" | tr '\n' ',' | sed 's/,/, /g'): settle each before the check" 1
   text=$(spec_parse text "$draft") || die "could not read the draft: $draft" 2
