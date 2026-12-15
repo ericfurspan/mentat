@@ -507,6 +507,11 @@ check "direct push: a fast-forward to a listed repository through ssh://git@gith
 gh_reset; gh_commit "listed https"
 GIT_EXEC_PATH="$tmp/exec" A push -q https://github.com/OCTO/notes HEAD:main; rc=$?
 check "direct push: a fast-forward to a listed repository through https://github.com/o/n goes through" '[ "$rc" = 0 ] && [ "$(gh_head notes)" = "$(head_of)" ]'
+# A list near the file's size limit, the listed repository first: matching it must still read the whole list.
+gh_config "$(jq -cn '{MENTAT_DIRECT_PUSH_REPOS: (["octo/notes"] + [range(4400) | "octo/i\(.)"])}')"; gh_reset; gh_commit "early match in a long list"
+A push -q origin main; rc=$?
+check "direct push: a listed repository first in a list longer than a pipe buffer goes through" '[ "$rc" = 0 ] && [ "$(gh_head notes)" = "$(head_of)" ] && [ "$(wc -c <"$HOME/.config/mentat/config.json")" -gt 32768 ]'
+gh_config "$LISTED"
 gh_reset; git -C "$tmp/ghc" checkout -q -b other-main other/main; gh_commit "unlisted"; other_main=$(gh_head other)
 A push -q other other-main:main; rc=$?
 check "direct push: a push to the default branch of an unlisted repository is refused as before" '[ "$rc" != 0 ] && [ "$(gh_head other)" = "$other_main" ] && grep -q "default branch (main)" "$STUB/out"'

@@ -128,7 +128,9 @@ if [ -n "$slug" ]; then
     fi
     # shellcheck disable=SC2154 # mc_value, mc_subject and mc_why are set by mentat_config_value.
     case $rc in
-      0) printf '%s\n' "$mc_value" | tr '[:upper:]' '[:lower:]' | grep -qxF -- "$slug" && direct=1 ;;
+      # The list lowercased whole first, then matched from a here-string: under pipefail, grep -q
+      # stopping at an early match would fail the tr still writing a long list into its pipe.
+      0) mc_value=$(printf '%s\n' "$mc_value" | tr '[:upper:]' '[:lower:]') && grep -qxF -- "$slug" <<<"$mc_value" && direct=1 ;;
       3) ;;
       4) direct_note=" MENTAT_DIRECT_PUSH_REPOS could not be read (${whole:-the settings file could not be read}), so no repository is listed (run mentat check)." ;;
       *) direct_note=" MENTAT_DIRECT_PUSH_REPOS could not be read ($mc_subject $mc_why), so no repository is listed (run mentat check)." ;;
