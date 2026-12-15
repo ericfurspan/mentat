@@ -10,4 +10,4 @@ Create releases, deploy, publish, change secrets, run production migrations or d
 
 Commit, print or post secret values (such as tokens, keys, passwords and connection strings), or bring production credentials into a session. Exposed ones are reported to the maintainer at once, for rotation, not just deletion.
 
-Push code to the default branch, force-push shared branches, or change repository settings.
+Push code to the default branch, except a fast-forward to a repository in `MENTAT_DIRECT_PUSH_REPOS`, force-push shared branches, or change repository settings.
