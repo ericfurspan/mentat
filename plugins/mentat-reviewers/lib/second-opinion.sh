@@ -34,7 +34,7 @@ opinion_verdict_ok() {
 # reviewer is asked for each gap, and any better goal or approach, as a marker the planner
 # turns into a question.
 opinion_body() { # $1 idea file, $2 yes for planning-review output
-  local open='proposed for this repository or the wider setup it belongs to. It is still open for review, not agreed; earlier decisions it cites are constraints unless new evidence warrants reopening them. First, are its goal and its approach the right ones?'
+  local open='proposed for this repository or the wider setup it belongs to. It is still open for review, not agreed; earlier decisions that apply, cited or found, are constraints unless new evidence warrants reopening them. First, are its goal and its approach the right ones?'
   if [ "${2:-no}" = yes ]; then
     printf 'A draft spec is %s Then review the rest as a teammate would before it is agreed: ' "$open"
     printf 'give each correctness gap or hidden assumption as one line [NEEDS CLARIFICATION: <question> → <proposed answer>]; '

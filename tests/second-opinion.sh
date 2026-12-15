@@ -174,7 +174,7 @@ ahead() { sed "/^--- BEGIN IDEA DATA ---\$/,\$d" "$1"; }
 open_idea() { # $1 prompt file
   ahead "$1" | grep -qF "proposed for this repository or the wider setup it belongs to" &&
     ahead "$1" | grep -qF "It is still open for review, not agreed" &&
-    ahead "$1" | grep -qF "earlier decisions it cites are constraints unless new evidence warrants reopening them" &&
+    ahead "$1" | grep -qF "earlier decisions that apply, cited or found, are constraints unless new evidence warrants reopening them" &&
     ahead "$1" | grep -qF "First, are its goal and its approach the right ones?"
 }
 
