@@ -441,6 +441,134 @@ check "the maintainer's git runs none of Mentat's hooks: a push to the default b
 check "the pushes leave no temporary files" '[ -z "$(ls -A "$TMPDIR")" ]'
 git --git-dir="$tmp/origin.git" update-ref refs/heads/main "$main"
 
+# MENTAT_DIRECT_PUSH_REPOS: invented github.com repositories, served from $GH_FAKE/<owner>/<name>.git
+# through a stand-in ssh (GIT_SSH) and a stand-in https helper (in a copy of git's exec path), so
+# the hook sees real github.com push URLs. $GH_FAKE/no-upload makes both refuse upload-pack, what
+# ls-remote runs, while still taking a push.
+export GH_FAKE="$tmp/gh"
+mkdir -p "$GH_FAKE/octo" "$tmp/exec"
+cat >"$tmp/fake-ssh" <<'STUBEOF'
+#!/usr/bin/env bash
+args=("$@")
+[ "${args[$# - 2]}" = git@github.com ] || exit 1
+cmd=${args[$# - 1]}
+verb=${cmd%% *} path=${cmd#* }
+path=${path#\'} path=${path%\'} path=${path#/}
+case $path in *.git) ;; *) path=$path.git ;; esac
+[ "$verb" != git-upload-pack ] || [ ! -e "$GH_FAKE/no-upload" ] || exit 1
+exec git "${verb#git-}" "$GH_FAKE/$path"
+STUBEOF
+for f in "$(git --exec-path)"/*; do ln -s "$f" "$tmp/exec/"; done
+rm -f "$tmp/exec/git-remote-https"
+cat >"$tmp/exec/git-remote-https" <<'STUBEOF'
+#!/usr/bin/env bash
+path=${2#https://github.com/}
+case $path in *.git) ;; *) path=$path.git ;; esac
+while IFS= read -r line; do
+  case $line in
+    capabilities) printf 'connect\n\n' ;;
+    "connect "*)
+      svc=${line#connect }
+      [ "$svc" != git-upload-pack ] || [ ! -e "$GH_FAKE/no-upload" ] || exit 1
+      printf '\n'
+      exec git "${svc#git-}" "$GH_FAKE/$path" ;;
+    *) exit 0 ;;
+  esac
+done
+STUBEOF
+chmod +x "$tmp/fake-ssh" "$tmp/exec/git-remote-https"
+export GIT_SSH="$tmp/fake-ssh" GIT_SSH_VARIANT=simple
+for r in notes other; do
+  git init -q --bare -b main "$GH_FAKE/octo/$r.git"
+  git -C "$repo" push -q "$GH_FAKE/octo/$r.git" "$main:refs/heads/main"
+done
+git init -q --bare -b main "$GH_FAKE/octo/empty.git"
+git clone -q "$GH_FAKE/octo/notes.git" "$tmp/ghc"
+git -C "$tmp/ghc" remote set-url origin git@github.com:octo/notes.git
+git -C "$tmp/ghc" remote add sshurl ssh://git@github.com/octo/notes.git
+git -C "$tmp/ghc" remote add other git@github.com:octo/other.git
+git -C "$tmp/ghc" remote add empty git@github.com:octo/empty.git
+git -C "$tmp/ghc" fetch -q other
+printf '#!/bin/sh\ncat >/dev/null\n[ ! -e "$STUB/gh-own.exit" ]\n' >"$tmp/ghc/.git/hooks/pre-push"
+chmod +x "$tmp/ghc/.git/hooks/pre-push"
+in=$tmp/ghc
+gh_head() { git --git-dir="$GH_FAKE/octo/$1.git" rev-parse -q --verify "refs/heads/${2:-main}" 2>/dev/null; } # gh_head <name> [<branch>]
+gh_config() { mkdir -p "$HOME/.config/mentat" && printf '%s\n' "$1" >"$HOME/.config/mentat/config.json"; } # gh_config <JSON>
+gh_commit() { git -C "$tmp/ghc" commit -q --allow-empty -m "$1"; } # gh_commit <message>: a clean commit on main here
+gh_reset() { rm -rf "${STUB:?}"/* "$GH_FAKE/no-upload"; }
+LISTED='{"MENTAT_DIRECT_PUSH_REPOS": ["Octo/Notes"]}'
+
+gh_config "$LISTED"; gh_reset; gh_commit "listed scp"
+A push -q origin main; rc=$?
+check "direct push: a fast-forward of a listed repository's default branch (git@github.com:o/n.git, listed in another case) goes through" '[ "$rc" = 0 ] && [ "$(gh_head notes)" = "$(head_of)" ] && [ -s "$STUB/calls" ]'
+gh_reset; gh_commit "listed ssh url"
+A push -q sshurl main; rc=$?
+check "direct push: a fast-forward to a listed repository through ssh://git@github.com/o/n.git goes through" '[ "$rc" = 0 ] && [ "$(gh_head notes)" = "$(head_of)" ]'
+gh_reset; gh_commit "listed https"
+GIT_EXEC_PATH="$tmp/exec" A push -q https://github.com/OCTO/notes HEAD:main; rc=$?
+check "direct push: a fast-forward to a listed repository through https://github.com/o/n goes through" '[ "$rc" = 0 ] && [ "$(gh_head notes)" = "$(head_of)" ]'
+gh_reset; git -C "$tmp/ghc" checkout -q -b other-main other/main; gh_commit "unlisted"; other_main=$(gh_head other)
+A push -q other other-main:main; rc=$?
+check "direct push: a push to the default branch of an unlisted repository is refused as before" '[ "$rc" != 0 ] && [ "$(gh_head other)" = "$other_main" ] && grep -q "default branch (main)" "$STUB/out"'
+git -C "$tmp/ghc" checkout -q main
+gh_reset; gh_commit "pending"; notes_main=$(gh_head notes)
+for bad in '{"MENTAT_DIRECT_PUSH_REPOS": "octo/notes"}' '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes", "not a repo"]}' \
+  '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"], "MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"]}' '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"]'; do
+  gh_config "$bad"; gh_reset
+  A push -q origin main; rc=$?
+  check "direct push: with a settings file that cannot be used ($bad), a push to a listed default branch is refused, naming the setting" \
+    '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -q "default branch (main)" "$STUB/out" && grep -q "MENTAT_DIRECT_PUSH_REPOS could not be read" "$STUB/out"'
+done
+gh_config '{"MENTAT_DIRECT_PUSH_REPOS": []}'; gh_reset
+A push -q origin main; rc=$?
+check "direct push: with an empty list, a push to the default branch is refused" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -q "default branch (main)" "$STUB/out"'
+rm -f "$HOME/.config/mentat/config.json"; gh_reset
+A push -q origin main; rc=$?
+check "direct push: with no settings file, a push to the default branch is refused" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -q "default branch (main)" "$STUB/out"'
+# A jq that fails, first on PATH, stands in for a missing one: the list cannot be read.
+gh_config "$LISTED"; gh_reset; mkdir -p "$tmp/brokenjq"; printf '#!/bin/sh\nexit 127\n' >"$tmp/brokenjq/jq"; chmod +x "$tmp/brokenjq/jq"
+PATH="$tmp/brokenjq:$PATH" A push -q origin main; rc=$?
+check "direct push: without a working jq, a push to a listed default branch is refused" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -q "MENTAT_DIRECT_PUSH_REPOS could not be read" "$STUB/out"'
+gh_reset; MENTAT_PUBLISH_PUSH=1 A push -q origin main; rc=$?
+check "direct push: under mentat-git push, a push to a listed default branch is refused" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -q "default branch (main)" "$STUB/out"'
+# A likely secret, a deletion, a rewrite, a tip this clone lacks, an unconfirmed default branch,
+# a first push and the repository's own hook still refuse.
+git -C "$tmp/ghc" reset -q --hard "$notes_main"
+gh_reset; printf 'token = stubmatchedtext\n' >"$tmp/ghc/notes leak.txt"; git -C "$tmp/ghc" add -A; git -C "$tmp/ghc" commit -q -m leak
+A push -q origin main; rc=$?
+check "direct push: a likely secret pushed to a listed default branch is refused" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -qF "stub-rule in notes leak.txt" "$STUB/out" && no_leak'
+git -C "$tmp/ghc" reset -q --hard "$notes_main"
+gh_reset; git -C "$tmp/ghc" commit -q --allow-empty -F "$tmp/hit-msg"
+A push -q origin main; rc=$?
+check "direct push: a likely secret in a message pushed to a listed default branch is refused" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -qF "stub-rule in commit messages" "$STUB/out"'
+git -C "$tmp/ghc" reset -q --hard "$notes_main"
+gh_reset; A push -q origin --delete main; rc=$?
+check "direct push: deleting a listed repository's default branch is refused" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -q "never delete the default branch" "$STUB/out"'
+gh_reset; rewrite_notes=$(git -C "$tmp/ghc" commit-tree "$(git -C "$tmp/ghc" hash-object -t tree /dev/null)" -m rewrite)
+A push -q --force origin "$rewrite_notes:refs/heads/main"; rc=$?
+check "direct push: a force push that rewrites a listed default branch is refused" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -q "default branch (main)" "$STUB/out"'
+# The repository moved on with a commit this clone lacks: even a forced push is refused.
+git -C "$repo" fetch -q "$GH_FAKE/octo/notes.git" main
+git -C "$repo" push -q "$GH_FAKE/octo/notes.git" "$(git -C "$repo" commit-tree "$(git -C "$repo" rev-parse "$notes_main^{tree}")" -p "$notes_main" -m elsewhere):refs/heads/main"
+moved=$(gh_head notes); gh_reset; gh_commit "behind"
+A push -q --force origin main; rc=$?
+check "direct push: a push over a listed default branch tip this clone lacks is refused" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$moved" ] && grep -q "default branch (main)" "$STUB/out"'
+git --git-dir="$GH_FAKE/octo/notes.git" update-ref refs/heads/main "$notes_main"; git -C "$tmp/ghc" reset -q --hard "$notes_main"
+gh_reset; gh_commit "unconfirmed"; touch "$GH_FAKE/no-upload"
+A push -q origin main; rc=$?
+check "direct push: when ls-remote cannot confirm the default branch, a push to a listed repository's main is refused" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -q "default branch (main)" "$STUB/out"'
+gh_reset; gh_config '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes", "octo/empty"]}'
+A push -q empty main; rc=$?
+check "direct push: the first push to a listed repository with no branches is refused" '[ "$rc" != 0 ] && [ -z "$(git --git-dir="$GH_FAKE/octo/empty.git" for-each-ref)" ] && grep -q "has no branches yet" "$STUB/out"'
+gh_reset; touch "$STUB/gh-own.exit"
+A push -q origin main; rc=$?
+check "direct push: the repository's own pre-push hook still refuses a listed push" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && [ -s "$STUB/calls" ]'
+gh_reset
+A push -q origin main; rc=$?
+check "direct push: after those refusals, the same fast-forward goes through" '[ "$rc" = 0 ] && [ "$(gh_head notes)" = "$(head_of)" ]'
+rm -f "$HOME/.config/mentat/config.json"; unset GIT_SSH GIT_SSH_VARIANT GH_FAKE
+in=$repo
+
 # The repository's own hooks. Each records its arguments, its stdin and MENTAT_OWN_HOOK
 # in $STUB/<label>.args, .stdin and .env, and exits with $STUB/<label>.exit, else 0.
 own() { # own <file> <label>

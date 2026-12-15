@@ -41,7 +41,7 @@ Then list the reviewers in `~/.config/mentat/config.json`, as `"MENTAT_REVIEWERS
 
 ## Git hooks
 
-Mentat's git hooks refuse likely secrets in agents' commits and pushes, and agents' pushes that update a remote's default branch or give a remote with no branches its first branch (a local path or `file://` URL is exempt), then run the repository's own hooks, except `reference-transaction` and `post-index-change`. They apply to agents' `git` only; your own `git` is unchanged.
+Mentat's git hooks refuse likely secrets in agents' commits and pushes, and agents' pushes that update a remote's default branch (except a fast-forward to a repository you list, below) or give a remote with no branches its first branch (a local path or `file://` URL is exempt), then run the repository's own hooks, except `reference-transaction` and `post-index-change`. They apply to agents' `git` only; your own `git` is unchanged.
 
 Install `gitleaks`, which they use to find likely secrets, and they are on from your next session:
 
@@ -52,6 +52,8 @@ brew install gitleaks
 They also need `jq`, a JSON tool in macOS 15 and later ([earlier versions](../README.md#requirements)).
 
 To see whether they are on, and why not, run `mentat check` in a Claude Code session.
+
+To let agents push straight to the default branch of a repository no one reviews, such as private notes only agents read, list it in `MENTAT_DIRECT_PUSH_REPOS` in the [settings file](settings.md#the-settings-file), as `owner/name` from its github.com URL, for example `{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"]}`. The hooks then take a fast-forward of that repository's default branch, as `git ls-remote --symref` names it, from a clone that has the branch's current tip; a deletion, a rewrite or a first branch stays refused, and the secret scans and the repository's own hooks still run. Such pushes skip the pull request flow, so no review sees them. A renamed or transferred repository must be listed again under its new name. Anything that cannot be read, such as an invalid list, lists no repository; `mentat check` says so.
 
 To stop Mentat turning them on, set `MENTAT_GIT_HOOKS` to `off` in the `env` block of your settings. Set it to `on` to use them in place of a global or system `core.hooksPath`. A hooks path in a `GIT_CONFIG_*` entry, such as from managed settings, applies either way.
 
