@@ -36,13 +36,15 @@ review_timeout() {
 # a model (a string of letters, digits and ._:/@[]-, not starting with -; empty is unset), a
 # path (an absolute one as a string; empty is unset), seconds (a whole number from 1 to
 # 999999999) or names (an array of reviewer names, each lowercase letters, digits and hyphens).
-# drafts_dir, the folder of planning drafts, is read only by mentat spec check (lib/spec.sh).
-review_config_core='"MENTAT_REVIEW_MODEL": "model", "MENTAT_REVIEW_TIMEOUT_SECONDS": "seconds", "MENTAT_CLAUDE_PATH": "path", "MENTAT_REVIEWERS": "names", "drafts_dir": "path"'
-# The keys mentat-git and mentat check read on their own (lib/public-text-match.sh's
+# drafts_dir, the folder of planning drafts, is read only by mentat spec check (lib/spec.sh), and
+# backlog_dir, the local backlog's folder, only by mentat item and the commands that read a local
+# item's spec (lib/item.sh).
+review_config_core='"MENTAT_REVIEW_MODEL": "model", "MENTAT_REVIEW_TIMEOUT_SECONDS": "seconds", "MENTAT_CLAUDE_PATH": "path", "MENTAT_REVIEWERS": "names", "drafts_dir": "path", "backlog_dir": "path"'
+# The keys mentat-git, mentat check and mentat item read on their own (lib/public-text-match.sh's
 # mentat_config_value): checked here with the rest of the file, never set from here. Words are an
 # array of strings, none holding a control character but a tab (as a line of the old word file
 # may); a switch is true or false.
-review_config_core="$review_config_core"', "MENTAT_CHECKOUTS_FOLDER": "path", "MENTAT_PRIVATE_WORDS": "words", "MENTAT_WARN_KEPT_BRANCHES": "switch"'
+review_config_core="$review_config_core"', "MENTAT_CHECKOUTS_FOLDER": "path", "MENTAT_PRIVATE_WORDS": "words", "MENTAT_WARN_KEPT_BRANCHES": "switch", "MENTAT_LOCAL_BACKLOG": "switch"'
 review_config_read=""
 # Mentat's own folder, whose plugins/mentat-reviewers is the module beside this code.
 review_core=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -61,8 +63,8 @@ review_config_declared() {
   done
 }
 # review_config <home> <module folder>: reads the settings file in <home> as data, with the jq
-# on PATH, and sets config_review_model, config_timeout, config_claude_path, config_drafts_dir and
-# config_reviewers (the names MENTAT_REVIEWERS lists, each once, in its order, separated by spaces), and for each
+# on PATH, and sets config_review_model, config_timeout, config_claude_path, config_drafts_dir,
+# config_backlog_dir and config_reviewers (the names MENTAT_REVIEWERS lists, each once, in its order, separated by spaces), and for each
 # setting the module in <module folder> declares (none when empty) and each reviewer's command
 # the file sets its name in config_names and its value at the same place in config_values, each
 # value empty when the file does not set it or there is none. Returns 1, with config_why naming a key (by its place among the keys
@@ -75,7 +77,7 @@ review_config_declared() {
 review_config() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
   local f=$1/.config/mentat/config.json label='~/.config/mentat/config.json' kinds=$review_config_core home dir size out why key value w lines=() i
-  config_review_model="" config_timeout="" config_claude_path="" config_reviewers="" config_drafts_dir="" config_names=() config_values=() config_why=""
+  config_review_model="" config_timeout="" config_claude_path="" config_reviewers="" config_drafts_dir="" config_backlog_dir="" config_names=() config_values=() config_why=""
   command -v jq >/dev/null 2>&1 || { config_why="jq is not installed, which reading $label needs"; return 1; }
   for w in $(review_config_declared "$2"); do
     config_names+=("${w%%:*}") config_values+=("")
@@ -154,7 +156,8 @@ review_config() {
             MENTAT_CLAUDE_PATH) config_claude_path=$value ;;
             MENTAT_REVIEWERS) config_reviewers=$value ;;
             drafts_dir) config_drafts_dir=$value ;;
-            MENTAT_CHECKOUTS_FOLDER | MENTAT_PRIVATE_WORDS | MENTAT_WARN_KEPT_BRANCHES) ;;
+            backlog_dir) config_backlog_dir=$value ;;
+            MENTAT_CHECKOUTS_FOLDER | MENTAT_PRIVATE_WORDS | MENTAT_WARN_KEPT_BRANCHES | MENTAT_LOCAL_BACKLOG) ;;
             *)
               why=""
               for i in "${!config_names[@]}"; do
