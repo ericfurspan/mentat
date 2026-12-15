@@ -235,7 +235,7 @@ check "exit 0 with no header line, only the blank line: the reply counts" '[ "$r
 
 # Exit 3 did not finish, counted. Its local line, which only the maintainer reads, is
 # Mentat's own words chosen from the command's fixed words, never its text; the quota line
-# wins over any other.
+# wins over any other, and makes the row's result quota.
 NO_ANSWER="rook gave no answer"
 QUOTA="mentat: rook: rook's usage quota was reached"
 GUARD_FAILED="mentat: rook: the rook command's guard check failed"
@@ -244,9 +244,10 @@ GUARD_NOT_RUN="mentat: rook: the rook command's guard check could not run"
 told() { grep "^mentat: tell the maintainer now:" "$STUB/out"; }
 said() { grep "^mentat: rook: " "$STUB/out"; }
 no_answer() { # $1 case, $2 the command's output, $3 the local line expected, or empty
-  local rc local_line=$3
+  local rc local_line=$3 r="did not finish" q=0
+  [ "$3" != "$QUOTA" ] || r=quota q=1
   reset; printf '%s\n' "$2" >"$STUB/rook_out"; echo 3 >"$STUB/rook_exit"; rc=$(run)
-  check "exit 3, $1: did not finish ($NO_ANSWER), counted, not told now as the first in a row, local line: ${3:-none}" '[ "$rc" = 0 ] && row rook "did not finish ($NO_ANSWER)" && row codex clean && grep -qxF "rook: did not finish ($NO_ANSWER)" "$STUB/out" && counted && [ -z "$(told)" ] && [ "$(said)" = "$local_line" ] && ! grep -qiE "quota|guard" "$STUB/comment" && quiet'
+  check "exit 3, $1: $r ($NO_ANSWER), counted, not told now as the first in a row, local line: ${3:-none}" '[ "$rc" = 0 ] && row rook "$r ($NO_ANSWER)" && row codex clean && grep -qxF "rook: $r ($NO_ANSWER)" "$STUB/out" && counted && [ -z "$(told)" ] && [ "$(said)" = "$local_line" ] && [ "$(grep -ci "quota" "$STUB/comment")" = "$q" ] && ! grep -qi "guard" "$STUB/comment" && quiet'
 }
 no_answer "the quota line" "no answer: usage quota reached" "$QUOTA"
 no_answer "the quota line wins over a guard check's" "no answer: guard check failed: $MARK"$'\n'"no answer: usage quota reached" "$QUOTA"

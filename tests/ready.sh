@@ -42,6 +42,7 @@ case "$*" in
     h=$(cat "$STUB/head"); [ "$n" -gt 1 ] && [ -f "$STUB/moved_head" ] && h=$(cat "$STUB/moved_head")
     jq -n --arg s "$(cat "$STUB/state" 2>/dev/null || echo OPEN)" --arg h "$h" '{state: $s, headRefOid: $h}' ;;
   "pr view 7 --json headRefOid --jq .headRefOid") cat "$STUB/head" ;;
+  "pr view 7 --json headRefOid,baseRefName") jq -n --arg h "$(cat "$STUB/head")" '{headRefOid: $h, baseRefName: "main"}' ;;
   "api --paginate repos/owner/repo/issues/"*"/comments")
     n=${3#repos/owner/repo/issues/}; n=${n%/comments}
     if [ "$n" = 7 ] && [ -f "$STUB/move_on_comments_read" ]; then
@@ -88,6 +89,12 @@ case "$*" in
   "ls-tree refs/mentat/reviewers-"*" -- .claude/settings.json") printf '100644 blob 0123456789012345678901234567890123456789\t.claude/settings.json\n'; exit 0 ;;
   "cat-file blob refs/mentat/reviewers-"*":.claude/settings.json") cat "$STUB/settings"; exit 0 ;;
   "update-ref -d refs/mentat/reviewers-"*) echo "$*" >>"$STUB/git-writes"; exit 0 ;;
+  # Pull request 7's head and main fetched into refs of the run's own, whose merge base is
+  # $STUB/merge_base (the fetch fails when it is missing); each removed after.
+  "fetch -q --no-write-fetch-head --refmap= origin +pull/7/head:refs/mentat/"*" +refs/heads/main:refs/mentat/"*) [ -f "$STUB/merge_base" ]; exit ;;
+  "rev-parse --verify -q refs/mentat/"*"/head") cat "$STUB/head"; exit 0 ;;
+  "merge-base "*" refs/mentat/"*"/base") cat "$STUB/merge_base"; exit 0 ;;
+  "update-ref -d refs/mentat/"*) exit 0 ;;
 esac
 echo "git $*" >>"$STUB/unknown"; exit 99
 STUBEOF
@@ -95,6 +102,8 @@ chmod +x "$root/bin/gh" "$root/bin/git"
 export PATH="$root/bin:$PATH"
 
 OLD=1111111111111111111111111111111111111111
+# The merge base of pull request 7's head with main, as git gives it from the fetched refs.
+MB=4444444444444444444444444444444444444444
 H=2222222222222222222222222222222222222222
 N=3333333333333333333333333333333333333333
 # The request text and fingerprint tests/status.sh checks.
@@ -116,6 +125,7 @@ commits() {
 reset() {
   rm -f "$STUB"/* "$HOME/.config/mentat/config.json"; rm -rf "${GITDIR:?}"/*
   printf '%s\n' "$H" >"$STUB/head"; echo '[]' >"$STUB/comments-7"; commits "$STUB/commits-7" "$OLD" "$H"
+  printf '%s\n' "$MB" >"$STUB/merge_base"
   checks completed success
   echo '{"env":{"MENTAT_REVIEWERS":"off"}}' >"$STUB/settings"
   echo '{"author": {"login": "mentat-bot"}, "reviews": [], "reviewRequests": [{"__typename": "User", "login": "owner"}]}' >"$STUB/pr"
@@ -142,7 +152,8 @@ built_by() {
   shift 2
   body="## Build record of $head
 
-- Built by: $names
+- Built by: $names${MODEL:+
+- Model: $MODEL}
 - Range: main..$head (from the base of the pull request)
 - Commits ($#):"
   for c in "$@"; do body="$body
@@ -234,6 +245,107 @@ reset; built_by "$H" other-agent "$OLD" "$H"; claude_local "$H" clean; rm "$STUB
 check "Claude's review with the commits unread: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && grep -q "^not ready: no build record says who built the round of 2222222" "$STUB/out" && nothing_written'
 reset; listed codex; built_by "$H" other-agent "$OLD" "$H"; claude_local "$H" clean; outside "$H" none codex "codex: blocking"; rc=$(run 7 --head "$H")
 check "Claude's and an outside review of the head: both named, independent" '[ "$rc" = 0 ] && shown "Ready at 2222222: independent review (claude, codex)"'
+
+# 3a. The fallback review: on a head whose outside review ran and every reviewer it chose by
+# rotation stopped at its usage quota, Claude's review on a model no build record of the round
+# names counts, labeled; a security-sensitive head, a matching model, a claude record with no
+# model or another failure leaves it uncounted.
+# outside_run <head> <chosen by> <row>...: the outside review's whole comment, as lib/outside.sh writes it,
+# judged from merge base $OUT_MB ($MB when unset; none when empty).
+outside_run() {
+  local h=$1 by=$2 rows="" r m=${OUT_MB-$MB}
+  shift 2
+  for r in "$@"; do rows="$rows- $r"$'\n'; done
+  comment mentat-bot "## Outside review of $h: spec fingerprint none, reviewers $(printf '%s\n' "$@" | sed 's/:.*//' | paste -sd, - | sed 's/,/, /g')
+
+$rows
+- Change reviewed: $OLD..$h
+- Reviewers chosen by: $by${m:+
+- Merge base: $m}
+- Time limit: 1800 seconds
+- Time: 2026-01-01T00:00:00Z"
+}
+# claude_on <head> <models> [<fallback model> [<merge base>]]: Claude's review of the head, its
+# record naming the models that ran and, with a fallback model, that it ran as the fallback
+# review on it, from the merge base given ($MB when not given).
+claude_on() { comment mentat-bot "## Local Claude review of $1: clean, spec fingerprint none
+
+<details><summary>Full review</summary>
+
+- Change reviewed: $OLD..$1
+- Agreed request fingerprint: none
+- Review budget: 3 reviewed heads
+- Claude Code: 2.1.322
+- Model: $2
+- Effort asked for: high
+- Review mode: discovery${3:+
+- Fallback review: on $3, merge base ${4:-$MB}}
+- Time: 2026-01-01T00:00:00Z
+
+---
+
+REVIEW RESULT: CLEAN
+
+</details>"; }
+QUOTA_ROW="codex: quota (codex exited with status 1)"
+fallback_case() { # $1 the build record's model, or empty; then the rule that chose and the rows
+  local m=$1
+  shift
+  reset; listed codex; MODEL=$m built_by "$H" claude "$OLD" "$H"; outside_run "$H" "$@"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
+}
+fallback_case opus "rotation for #7" "$QUOTA_ROW"
+check "fallback: the only outside reviewer at its quota, a record naming another model, Claude's review on the fallback model: Ready, labeled fallback (exit 0)" '[ "$rc" = 0 ] &&
+  entry "## Ready check of $H: fallback, reviewers claude, spec fingerprint none" && shown "Ready at 2222222: fallback review (Claude on claude-fable-5-2; codex out of usage)" &&
+  [ "$(out)" = "Ready at 2222222: fallback review (Claude on claude-fable-5-2; codex out of usage): https://github.com/owner/repo/pull/7#issuecomment-4" ]'
+(cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err")
+check "fallback: mentat status shows the head reviewed by the fallback review and the outside reviewer at its quota" 'grep -q "^head 2222222, reviewed heads 1 of 3, head reviewed: yes (fallback review: Claude on claude-fable-5-2; codex out of usage), outside: posted on 2222222 (codex: quota; " "$STUB/out"'
+fallback_case opus "the guardrail path lib/ready.sh" "$QUOTA_ROW"
+check "fallback: a security-sensitive head (the guardrail rule chose) is not ready, nothing written" '[ "$rc" = 2 ] && grep -q "^not ready: no finished review by an eligible reviewer covers 2222222" "$STUB/out" && nothing_written'
+fallback_case opus "--all" "$QUOTA_ROW"
+check "fallback: a head the outside review ran on with --all is not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+fallback_case claude-fable-5-2 "rotation for #7" "$QUOTA_ROW"
+check "fallback: a build record naming the review's model is not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+fallback_case fable "rotation for #7" "$QUOTA_ROW"
+check "fallback: a build record whose model the review's contains (fable in claude-fable-5-2) is not ready" '[ "$rc" = 2 ] && nothing_written'
+fallback_case "" "rotation for #7" "$QUOTA_ROW"
+check "fallback: a claude build record with no model is not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+for why in "did not finish (Codex did not finish within 1 seconds)" "did not finish (MENTAT_REVIEWER_CODEX_COMMAND does not name an executable file)"; do
+  fallback_case opus "rotation for #7" "codex: $why"
+  check "fallback: an outside reviewer that $why is not at its quota: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+done
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; outside_run "$H" "--all" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
+check "fallback: a later run on the head with --all makes it not quota-blocked: not ready" '[ "$rc" = 2 ] && nothing_written'
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-opus-5-5 opus; rc=$(run 7 --head "$H")
+check "fallback: Claude's review on the builder's model (opus in claude-opus-5-5) is not ready" '[ "$rc" = 2 ] && nothing_written'
+reset; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2; rc=$(run 7 --head "$H")
+check "fallback: with outside reviewers off, Claude's review of its own build stays same-model" '[ "$rc" = 0 ] && entry "## Ready check of $H: same-model, reviewers claude, spec fingerprint none"'
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2; rc=$(run 7 --head "$H")
+check "fallback: an ordinary Claude review with no fallback record, on a model no record names, is not counted: not ready" '[ "$rc" = 2 ] && nothing_written'
+reset; listed codex; built_by "$H" codex "$OLD" "$H"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
+check "fallback: a review that records it ran as the fallback counts only as one, never as an ordinary review of a round Claude did not build: not ready" '[ "$rc" = 2 ] && nothing_written'
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; claude_on "$H" claude-fable-5-2 fable; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; rc=$(run 7 --head "$H")
+check "fallback: a fallback review posted before the outside review's quota result is not counted: not ready" '[ "$rc" = 2 ] && nothing_written'
+# The quota result holds for the change it judged: the head's merge base with the base branch,
+# which a retargeted base changes without moving the head; git gives it now, from the head and
+# the base branch fetched.
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable
+printf '%s\n' "$N" >"$STUB/merge_base"; rc=$(run 7 --head "$H")
+check "fallback: the merge base moved since the outside review (a retargeted base): not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable
+rm -f "$STUB/merge_base"; rc=$(run 7 --head "$H")
+check "fallback: the head and base branch cannot be fetched, so the merge base now is unknown: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable
+jq -n --arg o "$OLD" --arg h "$H" --arg n "$N" '[{sha: $o, parents: [{sha: "0000000000000000000000000000000000000000"}]}, {sha: $h, parents: [{sha: $o}, {sha: $n}]}]' >"$STUB/commits-7"; rc=$(run 7 --head "$H")
+check "fallback: a pull request that merged its base branch in (two parents outside its commits): Ready, labeled fallback (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: fallback, reviewers claude, spec fingerprint none"'
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable "$N"; rc=$(run 7 --head "$H")
+check "fallback: a fallback review of another merge base than the quota result's and the current one: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+# A fallback review of an earlier head from another merge base than the head's now (a retarget,
+# then a push) ends no round: Claude's later review of a round it built in part does not count.
+reset; listed codex; MODEL=opus built_by "$OLD" claude "$OLD"; outside_run "$OLD" "rotation for #7" "$QUOTA_ROW"; claude_on "$OLD" claude-fable-5-2 fable
+built_by "$H" codex "$H"; claude_local "$H" clean; printf '%s\n' "$N" >"$STUB/merge_base"; rc=$(run 7 --head "$H")
+check "fallback: an earlier head's fallback review from another merge base than the head's now starts no round: Claude's review of the head is not counted, not ready" '[ "$rc" = 2 ] && nothing_written'
+OUT_MB="" fallback_case opus "rotation for #7" "$QUOTA_ROW"
+check "fallback: an outside review that records no merge base: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
 
 # A second Ready check on a new head: the newest one is shown, both kept under History with
 # the times they were written, the first time unchanged.

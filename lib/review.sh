@@ -8,7 +8,8 @@
 # and tests/settings.sh keeps the two in step.
 MENTAT_REVIEW_MODEL_DEFAULT=opus
 # review_settings: sets REVIEW_TIMEOUT_SECONDS, the one time limit for every reviewer, Claude
-# and each outside reviewer alike, and REVIEW_MODEL from the MENTAT_* settings: from the
+# and each outside reviewer alike, REVIEW_MODEL and REVIEW_FALLBACK_MODEL (the fallback review's,
+# empty when off) from the MENTAT_* settings: from the
 # environment when this file is sourced, and again when mentat-git has set them from the
 # account's own settings file (lib/mentat-git/core.sh).
 review_settings() {
@@ -16,6 +17,7 @@ review_settings() {
   # Unlike other settings, set but empty is not unset here: review_timeout refuses it.
   [ "${MENTAT_REVIEW_TIMEOUT_SECONDS+set}" != set ] || [ -n "$MENTAT_REVIEW_TIMEOUT_SECONDS" ] || REVIEW_TIMEOUT_SECONDS=""
   REVIEW_MODEL="${MENTAT_REVIEW_MODEL:-$MENTAT_REVIEW_MODEL_DEFAULT}"
+  REVIEW_FALLBACK_MODEL="${MENTAT_FALLBACK_REVIEW_MODEL:-}"
 }
 review_settings
 # Every command that runs a reviewer calls this first: anything but a whole number of 1
@@ -37,7 +39,7 @@ review_timeout() {
 # path (an absolute one as a string; empty is unset), seconds (a whole number from 1 to
 # 999999999) or names (an array of reviewer names, each lowercase letters, digits and hyphens).
 # drafts_dir, the folder of planning drafts, is read only by mentat spec check (lib/spec.sh).
-review_config_core='"MENTAT_REVIEW_MODEL": "model", "MENTAT_REVIEW_TIMEOUT_SECONDS": "seconds", "MENTAT_CLAUDE_PATH": "path", "MENTAT_REVIEWERS": "names", "drafts_dir": "path"'
+review_config_core='"MENTAT_REVIEW_MODEL": "model", "MENTAT_FALLBACK_REVIEW_MODEL": "model", "MENTAT_REVIEW_TIMEOUT_SECONDS": "seconds", "MENTAT_CLAUDE_PATH": "path", "MENTAT_REVIEWERS": "names", "drafts_dir": "path"'
 # The keys mentat-git and mentat check read on their own (lib/public-text-match.sh's
 # mentat_config_value): checked here with the rest of the file, never set from here. Words are an
 # array of strings, none holding a control character but a tab (as a line of the old word file
@@ -62,7 +64,7 @@ review_config_declared() {
   done
 }
 # review_config <home> <module folder>: reads the settings file in <home> as data, with the jq
-# on PATH, and sets config_review_model, config_timeout, config_claude_path, config_drafts_dir and
+# on PATH, and sets config_review_model, config_fallback_model, config_timeout, config_claude_path, config_drafts_dir and
 # config_reviewers (the names MENTAT_REVIEWERS lists, each once, in its order, separated by spaces), and for each
 # setting the module in <module folder> declares (none when empty) and each reviewer's command
 # the file sets its name in config_names and its value at the same place in config_values, each
@@ -76,7 +78,7 @@ review_config_declared() {
 review_config() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
   local f=$1/.config/mentat/config.json label='~/.config/mentat/config.json' kinds=$review_config_core home dir size out why key value w lines=() i
-  config_review_model="" config_timeout="" config_claude_path="" config_reviewers="" config_drafts_dir="" config_names=() config_values=() config_why=""
+  config_review_model="" config_fallback_model="" config_timeout="" config_claude_path="" config_reviewers="" config_drafts_dir="" config_names=() config_values=() config_why=""
   command -v jq >/dev/null 2>&1 || { config_why="jq is not installed, which reading $label needs"; return 1; }
   for w in $(review_config_declared "$2"); do
     config_names+=("${w%%:*}") config_values+=("")
@@ -154,6 +156,7 @@ review_config() {
           key=${w%%=*} value=${w#*=}
           case "$key" in
             MENTAT_REVIEW_MODEL) config_review_model=$value ;;
+            MENTAT_FALLBACK_REVIEW_MODEL) config_fallback_model=$value ;;
             MENTAT_REVIEW_TIMEOUT_SECONDS) config_timeout=$value ;;
             MENTAT_CLAUDE_PATH) config_claude_path=$value ;;
             MENTAT_REVIEWERS) config_reviewers=$value ;;
@@ -202,7 +205,7 @@ review_config_set() {
 # module running (module), else the module bin/mentat's handover would run: the one beside this
 # code, else the one whose mentat-review-outside entry is on PATH, its folder found as the entry
 # finds it; any fault refuses (exit 1). The module's settings come from it alone
-# (review_config_set); the review model and the time limit stay this environment's, and
+# (review_config_set); the review model, the fallback review's and the time limit stay this environment's, and
 # MENTAT_CLAUDE_PATH is mentat-git's alone.
 review_config_here() {
   review_config_try || die "$config_why; no reviewer ran" 1
@@ -359,8 +362,10 @@ review_prep_claude() {
 # is known, before anything is fetched or run. Reads the pull request's comments once,
 # keeping me, comments_json and comment_lines for scope and prior blocking data lookup, then
 # its commits and the outside reviewers here. Sets the caller's review_ineligible to why
-# Claude may not review this head (review_eligible), else empty, and review_refused to why
-# the budget refuses it: 3 distinct reviewed heads other than the current head already
+# Claude may not review this head (review_eligible), else empty, where a fallback review on
+# REVIEW_FALLBACK_MODEL may count there (review_fallback_check) clearing it, running the
+# review on that model instead and setting review_fallback to it; and
+# review_refused to why the budget refuses it: 3 distinct reviewed heads other than the current head already
 # exist, Claude already posted a completed review of the current head for the same spec
 # fingerprint, or 2 completed reviews of it. Only finished reviews by reviewers eligible on
 # their head count (review_rounds). review_local exits on the refusal at once while Claude
@@ -369,7 +374,7 @@ review_check_claude() {
   # shellcheck disable=SC2034 # status_heads sets all summary variables; local keeps them here
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   # shellcheck disable=SC2034 # set by review_rounds, review_own_need and reviewers_here
-  local commits round_lines round_head round_own round_need reviewers reviewers_list reviewers_why reviewers_def
+  local commits round_lines round_head round_own round_need reviewers reviewers_list reviewers_why reviewers_def why
   if ! me=$(gh_login) || [ -z "$me" ] ||
     ! comments_json=$(pr_comments_json "$repo" "$pr") ||
     ! comment_lines=$(status_comments_json "$me" <<<"$comments_json"); then
@@ -377,8 +382,16 @@ review_check_claude() {
   fi
   commits=$(build_commits "$repo" "$pr") || not_reviewed "could not read the commits of #$pr, which the build records need"
   review_own_need
-  review_rounds "$comment_lines" "$comments_json" "$me" "$head" "$commits" "$round_own" "$round_need" || not_reviewed "could not read the build records on #$pr"
+  review_rounds "$comment_lines" "$comments_json" "$me" "$head" "$commits" "$round_own" "$round_need" "$(review_base_now "$comments_json" "$me" "$pr" "$head" "$base")" || not_reviewed "could not read the build records on #$pr"
   review_ineligible=$(review_eligible claude "$round_own" "$round_need") || :
+  if [ -n "$review_ineligible" ]; then
+    if why=$(review_fallback_check "$REVIEW_FALLBACK_MODEL" "$round_need"); then
+      review_ineligible="" REVIEW_MODEL=$REVIEW_FALLBACK_MODEL review_fallback=$REVIEW_FALLBACK_MODEL
+      review_model_where=${review_model_where/MENTAT_REVIEW_MODEL/MENTAT_FALLBACK_REVIEW_MODEL}
+    elif [ -n "$why" ]; then
+      review_ineligible="$review_ineligible; a fallback review on $REVIEW_FALLBACK_MODEL may not count: $why"
+    fi
+  fi
   status_heads "$round_lines" "$head" "$request_fp"
   if [ "$prior_heads" -ge "$REVIEW_HEAD_LIMIT" ]; then review_refused="#$pr has used its $prior_heads of $REVIEW_HEAD_LIMIT reviewed heads"
   elif [ "$local_same_fp" = yes ]; then review_refused="#$pr already has a completed local review of $head for spec fingerprint $request_fp"
@@ -408,6 +421,25 @@ review_meta_claude() {
     *) printf ' (asked for %s)' "$REVIEW_MODEL" ;;
   esac
   printf '\n- Effort asked for: %s\n' "$CLAUDE_REVIEW_EFFORT"
+}
+
+# review_base_now <comments JSON> <login> <pull request> <head> [<base branch>]: prints the merge
+# base of <head> with the base branch as origin has it now, which a fallback review needs
+# (REVIEW_ROUND_JQ), read only when an outside review of the pull request stopped at its quota
+# (review_quota_json): <head> and the base branch (read from GitHub when not given) fetched
+# into refs of this run's own (review_fetch_refs), removed after. Prints nothing when it is not
+# needed or a read fails.
+review_base_now() {
+  local pr=$3 head=$4 base=${5:-} top q h="refs/mentat/base-$3-$$/head" b="refs/mentat/base-$3-$$/base"
+  q=$(review_quota_json "$2" <<<"$1") && [ "$q" != "{}" ] || return 0
+  [ -n "$base" ] || base=$(gh_call pr view "$pr" --json headRefOid,baseRefName | jq -r '.baseRefName // empty') || return 0
+  top=$(git rev-parse --show-toplevel) || return 0
+  if review_fetch_refs "$h" "$b" >/dev/null 2>&1 && [ "$(git -C "$top" rev-parse --verify -q "$h")" = "$head" ]; then
+    git -C "$top" merge-base "$head" "$b"
+  fi
+  git -C "$top" update-ref -d "$h" >/dev/null 2>&1
+  git -C "$top" update-ref -d "$b" >/dev/null 2>&1
+  return 0
 }
 
 # Fetches the pull request's head and its base into refs of this run's own, named with the
@@ -451,7 +483,7 @@ review_checkout() { # $1 folder, $2 commit
 # functions are above.
 review_local() {
   local reviewer="$1" pr="${2:-}" name repo info head base title body top tmp mb base_sha="" now issues request request_fp claude_models=""
-  local me="" comments_json="" comment_lines="" review_ineligible="" review_refused="" prev_head="" review_mode=discovery review_from="" review_prev_head="" review_fallback_why="" prior_blocking=""
+  local me="" comments_json="" comment_lines="" review_ineligible="" review_refused="" prev_head="" review_mode=discovery review_from="" review_prev_head="" review_fallback_why="" prior_blocking="" review_fallback=""
   "review_name_$reviewer"
   case "$pr" in '' | *[!0-9]*) die "$REVIEW_USAGE" 64 ;; esac
   sweep_leftovers
@@ -483,7 +515,8 @@ review_local() {
   body=$(jq -r '.body // ""' <<<"$info")
   read_issues "$pr" "$info"
   review_fetch "mentat review"
-  prev_head=$(status_prev_head "$comment_lines" local "" "$head" "$request_fp")
+  # A fallback review always reviews the whole pull request, from the merge base.
+  [ -n "$review_fallback" ] || prev_head=$(status_prev_head "$comment_lines" local "" "$head" "$request_fp")
   review_scope "$top" "$head" "$base" "$base_sha" "$mb" "$prev_head"
   if [ "$review_mode" != discovery ] && [ -n "$me" ] && [ -n "$comments_json" ]; then
     prior_blocking=$(status_prior_blocking_json "$me" "$head" "$request_fp" <<<"$comments_json") || not_reviewed "could not read prior blocking reviews on #$pr"
@@ -530,6 +563,9 @@ review_local() {
     printf -- '- Agreed request fingerprint: %s\n' "$request_fp"
     "review_meta_$reviewer"
     printf -- '- Review mode: %s\n' "$(review_mode_label "$review_mode" "$review_prev_head" "$review_fallback_why")"
+    # Only a review that ran as the fallback review records it, with the merge base it reviewed
+    # from, so Ready counts no other as one.
+    [ -z "$review_fallback" ] || printf -- '- Fallback review: on %s, merge base %s\n' "$review_fallback" "$mb"
     [ "$promoted" = no ] || printf -- '- Note: promoted to blocking because the reply marked a (blocking) finding\n'
     printf -- '- Time: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf -- '\n---\n\n'

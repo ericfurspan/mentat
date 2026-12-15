@@ -159,7 +159,9 @@
 #     publisher token in the Keychain item of service mentat-publish-github, which writes nothing
 #     here, and all else with the read-only token; the outside reviewers from .claude/settings.json
 #     on the default branch as github.com has it now, read with that token (off when it has no
-#     such file, unknown when a read fails), with no fetch. With --request, the spec comes on standard input
+#     such file, unknown when a read fails), with no fetch; where an outside review stopped at its
+#     quota, the head and base branch are fetched with that token for the merge base a fallback
+#     review needs. With --request, the spec comes on standard input
 #     alone (65536 bytes at most, not blank, no NUL byte), read as mentat status --request reads
 #     its file; mentat-git reads no file the caller names. It reads the settings file as review
 #     does, and refuses on a fault in it.
@@ -180,8 +182,8 @@
 #     directory; the reviewer's runs recorded in <git directory>/mentat-git-cache; and Claude,
 #     read-only and offline as mentat review runs it, started with no environment but the fixed
 #     PATH, the account's own home (for its sign-in) and user name, and a temporary folder in
-#     the git directory. Its model, time limit and claude program come from the account's
-#     ~/.config/mentat/config.json alone (mg_reviewer_settings), read before anything
+#     the git directory. Its model, fallback model, time limit and claude program come from the
+#     account's ~/.config/mentat/config.json alone (mg_reviewer_settings), read before anything
 #     else is read, never from the caller's environment or the repository's files.
 #   review --outside [--all] <N> --agent <name> [--request] [--require-ci]  As review, with the same
 #     fetch, checkout, folders, cache and checks, runs mentat review --outside's outside review
@@ -430,6 +432,9 @@ mentat_git() {
       [ -n "${n:-}" ] && [ -n "$agent" ] || mg_die "$mg_usage" 64
       mg_gh_steps "$home" "$agent" login
       mg_reviewer_settings "$home"
+      # A fallback review's merge base now is read with a fetch (review_base_now).
+      mg_no_http_credential
+      mg_fetch_helper "$agent"
       if [ -n "$req" ]; then
         mg_spec "$mg_tmp/spec"
         mg_run status "$n" --request "$mg_tmp/spec"
@@ -453,6 +458,8 @@ mentat_git() {
       mg_gh_steps "$home" "$agent" write
       mg_pr_tie "$n" "$agent"
       mg_reviewer_settings "$home"
+      mg_no_http_credential
+      mg_fetch_helper "$agent"
       if [ -n "$req" ]; then
         mg_spec "$mg_tmp/spec"
         mg_run ready_command "$n" --head "$base" --request "$mg_tmp/spec"
