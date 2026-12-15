@@ -200,18 +200,31 @@ else
   fail "rules.md, agents and skills must load a skill they hand off to, not call it (at: $called)"
 fi
 
-# Where the Inbox lives is a choice the maintainer's own instructions may set: with none, Inbox entries stay
-# the default GitHub issues; with another home named, every idea and leftover scope goes there, never into a
-# GitHub issue, and is held and reported when that home cannot be reached. Each line is <file>|<text it holds>.
+# Where items not yet agreed live is a choice the maintainer's own instructions may set: with none, Inbox and
+# Backlog items stay the default GitHub issues; with a home named for every item not yet agreed, or for the Inbox
+# only (then only the Inbox moves), ideas, found defects and leftover scope go there, never into a new GitHub
+# issue, and are held and reported when that home cannot be reached. Agreement then creates the issue holding a
+# public-safe summary and the unchanged spec, and reads the spec back for its fingerprint. Each line is
+# <file>|<text it holds>.
 # shellcheck disable=SC2016
-inbox_lines='skills/backlog/SKILL.md|with GitHub issues the maintainer'"'"'s own instructions may name another home (`github.md` "Inbox home")
+inbox_lines='skills/backlog/SKILL.md|with GitHub issues the maintainer'"'"'s own instructions may name another home (`github.md` "Backlog home")
 skills/backlog/SKILL.md|that scope goes to the Inbox, in its home (Stages), as one entry naming the item
-skills/backlog/github.md|Inbox home: the default Inbox as Stages says (`idea` issues), unless the maintainer'"'"'s own instructions name another home for the Inbox.
-skills/backlog/github.md|Then every Inbox entry, scope left from a closed issue included, goes there, reached as those instructions say, and never into a GitHub issue
-skills/backlog/github.md|when that home cannot be reached, hold the entry and report it to the maintainer, never filing it on GitHub
+skills/backlog/SKILL.md|`github.md` "Backlog home" says how agreement creates the issue instead
+skills/backlog/github.md|Backlog home: with no other home named, the Inbox and the Backlog are issues as Stages says (`idea` issues and other open issues).
+skills/backlog/github.md|The maintainer'"'"'s own instructions may name one home for every item not yet agreed, or separate homes for the Inbox and the Backlog stage; an instruction naming only an Inbox home moves only the Inbox
+skills/backlog/github.md|when a home cannot be reached, such as from a sandboxed worktree, hold the entry and report it to the maintainer, never filing it on GitHub
+skills/backlog/github.md|A session never creates a new home file inside a worktree.
+skills/backlog/github.md|Building still starts only from a GitHub issue with an agreed spec.
+skills/backlog/github.md|With a home for the Inbox, every Inbox entry, scope left from a closed issue included, goes there and never into a GitHub issue
 skills/backlog/github.md|Accept creates the item as a new issue with `mentat issue create`, holding a fresh public-safe summary
 skills/backlog/github.md|leaves the idea'"'"'s own text in the Inbox
-skills/backlog/github.md|file that scope as one Inbox entry naming it, in the Inbox home'
+skills/backlog/github.md|With a home for the Backlog stage, an accepted idea, a found defect and a filing the maintainer asks for all go there, in the item shape written within the home'"'"'s own format, and scope left unagreed goes to the Inbox'"'"'s home, never into a new GitHub issue
+skills/backlog/github.md|check the title, a fresh public-safe summary of the problem and outcome, and the full spec `mentat spec check` printed against `records.md` "Public records"
+skills/backlog/github.md|no issue is created until a clean spec is agreed
+skills/backlog/github.md|create the issue with `mentat issue create`, its body the summary, then `## Spec` with the spec unchanged
+skills/backlog/github.md|read the spec back from the issue and record its fingerprint (`SKILL.md` "Agreement" step 3)
+skills/backlog/github.md|replace the home'"'"'s entry, if any, with a link to the issue, as the home'"'"'s instructions say; if that update fails, report the issue'"'"'s link to the maintainer and never create a second issue
+skills/backlog/github.md|file that scope as one Inbox entry naming it, in the home that holds the Inbox as "Backlog home" says: any named home that takes the Inbox (one home for every item not yet agreed, an Inbox home, or a home for the Backlog stage); only when no home is named at all, an `idea` issue.'
 while IFS='|' read -r f text; do
   if grep -q -F -- "$text" "$f"; then
     pass "$f holds: $text"

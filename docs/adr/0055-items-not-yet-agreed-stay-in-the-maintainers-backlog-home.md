@@ -1,0 +1,5 @@
+# Items not yet agreed stay in the maintainer's backlog home
+
+Status: Accepted.
+
+Supersedes [0051](0051-the-inbox-home-is-the-maintainers-choice.md) in part, for its rule that an accepted idea becomes a new issue at once: with only the Inbox moved off GitHub, accepted ideas and found defects were still filed as issues, so a public repository published unplanned work, its evidence included, long before anyone agreed a spec. Now, with GitHub issues as the backlog, the maintainer's own instructions may name one home for every item not yet agreed, or separate homes for the Inbox and the Backlog stage, such as a private repository outside the project's checkout; ideas, found defects, asked-for filings and leftover scope go there, and only agreement creates the issue, holding a fresh public-safe summary and the unchanged spec, after which the home's entry becomes a link to it. An instruction naming only an Inbox home keeps 0051's behavior, and with no home named nothing changes; the cost is that unagreed work is no longer visible or linkable on GitHub, and existing open issues stay where they are rather than moving back.

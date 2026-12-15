@@ -24,8 +24,8 @@ Reach an external tracker with its tools, by the name AGENTS.md gives. Without t
 
 ## Stages
 
-- Inbox: undecided ideas, not items yet, kept where the adapter says; with GitHub issues the maintainer's own instructions may name another home (`github.md` "Inbox home"). The maintainer, in chat, accepts, closes, merges or defers each, written as the adapter says.
-- Backlog: accepted, not committed; also parked items and items holding only a decision for the maintainer.
+- Inbox: undecided ideas, not items yet, kept where the adapter says; with GitHub issues the maintainer's own instructions may name another home (`github.md` "Backlog home"). The maintainer, in chat, accepts, closes, merges or defers each, written as the adapter says.
+- Backlog: accepted, not committed; also parked items and items holding only a decision for the maintainer. With GitHub issues, the maintainer's own instructions may keep these in a home of theirs until agreement (`github.md` "Backlog home").
 - Todo: agreed with a spec. Only the maintainer's final yes in `mentat:plan` moves an item here.
 - In Progress: a branch or pull request exists.
 - Done: done, canceled or duplicate.
@@ -60,7 +60,7 @@ Where the adapter says. The spec stays byte for byte as agreed; only an agreed c
 
 When the maintainer's final yes in `mentat:plan` passes `mentat spec check`:
 
-1. For a new idea (a `new-<slug>.md` draft), write the item's exact title as the draft's title line (`# <title>`), create the item under it unless a retry finds an open item with that exact title, and rename the draft `<item id>.md`. A retry reuses what an earlier try wrote.
+1. For a new idea (a `new-<slug>.md` draft), write the item's exact title as the draft's title line (`# <title>`), create the item under it unless a retry finds an open item with that exact title, and rename the draft `<item id>.md`. A retry reuses what an earlier try wrote. With GitHub issues and a home named for the Backlog stage, `github.md` "Backlog home" says how agreement creates the issue instead of this step and step 2's write.
 2. Reviewers read the spec in public, so before writing it on either tracker, check the text `mentat spec check` printed against `records.md` "Public records": it names neither the workspace nor the item; text that fails goes back to the maintainer as a Change (`mentat:plan` step 5). Write it unchanged as the spec, after the item's blocked-by links, and with it remove the description's acceptance criteria and rewrite its outcome to match, again when an agreed change of scope rewrites the spec.
 3. Read the spec back from the tracker into a temporary file and run `mentat fingerprint <file>`. Record that fingerprint in the agent records, citing the agreement, with `; waits` after it; the maintainer's later word to implement the item removes `; waits`. Record beside it, as its own record, the fingerprint shown with the final yes. Record both again when an agreed change of scope rewrites the spec.
 4. Move the item to Todo on a first agreement. It moves to In Progress when its branch exists; link each pull request from the item.
@@ -73,7 +73,7 @@ A title is an imperative verb phrase naming the change, never the symptom: "Keep
 
 ## Filing
 
-File only a change the maintainer would recognize on its own, after a search finds no open item for it. Unasked work and ideas raised mid-task go to the Inbox; a found defect, or a filing the maintainer asks for, goes to Backlog. One review or audit is one entry listing its findings.
+File only a change the maintainer would recognize on its own, after a search finds no open item for it. Unasked work and ideas raised mid-task go to the Inbox; a found defect, or a filing the maintainer asks for, goes to Backlog. Each goes to its stage's home where the adapter names one (`github.md` "Backlog home"), and the search covers that home too. One review or audit is one entry listing its findings.
 
 ## Reading an item
 

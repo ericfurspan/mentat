@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MENTAT_DIRECT_PUSH_REPOS` in `~/.config/mentat/config.json` lists GitHub repositories, as `owner/name`, whose default branch agents may fast-forward directly through the git hooks, such as a private notes repository no one reviews; a deletion, a rewrite and a first branch stay refused, the secret scans and the repository's own hooks still run, and `mentat check` reports a list it cannot use ([0052](docs/adr/0052-listed-repositories-take-a-direct-fast-forward-of-the-default-branch.md)).
 - `MENTAT_FALLBACK_REVIEW_MODEL`, off by default: when the outside reviewer chosen for a pull request that is not security-sensitive stops at its usage quota, which the outside review now posts as `quota`, `mentat review` runs on that model, and `mentat ready` counts it as a `fallback` review when no build record of the round names its model.
 
+### Changed
+
+- With GitHub issues as the backlog, your own instructions may name a backlog home for every item not yet agreed, or separate homes for the Inbox and the Backlog: ideas, found defects, asked-for filings and leftover scope go there, never into a new issue, and agreeing a spec creates the issue with a public-safe summary and the spec. A home named for the Inbox only keeps working as before ([0055](docs/adr/0055-items-not-yet-agreed-stay-in-the-maintainers-backlog-home.md)).
+
 ## [2.0.0] - 2026-12-14
 
 ### Upgrade notes
