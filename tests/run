@@ -223,7 +223,7 @@ skills/backlog/github.md|check the title, a fresh public-safe summary of the pro
 skills/backlog/github.md|no issue is created until a clean spec is agreed
 skills/backlog/github.md|create the issue with `mentat issue create`, its body the summary, then `## Spec` with the spec unchanged
 skills/backlog/github.md|read the spec back from the issue and record its fingerprint (`SKILL.md` "Agreement" step 3)
-skills/backlog/github.md|replace the home'"'"'s entry with a link to the issue, as the home'"'"'s instructions say; if that update fails, report the issue'"'"'s link to the maintainer and never create a second issue
+skills/backlog/github.md|replace the home'"'"'s entry, if any, with a link to the issue, as the home'"'"'s instructions say; if that update fails, report the issue'"'"'s link to the maintainer and never create a second issue
 skills/backlog/github.md|file that scope as one Inbox entry naming it, in the home that holds the Inbox as "Backlog home" says: any named home that takes the Inbox (one home for every item not yet agreed, an Inbox home, or a home for the Backlog stage); only when no home is named at all, an `idea` issue.'
 while IFS='|' read -r f text; do
   if grep -q -F -- "$text" "$f"; then
