@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `mentat review` and `mentat second-opinion` read `MENTAT_REVIEW_MODEL`, `MENTAT_FALLBACK_REVIEW_MODEL` and `MENTAT_REVIEW_TIMEOUT_SECONDS` only from `~/.config/mentat/config.json` ([the settings file](docs/settings.md#the-settings-file)), as `mentat-git` does, never from the environment. Move any you set in the `env` block of Claude Code's settings into that file; `mentat check` names each one left ([0054](docs/adr/0054-mentat-reads-every-review-setting-from-the-settings-file.md)).
+
 ### Added
 
 - With `MENTAT_LOCAL_BACKLOG` on, a repository with no external tracker keeps its new items, their specs, decisions and agent records in a local backlog on your computer instead of public GitHub issues; `mentat item` writes it, and a pull request carries a `Local spec` line in place of an item number ([0054](docs/adr/0054-planning-can-stay-in-local-files.md)).

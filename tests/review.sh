@@ -643,10 +643,13 @@ for args in "--codex 7" "--codex --request f 7" "--stop 7"; do
   rc=$("$mentat" review $args >"$STUB/out" 2>&1; echo $?)
   check "mentat review $args exits 64, posts and reads nothing, and names --outside" '[ "$rc" = 64 ] && [ "$(cat "$STUB/out")" = "mentat: usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number>" ] && [ ! -f "$STUB/calls" ]'
 done
-# The one time limit, MENTAT_REVIEW_TIMEOUT_SECONDS: a whole number of 1 or more.
-for bad in 0 00 abc -1 1.5 " 5" ""; do
-  reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=$bad "$mentat" review 7 >"$STUB/out" 2>&1; echo $?)
-  check "MENTAT_REVIEW_TIMEOUT_SECONDS=\"$bad\" is a usage error (exit 64) that reads nothing" '[ "$rc" = 64 ] && grep -qxF "mentat: MENTAT_REVIEW_TIMEOUT_SECONDS must be a whole number of 1 or more, not \"$bad\"" "$STUB/out" && [ ! -f "$STUB/calls" ]'
+# The one time limit, MENTAT_REVIEW_TIMEOUT_SECONDS in the settings file of a home of the test's
+# own: a whole number of 1 or more, else the review refuses (exit 1) before reading anything.
+mkdir -p "$root/home/.config/mentat"
+for bad in 0 '"30"' -1 1.5 '""' 1000000000; do
+  printf '{"MENTAT_REVIEW_TIMEOUT_SECONDS": %s}\n' "$bad" >"$root/home/.config/mentat/config.json"
+  reset; rc=$(HOME="$root/home" "$mentat" review 7 >"$STUB/out" 2>&1; echo $?)
+  check "MENTAT_REVIEW_TIMEOUT_SECONDS $bad in the settings file refuses the review (exit 1) and reads nothing" '[ "$rc" = 1 ] && grep -qxF "mentat: MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/config.json must be a whole number of 1 or more; no reviewer ran" "$STUB/out" && [ ! -f "$STUB/calls" ]'
 done
 rc=$("$mentat" review abc >/dev/null 2>&1; echo $?)
 check "bad pull request number is a usage error (exit 64)" '[ "$rc" = 64 ]'

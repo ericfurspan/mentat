@@ -275,7 +275,7 @@ check "another failure is told now from the second in a row" '[ "$rc" = 0 ] && [
 # The command's own time limit, and Mentat's.
 reset; printf 'no answer: timeout\n' >"$STUB/rook_out"; echo 3 >"$STUB/rook_exit"; ended "the command's own time limit" "the rook command's own time limit passed"
 reset; printf 'no answer: timeout %s\n' "$MARK" >"$STUB/rook_out"; echo 3 >"$STUB/rook_exit"; ended "exit 3 with a line that only starts as the time limit's" "rook gave no answer"
-reset; touch "$STUB/rook_hang"; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 run)
+reset; touch "$STUB/rook_hang"; jq '. + {MENTAT_REVIEW_TIMEOUT_SECONDS: 1}' "$HOME/.config/mentat/config.json" >"$root/timeout.json" && mv "$root/timeout.json" "$HOME/.config/mentat/config.json"; rc=$(run)
 check "Mentat's time limit keeps its own words, counts, and stops the command" '[ "$rc" = 0 ] && row rook "did not finish (rook did not finish within 1 seconds)" && counted && quiet && ! kill -0 "$(cat "$STUB/rook_pid")" 2>/dev/null'
 
 # The end token missing: did not finish, counted.

@@ -156,6 +156,17 @@ stub_reset() {
 }
 reset() { stub_reset; rm -f "$XDG_CACHE_HOME"/mentat/reviewer-failures-*; }
 run() { (cd "$root/work" && "$mentat" review "${1:-7}" >"$STUB/out" 2>&1); echo $?; }
+# with_settings <JSON object> <command>...: runs <command> with the object's keys added to the
+# settings file (made when there is none), then puts the file back as it was.
+with_settings() {
+  local obj=$1 had="" rc=0
+  shift
+  [ ! -f "$CFG" ] || had=$(cat "$CFG")
+  jq -n --argjson a "${had:-null}" --argjson b "$obj" '($a // {}) + $b' >"$CFG"
+  "$@" || rc=$?
+  if [ -n "$had" ]; then printf '%s\n' "$had" >"$CFG"; else rm -f "$CFG"; fi
+  return "$rc"
+}
 posted() { [ -f "$STUB/comment" ]; }
 # The posted review: a heading line, then the bullets and the reply folded; the reply's own
 # result line is the last line inside the fold, and nothing follows the fold.
@@ -241,9 +252,15 @@ check "the diff and the commit log are files in the folder Claude may also read,
 check "the prompt opening says only the checkout and the diff folder can be read, a read elsewhere is refused and fails the review, and a gap there is no reason for INCOMPLETE, which stays for an unreadable material file in the checkout or the diff" 'opening=$(grep "^Review pull request #7. " "$STUB/prompt") && grep -qF "Your file tools can read only this checkout and the folder holding the diff and the commit log" <<<"$opening" && grep -qF "a read anywhere else is refused and fails the whole review, so attempt none" <<<"$opening" && grep -qF "not as a reason for INCOMPLETE, which stays for a material file in this checkout, or the diff, that cannot be read, and not as a guessed finding" <<<"$opening"'
 reset; rc=$(CLAUDE_CODE_PLUGIN_DIRS="$root/plugins" ANTHROPIC_API_KEY=stub-key run)
 check "an inherited plugin folder does not reach Claude, and the sign-in variable does" '[ "$rc" = 0 ] && grep -qx "CLAUDE_CODE_PLUGIN_DIRS " "$STUB/env" && grep -qx "ANTHROPIC_API_KEY set" "$STUB/env"'
-reset; echo claude-sonnet-4-5 >"$STUB/model_ran"; rc=$(MENTAT_REVIEW_MODEL=sonnet run)
-check "MENTAT_REVIEW_MODEL sets the review model" '[ "$rc" = 0 ] && [ "$(arg --model)" = sonnet ] && folded | grep -qx -- "- Model: claude-sonnet-4-5"'
-reset; rc=$(MENTAT_REVIEW_MODEL=sonnet run)
+reset; echo claude-sonnet-4-5 >"$STUB/model_ran"; rc=$(with_settings '{"MENTAT_REVIEW_MODEL": "sonnet"}' run)
+check "MENTAT_REVIEW_MODEL in the settings file sets the review model" '[ "$rc" = 0 ] && [ "$(arg --model)" = sonnet ] && folded | grep -qx -- "- Model: claude-sonnet-4-5"'
+# The review settings are the file's alone: set only in this environment, none has an effect
+# (a time limit of 0 there would be refused if it were read).
+reset; rc=$(MENTAT_REVIEW_MODEL=sonnet MENTAT_REVIEW_TIMEOUT_SECONDS=0 run)
+check "MENTAT_REVIEW_MODEL and MENTAT_REVIEW_TIMEOUT_SECONDS set only in the environment have no effect" '[ "$rc" = 0 ] && posted && [ "$(arg --model)" = opus ]'
+reset; rc=$(MENTAT_REVIEW_MODEL=haiku with_settings '{"MENTAT_REVIEW_MODEL": "sonnet"}' run)
+check "with MENTAT_REVIEW_MODEL in both, the settings file's sets the review model" '[ "$rc" = 0 ] && [ "$(arg --model)" = sonnet ]'
+reset; rc=$(with_settings '{"MENTAT_REVIEW_MODEL": "sonnet"}' run)
 check "a model that ran other than the one asked for is recorded with the one asked for" '[ "$rc" = 0 ] && folded | grep -qx -- "- Model: claude-opus-4-9 (asked for sonnet)"'
 reset; echo "claude-opus-4-9,claude-haiku-4-5" >"$STUB/model_ran"; rc=$(run)
 check "every model that ran is named" '[ "$rc" = 0 ] && folded | grep -qx -- "- Model: claude-haiku-4-5, claude-opus-4-9"'
@@ -254,7 +271,7 @@ closed() { # $1 the reason's fragment
   [ "$rc" = 1 ] && ! posted && grep -qF -- "mentat: not reviewed: $1" "$STUB/out"
 }
 reset; echo 1 >"$STUB/exit"; printf '{"type":"result","subtype":"success","is_error":true,"result":"There is an issue with the selected model (nosuch).\\nmore","permission_denials":[],"modelUsage":{}}\n' >"$STUB/raw"; rc=$(run)
-check "a claude that exits non-zero is not reviewed, with its error line and how to set the model" 'closed "claude exited with status 1: There is an issue with the selected model (nosuch).; the review model is set with MENTAT_REVIEW_MODEL (now opus)" && ! grep -q more "$STUB/out"'
+check "a claude that exits non-zero is not reviewed, with its error line and how to set the model" 'closed "claude exited with status 1: There is an issue with the selected model (nosuch).; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus)" && ! grep -q more "$STUB/out"'
 reset; echo 3 >"$STUB/exit"; rc=$(run)
 check "a non-zero exit with a full reply is still not reviewed" 'closed "claude exited with status 3: Nothing to flag."'
 reset; : >"$STUB/raw"; rc=$(run)
@@ -264,21 +281,21 @@ check "output that is not JSON is not reviewed, even with a result line" 'closed
 reset; printf '{"type":"result","subtype":"success","is_error":false,"result":"REVIEW RESULT: CLEAN"}\n' >"$STUB/raw"; rc=$(run)
 check "JSON without the denials and the models that ran is not reviewed" 'closed "Claude'"'"'s output is not the JSON result it gives with --output-format json"'
 reset; echo error_max_turns >"$STUB/subtype"; rc=$(run)
-check "a run that did not end in success is not reviewed, and says how to set the model" 'closed "Claude'"'"'s run ended with error_max_turns, not success; the review model is set with MENTAT_REVIEW_MODEL (now opus)"'
+check "a run that did not end in success is not reviewed, and says how to set the model" 'closed "Claude'"'"'s run ended with error_max_turns, not success; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus)"'
 # Such a run, as Claude Code prints it: no result text, and exit 1.
 ENDED='{"type":"result","subtype":"error_max_turns","is_error":true,"permission_denials":[],"modelUsage":{"claude-opus-4-9":{}}}'
 reset; printf '%s\n' "$ENDED" >"$STUB/raw"; echo 1 >"$STUB/exit"; rc=$(run)
-check "a run that ended without success and exited 1 says how it ended" 'closed "claude exited with status 1: the run ended with error_max_turns; the review model is set with MENTAT_REVIEW_MODEL (now opus)"'
+check "a run that ended without success and exited 1 says how it ended" 'closed "claude exited with status 1: the run ended with error_max_turns; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus)"'
 reset; printf '%s\n' "$ENDED" >"$STUB/raw"; rc=$(run)
 check "a run that ended without success and with no result text, exiting 0, says how it ended" 'closed "Claude'"'"'s run ended with error_max_turns, not success"'
 reset; printf '{"type":"result","subtype":"success","is_error":true,"result":"Prompt is too long","permission_denials":[],"modelUsage":{"claude-opus-4-9":{}}}\n' >"$STUB/raw"; rc=$(run)
-check "a result marked as an error is not reviewed" 'closed "Claude reported an error: Prompt is too long; the review model is set with MENTAT_REVIEW_MODEL (now opus)"'
+check "a result marked as an error is not reviewed" 'closed "Claude reported an error: Prompt is too long; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus)"'
 reset; echo '[{"tool_name":"Read","tool_use_id":"t1","tool_input":{"file_path":"/outside/secret"}},{"tool_name":"Read","tool_use_id":"t2","tool_input":{}}]' >"$STUB/denials"; rc=$(run)
 check "a denied tool call is not reviewed, naming the tool and not the path" 'closed "Claude was denied 2 tool call(s) (Read), so the review may not have read what it needed" && ! grep -q /outside/secret "$STUB/out"'
 reset; printf '{"type":"result","subtype":"success","is_error":false,"result":"REVIEW RESULT: CLEAN","permission_denials":[],"modelUsage":{}}\n' >"$STUB/raw"; rc=$(run)
 check "a result that does not say which model ran is not reviewed" 'closed "Claude'"'"'s output does not say which model ran"'
-reset; touch "$STUB/hang"; took=$SECONDS; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 run); took=$((SECONDS - took))
-check "a run past the time limit is not reviewed" 'closed "Claude did not finish within 1 seconds"'
+reset; touch "$STUB/hang"; took=$SECONDS; rc=$(with_settings '{"MENTAT_REVIEW_TIMEOUT_SECONDS": 1}' run); took=$((SECONDS - took))
+check "a run past the time limit in the settings file is not reviewed" 'closed "Claude did not finish within 1 seconds"'
 check "a run past the time limit has its model stopped" '! kill -0 "$(cat "$STUB/model_pid")" 2>/dev/null'
 # 25 stays under the stub's 30-second hang (exec sleep 30), so a limit that never fires still fails it.
 check "a run past the time limit ends in under 25 seconds" '[ "$took" -lt 25 ]'
@@ -789,11 +806,11 @@ raised() { grep '^mentat: tell the maintainer now:' "$STUB/out"; }
 # The record's lines without their timestamps and run tokens, on one line; every line has a timestamp.
 recorded() { ! grep -qv '^[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z ' "$REC" && [ "$(cut -d" " -f2,3 "$REC" | tr '\n' ' ')" = "$1" ]; }
 fail_run() { stub_reset; echo "${2:-$H}" >"$STUB/head"; echo 3 >"$STUB/exit"; rc=$(run "${1:-7}"); }
-NOT_REVIEWED_3="mentat: not reviewed: claude exited with status 3: Nothing to flag.; the review model is set with MENTAT_REVIEW_MODEL (now opus)"
+NOT_REVIEWED_3="mentat: not reviewed: claude exited with status 3: Nothing to flag.; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus)"
 reset; fail_run 7
 check "a first tool failure is recorded and not raised: exit 1 and the not-reviewed line alone, as before" '[ "$rc" = 1 ] && [ "$(cat "$STUB/out")" = "$NOT_REVIEWED_3" ] && recorded "fail owner/repo#7 "'
 fail_run 8 "$H2"
-check "a second tool failure in a row, on another pull request, adds one line telling the maintainer now: Claude, the count, both pull requests and the reason without Claude's own text (exit 1)" '[ "$rc" = 1 ] && [ "$(raised | wc -l | tr -d " ")" = 1 ] && [ "$(raised)" = "mentat: tell the maintainer now: Claude has failed 2 times in a row (owner/repo#7, owner/repo#8): claude exited with status 3; the review model is set with MENTAT_REVIEW_MODEL (now opus)" ] && grep -qxF "$NOT_REVIEWED_3" "$STUB/out" && recorded "fail owner/repo#7 fail owner/repo#8 "'
+check "a second tool failure in a row, on another pull request, adds one line telling the maintainer now: Claude, the count, both pull requests and the reason without Claude's own text (exit 1)" '[ "$rc" = 1 ] && [ "$(raised | wc -l | tr -d " ")" = 1 ] && [ "$(raised)" = "mentat: tell the maintainer now: Claude has failed 2 times in a row (owner/repo#7, owner/repo#8): claude exited with status 3; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus)" ] && grep -qxF "$NOT_REVIEWED_3" "$STUB/out" && recorded "fail owner/repo#7 fail owner/repo#8 "'
 fail_run 7
 check "a third in a row names each pull request once" '[ "$rc" = 1 ] && raised | grep -qF "Claude has failed 3 times in a row (owner/repo#7, owner/repo#8): "'
 stub_reset; rc=$(run 7)
@@ -826,13 +843,13 @@ canary_run() { # $1: exit; $2: raw JSON or empty; the rest: env for the run
   rc=$(for a in "$@"; do export "${a?}"; done; run 7)
 }
 reset; canary_run 3 ""; canary_run 3 ""
-check "Claude exiting non-zero twice in a row: the raise line leaves out Claude's text, which the not-reviewed line keeps" '[ "$rc" = 1 ] && [ "$(raised)" = "mentat: tell the maintainer now: Claude has failed 2 times in a row (owner/repo#7): claude exited with status 3; the review model is set with MENTAT_REVIEW_MODEL (now opus)" ] && grep -qxF "mentat: not reviewed: claude exited with status 3: $CANARY; the review model is set with MENTAT_REVIEW_MODEL (now opus)" "$STUB/out"'
+check "Claude exiting non-zero twice in a row: the raise line leaves out Claude's text, which the not-reviewed line keeps" '[ "$rc" = 1 ] && [ "$(raised)" = "mentat: tell the maintainer now: Claude has failed 2 times in a row (owner/repo#7): claude exited with status 3; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus)" ] && grep -qxF "mentat: not reviewed: claude exited with status 3: $CANARY; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus)" "$STUB/out"'
 ERR_JSON='{"type":"result","subtype":"success","is_error":true,"result":"'$CANARY'\nmore","permission_denials":[],"modelUsage":{"claude-opus-4-9":{}}}'
 reset; canary_run 0 "$ERR_JSON"; canary_run 0 "$ERR_JSON"
-check "Claude reporting an error twice in a row: the raise line leaves out Claude's text, which the not-reviewed line keeps" '[ "$rc" = 1 ] && [ "$(raised)" = "mentat: tell the maintainer now: Claude has failed 2 times in a row (owner/repo#7): Claude reported an error; the review model is set with MENTAT_REVIEW_MODEL (now opus)" ] && grep -qxF "mentat: not reviewed: Claude reported an error: $CANARY; the review model is set with MENTAT_REVIEW_MODEL (now opus)" "$STUB/out"'
+check "Claude reporting an error twice in a row: the raise line leaves out Claude's text, which the not-reviewed line keeps" '[ "$rc" = 1 ] && [ "$(raised)" = "mentat: tell the maintainer now: Claude has failed 2 times in a row (owner/repo#7): Claude reported an error; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus)" ] && grep -qxF "mentat: not reviewed: Claude reported an error: $CANARY; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus)" "$STUB/out"'
 SUBTYPE_JSON='{"type":"result","subtype":"'$CANARY'","is_error":false,"result":"REVIEW RESULT: CLEAN","permission_denials":[],"modelUsage":{"claude-opus-4-9":{}}}'
 reset; canary_run 0 "$SUBTYPE_JSON"; canary_run 0 "$SUBTYPE_JSON"
-check "a run not ending in success twice in a row: the raise line leaves out how Claude says it ended, which the not-reviewed line keeps" '[ "$rc" = 1 ] && [ "$(raised)" = "mentat: tell the maintainer now: Claude has failed 2 times in a row (owner/repo#7): Claude'"'"'s run did not end in success; the review model is set with MENTAT_REVIEW_MODEL (now opus)" ] && grep -qxF "mentat: not reviewed: Claude'"'"'s run ended with $CANARY, not success; the review model is set with MENTAT_REVIEW_MODEL (now opus)" "$STUB/out"'
+check "a run not ending in success twice in a row: the raise line leaves out how Claude says it ended, which the not-reviewed line keeps" '[ "$rc" = 1 ] && [ "$(raised)" = "mentat: tell the maintainer now: Claude has failed 2 times in a row (owner/repo#7): Claude'"'"'s run did not end in success; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus)" ] && grep -qxF "mentat: not reviewed: Claude'"'"'s run ended with $CANARY, not success; the review model is set with MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json (now opus)" "$STUB/out"'
 DENIED_JSON='{"type":"result","subtype":"success","is_error":false,"result":"REVIEW RESULT: CLEAN","permission_denials":[{"tool_name":"'$CANARY'","tool_use_id":"t1","tool_input":{}}],"modelUsage":{"claude-opus-4-9":{}}}'
 reset; canary_run 0 "$DENIED_JSON"; canary_run 0 "$DENIED_JSON"
 check "a denied tool call twice in a row: the raise line gives the count without the tool names, which the not-reviewed line keeps" '[ "$rc" = 1 ] && [ "$(raised)" = "mentat: tell the maintainer now: Claude has failed 2 times in a row (owner/repo#7): Claude was denied 1 tool call(s), so the review may not have read what it needed" ] && grep -qxF "mentat: not reviewed: Claude was denied 1 tool call(s) ($CANARY), so the review may not have read what it needed" "$STUB/out"'
@@ -964,14 +981,14 @@ quota_run() { mine "## Outside review of $H: spec fingerprint none, reviewers co
 - Merge base: ${QUOTA_MB:-$BASE}
 - Time limit: 1800 seconds"; }
 QUOTA_ROW="quota (codex exited with status 1)"
-fallback_run() { echo claude-fable-5-2 >"$STUB/model_ran"; MENTAT_FALLBACK_REVIEW_MODEL=${1-fable} run; }
+fallback_run() { echo claude-fable-5-2 >"$STUB/model_ran"; with_settings "$(jq -n --arg m "${1-fable}" '{MENTAT_FALLBACK_REVIEW_MODEL: $m}')" run; }
 reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run)
 check "fallback: the outside reviewer at its quota and MENTAT_FALLBACK_REVIEW_MODEL set: Claude reviews its own build on that model and posts, recording that it ran as the fallback review" '[ "$rc" = 0 ] && posted && [ "$(arg --model)" = fable ] && folded | grep -qx -- "- Model: claude-fable-5-2" && folded | grep -qx -- "- Fallback review: on fable, merge base $BASE"'
 check "fallback: mentat status counts the head reviewed by the fallback review" 'status | grep -q "head reviewed: yes (fallback review: Claude on claude-fable-5-2; codex out of usage), outside: posted on ${H:0:7} (codex: quota; "'
 rm -f "$STUB/calls" "$STUB/comment"; rc=$(fallback_run)
 check "fallback: a second fallback review of the head and spec is refused by the budget (exit 7)" '[ "$rc" = 7 ] && ! posted && ! grep -qx claude "$STUB/calls"'
 reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run "")
-check "fallback: with MENTAT_FALLBACK_REVIEW_MODEL unset, Claude does not review its own build (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+check "fallback: with MENTAT_FALLBACK_REVIEW_MODEL empty in the settings file, Claude does not review its own build (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
 reset; record_model opus; quota_run "rotation for #7" "did not finish (Codex did not finish within 1 seconds)"; rc=$(fallback_run)
 check "fallback: an outside reviewer that timed out is not at its quota: Claude does not run (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
 reset; record_model opus; quota_run "the guardrail path lib/review.sh" "$QUOTA_ROW"; rc=$(fallback_run)
@@ -980,9 +997,8 @@ reset; record_model ""; quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_
 check "fallback: a claude record with no model: Claude does not run (exit 8), saying why the fallback may not count" 'not_run "claude built ${H:0:7}, in the whole pull request; a fallback review on fable may not count: a claude build record of the round gives no model"'
 reset; record_model claude-fable-5-2; quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run)
 check "fallback: a record naming a model the fallback model matches: Claude does not run (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request; a fallback review on fable may not count: a build record of the round names a model it matches"'
-reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; cfg_fb='{"MENTAT_REVIEWERS": ["codex"], "MENTAT_FALLBACK_REVIEW_MODEL": "fable"}'; printf '%s' "$cfg_fb" >"$HOME/.config/mentat/config.json"; rc=$(fallback_run "")
-check "fallback: mentat takes MENTAT_FALLBACK_REVIEW_MODEL from its environment, not the settings file, which accepts it" 'not_run "claude built ${H:0:7}, in the whole pull request"'
-listed '["codex"]'
+reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(MENTAT_FALLBACK_REVIEW_MODEL=fable fallback_run "")
+check "fallback: MENTAT_FALLBACK_REVIEW_MODEL set only in the environment has no effect: Claude does not review its own build (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
 # The quota result holds for the change it judged, from the merge base its comment records.
 reset; record_model opus; QUOTA_MB=$SHA1 quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run)
 check "fallback: the merge base moved since the outside review (a retargeted base): Claude does not run (exit 8), saying why" 'not_run "claude built ${H:0:7}, in the whole pull request; a fallback review on fable may not count: the merge base moved from ${SHA1:0:7} to ${BASE:0:7} since the outside review"'
@@ -1010,7 +1026,7 @@ mine "## Outside review of $H2: spec fingerprint none, reviewers codex
 - Reviewers chosen by: rotation for #8
 - Merge base: $BASE
 - Time limit: 1800 seconds"
-echo claude-fable-5-2 >"$STUB/model_ran"; rc=$(MENTAT_FALLBACK_REVIEW_MODEL=fable run 8)
+echo claude-fable-5-2 >"$STUB/model_ran"; rc=$(with_settings '{"MENTAT_FALLBACK_REVIEW_MODEL": "fable"}' run 8)
 check "fallback: an earlier Claude review that does not count leaves the fallback reviewing the whole pull request ($BASE..$H2)" '[ "$rc" = 0 ] && posted && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ] && grep -qx -- "- Review mode: discovery" "$STUB/comment"'
 # The same pull request with a finished outside review of its first commit, for an earlier spec,
 # which starts the round of its head: the fallback still reviews from the merge base.
@@ -1044,7 +1060,7 @@ mine "## Outside review of $H2: spec fingerprint none, reviewers codex
 - Reviewers chosen by: rotation for #8
 - Merge base: $BASE
 - Time limit: 1800 seconds"
-echo claude-fable-5-2 >"$STUB/model_ran"; rc=$(MENTAT_FALLBACK_REVIEW_MODEL=fable run 8)
+echo claude-fable-5-2 >"$STUB/model_ran"; rc=$(with_settings '{"MENTAT_FALLBACK_REVIEW_MODEL": "fable"}' run 8)
 check "fallback: a finished review of an earlier head, for another spec, still leaves the fallback reviewing the whole pull request ($BASE..$H2)" '[ "$rc" = 0 ] && posted && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ] && grep -q "Change reviewed: $BASE..$H2" "$STUB/comment" && grep -qx -- "- Review mode: discovery" "$STUB/comment"'
 # An ordinary review never starts from a fallback review: pull request 8's first commit, Claude's,
 # had a fallback review, and Codex built its head, so Claude's review of the head reviews the
@@ -1119,19 +1135,17 @@ main_settings '{}'; rm -f "$HOME/.config/mentat/config.json"
 reset
 
 # The settings file, ~/.config/mentat/config.json in $HOME, read with jq by the loader mentat-git
-# shares (lib/review.sh). mentat checks the whole file, but the local review takes none of its
-# settings from it: the model and the time limit stay environment settings, and
-# MENTAT_CLAUDE_PATH is mentat-git's alone. No file leaves today's defaults (above).
+# shares (lib/review.sh). mentat checks the whole file and takes the review model, the fallback
+# review's and the time limit from it alone (above); MENTAT_CLAUDE_PATH is mentat-git's alone.
+# No file leaves today's defaults (above).
 config=$HOME/.config/mentat/config.json
 cfg() { printf '%s' "$1" >"$config"; }
-reset; cfg '{"MENTAT_REVIEW_MODEL": "sonnet", "MENTAT_REVIEW_TIMEOUT_SECONDS": 1, "MENTAT_CLAUDE_PATH": "/invented/claude", "MENTAT_CODEX_MODEL": "invented-model"}'; rc=$(run)
-check "settings file: a valid file is read, but the local review keeps the default model and the claude on PATH" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls" && [ "$(arg --model)" = opus ]'
+reset; cfg '{"MENTAT_REVIEW_MODEL": "sonnet", "MENTAT_REVIEW_TIMEOUT_SECONDS": 600, "MENTAT_CLAUDE_PATH": "/invented/claude", "MENTAT_CODEX_MODEL": "invented-model"}'; rc=$(run)
+check "settings file: a valid file is read, and the local review runs on its model with the claude on PATH" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls" && [ "$(arg --model)" = sonnet ]'
 reset; cfg '{"MENTAT_PRIVATE_WORDS": ["#\tan invented comment", "invented\tword"]}'; rc=$(run)
 check "settings file: a word list moved from the old file with tabs in its lines is read and the review posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 reset; cfg '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes", "Octo-2/notes.archive"]}'; rc=$(run)
 check "settings file: a direct-push list is read and the review posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
-reset; cfg '{"MENTAT_REVIEW_MODEL": "sonnet"}'; rc=$(MENTAT_REVIEW_MODEL=haiku run)
-check "settings file: the environment's MENTAT_REVIEW_MODEL sets the local review's model, not the file's" '[ "$rc" = 0 ] && [ "$(arg --model)" = haiku ]'
 # An old ~/.config/mentat/reviewer-settings is not read: one that the old loader refused changes nothing.
 reset; rm -f "$config"; printf 'MENTAT_REVIEW_MODEL=--invented\nnot a setting\n' >"$HOME/.config/mentat/reviewer-settings"; rc=$(run)
 check "settings file: an old reviewer-settings file is not read" '[ "$rc" = 0 ] && posted && [ "$(arg --model)" = opus ]'

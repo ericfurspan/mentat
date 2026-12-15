@@ -224,6 +224,23 @@ c_review_settings() {
   elif (PATH=$fixed; command -v jq >/dev/null 2>&1); then c_ok "jq is on mentat-git's fixed PATH, which reviews through mentat-git need"
   else c_warn "jq is not on mentat-git's fixed PATH ($fixed): mentat-git refuses every step, its reviews included"; fi
 }
+# The review settings, which mentat reads from ~/.config/mentat/config.json alone (lib/review.sh
+# review_config_use): a warning naming each one this environment sets, not empty, while the file
+# does not, never its value. The file is read only when this environment sets one; reading it sets
+# each to the file's value or unsets it. When the file has a fault, each such one warns too (mentat
+# reviewers' line below says what the fault is).
+c_review_env() {
+  local k here="" read=yes
+  for k in MENTAT_REVIEW_MODEL MENTAT_FALLBACK_REVIEW_MODEL MENTAT_REVIEW_TIMEOUT_SECONDS; do
+    [ -z "${!k:-}" ] || here="$here $k"
+  done
+  [ -n "$here" ] || return 0
+  review_config_try || read=no
+  for k in $here; do
+    [ "$read" = no ] || [ -z "${!k:-}" ] || continue
+    c_warn "$k is set in this environment, which mentat no longer reads: move it to ~/.config/mentat/config.json (docs/settings.md)"
+  done
+}
 # c_gone_file <old file> <key> <kind> [<value>]: a warning for an old settings file in
 # ~/.config/mentat, which nothing reads now, while <key> (of that kind, as mentat_config_value
 # reads it) is unset: to set it (<value>, such as " to true", says to what), then delete the
@@ -309,6 +326,7 @@ check() {
   [ "$check_problems" = 0 ] || c_finish
   c_review_tools
   c_review_settings
+  c_review_env
   c_checkouts_folder
   c_kept_branches_switch
   c_direct_push_repos

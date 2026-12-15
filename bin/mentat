@@ -21,7 +21,8 @@
 #     is none or it is no longer among its commits), or, with outside reviewers listed, a
 #     commit of the round has no record; it prints which commit, and nothing ran or was
 #     posted. With outside reviewers off or none listed, Claude reviews its own build too and
-#     no record is needed. With MENTAT_FALLBACK_REVIEW_MODEL set, Claude reviews its own build
+#     no record is needed. With MENTAT_FALLBACK_REVIEW_MODEL set (in the settings file, as
+#     each review setting is), Claude reviews its own build
 #     on that model as a fallback review where the outside reviewer chosen by turn (no guardrail
 #     path, no --all) stopped at its usage quota (its row says quota) and no build record of the
 #     round names a matching model or is claude's with none; exit 8 says why one may not. Only finished reviews by reviewers eligible on their head count
@@ -39,10 +40,11 @@
 #     Claude runs in a fresh context, with read tools only, at --effort high, on
 #     MENTAT_REVIEW_MODEL (default opus). MENTAT_REVIEW_TIMEOUT_SECONDS is
 #     the one time limit of every reviewer, Claude and each outside one (a whole number of
-#     1 or more; any other value exits 64). The review budget is fixed at 3 distinct
+#     1 or more, default 1800). The review budget is fixed at 3 distinct
 #     reviewed heads per pull request. Every review and second opinion first reads
 #     ~/.config/mentat/config.json in $HOME with jq (lib/review.sh review_config), exiting 1
-#     before anything else is read when jq is missing or the file has a fault.
+#     before anything else is read when jq is missing or the file has a fault; these three
+#     review settings come from that file alone, never from the environment.
 #   mentat review --outside [--all] <PR>  One outside reviewer listed here reviews the head
 #     (and may run in parallel with mentat review or standalone): the listed one at the
 #     pull request's number modulo the list's length, in list order, else the next after it
@@ -202,7 +204,7 @@
 #     out (not a tool failure: nothing was sent), 64 usage. After the usage checks it reads the switch and the list as mentat reviewers
 #     does; then it fetches origin's default branch into a private ref, leaving
 #     origin/<default> and FETCH_HEAD as they are. The time limit is
-#     MENTAT_REVIEW_TIMEOUT_SECONDS. A reviewer may search the web here (never in review).
+#     MENTAT_REVIEW_TIMEOUT_SECONDS in the settings file. A reviewer may search the web here (never in review).
 #   review --outside and second-opinion belong to the mentat-reviewers module: mentat
 #     hands review --outside, with its other options in the order --request <file>
 #     (whenever given), --require-ci, the number, and second-opinion, with the arguments
@@ -220,7 +222,9 @@
 #     list misses a private repository this account can reach, by count only, the Mentat
 #     plugin is installed at different versions, jq is not on mentat-git's fixed PATH (read
 #     from bin/mentat-git's first line), a settings file Mentat 1.0.0 read in place of a key of
-#     ~/.config/mentat/config.json is left in ~/.config/mentat, where nothing reads it now, or,
+#     ~/.config/mentat/config.json is left in ~/.config/mentat, where nothing reads it now, a
+#     review setting (MENTAT_REVIEW_MODEL, MENTAT_FALLBACK_REVIEW_MODEL or
+#     MENTAT_REVIEW_TIMEOUT_SECONDS) is set in its environment but not in that file, by key only, or,
 #     with MENTAT_WARN_KEPT_BRANCHES true, the repository keeps head branches after merge.
 #     0 Mentat can work (warnings printed), 1 it cannot.
 #   mentat fingerprint <file> [<expected>]  Prints the file's spec fingerprint, read as
