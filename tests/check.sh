@@ -548,6 +548,20 @@ for linked in .config .config/mentat; do
 done
 settings
 
+# The direct-push list, MENTAT_DIRECT_PUSH_REPOS: a count when it can be used, never a name; a
+# warning naming the key when it cannot, as the git pre-push hook then lists no repository.
+direct() { settings; jq --argjson d "$1" '. + {MENTAT_DIRECT_PUSH_REPOS: $d}' "$HOME/.config/mentat/config.json" >"$root/direct.json" && mv "$root/direct.json" "$HOME/.config/mentat/config.json"; }
+DP_BAD="WARN: MENTAT_DIRECT_PUSH_REPOS in ~/.config/mentat/config.json is not an array of GitHub repositories, each owner/name (a name not ending in .git), so the git hooks let agents push to no repository's default branch (docs/settings.md)"
+reset; rc=$(run)
+check "no MENTAT_DIRECT_PUSH_REPOS: no line about it" '[ "$rc" = 0 ] && ! grep -q MENTAT_DIRECT_PUSH_REPOS "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
+direct '["octo/notes", "Octo-2/notes.archive"]'; reset; rc=$(run)
+check "a MENTAT_DIRECT_PUSH_REPOS of two repositories: one OK line with the count, no name" '[ "$rc" = 0 ] && grep -qxF "OK: MENTAT_DIRECT_PUSH_REPOS in ~/.config/mentat/config.json lists 2 repositories whose default branch agents may fast-forward directly" "$STUB/out" && ! grep -q octo "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
+for bad in '"octo/notes"' '{"octo": "notes"}' '["octo/notes", "octo"]' '["octo/notes", "octo/no tes"]' '["-octo/notes"]' '["octo/notes.git"]' '[""]' '["octo/notes/extra"]'; do
+  direct "$bad"; reset; rc=$(run)
+  check "a MENTAT_DIRECT_PUSH_REPOS of $bad: one warning naming the key, no name" '[ "$rc" = 0 ] && grep -qxF "$DP_BAD" "$STUB/out" && ! grep -q "notes" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
+done
+settings
+
 rc=$("$mentat" check owner/repo >/dev/null 2>&1; echo $?)
 check "an argument is a usage error (exit 64)" '[ "$rc" = 64 ]'
 

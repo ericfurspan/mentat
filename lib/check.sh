@@ -284,6 +284,22 @@ c_kept_branches_switch() {
   esac
   c_gone_file warn-kept-branches MENTAT_WARN_KEPT_BRANCHES boolean " to true"
 }
+# The direct-push list: MENTAT_DIRECT_PUSH_REPOS, the GitHub repositories whose default branch
+# the git pre-push hook lets agents fast-forward, read with the hook's own reader and kind. An OK
+# line with how many it lists, never a name; a warning when it cannot be used, as the hook then
+# lists none; nothing when it is not set.
+c_direct_push_repos() {
+  local rc=0 n
+  mentat_config_value "$HOME" MENTAT_DIRECT_PUSH_REPOS repos || rc=$?
+  # shellcheck disable=SC2154 # mc_value, mc_subject and mc_why are set by mentat_config_value.
+  case "$rc" in
+    0)
+      n=$(printf '%s' "$mc_value" | grep -c .) || n=0
+      if [ "$n" = 1 ]; then n="1 repository"; else n="$n repositories"; fi
+      c_ok "MENTAT_DIRECT_PUSH_REPOS in ~/.config/mentat/config.json lists $n whose default branch agents may fast-forward directly" ;;
+    2) c_warn "$mc_subject $mc_why, so the git hooks let agents push to no repository's default branch (docs/settings.md)" ;;
+  esac
+}
 check() {
   local repo tool v d
   [ $# -eq 0 ] || die "usage: mentat check" 64
@@ -295,6 +311,7 @@ check() {
   c_review_settings
   c_checkouts_folder
   c_kept_branches_switch
+  c_direct_push_repos
   # Only the git hooks need gitleaks: with them in use, c_git_hooks reports a missing one as a problem.
   if command -v gitleaks >/dev/null 2>&1; then
     v=$(gitleaks version 2>/dev/null | head -n 1)
