@@ -162,10 +162,23 @@ rc=$(run "$D/missing.md" "$FP")
 check "a missing draft exits 2" '[ "$rc" = 2 ] && [ ! -s "$root/out" ]'
 
 # spec dir --local: a local backlog item's drafts live in <drafts>/<owner>/<repo>, the repository
-# named, lowercased, from origin's github.com URL; spec check takes a draft there.
+# the pull requests target as gh names it (a stub here, naming the one $root/gh-repo holds, or
+# failing when it is missing), lowercased, whatever origin's URL says; spec check takes a draft
+# there.
+mkdir -p "$root/bin"
+cat >"$root/bin/gh" <<'STUBEOF'
+#!/usr/bin/env bash
+case "$*" in
+  "repo view --json nameWithOwner --jq .nameWithOwner") cat "$GH_REPO" 2>/dev/null || exit 1 ;;
+  *) exit 99 ;;
+esac
+STUBEOF
+chmod +x "$root/bin/gh"
+export PATH="$root/bin:$PATH" GH_REPO="$root/gh-repo"
+echo Example-Owner/Example-Repo >"$GH_REPO"
 local_repo="$root/local repo"
 git init -q "$local_repo"
-git -C "$local_repo" remote add origin https://github.com/Example-Owner/Example-Repo.git
+git -C "$local_repo" remote add origin https://github.com/fork-owner/old-name.git
 rc=$( (cd "$local_repo" && "$mentat" spec dir --local >"$root/out" 2>"$root/err"); echo $?)
 check "spec dir --local prints the repository's <owner>/<repo> subfolder of the drafts folder, made private (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$D/example-owner/example-repo" ] && [ -d "$D/example-owner/example-repo" ] && [ "$(ls -ld "$D/example-owner/example-repo" | cut -c1-10)" = drwx------ ] && [ ! -s "$root/err" ]'
 cp "$D/ABC-12.md" "$D/example-owner/example-repo/L1.md"
@@ -178,9 +191,9 @@ mkdir -p "$D/example-owner/example-repo/deeper"
 cp "$D/ABC-12.md" "$D/example-owner/example-repo/deeper/L1.md"
 rc=$(run "$D/example-owner/example-repo/deeper/L1.md" "$FP")
 check "spec check refuses a draft three folders down (exit 1)" '[ "$rc" = 1 ] && grep -qF "not in the drafts folder" "$root/err"'
-git -C "$local_repo" remote set-url origin https://example.test/owner/repo.git
+rm -f "$GH_REPO"
 rc=$( (cd "$local_repo" && "$mentat" spec dir --local >"$root/out" 2>"$root/err"); echo $?)
-check "spec dir --local with an origin that is no github.com repository: refused (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "not a github.com repository" "$root/err"'
+check "spec dir --local when gh cannot name the repository: refused (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "could not read the repository with gh" "$root/err"'
 rc=$( (cd "$local_repo" && "$mentat" spec dir >"$root/out" 2>"$root/err"); echo $?)
 check "spec dir with no --local is unchanged there (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$D" ]'
 

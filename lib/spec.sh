@@ -4,9 +4,9 @@
 # mentat spec dir [--local]: prints the drafts folder, created when missing, after the same folder
 # checks, so a draft is written only there; with --local, the subfolder <owner>/<repo> of it that
 # holds the drafts of this repository's local backlog items (skills/backlog/local.md), the
-# repository named from origin's github.com URL (repo_slug): 1 a folder inside a git work tree,
-# or with --local an origin that is no github.com repository, 2 when the settings file cannot be
-# read or the folder cannot be made, 64 usage.
+# repository the pull requests target, as gh names it (repo_slug): 1 a folder inside a git work
+# tree, or with --local a repository gh cannot name, 2 when the settings file cannot be read or
+# the folder cannot be made, 64 usage.
 #
 # The drafts folder is drafts_dir in ~/.config/mentat/config.json (lib/review.sh review_config),
 # else $XDG_DATA_HOME/mentat/drafts, else ~/.local/share/mentat/drafts. The publishable text is
@@ -31,7 +31,7 @@ spec_command() {
       case "$#:${2:-}" in
         1:) spec_dir create; printf '%s\n' "$spec_folder" ;;
         2:--local)
-          slug=$(repo_slug) || die "origin is not a github.com repository, which names the local drafts' folder" 1
+          slug=$(repo_slug) || die "could not read the repository with gh, which names the local drafts' folder" 1
           spec_dir create
           (umask 077 && mkdir -p -- "$spec_folder/$slug") || die "could not create the drafts folder: $spec_folder/$slug" 2
           printf '%s\n' "$spec_folder/$slug" ;;
@@ -41,22 +41,14 @@ spec_command() {
   esac
 }
 
-# repo_slug: prints origin's github.com repository as <owner>/<repo>, lowercased, as GitHub's
-# names are case-insensitive, read from origin's URL alone (https, ssh or scp-like, with or
-# without .git); 1 when origin is missing or names no github.com repository.
+# repo_slug: prints the repository the pull requests target, as gh repo view names it, the
+# source mentat review, status and ready read, as <owner>/<repo>, lowercased, as GitHub's names
+# are case-insensitive, so a fork or a renamed repository names the same folder there and here;
+# 1 when gh cannot read it or names no repository.
 repo_slug() {
-  local url path
-  url=$(git remote get-url origin 2>/dev/null) || return 1
-  case "$url" in
-    https://github.com/* | http://github.com/*) path=${url#*://github.com/} ;;
-    https://*@github.com/*) path=${url#*@github.com/} ;;
-    git@github.com:*) path=${url#git@github.com:} ;;
-    ssh://git@github.com/*) path=${url#ssh://git@github.com/} ;;
-    *) return 1 ;;
-  esac
-  path=${path%/}
-  path=${path%.git}
-  slug_check "$path"
+  local name
+  name=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || return 1
+  slug_check "$name"
 }
 # slug_check <owner/repo>: prints it lowercased when it is one GitHub repository's name, each
 # part letters, digits, ., _ and -, not starting with . or -; else 1.

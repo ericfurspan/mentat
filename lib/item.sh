@@ -6,8 +6,9 @@
 # The local backlog is one folder outside any git work tree, private to the user: backlog_dir in
 # ~/.config/mentat/config.json (lib/review.sh review_config), else $XDG_DATA_HOME/mentat/backlog,
 # else ~/.local/share/mentat/backlog, checked as the drafts folder is (lib/spec.sh private_dir).
-# It holds one folder per repository, <owner>/<repo>, named, lowercased, from the github.com
-# repository origin names (lib/spec.sh repo_slug), and in it one file per item, L<n>.md:
+# It holds one folder per repository, <owner>/<repo>, named, lowercased, from the repository the
+# pull requests target, as gh names it (lib/spec.sh repo_slug), and in it one file per item,
+# L<n>.md:
 #
 #   # L<n>: <title>
 #   <blank>
@@ -109,10 +110,10 @@ item_repo() {
     (umask 077 && mkdir -p -- "$item_dir") || die "could not create the local backlog folder: $item_dir" 2
   fi
 }
-# item_here [create]: item_repo for the repository origin names.
+# item_here [create]: item_repo for the repository the pull requests target.
 item_here() {
   local slug
-  slug=$(repo_slug) || die "origin is not a github.com repository, which names the local backlog's folder" 1
+  slug=$(repo_slug) || die "could not read the repository with gh, which names the local backlog's folder" 1
   item_repo "$slug" "${1:-}"
 }
 # item_file <id>: sets item_path to the item's file, which must exist.

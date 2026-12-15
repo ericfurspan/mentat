@@ -104,8 +104,11 @@ esac
 echo "git $*" >>"$STUB/unknown"; exit 99
 STUBEOF
 chmod +x "$root/bin/gh" "$root/bin/git"
-# The PATH without the stubs, for mentat item and mentat spec in a real repository (section 5).
-PATH_REAL=$PATH
+# The PATH without the stubs, for mentat item and mentat spec in a real repository (section 5),
+# but for the gh stub, which names the repository the pull requests target.
+mkdir -p "$root/gh only"
+ln -s "$root/bin/gh" "$root/gh only/gh"
+PATH_REAL="$root/gh only:$PATH"
 export PATH="$root/bin:$PATH"
 
 OLD=1111111111111111111111111111111111111111
@@ -414,7 +417,7 @@ done
 # 5. A local backlog item's lifecycle (skills/backlog/local.md): it is agreed, a pull request
 # carrying the Local spec line and no item id is linked to it, a fresh session finds it again,
 # and mentat ready reads the approved spec from the item itself. mentat item and mentat spec run
-# in a real repository whose origin is the pull requests' github.com repository, owner/repo.
+# in a real repository, the stub gh naming the pull requests' repository, owner/repo.
 export XDG_DATA_HOME="$root/data"
 LB="$XDG_DATA_HOME/mentat/backlog/owner/repo"
 lrepo="$root/local repo"

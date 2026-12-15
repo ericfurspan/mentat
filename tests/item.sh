@@ -2,8 +2,9 @@
 # shellcheck disable=SC2016,SC2034
 # (File-wide: each check is a string evaluated after its case runs.)
 # Behavior tests for `mentat item`, the local backlog, run through bin/mentat in an invented
-# repository whose origin is a github.com URL, with HOME and XDG_DATA_HOME in a temporary folder
-# and a stub gh for mentat item sync. Prints PASS/FAIL per case; exits 1 on any FAIL.
+# repository, with HOME and XDG_DATA_HOME in a temporary folder and a stub gh, which names the
+# repository the pull requests target and reads them for mentat item sync. Prints PASS/FAIL per
+# case; exits 1 on any FAIL.
 set -uo pipefail
 
 mentat="$(cd "$(dirname "$0")/.." && pwd)/bin/mentat"
@@ -21,12 +22,14 @@ mkdir -p "$(dirname "$CFG")" "$STUB" "$root/bin"
 B="$XDG_DATA_HOME/mentat/backlog/example-owner/example-repo"
 D="$XDG_DATA_HOME/mentat/drafts/example-owner/example-repo"
 
-# gh, for mentat item sync: pull request N of example-owner/example-repo is in the state
-# $STUB/state-N holds (a missing file fails the read). Each call is kept in $STUB/calls.
+# gh: the repository the pull requests target is the name $STUB/repo holds (a missing file
+# fails the read), and pull request N of example-owner/example-repo is in the state $STUB/state-N
+# holds (a missing file fails the read). Each call is kept in $STUB/calls.
 cat >"$root/bin/gh" <<'STUBEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB/calls"
 case "$*" in
+  "repo view --json nameWithOwner --jq .nameWithOwner") cat "$STUB/repo" 2>/dev/null || exit 1 ;;
   "pr view "*" --repo example-owner/example-repo --json state --jq .state") cat "$STUB/state-$3" 2>/dev/null || exit 1 ;;
   *) exit 99 ;;
 esac
@@ -34,7 +37,8 @@ STUBEOF
 chmod +x "$root/bin/gh"
 export PATH="$root/bin:$PATH"
 
-# The repository, its origin named in mixed case, which the folder lowercases.
+# The repository, gh naming it in mixed case, which the folder lowercases.
+echo Example-Owner/example-repo >"$STUB/repo"
 repo="$root/work repo"
 git init -q "$repo"
 git -C "$repo" remote add origin https://github.com/Example-Owner/example-repo.git
@@ -184,15 +188,21 @@ rm -f "$CFG"
 rc=$(run list --branch feat/one)
 check "with no settings file: list finds the item on a branch (exit 0)" '[ "$rc" = 0 ] && [ "$(out | cut -f1)" = L1 ]'
 
-# An origin that is no github.com repository names no folder.
-git -C "$repo" remote set-url origin https://example.test/owner/repo.git
+# The folder is named from the repository the pull requests target, as gh names it, the name
+# mentat review, status and ready read, never from origin's URL: a fork whose origin is the
+# fork's own, or a renamed repository, still finds its items.
+git -C "$repo" remote set-url origin https://github.com/fork-owner/old-name.git
+rc=$(run list --pr 8)
+check "an origin naming another repository than gh's: the items of gh's repository (exit 0)" '[ "$rc" = 0 ] && [ "$(out | cut -f1)" = L3 ] && [ ! -e "$XDG_DATA_HOME/mentat/backlog/fork-owner" ]'
+on true; rm -f "$STUB/repo"
+rc=$(printf 'Problem.\n' | run new --title "No repository")
+check "gh cannot name the repository: refused (exit 1), nothing made" '[ "$rc" = 1 ] && grep -qF "could not read the repository with gh" "$root/err" && ! grep -rqF "No repository" "$XDG_DATA_HOME/mentat/backlog"'
 rc=$(run list)
-check "an origin that is no github.com repository: refused (exit 1)" '[ "$rc" = 1 ] && grep -qF "not a github.com repository" "$root/err"'
-for o in git@github.com:Example-Owner/example-repo.git ssh://git@github.com/example-owner/Example-Repo https://github.com/example-owner/example-repo/; do
-  git -C "$repo" remote set-url origin "$o"
-  rc=$(run show L1)
-  check "origin $o names the same folder" '[ "$rc" = 0 ]'
-done
+check "gh cannot name the repository: list refused (exit 1)" '[ "$rc" = 1 ] && grep -qF "could not read the repository with gh" "$root/err" && [ ! -s "$root/out" ]'
+echo "not a name" >"$STUB/repo"
+rc=$(run list)
+check "gh naming no repository: refused (exit 1)" '[ "$rc" = 1 ] && grep -qF "could not read the repository with gh" "$root/err" && [ ! -s "$root/out" ]'
+echo Example-Owner/example-repo >"$STUB/repo"
 
 for args in "" "other" "new" "new --title" "new --title x --stage Todo" "show" "show L0" "show 1" "show L1 extra" "list --stage Later" "list --pr 07" "edit L1" "edit L1 --base" "agree L1" "agree L1 --draft x --approved short" "sync x" "switch x"; do
   # shellcheck disable=SC2086 # the words are the arguments
