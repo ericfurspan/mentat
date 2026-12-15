@@ -878,6 +878,7 @@ mg_reviewer_settings() {
   # shellcheck disable=SC2034 # read by lib/review.sh's review_timeout
   review_config_read=yes
   mg_review_setting MENTAT_REVIEW_MODEL "$config_review_model"
+  mg_review_setting MENTAT_FALLBACK_REVIEW_MODEL "$config_fallback_model"
   mg_review_setting MENTAT_REVIEW_TIMEOUT_SECONDS "$config_timeout"
   mg_review_setting MENTAT_CLAUDE_PATH "$config_claude_path"
   review_config_set

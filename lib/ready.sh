@@ -53,11 +53,15 @@ ready_local_spec() {
 # (status_state's ci) passed on it or none ran, the owner review is neither "not requested" nor
 # "unknown" and the Decisions and Risks heading is present. On a pass it adds a Ready check
 # entry to the pull request's Mentat comment:
-#   "## Ready check of <commit>: <independent|same-model>, reviewers <names>, spec fingerprint <fp|none>"
+#   "## Ready check of <commit>: <independent|same-model|fallback>, reviewers <names>, spec fingerprint <fp|none>"
 # independent when a counted reviewer did not build the head's round (an outside reviewer, or
 # Claude when the build records cover the round and none names it), same-model when a record
 # names Claude (reviewing its own build, which counts only with outside reviewers off or none
-# listed), and not ready when the records cannot tell.
+# listed), fallback when Claude's fallback review alone counts (lib/build-record.sh
+# REVIEW_ROUND_JQ: the outside reviewers stopped at their usage quota on a head that is not
+# security-sensitive, and the review ran on a model no build record of the round names), its
+# entry then adding the line "- Fallback: Claude on <models>; <reviewers> out of usage", and
+# not ready when the records cannot tell.
 # 0 recorded, 1 a read or the write failed, 2 not ready (each failed condition printed on
 # standard output as "not ready: <why>", nothing written), 64 usage.
 ready_command() {
@@ -65,7 +69,7 @@ ready_command() {
   # shellcheck disable=SC2034 # set by local_spec_resolve
   local local_spec_text local_spec_fp local_spec_why
   # shellcheck disable=SC2034 # set and read by status_state
-  local repo me head comments commits lines round_lines round_own round_need round_head outside reviewed head_done head_fp ci spec owner calls built
+  local repo me head comments commits lines round_lines round_own round_need round_head outside reviewed head_done head_fp fallback ci spec owner calls built
   # shellcheck disable=SC2034 # set by status_heads
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   while [ $# -gt 0 ]; do
@@ -117,11 +121,13 @@ ready_command() {
   case "$owner" in "not requested" | unknown*) why="${why}owner review: $owner"$'\n' ;; esac
   [ "$calls" = present ] || why="${why}the Decisions and Risks section is $calls"$'\n'
   # Independent when an outside reviewer is counted, or Claude alone on a round the build records
-  # cover with none naming it; same-model when a record names Claude (its own-build fallback);
-  # with neither known, not ready rather than a guess.
+  # cover with none naming it; fallback when Claude's fallback review alone counts; same-model
+  # when a record names Claude (its own-build fallback); with none known, not ready rather than
+  # a guess.
   strength=independent
   if [ "$names" = claude ]; then
-    if jq -e '.built.claude != null' <<<"$round_head" >/dev/null; then strength=same-model
+    if [ -n "$fallback" ]; then strength=fallback
+    elif jq -e '.built.claude != null' <<<"$round_head" >/dev/null; then strength=same-model
     elif ! jq -e '(.unread | not) and (.uncovered | length) == 0' <<<"$round_head" >/dev/null; then
       why="${why}no build record says who built the round of ${head:0:7}, so the review's strength is not known; run mentat build-record first"$'\n'
     fi
@@ -133,8 +139,10 @@ ready_command() {
   body=$(build_record_tmp) || die "could not write the Ready check; nothing written"
   # shellcheck disable=SC2064 # expand now, so the path is fixed when the trap is set
   trap "rm -f $(printf %q "$body")" EXIT
-  printf '## Ready check of %s: %s, reviewers %s, spec fingerprint %s\n' "$head" "$strength" "${names// /, }" "${fp:-none}" >"$body" ||
-    die "could not write the Ready check; nothing written"
+  {
+    printf '## Ready check of %s: %s, reviewers %s, spec fingerprint %s\n' "$head" "$strength" "${names// /, }" "${fp:-none}"
+    [ "$strength" != fallback ] || printf '\n- Fallback: %s\n' "$fallback"
+  } >"$body" || die "could not write the Ready check; nothing written"
   if held=$(held_comment "$(cat "$body")" "$repo"); then die "$held"; fi
   # The head read again under the comment's lock, right before the write (ready_unmoved), so a
   # push during the check, or while the write waits on another, fails it.
@@ -148,6 +156,8 @@ ready_command() {
   esac
   if [ "$strength" = independent ]; then
     printf 'Ready at %s: independent review (%s): %s\n' "${head:0:7}" "${names// /, }" "$url"
+  elif [ "$strength" = fallback ]; then
+    printf 'Ready at %s: fallback review (%s): %s\n' "${head:0:7}" "$fallback" "$url"
   else
     printf 'Ready at %s: same-model review (Claude reviewed its own build): %s\n' "${head:0:7}" "$url"
   fi

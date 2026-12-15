@@ -649,6 +649,7 @@ first_line() { head -n 1 "$STUB/comment"; }
 listing "alpha,beta"
 reset; rc=$(run 7)
 check "one reviewer: #7 with 2 listed gets beta alone (7 mod 2 is 1), the rule printed and posted" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && heading beta && said "Outside reviewer chosen by rotation for #7: beta" && grep -qxF -- "- Reviewers chosen by: rotation for #7" "$STUB/comment"'
+check "the comment records the merge base the change was judged from, which a fallback review checks" 'grep -qxF -- "- Merge base: $(git -C "$root/origin.git" merge-base "$H" main)" "$STUB/comment"'
 reset; echo "$H2" >"$STUB/head"; rc=$(run 8)
 check "one reviewer: the next pull request, #8, gets alpha alone, so consecutive pull requests alternate" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && [ "$(first_line)" = "## Outside review of $H2: spec fingerprint none, reviewers alpha" ] && said "Outside reviewer chosen by rotation for #8: alpha"'
 reset; rc=$(run 7); rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run 7)

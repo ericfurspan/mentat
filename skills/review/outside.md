@@ -12,3 +12,5 @@ Run `mentat review --outside <N>` alone or in parallel with `mentat review <N>`,
 - 1: the run failed, its reason printed. Sort any blocking findings printed; whether to retry is `SKILL.md` step 2's exit 1. Ready names the reason as a weaker review when another review finished.
 
 A reviewer that is missing, signed out, refused, timed out or failed never blocks and is not a pass; sort any blocking findings it printed, and the final check names it.
+
+A reviewer that ran out of usage shows `quota`. When the reviewer chosen by turn (not for a security-sensitive path or `--all`) shows `quota`, run `mentat review <N>` once as the fallback, after it: with the fallback model set, it reviews the head on that model, a weaker review the Ready message names; else, or when it may not count there, it exits 8. With no review counted, stop `Not reviewed: <reviewer> out of usage`.

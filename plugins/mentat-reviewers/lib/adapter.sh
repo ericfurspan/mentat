@@ -25,7 +25,8 @@
 # the commit log) and the prompt parts (review_body); for a second opinion the prompt's body in $res/body. Each run's results
 # are files in $res named for the reviewer: display, why (did not finish, in public-safe
 # words), local (what only the maintainer reads, such as a failure's cause), raise (the
-# line that tells the maintainer now), reply, final, meta and secs.
+# line that tells the maintainer now), quota (the reviewer stopped at its usage quota), reply,
+# final, meta and secs.
 
 # The command each adapter starts its tool under: core's review_env (lib/review.sh), or what
 # mentat-git set before loading this file; env, keeping this environment, with an earlier core
@@ -90,6 +91,13 @@ adapter_fail() { # $1 public reason, $2 local detail, $3 empty, now or none
   [ -z "${2:-}" ] || printf '%s\n' "$(printf '%s' "$2" | tr '\n' ' ')" >"$res/$name.local"
   [ -z "$review_raise" ] || printf '%s: %s%s\n' "$review_raise" "$1" "${2:+; $2}" >"$res/$name.raise"
   exit 1
+}
+
+# Ends a runner as adapter_fail does, with its arguments, for a reviewer that stopped at its
+# usage quota, which the outside review's row gives as the result quota.
+adapter_quota() {
+  : >"$res/$name.quota"
+  adapter_fail "$@"
 }
 
 # Prints reason $1 for a failure the shared code finds in a reviewer's run, followed by the
