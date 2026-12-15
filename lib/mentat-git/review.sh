@@ -65,6 +65,7 @@ mg_review() {
       *) claude=$(command -v claude) ||
         mg_die "claude is not on mentat-git's fixed PATH ($PATH): set MENTAT_CLAUDE_PATH in ~/.config/mentat/config.json to its absolute path; nothing reviewed" ;;
     esac
+    review_model_where="MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json"
   fi
   mg_no_http_credential
   mg_pr_tie "$n" "$agent"

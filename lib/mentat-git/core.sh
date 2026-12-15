@@ -870,11 +870,20 @@ mg_spec() {
 # mg_reviewer_settings <account home>: the review settings from ~/.config/mentat/config.json in
 # the account's own home alone, read as data by the loader mentat shares (lib/review.sh
 # review_config) with the jq on the fixed PATH, its keys core's and those the reviewers module
-# beside this code declares (mg_module); a fault refuses (exits). Takes the review settings from
-# that file alone as mentat does (review_config_use), and MENTAT_CLAUDE_PATH, unset when the
-# file does not set it. No file leaves every default.
+# beside this code declares (mg_module); a fault refuses (exits). Sets the MENTAT_* settings a
+# review reads from that file alone, each unset when the file does not set it, then review's
+# from them (review_settings). No file leaves every default.
 mg_reviewer_settings() {
   review_config "$1" "$mg_module" || mg_die "$config_why; $mg_nothing"
-  review_setting MENTAT_CLAUDE_PATH "$config_claude_path"
-  review_config_use
+  # shellcheck disable=SC2034 # read by lib/review.sh's review_timeout
+  review_config_read=yes
+  mg_review_setting MENTAT_REVIEW_MODEL "$config_review_model"
+  mg_review_setting MENTAT_FALLBACK_REVIEW_MODEL "$config_fallback_model"
+  mg_review_setting MENTAT_REVIEW_TIMEOUT_SECONDS "$config_timeout"
+  mg_review_setting MENTAT_CLAUDE_PATH "$config_claude_path"
+  review_config_set
+  review_settings
 }
+# mg_review_setting <name> <value>: sets setting <name>, one named above, to <value>, or unsets it
+# when <value> is empty.
+mg_review_setting() { if [ -n "$2" ]; then printf -v "$1" '%s' "$2"; else unset "$1"; fi; }

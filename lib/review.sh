@@ -10,9 +10,10 @@ MENTAT_REVIEW_MODEL_DEFAULT=opus
 # review_settings: sets REVIEW_TIMEOUT_SECONDS, the one time limit for every reviewer, Claude
 # and each outside reviewer alike, REVIEW_MODEL and REVIEW_FALLBACK_MODEL (the fallback review's,
 # empty when off) from MENTAT_REVIEW_TIMEOUT_SECONDS, MENTAT_REVIEW_MODEL and
-# MENTAT_FALLBACK_REVIEW_MODEL, each unset its default. Run only by review_config_use, once it has
-# set those three from the settings file alone, so the environment's never count. Until then the
-# REVIEW_* three are unset; every command that runs a reviewer reads the file first (review_timeout).
+# MENTAT_FALLBACK_REVIEW_MODEL, each unset its default. Run only once those three are set from the
+# settings file alone, so the environment's never count: by mentat's review_config_use and by
+# mentat-git (lib/mentat-git/core.sh mg_reviewer_settings). Until then the REVIEW_* three are
+# unset; every command that runs a reviewer reads the file first (review_timeout).
 review_settings() {
   REVIEW_TIMEOUT_SECONDS=${MENTAT_REVIEW_TIMEOUT_SECONDS:-1800}
   REVIEW_MODEL=${MENTAT_REVIEW_MODEL:-$MENTAT_REVIEW_MODEL_DEFAULT}
@@ -197,11 +198,12 @@ review_config_set() {
 }
 # review_setting <name> <value>: sets setting <name> to <value>, or unsets it when <value> is empty.
 review_setting() { if [ -n "$2" ]; then printf -v "$1" '%s' "$2"; else unset "$1"; fi; }
-# review_config_use: once review_config has read a file, the one way mentat and mentat-git take
-# its review settings: marks it read (review_timeout reads it no more), sets the module's settings
-# and each reviewer's command (review_config_set), and MENTAT_REVIEW_MODEL,
-# MENTAT_FALLBACK_REVIEW_MODEL and MENTAT_REVIEW_TIMEOUT_SECONDS, each unset when the file does not
-# set it, then the review's from them (review_settings): all from that file alone.
+# review_config_use: once review_config has read a file, how mentat takes its review settings, as
+# mentat-git's mg_reviewer_settings (lib/mentat-git/core.sh) does with its own: marks it read
+# (review_timeout reads it no more), sets the module's settings and each reviewer's command
+# (review_config_set), and MENTAT_REVIEW_MODEL, MENTAT_FALLBACK_REVIEW_MODEL and
+# MENTAT_REVIEW_TIMEOUT_SECONDS, each unset when the file does not set it, then the review's from
+# them (review_settings): all from that file alone.
 review_config_use() {
   review_config_read=yes
   review_config_set
@@ -405,8 +407,8 @@ review_check_claude() {
   elif [ "$local_on_head" -ge 2 ]; then review_refused="#$pr already has $local_on_head completed local reviews of $head"
   fi
 }
-# Where a failure says the review model is set, for mentat and mentat-git alike; a fallback
-# review names its own key in its place (review_check_claude).
+# Where a failure says the review model is set; mentat-git sets the same (lib/mentat-git/review.sh).
+# A fallback review names its own key in its place (review_check_claude).
 # shellcheck disable=SC2088 # The path as the user writes it, for messages.
 review_model_where="MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json"
 review_run_claude() {
