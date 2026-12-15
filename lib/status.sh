@@ -14,8 +14,10 @@
 
 # Parses raw paginated issue-comments JSON on stdin into one summary line per review comment
 # by $1, oldest first:
-#   "local <sha> <clean|non-blocking-only|blocking|no-findings|findings|incomplete> <fingerprint>"
+#   "local <sha> <clean|non-blocking-only|blocking|no-findings|findings|incomplete> <fingerprint> [<models>]"
 #   "outside <sha> <fingerprint> <names> <results>"
+# <models> are the models the review's record says ran, separated by commas, each kept to
+# model-name characters. A reviewer that stopped at its usage quota has the result quota.
 # Legacy "no findings" and "findings" headings are kept for pull requests open across the
 # change. Any other comment is not read, an outside reviewer's own comment from before the
 # outside review included.
@@ -24,11 +26,13 @@ status_comments_json() { # $1 this account's login (reads raw comments JSON from
     def review($who): capture("^## Local " + $who + " review of (?<sha>[0-9a-f]{40}): (?<res>clean|non-blocking only|blocking|no findings|findings|incomplete), spec fingerprint (?<fp>[^ ]+)$");
     .[][] | select(.user.login == $me) | (.body | split("\n") | map(sub("\r$"; ""))) as $l | $l[0] as $h |
     if ($h | test("^## Local Claude review of ")) then
-      $h | review("Claude") | "local \(.sha) \(.res | gsub(" "; "-")) \(.fp)"
+      ([$l[] | capture("^- Model: (?<m>.*)$")? | .m][0] // "" | sub(" \\(asked for .*\\)$"; "") | split(", ")
+        | map(gsub("[^A-Za-z0-9._:/@\\[\\]-]"; "") | select(length > 0)) | join(",")) as $m |
+      $h | review("Claude") | "local \(.sha) \(.res | gsub(" "; "-")) \(.fp)" + (if $m == "" then "" else " " + $m end)
     elif ($h | test("^## Outside review of [0-9a-f]{40}: spec fingerprint [^ ,]+, reviewers [a-z0-9-]+(, [a-z0-9-]+)*$")) then
       ($h | capture("^## Outside review of (?<sha>[0-9a-f]{40}): spec fingerprint (?<fp>[^ ,]+), reviewers (?<list>.*)$")) as $c |
       ($l[2:] | (index("") // length) as $e | .[:$e]) as $rows |
-      ([$rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped|builder)")? | "\(.n)=\(.r | gsub(" "; "-"))"] | join(";")) as $r |
+      ([$rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped|builder|quota)")? | "\(.n)=\(.r | gsub(" "; "-"))"] | join(";")) as $r |
       "outside \($c.sha) \($c.fp) \($c.list | gsub(", "; ",")) \(if $r == "" then "none" else $r end)"
     else empty end'
 }
@@ -229,8 +233,9 @@ status_request() {
 # status_state <pull request> [<fingerprint> [current]]: reads the pull request's review state,
 # as mentat status prints it, into the caller's variables: repo, me, head, comments, commits,
 # lines (the review lines review_rounds keeps), round_own, round_need, round_head, the
-# status_heads variables, outside, reviewed, head_done, head_fp, ci (none, running, passed or
-# failed), owner, calls (status_calls_section, given current) and built; with a fingerprint,
+# status_heads variables, outside, reviewed, head_done, head_fp, fallback (a fallback review
+# of the head, REVIEW_ROUND_JQ: "Claude on <models>; <reviewers> out of usage", else empty), ci
+# (none, running, passed or failed), owner, calls (status_calls_section, given current) and built; with a fingerprint,
 # spec (the text after "spec: "). Dies when a read it needs fails. mentat status and mentat
 # ready (lib/ready.sh) read it alike.
 status_state() {
@@ -313,15 +318,22 @@ status_state() {
   # than incomplete, or an outside review with a finished reviewer. The latest such comment gives
   # the spec fingerprint. With none, head reviewed names the last commit a Local Claude review
   # finished on and spec: says no review yet, since an older head's spec is not the head's.
-  head_fp="" head_done=no
-  # A local line is "local <sha> <result> <fingerprint>", an outside line "outside <sha> <fingerprint> <names> <results>".
+  head_fp="" head_done=no fallback=""
+  # A local line is "local <sha> <result> <fingerprint> [<models> [fallback]]", an outside line
+  # "outside <sha> <fingerprint> <names> <results>".
   while read -r kind sha ofp names results; do
     [ "$sha" = "$head" ] || continue
-    if [ "$kind" = local ] && [ "$ofp" != incomplete ]; then head_done=yes head_fp=$names
+    if [ "$kind" = local ] && [ "$ofp" != incomplete ]; then
+      head_done=yes head_fp=$names
+      case "$results" in
+        *" fallback")
+          results=${results% fallback}
+          fallback="Claude on ${results//,/, }; $(jq -r '.quota // ""' <<<"$round_head") out of usage" ;;
+      esac
     elif [ "$kind" = outside ] && outside_has_finished "$results"; then head_done=yes head_fp=$ofp
     fi
   done <<<"$lines"
-  if [ "$head_done" = yes ]; then reviewed=yes last_fp=$head_fp
+  if [ "$head_done" = yes ]; then reviewed="yes${fallback:+ (fallback review: $fallback)}" last_fp=$head_fp
   elif [ -z "$last" ]; then reviewed="no (no review yet)"
   else reviewed="no (last reviewed ${last:0:7})"; fi
   # CI is the head's check runs and its commit statuses (GitHub's combined status, each
@@ -350,7 +362,7 @@ status_state() {
 status() {
   local pr="" request_file="" fp="" out
   # shellcheck disable=SC2034 # set and read by status_state
-  local repo me head comments commits lines round_lines round_own round_need round_head outside reviewed head_done head_fp ci spec owner calls built
+  local repo me head comments commits lines round_lines round_own round_need round_head outside reviewed head_done head_fp fallback ci spec owner calls built
   # shellcheck disable=SC2034 # set by status_heads
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   [ $# -ge 1 ] && pr=$1
