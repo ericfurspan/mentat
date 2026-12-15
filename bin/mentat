@@ -222,7 +222,9 @@
 #     list misses a private repository this account can reach, by count only, the Mentat
 #     plugin is installed at different versions, jq is not on mentat-git's fixed PATH (read
 #     from bin/mentat-git's first line), a settings file Mentat 1.0.0 read in place of a key of
-#     ~/.config/mentat/config.json is left in ~/.config/mentat, where nothing reads it now, or,
+#     ~/.config/mentat/config.json is left in ~/.config/mentat, where nothing reads it now, a
+#     review setting (MENTAT_REVIEW_MODEL, MENTAT_FALLBACK_REVIEW_MODEL or
+#     MENTAT_REVIEW_TIMEOUT_SECONDS) is set in its environment but not in that file, by key only, or,
 #     with MENTAT_WARN_KEPT_BRANCHES true, the repository keeps head branches after merge.
 #     0 Mentat can work (warnings printed), 1 it cannot.
 #   mentat fingerprint <file> [<expected>]  Prints the file's spec fingerprint, read as

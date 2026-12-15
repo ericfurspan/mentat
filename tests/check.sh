@@ -78,6 +78,8 @@ export HOME="$root/home"
 export GIT_CONFIG_GLOBAL="$root/gitconfig" GIT_CONFIG_SYSTEM="$root/gitconfig-system"
 : >"$GIT_CONFIG_GLOBAL"; : >"$GIT_CONFIG_SYSTEM"
 unset GIT_CONFIG_NOSYSTEM MENTAT_GIT_HOOKS
+# The review settings, which check warns about while only this environment sets them.
+unset MENTAT_REVIEW_MODEL MENTAT_FALLBACK_REVIEW_MODEL MENTAT_REVIEW_TIMEOUT_SECONDS
 # An installed and current copy of the git hooks, in use for every case but those that change it.
 unset GIT_CONFIG_COUNT
 export MENTAT_GIT_HOOKS_DIR="$root/installed"
@@ -562,6 +564,19 @@ for bad in '"octo/notes"' '{"octo": "notes"}' '["octo/notes", "octo"]' '["octo/n
   direct "$bad"; reset; rc=$(run)
   check "a MENTAT_DIRECT_PUSH_REPOS of $bad: one warning naming the key, no name" '[ "$rc" = 0 ] && grep -qxF "$DP_BAD" "$STUB/out" && ! grep -q "notes" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 done
+settings
+
+# The review settings, read from ~/.config/mentat/config.json alone: one set (not empty) only in
+# this environment warns, naming the key and never its value; none when the file sets it too.
+env_gone() { printf 'WARN: %s is set in this environment, which mentat no longer reads: move it to ~/.config/mentat/config.json (docs/settings.md)' "$1"; }
+settings
+reset; rc=$(MENTAT_REVIEW_MODEL=invented-model MENTAT_FALLBACK_REVIEW_MODEL=invented-fallback MENTAT_REVIEW_TIMEOUT_SECONDS=918273 run)
+check "the three review settings set only in this environment: one warning each, naming the key and no value, exit 0" '[ "$rc" = 0 ] && grep -qxF "$(env_gone MENTAT_REVIEW_MODEL)" "$STUB/out" && grep -qxF "$(env_gone MENTAT_FALLBACK_REVIEW_MODEL)" "$STUB/out" && grep -qxF "$(env_gone MENTAT_REVIEW_TIMEOUT_SECONDS)" "$STUB/out" && ! grep -q -e invented-model -e invented-fallback -e 918273 "$STUB/out" && [ "$(last)" = "Check OK (3 warning(s))" ]'
+reset; rc=$(MENTAT_REVIEW_MODEL="" run)
+check "a review setting set empty in this environment: no warning" '[ "$rc" = 0 ] && ! grep -q MENTAT_REVIEW_MODEL "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
+jq '. + {MENTAT_REVIEW_MODEL: "opus", MENTAT_REVIEW_TIMEOUT_SECONDS: 600}' "$HOME/.config/mentat/config.json" >"$root/review.json" && mv "$root/review.json" "$HOME/.config/mentat/config.json"
+reset; rc=$(MENTAT_REVIEW_MODEL=invented-model MENTAT_FALLBACK_REVIEW_MODEL=invented-fallback MENTAT_REVIEW_TIMEOUT_SECONDS=918273 run)
+check "review settings the file sets too: no warning for them, one for the key only this environment sets" '[ "$rc" = 0 ] && ! grep -qF "$(env_gone MENTAT_REVIEW_MODEL)" "$STUB/out" && ! grep -qF "$(env_gone MENTAT_REVIEW_TIMEOUT_SECONDS)" "$STUB/out" && grep -qxF "$(env_gone MENTAT_FALLBACK_REVIEW_MODEL)" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 settings
 
 rc=$("$mentat" check owner/repo >/dev/null 2>&1; echo $?)
