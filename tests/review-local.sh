@@ -982,6 +982,29 @@ check "fallback: a record naming a model the fallback model matches: Claude does
 reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; cfg_fb='{"MENTAT_REVIEWERS": ["codex"], "MENTAT_FALLBACK_REVIEW_MODEL": "fable"}'; printf '%s' "$cfg_fb" >"$HOME/.config/mentat/config.json"; rc=$(fallback_run "")
 check "fallback: mentat takes MENTAT_FALLBACK_REVIEW_MODEL from its environment, not the settings file, which accepts it" 'not_run "claude built ${H:0:7}, in the whole pull request"'
 listed '["codex"]'
+# The fallback reviews the round from its start: pull request 8, whose two commits Claude built,
+# has an earlier Claude review of its first commit that does not count with outside reviewers
+# on, so the fallback on its head reviews the whole pull request, not from that review.
+reset; echo "$H2" >"$STUB/head"
+jq -n --arg b "$BASE" --arg h "$H" --arg h2 "$H2" '[{sha: $h, parents: [{sha: $b}]}, {sha: $h2, parents: [{sha: $h}]}]' >"$STUB/commits.json"
+mine "## Local Claude review of $H: clean, spec fingerprint none"
+mine "## Build record of $H2
+
+- Built by: claude
+- Model: opus
+- Range: $BASE..$H2 (from the base of the pull request)
+- Commits (2):
+  - $H
+  - $H2"
+mine "## Outside review of $H2: spec fingerprint none, reviewers codex
+
+- codex: $QUOTA_ROW
+
+- Change reviewed: $BASE..$H2
+- Reviewers chosen by: rotation for #8
+- Time limit: 1800 seconds"
+echo claude-fable-5-2 >"$STUB/model_ran"; rc=$(MENTAT_FALLBACK_REVIEW_MODEL=fable run 8)
+check "fallback: an earlier Claude review that does not count leaves the fallback reviewing the whole pull request ($BASE..$H2)" '[ "$rc" = 0 ] && posted && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ] && grep -q "Change reviewed: $BASE..$H2" "$STUB/comment" && grep -qx -- "- Review mode: discovery" "$STUB/comment"'
 reset; record claude; runs completed '"failure"' >"$STUB/check_runs.json"; rc=$(run)
 check "failed CI (exit 4) outranks Claude's builder skip" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls"'
 reset; record claude; echo "$SHA1" >"$STUB/moved_head"; rc=$(run)

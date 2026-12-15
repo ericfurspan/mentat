@@ -359,8 +359,9 @@ review_prep_claude() {
 # its commits and the outside reviewers here. Sets the caller's review_ineligible to why
 # Claude may not review this head (review_eligible), else empty, where a fallback review on
 # REVIEW_FALLBACK_MODEL may count there (review_fallback_check) clearing it, running the
-# review on that model instead and setting review_fallback to it; and review_refused to why
-# the budget refuses it: 3 distinct reviewed heads other than the current head already
+# review on that model instead and setting review_fallback to it and review_fallback_from to
+# where its round starts (REVIEW_ROUND_JQ's from, empty for the whole pull request); and
+# review_refused to why the budget refuses it: 3 distinct reviewed heads other than the current head already
 # exist, Claude already posted a completed review of the current head for the same spec
 # fingerprint, or 2 completed reviews of it. Only finished reviews by reviewers eligible on
 # their head count (review_rounds). review_local exits on the refusal at once while Claude
@@ -382,6 +383,7 @@ review_check_claude() {
   if [ -n "$review_ineligible" ]; then
     if why=$(review_fallback_check "$REVIEW_FALLBACK_MODEL" "$round_need"); then
       review_ineligible="" REVIEW_MODEL=$REVIEW_FALLBACK_MODEL review_fallback=$REVIEW_FALLBACK_MODEL
+      review_fallback_from=$(jq -r '.from // empty' <<<"$round_head")
       review_model_where=${review_model_where/MENTAT_REVIEW_MODEL/MENTAT_FALLBACK_REVIEW_MODEL}
     elif [ -n "$why" ]; then
       review_ineligible="$review_ineligible; a fallback review on $REVIEW_FALLBACK_MODEL may not count: $why"
@@ -459,7 +461,7 @@ review_checkout() { # $1 folder, $2 commit
 # functions are above.
 review_local() {
   local reviewer="$1" pr="${2:-}" name repo info head base title body top tmp mb base_sha="" now issues request request_fp claude_models=""
-  local me="" comments_json="" comment_lines="" review_ineligible="" review_refused="" prev_head="" review_mode=discovery review_from="" review_prev_head="" review_fallback_why="" prior_blocking="" review_fallback=""
+  local me="" comments_json="" comment_lines="" review_ineligible="" review_refused="" prev_head="" review_mode=discovery review_from="" review_prev_head="" review_fallback_why="" prior_blocking="" review_fallback="" review_fallback_from=""
   "review_name_$reviewer"
   case "$pr" in '' | *[!0-9]*) die "$REVIEW_USAGE" 64 ;; esac
   sweep_leftovers
@@ -491,7 +493,10 @@ review_local() {
   body=$(jq -r '.body // ""' <<<"$info")
   read_issues "$pr" "$info"
   review_fetch "mentat review"
-  prev_head=$(status_prev_head "$comment_lines" local "" "$head" "$request_fp")
+  # A fallback review reviews its round from the start Ready counts, never from an earlier
+  # review that does not count there.
+  if [ -n "$review_fallback" ]; then prev_head=$review_fallback_from
+  else prev_head=$(status_prev_head "$comment_lines" local "" "$head" "$request_fp"); fi
   review_scope "$top" "$head" "$base" "$base_sha" "$mb" "$prev_head"
   if [ "$review_mode" != discovery ] && [ -n "$me" ] && [ -n "$comments_json" ]; then
     prior_blocking=$(status_prior_blocking_json "$me" "$head" "$request_fp" <<<"$comments_json") || not_reviewed "could not read prior blocking reviews on #$pr"
