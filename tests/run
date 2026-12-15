@@ -218,7 +218,7 @@ skills/backlog/github.md|Building still starts only from a GitHub issue with an 
 skills/backlog/github.md|With a home for the Inbox, every Inbox entry, scope left from a closed issue included, goes there and never into a GitHub issue
 skills/backlog/github.md|Accept creates the item as a new issue with `mentat issue create`, holding a fresh public-safe summary
 skills/backlog/github.md|leaves the idea'"'"'s own text in the Inbox
-skills/backlog/github.md|With a home for the Backlog stage, an accepted idea, a found defect and a filing the maintainer asks for all go there, in the item shape, and scope left unagreed goes to the Inbox'"'"'s home, never into a new GitHub issue
+skills/backlog/github.md|With a home for the Backlog stage, an accepted idea, a found defect and a filing the maintainer asks for all go there, in the item shape written within the home'"'"'s own format, and scope left unagreed goes to the Inbox'"'"'s home, never into a new GitHub issue
 skills/backlog/github.md|check the title, a fresh public-safe summary of the problem and outcome, and the full spec `mentat spec check` printed against `records.md` "Public records"
 skills/backlog/github.md|no issue is created until a clean spec is agreed
 skills/backlog/github.md|create the issue with `mentat issue create`, its body the summary, then `## Spec` with the spec unchanged
