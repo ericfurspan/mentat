@@ -228,11 +228,12 @@ build_summary() { # $1 comments JSON, $2 login, $3 commits JSON
 # review, and counts for nothing unless it meets them: it counts as an eligible one when the
 # records cover the round, no claude record of the round gives no model, no
 # record of the round names a model that one of the models the review ran (its local line's
-# fifth field) contains or is contained in, letters compared in either case, and, on head $h,
-# the merge base now ($mb, review_base_now; unknown, so never that one, when empty) is the one
-# its quota result judged. Its line then ends "fallback". The head's round also gives records,
-# the round's records' names and models, quota, the head's reviewers at their quota, or null,
-# quota_base, the merge base that result judged, and base_now, the merge base now or null.
+# fifth field) contains or is contained in, letters compared in either case, and the merge
+# base now ($mb, the head's, review_base_now; unknown, so never that one, when empty) is the one
+# its quota result judged, on whichever head it reviewed. Its line then ends "fallback". The
+# head's round also gives records, the round's records' names and models, quota, the head's
+# reviewers at their quota, or null, quota_base, the merge base that result judged, and
+# base_now, the merge base now or null.
 # shellcheck disable=SC2016 # the $ names are jq's own
 REVIEW_FALLBACK_JQ='
   def mlist($s): $s | split(",") | map(ascii_downcase | select(length > 0));
@@ -271,7 +272,7 @@ REVIEW_ROUND_JQ=$REVIEW_FALLBACK_JQ'
   ($lines | split("\n") | map(select(length > 0) | split(" "))) as $L |
   (reduce range(0; $L | length) as $k ({}; if $L[$k][0] == "outside" then .[$L[$k][1]] = $k else . end)) as $lo |
   def fallback($i; $l; $k): $need == "yes" and $l[0] == "local" and $l[2] != "incomplete" and $q[$l[1]] != null
-    and $l[5] == "fallback=\($q[$l[1]].base)" and $k > ($lo[$l[1]] // $k) and ($l[1] != $h or $q[$h].base == $mb)
+    and $mb != null and $q[$l[1]].base == $mb and $l[5] == "fallback=\($mb)" and $k > ($lo[$l[1]] // $k)
     and ([fallback_why($i; mlist($l[4] // ""))] | length) == 0;
   (reduce range(0; $L | length) as $k ({anchors: [], out: []};
     $L[$k] as $l | $l[1] as $s |

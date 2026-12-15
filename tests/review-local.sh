@@ -1023,6 +1023,46 @@ mine "## Outside review of $H2: spec fingerprint none, reviewers codex
 - Time limit: 1800 seconds"
 echo claude-fable-5-2 >"$STUB/model_ran"; rc=$(MENTAT_FALLBACK_REVIEW_MODEL=fable run 8)
 check "fallback: a finished review of an earlier head, for another spec, still leaves the fallback reviewing the whole pull request ($BASE..$H2)" '[ "$rc" = 0 ] && posted && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ] && grep -q "Change reviewed: $BASE..$H2" "$STUB/comment" && grep -qx -- "- Review mode: discovery" "$STUB/comment"'
+# An ordinary review never starts from a fallback review: pull request 8's first commit, Claude's,
+# had a fallback review, and Codex built its head, so Claude's review of the head reviews the
+# whole pull request, not the change since that fallback review.
+reset; echo "$H2" >"$STUB/head"
+jq -n --arg b "$BASE" --arg h "$H" --arg h2 "$H2" '[{sha: $h, parents: [{sha: $b}]}, {sha: $h2, parents: [{sha: $h}]}]' >"$STUB/commits.json"
+mine "## Build record of $H
+
+- Built by: claude
+- Model: opus
+- Range: $BASE..$H (from the base of the pull request)
+- Commits (1):
+  - $H"
+mine "## Outside review of $H: spec fingerprint none, reviewers codex
+
+- codex: $QUOTA_ROW
+
+- Change reviewed: $BASE..$H
+- Reviewers chosen by: rotation for #8
+- Merge base: $BASE
+- Time limit: 1800 seconds"
+mine "## Local Claude review of $H: clean, spec fingerprint none
+
+<details><summary>Full review</summary>
+
+- Model: claude-fable-5-2
+- Fallback review: on fable, merge base $BASE
+
+---
+
+REVIEW RESULT: CLEAN
+
+</details>"
+mine "## Build record of $H2
+
+- Built by: codex
+- Range: $H..$H2 (from the last reviewed head)
+- Commits (1):
+  - $H2"
+rc=$(run 8)
+check "an ordinary review after a fallback review of an earlier head reviews the whole pull request ($BASE..$H2), not from that head" '[ "$rc" = 0 ] && posted && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ] && grep -qx -- "- Review mode: discovery" "$STUB/comment"'
 reset; record claude; runs completed '"failure"' >"$STUB/check_runs.json"; rc=$(run)
 check "failed CI (exit 4) outranks Claude's builder skip" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls"'
 reset; record claude; echo "$SHA1" >"$STUB/moved_head"; rc=$(run)

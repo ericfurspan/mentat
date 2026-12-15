@@ -95,6 +95,8 @@ status_prev_head() { # $1 lines, $2 local|outside, $3 reviewer name or "", $4 cu
     [ -n "$kind" ] || continue
     [ "$sha" != "$cur_head" ] || continue
     if [ "$mode" = local ]; then
+      # A fallback review (its record, fallback=) is never where a later review starts.
+      case " ${c:-} " in *" fallback="*) continue ;; esac
       [ "$kind" = local ] && [ "$a" != incomplete ] && [ "$b" = "$cur_fp" ] && prev=$sha
     else
       [ "$kind" = outside ] && [ "$a" = "$cur_fp" ] || continue

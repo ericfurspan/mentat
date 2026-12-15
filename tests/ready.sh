@@ -339,6 +339,11 @@ jq -n --arg o "$OLD" --arg h "$H" --arg n "$N" '[{sha: $o, parents: [{sha: "0000
 check "fallback: a pull request that merged its base branch in (two parents outside its commits): Ready, labeled fallback (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: fallback, reviewers claude, spec fingerprint none"'
 reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable "$N"; rc=$(run 7 --head "$H")
 check "fallback: a fallback review of another merge base than the quota result's and the current one: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+# A fallback review of an earlier head from another merge base than the head's now (a retarget,
+# then a push) ends no round: Claude's later review of a round it built in part does not count.
+reset; listed codex; MODEL=opus built_by "$OLD" claude "$OLD"; outside_run "$OLD" "rotation for #7" "$QUOTA_ROW"; claude_on "$OLD" claude-fable-5-2 fable
+built_by "$H" codex "$H"; claude_local "$H" clean; printf '%s\n' "$N" >"$STUB/merge_base"; rc=$(run 7 --head "$H")
+check "fallback: an earlier head's fallback review from another merge base than the head's now starts no round: Claude's review of the head is not counted, not ready" '[ "$rc" = 2 ] && nothing_written'
 OUT_MB="" fallback_case opus "rotation for #7" "$QUOTA_ROW"
 check "fallback: an outside review that records no merge base: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
 
