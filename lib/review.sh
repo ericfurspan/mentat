@@ -220,6 +220,43 @@ review_config_try() {
   review_config_read=yes
   review_config_set
 }
+
+# A pull request whose spec is in the local backlog (skills/backlog/local.md) carries a line
+# "Local spec" in its description, alone or followed by a colon, and names no item. The
+# commands that read its spec find it from the local item that links the pull request
+# (lib/item.sh item_pr_spec), never from a file or text a caller gives. mentat-git loads no
+# lib/item.sh, so there such a pull request has no spec and is refused.
+# local_spec_marked <description>: 0 when it carries the line.
+local_spec_marked() {
+  local b=$'\n'"${1//$'\r'/}"$'\n'
+  case "$b" in *$'\nLocal spec\n'* | *$'\nLocal spec:'*) return 0 ;; esac
+  return 1
+}
+# local_spec_resolve <owner/repo> <pull request>: sets local_spec_text and local_spec_fp to the
+# approved spec of the one local item linking the pull request and its fingerprint; 1 with
+# local_spec_why when it cannot (no item or two link it, it holds no spec, the spec differs from
+# its recorded approval, or the local backlog is not read here).
+# shellcheck disable=SC2154 # item_why, item_spec_text and item_spec_fp are set by item_pr_spec
+local_spec_resolve() {
+  local slug
+  local_spec_text="" local_spec_fp="" local_spec_why=""
+  if ! declare -F item_pr_spec >/dev/null; then
+    local_spec_why="the spec of #$2 is in the local backlog, which is not read here: run this where the local backlog can be read"
+    return 1
+  fi
+  slug=$(slug_check "$1") || { local_spec_why="the repository name $1 names no local backlog folder"; return 1; }
+  item_pr_spec "$slug" "$2" || { local_spec_why=$item_why; return 1; }
+  local_spec_text=$item_spec_text local_spec_fp=$item_spec_fp
+}
+# review_local_request <pull request> <owner/repo> <pull request JSON>: with no --request, a pull
+# request carrying the Local spec line is reviewed against its local item's approved spec, set
+# as the caller's request and request_fp (read_request's); not reviewed when it cannot be read.
+review_local_request() {
+  [ "${request_given:-no}" = no ] || return 0
+  local_spec_marked "$(jq -r '.body // ""' <<<"$3")" || return 0
+  local_spec_resolve "$2" "$1" || not_reviewed "$local_spec_why"
+  request=$local_spec_text request_fp=$local_spec_fp
+}
 # The command that runs Claude, its arguments added after it: claude on PATH, or what
 # mentat-git sets (lib/mentat-git/review.sh).
 review_claude=(claude)
@@ -467,6 +504,7 @@ review_local() {
   if ! repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
     not_reviewed "could not read the repository with gh"
   fi
+  review_local_request "$pr" "$repo" "$info"
   if declare -F "review_check_$reviewer" >/dev/null; then "review_check_$reviewer"; fi
   # A spent budget refuses at once, unless Claude may not review this head: then failed CI
   # (exit 4) and a moved head (exit 3) outrank its refusal (exit 8), which outranks the budget.

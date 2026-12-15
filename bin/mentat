@@ -239,7 +239,11 @@
 #     names, else ${XDG_DATA_HOME:-~/.local/share}/mentat/backlog, one folder per repository and
 #     one file per item, each write under one lock per repository; lib/item.sh says each form
 #     and its exits. MENTAT_LOCAL_BACKLOG, true or false in that file, decides where new items
-#     go.
+#     go. A pull request whose description has the line "Local spec" names no item: mentat
+#     review, review --outside, status and ready read its spec from the local item that links
+#     it, refusing a missing or doubled link, a missing spec or one that differs from its
+#     recorded approval; mentat-git cannot read it, so there it is not reviewed or ready
+#     without the spec on standard input, and never ready.
 #   mentat worktree branch <name>  In the current checkout, first checks for a local branch
 #     <name>, then runs git fetch --prune origin, then the sweep below (without its fetch),
 #     then makes <name> from origin/<default> with no upstream (the default branch found as

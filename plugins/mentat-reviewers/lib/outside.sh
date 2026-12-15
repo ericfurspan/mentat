@@ -195,6 +195,7 @@ outside_review() {
   if ! repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
     not_reviewed "could not read the repository with gh"
   fi
+  review_local_request "$pr" "$repo" "$info"
   # Enforce the 3-head review budget and same-head duplicate cap before running outside reviewers.
   # Comments are read once and reused for per-reviewer scope and prior blocking review data.
   if ! me=$(gh_login) || [ -z "$me" ] ||

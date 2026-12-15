@@ -348,7 +348,9 @@ status_state() {
 }
 
 status() {
-  local pr="" request_file="" fp="" out
+  local pr="" request_file="" fp="" out local_bad="" body slug
+  # shellcheck disable=SC2034 # set by local_spec_resolve
+  local local_spec_text local_spec_fp local_spec_why
   # shellcheck disable=SC2034 # set and read by status_state
   local repo me head comments commits lines round_lines round_own round_need round_head outside reviewed head_done head_fp ci spec owner calls built
   # shellcheck disable=SC2034 # set by status_heads
@@ -361,9 +363,18 @@ status() {
   esac
   case "$pr" in '' | *[!0-9]*) die "usage: mentat status <pull request number> [--request <file>]" 64 ;; esac
   [ $# -ne 3 ] || status_request "$request_file"
+  # With no --request, a pull request carrying the Local spec line (lib/review.sh) is read against
+  # the approved spec of the local item linking it; one that cannot be read shows spec: unknown.
+  # A description that cannot be read is left to the calls section, which says so.
+  if [ $# -eq 1 ] && body=$(gh_call pr view "$pr" --json body --jq .body 2>/dev/null) && local_spec_marked "$body"; then
+    if ! slug=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$slug" ]; then local_bad="could not read the repository"
+    elif local_spec_resolve "$slug" "$pr"; then fp=$local_spec_fp
+    else local_bad=$local_spec_why; fi
+  fi
   status_state "$pr" "$fp"
   out="head ${head:0:7}, reviewed heads $reviewed_heads of $REVIEW_HEAD_LIMIT, head reviewed: $reviewed, outside: $outside, ci: $ci"
-  [ -z "$request_file" ] || out="$out, spec: $spec"
+  if [ -n "$fp" ]; then out="$out, spec: $spec"
+  elif [ -n "$local_bad" ]; then out="$out, spec: unknown ($local_bad)"; fi
   out="$out, owner review: $owner, calls section: $calls"
   printf '%s\nbuilt: %s\n' "$out" "$built"
 }
