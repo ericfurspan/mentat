@@ -221,10 +221,12 @@ build_summary() { # $1 comments JSON, $2 login, $3 commits JSON
 # reviewers unknown) no outside reviewer is eligible. A reviewed head no longer
 # among the commits cannot be walked: its reviews count and it ends any earlier round.
 # With the commits unread ($c null), only Claude with $own yes is eligible.
-# A fallback review is Claude's finished review of a head where it is not eligible, with
-# $need yes, on a quota-blocked head ($q, review_quota_json), that records it ran as the
-# fallback review from the merge base the quota result judged (its local line's sixth field)
-# and follows every outside review of its head in the lines: it counts as an eligible one when the records cover the round, no claude record of the round gives no model, and no
+# A fallback review is Claude's finished review, with $need yes, of a quota-blocked head ($q,
+# review_quota_json), that records it ran as the fallback review from the merge base the quota
+# result judged (its local line's sixth field) and follows every outside review of its head in
+# the lines. A review with that record is judged by these rules alone, never as an ordinary
+# review, and counts for nothing unless it meets them: it counts as an eligible one when the
+# records cover the round, no claude record of the round gives no model, no
 # record of the round names a model that one of the models the review ran (its local line's
 # fifth field) contains or is contained in, letters compared in either case, and, on head $h,
 # the merge base now is the one its quota result judged: the one commit outside the pull
@@ -264,7 +266,8 @@ REVIEW_ROUND_JQ=$REVIEW_FALLBACK_JQ'
     end;
   def eligible($i; $n): ($n == "claude" and $own == "yes")
     or (($n == "claude" or $own == "yes" or $need == "yes") and ($i.unread | not) and $i.built[$n] == null and ($need != "yes" or ($i.uncovered | length) == 0));
-  def fin($l): if $l[0] == "local" then (if $l[2] != "incomplete" then ["claude"] else [] end)
+  def marked($l): $l[0] == "local" and ($l[5] // "" | startswith("fallback"));
+  def fin($l): if $l[0] == "local" then (if $l[2] != "incomplete" and (marked($l) | not) then ["claude"] else [] end)
     else [$l[4] | split(";")[] | split("=") | select(length == 2 and (.[1] | finished)) | .[0]] end;
   (if $c == null then null else [$c[].parents[]] - [$c[].sha] | unique | if length == 1 then .[0] else null end end) as $mb |
   ($lines | split("\n") | map(select(length > 0) | split(" "))) as $L |
@@ -282,10 +285,11 @@ REVIEW_ROUND_JQ=$REVIEW_FALLBACK_JQ'
   round($h; $w.anchors) as $hi |
   if $want == "head" then $hi + {quota: $q[$h].names, quota_base: $q[$h].base, base_now: $mb}
   else $w.out[] | (.i // $hi) as $i | .l[:5] as $l |
-    if .keep then $l | join(" ")
+    if .keep then (if $l[2] != "incomplete" and marked(.l) then empty else $l | join(" ") end)
     elif $l[0] == "local" then
-      if $l[2] == "incomplete" or eligible($i; "claude") then $l | join(" ")
-      elif fallback($i; .l; .k) then $l + ["fallback"] | join(" ")
+      if $l[2] == "incomplete" then $l | join(" ")
+      elif marked(.l) then (if fallback($i; .l; .k) then $l + ["fallback"] | join(" ") else empty end)
+      elif eligible($i; "claude") then $l | join(" ")
       else empty end
     else $l[:4] + [$l[4] | split(";") | map(split("=") as $p |
         if ($p | length) == 2 and ($p[1] | finished) and (eligible($i; $p[0]) | not) then "\($p[0])=\($p[1])-ineligible" else . end) | join(";")] | join(" ")

@@ -309,10 +309,12 @@ reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$
 check "fallback: a later run on the head with --all makes it not quota-blocked: not ready" '[ "$rc" = 2 ] && nothing_written'
 reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-opus-5-5 opus; rc=$(run 7 --head "$H")
 check "fallback: Claude's review on the builder's model (opus in claude-opus-5-5) is not ready" '[ "$rc" = 2 ] && nothing_written'
-reset; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
+reset; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2; rc=$(run 7 --head "$H")
 check "fallback: with outside reviewers off, Claude's review of its own build stays same-model" '[ "$rc" = 0 ] && entry "## Ready check of $H: same-model, reviewers claude, spec fingerprint none"'
 reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2; rc=$(run 7 --head "$H")
 check "fallback: an ordinary Claude review with no fallback record, on a model no record names, is not counted: not ready" '[ "$rc" = 2 ] && nothing_written'
+reset; listed codex; built_by "$H" codex "$OLD" "$H"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
+check "fallback: a review that records it ran as the fallback counts only as one, never as an ordinary review of a round Claude did not build: not ready" '[ "$rc" = 2 ] && nothing_written'
 reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; claude_on "$H" claude-fable-5-2 fable; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; rc=$(run 7 --head "$H")
 check "fallback: a fallback review posted before the outside review's quota result is not counted: not ready" '[ "$rc" = 2 ] && nothing_written'
 # The quota result holds for the change it judged: the head's merge base with the base branch,
