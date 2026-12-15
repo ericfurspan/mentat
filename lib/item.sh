@@ -419,9 +419,9 @@ item_sync() {
       fi
       case "$state:$link" in
         OPEN:*) [ "$open" = unread ] || open="$open #$n" ;;
+        CLOSED:*) closed="$closed #$n" ;;
         *" part") ;;
         MERGED:*) merged="$merged,#$n" ;;
-        CLOSED:*) closed="$closed #$n" ;;
       esac
     done <<<"${prs//, /$'\n'}"
     if [ -z "$open" ] && [ -n "$merged" ]; then pending="$pending $id=$v:${merged#,}"

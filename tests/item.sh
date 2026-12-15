@@ -168,9 +168,10 @@ check "list: every item, by stage, then rank, then number" '[ "$rc" = 0 ] && [ "
 
 # Done check 6: a merged pull request moves its item to Done; one closed unmerged leaves it open.
 link() { local v; v=$(cd "$repo" && "$mentat" item show "$1" --version); sed "s/^Pull requests:.*/Pull requests: $2/" "$B/$1.md" | (cd "$repo" && "$mentat" item edit "$1" --base "$v") >/dev/null; }
-link L2 "#7"; link L3 "#8"; link L4 "#9 part, #10"; link L5 "#11 part"
-echo MERGED >"$STUB/state-7"; echo CLOSED >"$STUB/state-8"; echo MERGED >"$STUB/state-9"; echo OPEN >"$STUB/state-10"; echo MERGED >"$STUB/state-11"
+link L2 "#7"; link L3 "#8"; link L4 "#9 part, #10"; link L5 "#11 part"; link L6 "#12 part"
+echo MERGED >"$STUB/state-7"; echo CLOSED >"$STUB/state-8"; echo MERGED >"$STUB/state-9"; echo OPEN >"$STUB/state-10"; echo MERGED >"$STUB/state-11"; echo CLOSED >"$STUB/state-12"
 rc=$(run sync)
+check "sync: the item whose part pull request closed without merging stays open, said so" '[ "$(field L6 Stage)" = Backlog ] && grep -qx "L6: open (#12 closed without merging)" "$root/out"'
 check "sync: the item whose pull request merged is Done, its rank gone (exit 0)" '[ "$rc" = 0 ] && [ "$(field L2 Stage)" = Done ] && [ -z "$(field L2 Rank)" ] && grep -qx "L2: done (#7 merged)" "$root/out"'
 check "sync: the item whose pull request closed without merging stays open, said so" '[ "$(field L3 Stage)" = Todo ] && grep -qx "L3: open (#8 closed without merging)" "$root/out"'
 check "sync: a merged part with its delivering pull request still open, and a merged part alone, leave their items open" '[ "$(field L4 Stage)" = Backlog ] && [ "$(field L5 Stage)" = Backlog ]'
