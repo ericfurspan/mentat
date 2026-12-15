@@ -204,6 +204,24 @@ rc=$(run list)
 check "gh naming no repository: refused (exit 1)" '[ "$rc" = 1 ] && grep -qF "could not read the repository with gh" "$root/err" && [ ! -s "$root/out" ]'
 echo Example-Owner/example-repo >"$STUB/repo"
 
+# A lock whose owner cannot be signalled (another user's process, here process 1, kill -0
+# failing with a permission error) is held, not taken over: the run waits until it is gone.
+mkdir "$B/.lock" && echo 1 >"$B/.lock/pid"
+(cd "$repo" && printf 'Waits.\n' | "$mentat" item new --title "Waits for the lock" >"$root/wait-out" 2>&1; echo $? >"$root/wait-rc") &
+waiter=$!
+sleep 2
+check "a lock held by a live process of another user is not taken over: the run waits, nothing made" '[ "$(cat "$B/.lock/pid")" = 1 ] && [ ! -e "$root/wait-rc" ] && ! grep -qx "# L[0-9]*: Waits for the lock" "$B"/L*.md'
+rm -rf "$B/.lock"; wait "$waiter"
+check "once that lock is gone, the waiting run takes it and makes its item (exit 0)" '[ "$(cat "$root/wait-rc")" = 0 ] && grep -qx "# L[0-9]*: Waits for the lock" "$B"/L*.md && [ ! -e "$B/.lock" ]'
+
+# A run releases only a lock it still owns: one another run holds by the time it exits stays.
+mkdir -p "$root/taker"
+printf '#!/usr/bin/env bash\nprintf "1\\n" >"$TAKE_LOCK/pid"\nexec /bin/mv "$@"\n' >"$root/taker/mv"
+chmod +x "$root/taker/mv"
+rc=$( (cd "$repo" && printf 'Taken.\n' | TAKE_LOCK="$B/.lock" PATH="$root/taker:$PATH" "$mentat" item new --title "Lock taken meanwhile" >"$root/out" 2>"$root/err"); echo $?)
+check "a lock another run holds when this run exits is left in place" '[ "$rc" = 0 ] && [ -d "$B/.lock" ] && [ "$(cat "$B/.lock/pid")" = 1 ]'
+rm -rf "$B/.lock"
+
 for args in "" "other" "new" "new --title" "new --title x --stage Todo" "show" "show L0" "show 1" "show L1 extra" "list --stage Later" "list --pr 07" "edit L1" "edit L1 --base" "agree L1" "agree L1 --draft x --approved short" "sync x" "switch x"; do
   # shellcheck disable=SC2086 # the words are the arguments
   rc=$(run $args </dev/null)

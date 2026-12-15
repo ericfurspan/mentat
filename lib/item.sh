@@ -178,13 +178,15 @@ item_lint() {
 
 # item_lock: takes the repository folder's lock, a folder made with mkdir holding its owner's
 # process id, waiting up to 30 seconds; a lock whose owner is gone is removed first, one remover
-# at a time (a second lock), so a run that died never blocks the next. Released on exit.
+# at a time (a second lock), so a run that died never blocks the next. An owner kill -0 cannot
+# signal is gone only when ps lists no such process either, so another user's live run keeps its
+# lock. Released on exit, only while its process id file still names this process.
 item_lock() {
   local lock=$item_dir/.lock pid tries=0
   while ! mkdir -- "$lock" 2>/dev/null; do
     pid=$(cat -- "$lock/pid" 2>/dev/null) || pid=""
     case "$pid" in '' | *[!0-9]*) ;; *)
-      if ! kill -0 "$pid" 2>/dev/null && mkdir -- "$lock.reclaim" 2>/dev/null; then
+      if ! kill -0 "$pid" 2>/dev/null && ! ps -p "$pid" >/dev/null 2>&1 && mkdir -- "$lock.reclaim" 2>/dev/null; then
         # Read again under the second lock: only a lock still held by that gone process goes.
         [ "$(cat -- "$lock/pid" 2>/dev/null)" != "$pid" ] || rm -rf -- "$lock"
         rmdir -- "$lock.reclaim"
@@ -197,14 +199,18 @@ item_lock() {
   done
   item_locked=$lock
   trap item_unlock EXIT
-  printf '%s\n' "$$" >"$lock/pid" || die "could not write the lock $lock; nothing changed" 2
+  if ! printf '%s\n' "$$" >"$lock/pid"; then
+    rm -rf -- "$lock"
+    item_locked=""
+    die "could not write the lock $lock; nothing changed" 2
+  fi
   # Only a run holding the lock writes a temporary file, so one found now was left by a run
   # that died.
   rm -f -- "$item_dir"/.tmp.*
 }
 item_unlock() {
   [ -z "$item_tmp" ] || rm -f -- "$item_tmp"
-  [ -z "$item_locked" ] || rm -rf -- "$item_locked"
+  [ -z "$item_locked" ] || [ "$(cat -- "$item_locked/pid" 2>/dev/null)" != "$$" ] || rm -rf -- "$item_locked"
   item_locked="" item_tmp=""
 }
 # item_new_tmp: sets item_tmp to a new file in the repository folder, private to the user.
