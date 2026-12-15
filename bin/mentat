@@ -21,7 +21,10 @@
 #     is none or it is no longer among its commits), or, with outside reviewers listed, a
 #     commit of the round has no record; it prints which commit, and nothing ran or was
 #     posted. With outside reviewers off or none listed, Claude reviews its own build too and
-#     no record is needed. Only finished reviews by reviewers eligible on their head count
+#     no record is needed. With MENTAT_FALLBACK_REVIEW_MODEL set, Claude reviews its own build
+#     on that model as a fallback review where the outside reviewer chosen by turn (no guardrail
+#     path, no --all) stopped at its usage quota (its row says quota) and no build record of the
+#     round names a matching model or is claude's with none; exit 8 says why one may not. Only finished reviews by reviewers eligible on their head count
 #     toward the budget, the same-head cap and matching coverage.
 #     When no CI check ran on the head, a line says so.
 #     A comment that holds a local path or a private name, in a public repository, is
@@ -61,8 +64,8 @@
 #     reviewer's reply and one summary line per reviewer, and posts one record, in the pull
 #     request's Mentat comment as mentat build-record says, naming the head, the spec
 #     fingerprint and the reviewers chosen, with each reviewer's result (clean, non-blocking
-#     only, blocking, did not finish with a
-#     public-safe reason, skipped for a name an older module does not ship, or builder (built
+#     only, blocking, quota with a public-safe reason for one that stopped at its usage quota,
+#     did not finish with a public-safe reason, skipped for a name an older module does not ship, or builder (built
 #     <commit>) for one a build record names for the head's round, which never starts, as
 #     exit 8 of mentat review says), while the head has not moved. A reviewer that is missing, signed out,
 #     refused, timed out or failed did not finish and blocks nothing; what only the
@@ -160,13 +163,14 @@
 #     head covers it (with --request, of the file's fingerprint, as status's "spec: matches");
 #     CI (check runs and commit statuses) passed on it or none ran; the owner review is neither
 #     not requested nor unknown; and the Decisions and Risks heading is present. A pass adds
-#     "## Ready check of <commit>: <independent|same-model>, reviewers <names>, spec fingerprint
-#     <fp|none>" to the pull request's Mentat comment, whose newest one shows under its heading
-#     as "Ready at <sha7>: independent review (<names>)" or "same-model review (Claude reviewed
-#     its own build)"; independent when a counted reviewer did not build the head's round (an
-#     outside reviewer, or Claude when the build records cover the round and none names it),
-#     same-model when a record names Claude, and not ready when Claude's review counts alone and
-#     the records cannot tell. 0 recorded, 1 a read or the write failed, 2 not ready (each
+#     "## Ready check of <commit>: <independent|same-model|fallback>, reviewers <names>, spec
+#     fingerprint <fp|none>" to the pull request's Mentat comment, whose newest one shows under
+#     its heading as "Ready at <sha7>: independent review (<names>)", "same-model review (Claude
+#     reviewed its own build)" or "fallback review (Claude on <model>; <reviewer> out of
+#     usage)"; independent when a counted reviewer did not build the head's round (an outside
+#     reviewer, or Claude when the build records cover the round and none names it), fallback
+#     when Claude's fallback review counts alone (mentat review above), same-model when a record
+#     names Claude, and not ready when Claude's review counts alone and the records cannot tell. 0 recorded, 1 a read or the write failed, 2 not ready (each
 #     failed condition printed as "not ready: <why>", nothing written), 64 usage.
 #   mentat stats [--limit <n>]  Prints, read-only, for the repository's last <n> merged pull
 #     requests by merge time (20 by default, at most 100), one row each and a total line: hours

@@ -180,8 +180,8 @@
 #     directory; the reviewer's runs recorded in <git directory>/mentat-git-cache; and Claude,
 #     read-only and offline as mentat review runs it, started with no environment but the fixed
 #     PATH, the account's own home (for its sign-in) and user name, and a temporary folder in
-#     the git directory. Its model, time limit and claude program come from the account's
-#     ~/.config/mentat/config.json alone (mg_reviewer_settings), read before anything
+#     the git directory. Its model, fallback model, time limit and claude program come from the
+#     account's ~/.config/mentat/config.json alone (mg_reviewer_settings), read before anything
 #     else is read, never from the caller's environment or the repository's files.
 #   review --outside [--all] <N> --agent <name> [--request] [--require-ci]  As review, with the same
 #     fetch, checkout, folders, cache and checks, runs mentat review --outside's outside review

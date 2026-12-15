@@ -330,6 +330,23 @@ review_eligible() { # $1 name, $2 own, $3 need
   return 1
 }
 
+# review_fallback_check <model> <need>: whether a fallback review on <model> (REVIEW_ROUND_JQ)
+# may count on the head review_rounds read, with need <need>: prints the reviewers at their
+# quota and returns 0; on a quota-blocked head where it may not, prints why and returns 1;
+# else returns 2, printing nothing.
+review_fallback_check() { # $1 model, $2 need
+  local out
+  [ "$2" = yes ] && [ -n "$1" ] || return 2
+  out=$(jq -r --arg m "$1" "$REVIEW_FALLBACK_JQ"'
+    if .quota == null then empty
+    else ([fallback_why(.; mlist($m))][0]) as $why | if $why == null then "ok " + .quota else "no " + $why end end' <<<"$round_head") || return 2
+  case "$out" in
+    "ok "*) printf '%s\n' "${out#ok }" ;;
+    "no "*) printf '%s\n' "${out#no }"; return 1 ;;
+    *) return 2 ;;
+  esac
+}
+
 # build_record_tmp: makes the file the record is written to before it is posted and prints its
 # path; mentat-git makes it in its own temporary folder.
 build_record_tmp() { mktemp; }

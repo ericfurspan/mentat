@@ -941,6 +941,46 @@ reset; record claude; mine "## Outside review of $H: spec fingerprint none, revi
 
 - codex: did not finish (timed out)"; rc=$(run)
 check "outside reviewers on and none finishing: Claude still does not review the round it built (exit 8), so the head stays not reviewed" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+# The fallback review: on a head whose outside review chose its reviewer by rotation and that
+# reviewer stopped at its usage quota, MENTAT_FALLBACK_REVIEW_MODEL runs Claude there, on that
+# model, when no build record of the round names a model matching it and no claude record
+# gives none; with it unset, or on any other head, Claude still may not review its own build.
+# record_model <model> adds claude's build record with that Model line, or none when empty;
+# quota_run <chosen by> <row> adds the outside review's comment.
+record_model() { mine "## Build record of $H
+
+- Built by: claude${1:+
+- Model: $1}
+- Range: $BASE..$H (from the base of the pull request)
+- Commits (1):
+  - $H"; }
+quota_run() { mine "## Outside review of $H: spec fingerprint none, reviewers codex
+
+- codex: $2
+
+- Change reviewed: $BASE..$H
+- Reviewers chosen by: $1
+- Time limit: 1800 seconds"; }
+QUOTA_ROW="quota (codex exited with status 1)"
+fallback_run() { echo claude-fable-5-2 >"$STUB/model_ran"; MENTAT_FALLBACK_REVIEW_MODEL=${1-fable} run; }
+reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run)
+check "fallback: the outside reviewer at its quota and MENTAT_FALLBACK_REVIEW_MODEL set: Claude reviews its own build on that model and posts" '[ "$rc" = 0 ] && posted && [ "$(arg --model)" = fable ] && folded | grep -qx -- "- Model: claude-fable-5-2"'
+check "fallback: mentat status counts the head reviewed by the fallback review" 'status | grep -q "head reviewed: yes (fallback review: Claude on claude-fable-5-2; codex out of usage), outside: posted on ${H:0:7} (codex: quota; "'
+rm -f "$STUB/calls" "$STUB/comment"; rc=$(fallback_run)
+check "fallback: a second fallback review of the head and spec is refused by the budget (exit 7)" '[ "$rc" = 7 ] && ! posted && ! grep -qx claude "$STUB/calls"'
+reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run "")
+check "fallback: with MENTAT_FALLBACK_REVIEW_MODEL unset, Claude does not review its own build (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+reset; record_model opus; quota_run "rotation for #7" "did not finish (Codex did not finish within 1 seconds)"; rc=$(fallback_run)
+check "fallback: an outside reviewer that timed out is not at its quota: Claude does not run (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+reset; record_model opus; quota_run "the guardrail path lib/review.sh" "$QUOTA_ROW"; rc=$(fallback_run)
+check "fallback: a security-sensitive head (the guardrail rule chose): Claude does not run (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+reset; record_model ""; quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run)
+check "fallback: a claude record with no model: Claude does not run (exit 8), saying why the fallback may not count" 'not_run "claude built ${H:0:7}, in the whole pull request; a fallback review on fable may not count: a claude build record of the round gives no model"'
+reset; record_model claude-fable-5-2; quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run)
+check "fallback: a record naming a model the fallback model matches: Claude does not run (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request; a fallback review on fable may not count: a build record of the round names a model it matches"'
+reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; cfg_fb='{"MENTAT_REVIEWERS": ["codex"], "MENTAT_FALLBACK_REVIEW_MODEL": "fable"}'; printf '%s' "$cfg_fb" >"$HOME/.config/mentat/config.json"; rc=$(fallback_run "")
+check "fallback: mentat takes MENTAT_FALLBACK_REVIEW_MODEL from its environment, not the settings file, which accepts it" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+listed '["codex"]'
 reset; record claude; runs completed '"failure"' >"$STUB/check_runs.json"; rc=$(run)
 check "failed CI (exit 4) outranks Claude's builder skip" '[ "$rc" = 4 ] && ! posted && ! grep -qx claude "$STUB/calls"'
 reset; record claude; echo "$SHA1" >"$STUB/moved_head"; rc=$(run)
@@ -1033,6 +1073,8 @@ cfg_case '{"MENTAT_REVIEW_TIMEOUT_SECONDS": 1.5}' "a time limit that is not whol
 cfg_case '{"MENTAT_REVIEW_TIMEOUT_SECONDS": 1000000000}' "a time limit of ten digits" "MENTAT_REVIEW_TIMEOUT_SECONDS in $f must be a whole number of 1 or more"
 cfg_case '{"MENTAT_CODEX_MODEL": 5}' "a model that is a number" "MENTAT_CODEX_MODEL in $f is not a model name (a string of letters, digits and ._:/@[]-, not starting with -)"
 cfg_case '{"MENTAT_REVIEW_MODEL": "--invented-secret"}' "a model that is an option" "MENTAT_REVIEW_MODEL in $f is not a model name (a string of letters, digits and ._:/@[]-, not starting with -)"
+cfg_case '{"MENTAT_FALLBACK_REVIEW_MODEL": "--invented-secret"}' "a fallback model that is an option" "MENTAT_FALLBACK_REVIEW_MODEL in $f is not a model name (a string of letters, digits and ._:/@[]-, not starting with -)"
+cfg_case '{"MENTAT_FALLBACK_REVIEW_MODEL": ["invented-secret"]}' "a fallback model that is a list" "MENTAT_FALLBACK_REVIEW_MODEL in $f is not a model name (a string of letters, digits and ._:/@[]-, not starting with -)"
 cfg_case '{"MENTAT_REVIEW_MODEL": "invented secret"}' "a model with a space" "MENTAT_REVIEW_MODEL in $f is not a model name (a string of letters, digits and ._:/@[]-, not starting with -)"
 cfg_case '{"MENTAT_CLAUDE_PATH": "invented-secret/claude"}' "a relative path" "MENTAT_CLAUDE_PATH in $f is not an absolute path (a string; ~ is not expanded)"
 cfg_case '{"MENTAT_CLAUDE_PATH": null}' "a path that is null" "MENTAT_CLAUDE_PATH in $f is not an absolute path (a string; ~ is not expanded)"

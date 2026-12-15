@@ -1612,6 +1612,33 @@ rstart 'printf "%s\n" "{\"MENTAT_REVIEWERS\": [\"codex\"]}" >"$home/.config/ment
   - $head" "[{user: {login: \"invented-publisher\"}, body: \$r}]" >"$ps/comments5"'
 nrun "" review 5 --agent codex
 check "review: a head whose round Claude built exits 8, Claude never run and nothing posted" '[ "$rc" = 8 ] && grep -q "^mentat: not run: claude built" "$tmp/out" && [ ! -e "$ps/claude.args" ] && no_writes && no_token && no_temp'
+# The fallback review: where the outside reviewer chosen by rotation stopped at its usage quota,
+# MENTAT_FALLBACK_REVIEW_MODEL in the account's file alone runs Claude on that model; the caller's
+# environment never does.
+quota_blocked() { # $1 the settings file's keys after the list, or empty
+  printf "%s\n" "{\"MENTAT_REVIEWERS\": [\"codex\"]$1}" >"$home/.config/mentat/config.json"
+  jq -n --arg r "## Build record of $head
+
+- Built by: claude
+- Model: opus
+- Range: trunk..$head (from the base of the pull request)
+- Commits (2):
+  - $parent
+  - $head" --arg o "## Outside review of $head: spec fingerprint none, reviewers codex
+
+- codex: quota (codex exited with status 1)
+
+- Change reviewed: trunk..$head
+- Reviewers chosen by: rotation for #5
+- Time limit: 1800 seconds" '[{user: {login: "invented-publisher"}, body: $r}, {user: {login: "invented-publisher"}, body: $o}]' >"$ps/comments5"
+}
+rstart 'quota_blocked ", \"MENTAT_FALLBACK_REVIEW_MODEL\": \"fable\""'
+nrun "" review 5 --agent codex
+check "review: on a head whose outside reviewer stopped at its quota, the account's MENTAT_FALLBACK_REVIEW_MODEL runs Claude on that model and posts" '[ "$rc" = 0 ] && [ "$(arg --model)" = fable ] && wrote POST issues/5/comments ".body | contains(\"## Local Claude review of $head: clean, spec fingerprint none\n\")"'
+rstart 'quota_blocked ""'
+(cd "$wt" && exec env MENTAT_FALLBACK_REVIEW_MODEL=fable "$base/entry/bin/mentat-git" review 5 --agent codex) </dev/null >"$tmp/stdout" 2>"$tmp/out"
+rc=$?
+check "review: through the entry, the caller's MENTAT_FALLBACK_REVIEW_MODEL is ignored: Claude's own build stays not run (exit 8)" '[ "$rc" = 8 ] && grep -q "^mentat: not run: claude built" "$tmp/out" && [ ! -e "$ps/claude.args" ] && no_writes && no_token && no_temp'
 
 # --request: the spec on standard input, fingerprinted as mentat review --request fingerprints its file.
 rstart :
@@ -1724,6 +1751,7 @@ fcase '{"MENTAT_REVIEW_MODELS": "invented-secret"}' "an unknown key" "config.jso
 fcase '{"MENTAT_REVIEW_TIMEOUT_SECONDS": ""}' "an empty time limit" "MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/config.json must be a whole number of 1 or more"
 fcase '{"MENTAT_REVIEW_TIMEOUT_SECONDS": 0}' "a time limit of 0" "MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/config.json must be a whole number of 1 or more"
 fcase '{"MENTAT_REVIEW_MODEL": "--invented-secret"}' "a model that is an option" "MENTAT_REVIEW_MODEL in ~/.config/mentat/config.json is not a model name"
+fcase '{"MENTAT_FALLBACK_REVIEW_MODEL": "--invented-secret"}' "a fallback model that is an option" "MENTAT_FALLBACK_REVIEW_MODEL in ~/.config/mentat/config.json is not a model name"
 fcase '{"MENTAT_CLAUDE_PATH": "invented-secret"}' "a relative claude path" "MENTAT_CLAUDE_PATH in ~/.config/mentat/config.json is not an absolute path"
 fcase '{"MENTAT_CLAUDE_PATH": "/invented-secret\u001b"}' "a claude path holding a control character" "MENTAT_CLAUDE_PATH in ~/.config/mentat/config.json holds a control character"
 fcase '{"MENTAT_CODEX_MODELS": "invented-secret"}' "a key no setting has" "config.json holds MENTAT_CODEX_MODELS, which is not a Mentat setting"
