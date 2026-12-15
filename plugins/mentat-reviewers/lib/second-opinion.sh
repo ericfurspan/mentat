@@ -29,14 +29,19 @@ opinion_verdict_ok() {
 }
 
 # The prompt each reviewer gets after a line about where it is. The idea describes
-# the proposal neutrally and is data. With $2 yes (--first, planning's one review), the
-# reviewer is asked for each gap as a marker the planner turns into a question.
+# the proposal neutrally and is data. It is still open, so the reviewer is asked first
+# whether its goal and approach are right. With $2 yes (--first, planning's one review), the
+# reviewer is asked for each gap, and any better goal or approach, as a marker the planner
+# turns into a question.
 opinion_body() { # $1 idea file, $2 yes for planning-review output
+  local open='proposed for this repository or the wider setup it belongs to. It is still open for review, not agreed; earlier decisions it cites are constraints unless new evidence warrants reopening them. First, are its goal and its approach the right ones?'
   if [ "${2:-no}" = yes ]; then
-    printf 'A draft spec is proposed for this repository. Review it as a teammate would before it is agreed: '
-    printf 'give each correctness gap or hidden assumption as one line [NEEDS CLARIFICATION: <question> → <proposed answer>]; when it is not worth doing, give that as one too, [NEEDS CLARIFICATION: is this worth doing? → close it as not worth doing because <why>], with the DON'"'"'T verdict.\n\n'
+    printf 'A draft spec is %s Then review the rest as a teammate would before it is agreed: ' "$open"
+    printf 'give each correctness gap or hidden assumption as one line [NEEDS CLARIFICATION: <question> → <proposed answer>]; '
+    printf 'when you would replace its goal or approach, give that as one, [NEEDS CLARIFICATION: is there a better approach? → <the approach and why>], with the DO IT DIFFERENTLY verdict, while routine implementation suggestions stay ordinary gaps; '
+    printf 'when it is not worth doing, give that as one too, [NEEDS CLARIFICATION: is this worth doing? → close it as not worth doing because <why>], with the DON'"'"'T verdict.\n\n'
   else
-    printf 'An idea is proposed for this repository. Judge it as a teammate would: is it worth doing, with its value weighed against the cost to build and maintain; '
+    printf 'An idea is %s Then judge it as a teammate would: is it worth doing, with its value weighed against the cost to build and maintain; ' "$open"
     printf 'is there a simpler or better way, including doing nothing; what are the risks.\n\n'
   fi
   printf 'Read every AGENTS.md that applies, at the repository root and in nested directories, and the code the idea touches. '
