@@ -8,7 +8,7 @@ permissions:
 jobs:
   tests:
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       CLAUDE_CODE_VERSION: 2.1.332
       CODEX_VERSION: 0.172.0

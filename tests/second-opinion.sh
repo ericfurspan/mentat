@@ -167,6 +167,16 @@ both_ran_in() { [ -s "$STUB/cwd" ] && [ -s "$STUB/cwd_other" ]; }
 # private refs that are deleted.
 no_outside() { [ ! -e "$CALLS/gh" ] && ! grep -v -F "origin +refs/heads/trunk:refs/mentat/" "$CALLS/fetch" 2>/dev/null | grep -q . && [ -z "$("$real_git" -C "$top" for-each-ref refs/mentat)" ]; }
 data() { sed -n "/^--- BEGIN IDEA DATA ---\$/,/^--- END IDEA DATA ---\$/p" "$1" | sed '1d;$d' | grep -v '^$'; }
+# The prompt ahead of the idea data, where the reviewer's instructions are.
+ahead() { sed "/^--- BEGIN IDEA DATA ---\$/,\$d" "$1"; }
+# The idea is open: proposed for a scope wider than the repository, not agreed, and its goal
+# and approach questioned first, ahead of the idea data.
+open_idea() { # $1 prompt file
+  ahead "$1" | grep -qF "proposed for this repository or the wider setup it belongs to" &&
+    ahead "$1" | grep -qF "It is still open for review, not agreed" &&
+    ahead "$1" | grep -qF "earlier decisions that apply, cited or found, are constraints unless new evidence warrants reopening them" &&
+    ahead "$1" | grep -qF "First, are its goal and its approach the right ones?"
+}
 
 reset; rc=$(run "$idea")
 check "both deliver (exit 0): a section for each in order, and a summary of both verdict lines" '[ "$rc" = 0 ] && c=$(grep -n "^## Codex$" "$STUB/stdout" | cut -d: -f1) && g=$(grep -n "^## Other$" "$STUB/stdout" | cut -d: -f1) && [ "$c" -lt "$g" ] && grep -q "Codex thinks it is fine." "$STUB/stdout" && grep -q "Other has a view." "$STUB/stdout" && grep -qE "^- Codex \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT$" "$STUB/stdout" && grep -qE "^- Other \([0-9]+ seconds\): SECOND OPINION VERDICT: DO IT DIFFERENTLY - fewer helpers$" "$STUB/stdout"'
@@ -202,8 +212,11 @@ check "--first with claude listed second: Other is tried first, then Codex, the 
 list='["codex", "other"]'
 reset; rc=$(run --first "$idea")
 check "--first asks for planning-review output: each gap or hidden assumption as a clarification marker with a proposed answer, and a not-worth-doing verdict as a complete marker too" 'grep -qF "[NEEDS CLARIFICATION: <question> → <proposed answer>]" "$STUB/prompt" && grep -qF "[NEEDS CLARIFICATION: is this worth doing? → close it as not worth doing because <why>]" "$STUB/prompt" && grep -qF "SECOND OPINION VERDICT: DON'"'"'T" "$STUB/prompt" && [ "$(data "$STUB/prompt")" = "$(grep -v "^$" "$idea")" ]'
+check "--first says the draft is open and for this repository or the wider setup, and asks first about its goal and approach, ahead of the idea data" 'open_idea "$STUB/prompt"'
+check "--first asks for a better goal or approach as one marker with the DO IT DIFFERENTLY verdict, routine suggestions given as plain findings without a marker, then the not-worth-doing clause after a space, ahead of the idea data" 'ahead "$STUB/prompt" | grep -qF "[NEEDS CLARIFICATION: is there a better approach? → <the approach and why>], with the DO IT DIFFERENTLY verdict" && ahead "$STUB/prompt" | grep -qF "routine implementation suggestions are plain findings, without a marker; when it is not worth doing"'
 reset; rc=$(run "$idea")
 check "without --first, the prompt asks for no clarification markers" '[ "$rc" = 0 ] && ! grep -qF "NEEDS CLARIFICATION" "$STUB/prompt" && ! grep -qF "NEEDS CLARIFICATION" "$STUB/prompt_other"'
+check "without --first, both prompts say the idea is open and for this repository or the wider setup, and ask first about its goal and approach, ahead of the idea data" 'open_idea "$STUB/prompt" && open_idea "$STUB/prompt_other"'
 
 # A relative idea path with a space, from a subdirectory.
 mkdir -p "$top/sub/ideas dir" && cp "$idea" "$top/sub/ideas dir/my idea.md"
