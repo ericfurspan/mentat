@@ -287,19 +287,13 @@ c_kept_branches_switch() {
 # The direct-push list: MENTAT_DIRECT_PUSH_REPOS, the GitHub repositories whose default branch
 # the git pre-push hook lets agents fast-forward, read with the hook's own reader and kind. An OK
 # line with how many it lists, never a name; a warning when it cannot be used, as the hook then
-# lists none, which it also is when another key makes the file invalid as reviews read it
-# (review_config_try, which the hook runs too); nothing when it is not set.
+# lists none; nothing when it is not set.
 c_direct_push_repos() {
   local rc=0 n
   mentat_config_value "$HOME" MENTAT_DIRECT_PUSH_REPOS repos || rc=$?
   # shellcheck disable=SC2154 # mc_value, mc_subject and mc_why are set by mentat_config_value.
   case "$rc" in
     0)
-      # shellcheck disable=SC2154 # config_why is set by review_config_try.
-      if ! review_config_try; then
-        c_warn "MENTAT_DIRECT_PUSH_REPOS in ~/.config/mentat/config.json is not used, as $config_why, so the git hooks let agents push to no repository's default branch (docs/settings.md)"
-        return 0
-      fi
       n=$(printf '%s' "$mc_value" | grep -c .) || n=0
       if [ "$n" = 1 ]; then n="1 repository"; else n="$n repositories"; fi
       c_ok "MENTAT_DIRECT_PUSH_REPOS in ~/.config/mentat/config.json lists $n whose default branch agents may fast-forward directly" ;;

@@ -562,9 +562,6 @@ for bad in '"octo/notes"' '{"octo": "notes"}' '["octo/notes", "octo"]' '["octo/n
   direct "$bad"; reset; rc=$(run)
   check "a MENTAT_DIRECT_PUSH_REPOS of $bad: one warning naming the key, no name" '[ "$rc" = 0 ] && grep -qxF "$DP_BAD" "$STUB/out" && ! grep -q "notes" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 done
-# A valid list in a file another key makes invalid: not used, as the git hooks then list no repository.
-direct '["octo/notes"]'; jq '. + {MENTAT_PRIVATE_WORDS: "invented"}' "$HOME/.config/mentat/config.json" >"$root/direct.json" && mv "$root/direct.json" "$HOME/.config/mentat/config.json"; reset; rc=$(run)
-check "a valid MENTAT_DIRECT_PUSH_REPOS in a file another key makes invalid: a warning that it is not used, naming that key, no OK line" '[ "$rc" = 0 ] && grep -qxF "WARN: MENTAT_DIRECT_PUSH_REPOS in ~/.config/mentat/config.json is not used, as MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings (none holding a control character but a tab), so the git hooks let agents push to no repository'"'"'s default branch (docs/settings.md)" "$STUB/out" && ! grep -q "^OK: MENTAT_DIRECT_PUSH_REPOS" "$STUB/out" && ! grep -q "notes" "$STUB/out"'
 settings
 
 rc=$("$mentat" check owner/repo >/dev/null 2>&1; echo $?)

@@ -12,8 +12,7 @@
 # named that branch, the push URL is https://github.com/<o>/<n>, git@github.com:<o>/<n> or
 # ssh://git@github.com/<o>/<n> (each with or without .git) whose <o>/<n> MENTAT_DIRECT_PUSH_REPOS
 # in $HOME/.config/mentat/config.json lists (ignoring case, read with Mentat's settings reader in
-# lib/public-text-match.sh beside this folder, and only when the whole file is valid as
-# lib/review.sh reads it for reviews), MENTAT_PUBLISH_PUSH is not set, and the update
+# lib/public-text-match.sh beside this folder), MENTAT_PUBLISH_PUSH is not set, and the update
 # is a fast-forward of the branch's current tip, which this repository has. A deletion, a
 # rewrite and a first branch stay refused, and the scans and the repository's own hook still
 # run. A list, reader or jq that cannot be used lists no repository.
@@ -95,8 +94,8 @@ fi
 # The direct-push list: direct is set when the default branch was confirmed by ls-remote, this
 # is not mentat-git push, and the push URL is github.com's, in an established form, naming an
 # owner/name MENTAT_DIRECT_PUSH_REPOS lists (compared ignoring case). The list is read with
-# Mentat's own settings reader, beside this folder; when it, the list or any other key of the
-# file cannot be read, no repository is listed and direct_note says why.
+# Mentat's own settings reader, beside this folder; when it or the list cannot be read, no
+# repository is listed and direct_note says why.
 direct="" direct_note="" slug=""
 if [ -n "$confirmed" ] && [ -z "${MENTAT_PUBLISH_PUSH:-}" ]; then
   case $dest in
@@ -116,23 +115,12 @@ if [ -n "$slug" ]; then
   # shellcheck source=/dev/null
   if [ -f "$reader" ] && . "$reader" 2>/dev/null && command -v mentat_config_value >/dev/null 2>&1; then
     mentat_config_value "${HOME:-}" MENTAT_DIRECT_PUSH_REPOS repos || rc=$?
-    # The list is used only when the whole file is valid, as reviews and mentat check read it
-    # (lib/review.sh's review_config_try), in a subshell so nothing it sets reaches this hook.
-    if [ "$rc" = 0 ]; then
-      whole=$(
-        # shellcheck source=/dev/null
-        . "$here/../../lib/review.sh" >/dev/null 2>&1 || { printf "Mentat's settings reader did not load"; exit 1; }
-        # shellcheck disable=SC2154 # config_why is set by review_config_try.
-        review_config_try >/dev/null 2>&1 || { printf '%s' "$config_why"; exit 1; }
-      ) || rc=4
-    fi
     # shellcheck disable=SC2154 # mc_value, mc_subject and mc_why are set by mentat_config_value.
     case $rc in
       # The list lowercased whole first, then matched from a here-string: under pipefail, grep -q
       # stopping at an early match would fail the tr still writing a long list into its pipe.
       0) mc_value=$(printf '%s\n' "$mc_value" | tr '[:upper:]' '[:lower:]') && grep -qxF -- "$slug" <<<"$mc_value" && direct=1 ;;
       3) ;;
-      4) direct_note=" MENTAT_DIRECT_PUSH_REPOS could not be read (${whole:-the settings file could not be read}), so no repository is listed (run mentat check)." ;;
       *) direct_note=" MENTAT_DIRECT_PUSH_REPOS could not be read ($mc_subject $mc_why), so no repository is listed (run mentat check)." ;;
     esac
   else
