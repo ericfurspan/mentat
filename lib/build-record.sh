@@ -223,8 +223,8 @@ build_summary() { # $1 comments JSON, $2 login, $3 commits JSON
 # With the commits unread ($c null), only Claude with $own yes is eligible.
 # A fallback review is Claude's finished review of a head where it is not eligible, with
 # $need yes, on a quota-blocked head ($q, review_quota_json), that records it ran as the
-# fallback review (its local line's sixth field) and follows every outside review of its head
-# in the lines: it counts as an eligible one when the records cover the round, no claude record of the round gives no model, and no
+# fallback review from the merge base the quota result judged (its local line's sixth field)
+# and follows every outside review of its head in the lines: it counts as an eligible one when the records cover the round, no claude record of the round gives no model, and no
 # record of the round names a model that one of the models the review ran (its local line's
 # fifth field) contains or is contained in, letters compared in either case, and, on head $h,
 # the merge base now is the one its quota result judged: the one commit outside the pull
@@ -269,8 +269,8 @@ REVIEW_ROUND_JQ=$REVIEW_FALLBACK_JQ'
   (if $c == null then null else [$c[].parents[]] - [$c[].sha] | unique | if length == 1 then .[0] else null end end) as $mb |
   ($lines | split("\n") | map(select(length > 0) | split(" "))) as $L |
   (reduce range(0; $L | length) as $k ({}; if $L[$k][0] == "outside" then .[$L[$k][1]] = $k else . end)) as $lo |
-  def fallback($i; $l; $k): $need == "yes" and $l[0] == "local" and $l[2] != "incomplete" and $l[5] == "fallback"
-    and $q[$l[1]] != null and $k > ($lo[$l[1]] // $k) and ($l[1] != $h or $q[$h].base == $mb)
+  def fallback($i; $l; $k): $need == "yes" and $l[0] == "local" and $l[2] != "incomplete" and $q[$l[1]] != null
+    and $l[5] == "fallback=\($q[$l[1]].base)" and $k > ($lo[$l[1]] // $k) and ($l[1] != $h or $q[$h].base == $mb)
     and ([fallback_why($i; mlist($l[4] // ""))] | length) == 0;
   (reduce range(0; $L | length) as $k ({anchors: [], out: []};
     $L[$k] as $l | $l[1] as $s |

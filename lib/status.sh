@@ -14,11 +14,11 @@
 
 # Parses raw paginated issue-comments JSON on stdin into one summary line per review comment
 # by $1, oldest first:
-#   "local <sha> <clean|non-blocking-only|blocking|no-findings|findings|incomplete> <fingerprint> [<models> [fallback]]"
+#   "local <sha> <clean|non-blocking-only|blocking|no-findings|findings|incomplete> <fingerprint> [<models> [fallback=[<merge base>]]]"
 #   "outside <sha> <fingerprint> <names> <results>"
 # <models> are the models the review's record says ran, separated by commas, each kept to
-# model-name characters; fallback follows when its record, above the reply, says it ran as the
-# fallback review (lib/review.sh). A reviewer that stopped at its usage quota has the result quota.
+# model-name characters; fallback= follows when its record, above the reply, says it ran as the
+# fallback review (lib/review.sh), with the merge base it reviewed from when the record gives one. A reviewer that stopped at its usage quota has the result quota.
 # Legacy "no findings" and "findings" headings are kept for pull requests open across the
 # change. Any other comment is not read, an outside reviewer's own comment from before the
 # outside review included.
@@ -29,8 +29,9 @@ status_comments_json() { # $1 this account's login (reads raw comments JSON from
     if ($h | test("^## Local Claude review of ")) then
       ([$l[] | capture("^- Model: (?<m>.*)$")? | .m][0] // "" | sub(" \\(asked for .*\\)$"; "") | split(", ")
         | map(gsub("[^A-Za-z0-9._:/@\\[\\]-]"; "") | select(length > 0)) | join(",")) as $m |
-      (($l | index("---") // length) as $e | any($l[:$e][]; startswith("- Fallback review: "))) as $fb |
-      $h | review("Claude") | "local \(.sha) \(.res | gsub(" "; "-")) \(.fp)" + (if $m == "" then "" else " " + $m + (if $fb then " fallback" else "" end) end)
+      (($l | index("---") // length) as $e | [$l[:$e][] | select(startswith("- Fallback review: "))][0]) as $fb |
+      ([$fb // "" | capture(", merge base (?<b>[0-9a-f]{40})$")? | .b][0] // "") as $fbase |
+      $h | review("Claude") | "local \(.sha) \(.res | gsub(" "; "-")) \(.fp)" + (if $m == "" then "" else " " + $m + (if $fb != null then " fallback=" + $fbase else "" end) end)
     elif ($h | test("^## Outside review of [0-9a-f]{40}: spec fingerprint [^ ,]+, reviewers [a-z0-9-]+(, [a-z0-9-]+)*$")) then
       ($h | capture("^## Outside review of (?<sha>[0-9a-f]{40}): spec fingerprint (?<fp>[^ ,]+), reviewers (?<list>.*)$")) as $c |
       ($l[2:] | (index("") // length) as $e | .[:$e]) as $rows |

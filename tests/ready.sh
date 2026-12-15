@@ -257,8 +257,9 @@ $rows
 - Time limit: 1800 seconds
 - Time: 2026-01-01T00:00:00Z"
 }
-# claude_on <head> <models> [<fallback model>]: Claude's review of the head, its record naming the
-# models that ran and, with a fallback model, that it ran as the fallback review on it.
+# claude_on <head> <models> [<fallback model> [<merge base>]]: Claude's review of the head, its
+# record naming the models that ran and, with a fallback model, that it ran as the fallback
+# review on it, from the merge base given ($MB when not given).
 claude_on() { comment mentat-bot "## Local Claude review of $1: clean, spec fingerprint none
 
 <details><summary>Full review</summary>
@@ -270,7 +271,7 @@ claude_on() { comment mentat-bot "## Local Claude review of $1: clean, spec fing
 - Model: $2
 - Effort asked for: high
 - Review mode: discovery${3:+
-- Fallback review: on $3}
+- Fallback review: on $3, merge base ${4:-$MB}}
 - Time: 2026-01-01T00:00:00Z
 
 ---
@@ -323,6 +324,8 @@ check "fallback: the merge base moved since the outside review (a retargeted bas
 reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable
 jq -n --arg o "$OLD" --arg h "$H" --arg m "$MB" --arg n "$N" '[{sha: $o, parents: [{sha: $m}]}, {sha: $h, parents: [{sha: $o}, {sha: $n}]}]' >"$STUB/commits-7"; rc=$(run 7 --head "$H")
 check "fallback: the current merge base cannot be told, after a merge from outside the pull request: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable "$N"; rc=$(run 7 --head "$H")
+check "fallback: a fallback review of another merge base than the quota result's and the current one: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
 OUT_MB="" fallback_case opus "rotation for #7" "$QUOTA_ROW"
 check "fallback: an outside review that records no merge base: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
 

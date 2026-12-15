@@ -543,8 +543,9 @@ review_local() {
     printf -- '- Agreed request fingerprint: %s\n' "$request_fp"
     "review_meta_$reviewer"
     printf -- '- Review mode: %s\n' "$(review_mode_label "$review_mode" "$review_prev_head" "$review_fallback_why")"
-    # Only a review that ran as the fallback review records it, so Ready counts no other as one.
-    [ -z "$review_fallback" ] || printf -- '- Fallback review: on %s\n' "$review_fallback"
+    # Only a review that ran as the fallback review records it, with the merge base it reviewed
+    # from, so Ready counts no other as one.
+    [ -z "$review_fallback" ] || printf -- '- Fallback review: on %s, merge base %s\n' "$review_fallback" "$mb"
     [ "$promoted" = no ] || printf -- '- Note: promoted to blocking because the reply marked a (blocking) finding\n'
     printf -- '- Time: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf -- '\n---\n\n'
