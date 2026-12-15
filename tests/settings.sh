@@ -185,9 +185,8 @@ while IFS= read -r n; do
   fi
 done <<<"$listed"
 
-# A setting the general rule names as refusing an empty value says so in its row.
+# A setting the general rule names as refusing an empty value, if any, says so in its row.
 refusing=$(grep -oE 'except (`MENTAT_[A-Z0-9_]+`(, | and )?)+, which refuses it' "$doc" | grep -oE 'MENTAT_[A-Z0-9_]+')
-[ -n "$refusing" ] || fail "$doc names no setting as refusing an empty value"
 for n in $refusing; do
   doc_empty=$(printf '%s\n' "$rows" | grep -E "^\| *\`$n\` *\|" | head -n 1 | awk -F'|' '{ gsub(/^ +| +$/, "", $5); print $5 }')
   case "$doc_empty" in

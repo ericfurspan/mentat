@@ -11,7 +11,7 @@ One outside reviewer reviews each pull request beside the local Claude review, t
 }
 ```
 
-A reviewer that stops at its usage quota (Codex's usage limit or spend cap, or a command's `no answer: usage quota reached`) shows `quota` in the outside review, which is not a review. When the reviewer chosen by turn did so on a change that is not security-sensitive, and [`MENTAT_FALLBACK_REVIEW_MODEL`](../../docs/settings.md) is set, the local Claude review runs on that model and Ready counts it as a weaker fallback review if no build record of the round names that model; a security-sensitive change waits for its reviewers.
+A reviewer that stops at its usage quota (Codex's usage limit or spend cap, or a command's `no answer: usage quota reached`) shows `quota` in the outside review, which is not a review. When the reviewer chosen by turn did so on a change that is not security-sensitive, and [`MENTAT_FALLBACK_REVIEW_MODEL`](../../docs/settings.md) is set in the settings file, the local Claude review runs on that model and Ready counts it as a weaker fallback review if no build record of the round names that model; a security-sensitive change waits for its reviewers.
 
 A name is lowercase letters, digits and hyphens. `mentat reviewers` lists each one that runs here and whether it is available; `mentat check` names each listed reviewer whose command is missing or not executable. A repository may commit `"env": {"MENTAT_REVIEWERS": "off"}` in its `.claude/settings.json` on the default branch to send nothing out, as a committed list with no names also does, or a list of names separated by commas or whitespace to keep only those of the file's names.
 

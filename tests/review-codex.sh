@@ -227,6 +227,17 @@ claude_clean() {
 }
 runrc() { claude_clean; (cd "$root/work" && "$mentat" review --outside "$@" >"$STUB/out" 2>&1); echo $?; }
 run() { runrc "${1:-7}"; }
+# with_timeout <seconds> <command>...: runs <command> with MENTAT_REVIEW_TIMEOUT_SECONDS set to
+# <seconds> in the home's settings file, then puts the file back as it was.
+with_timeout() {
+  local had rc=0
+  had=$(cat "$CFG") || return 1
+  jq --argjson t "$1" '. + {MENTAT_REVIEW_TIMEOUT_SECONDS: $t}' "$CFG" >"$root/timeout.json" && mv "$root/timeout.json" "$CFG" || return 1
+  shift
+  "$@" || rc=$?
+  printf '%s\n' "$had" >"$CFG"
+  return "$rc"
+}
 posted() { [ -f "$STUB/comment" ]; }
 # The posted review: a heading line naming the head, the spec fingerprint and the list, then
 # Codex's result line, the run's bullets, and its reply folded with the record of the run;
@@ -707,7 +718,7 @@ kill -9 -- "-$ip" 2>/dev/null
 # Codex's failure.
 REC="$XDG_CACHE_HOME/mentat/reviewer-failures-codex"
 raised() { grep '^mentat: tell the maintainer now:' "$STUB/out"; }
-reset; touch "$STUB/hang"; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 run 7)
+reset; touch "$STUB/hang"; rc=$(with_timeout 1 run 7)
 check "a first Codex failure (the time limit) is recorded and not raised" '[ "$rc" = 0 ] && grep -qxF "codex: did not finish (Codex did not finish within 1 seconds)" "$STUB/out" && [ -z "$(raised)" ] && [ "$(cut -d" " -f2,3 "$REC")" = "fail owner/repo#7" ]'
 check "the timed-out Codex was stopped" '! kill -0 "$(cat "$STUB/model_pid")" 2>/dev/null'
 stub_reset; echo "$H2" >"$STUB/head"; printf 'Looks fine to me.\n' >"$STUB/reply"; rc=$(run 8)

@@ -99,10 +99,12 @@ check "with an entry on PATH too, second-opinion goes to the module's copy in th
 # This checkout's own entries: each reads its arguments (a usage error).
 out=$(PATH="$sys" bin/mentat second-opinion 2>&1); rc=$?
 check "with none on PATH, this checkout's mentat-second-opinion runs" '[ "$rc" = 64 ] && [ "$out" = "mentat: usage: mentat second-opinion [--first] <file>" ]'
-# MENTAT_REVIEW_TIMEOUT_SECONDS=0 passes bin/mentat, which hands --outside over before it
-# reads the time limit, and is refused inside the entry, before any read.
-out=$(MENTAT_REVIEW_TIMEOUT_SECONDS=0 PATH="$sys" bin/mentat review 7 --outside 2>&1); rc=$?
-check "with none on PATH, this checkout's mentat-review-outside runs for review 7 --outside and refuses MENTAT_REVIEW_TIMEOUT_SECONDS=0" '[ "$rc" = 64 ] && [ "$out" = "mentat: MENTAT_REVIEW_TIMEOUT_SECONDS must be a whole number of 1 or more, not \"0\"" ]'
+# A time limit of 0 in the settings file passes bin/mentat, which hands --outside over before it
+# reads the file, and is refused inside the entry, before any read. Its first line is the
+# refusal; with gh not on this PATH, the next names the mentat-git step (lib/gate-hint.sh).
+mkdir -p "$tmp/home/.config/mentat" && printf '{"MENTAT_REVIEW_TIMEOUT_SECONDS": 0}\n' >"$tmp/home/.config/mentat/config.json" || exit 1
+out=$(HOME="$tmp/home" PATH="$sys" bin/mentat review 7 --outside 2>&1); rc=$?
+check "with none on PATH, this checkout's mentat-review-outside runs for review 7 --outside and refuses a time limit of 0 in the settings file" '[ "$rc" = 1 ] && [ "$(head -n 1 <<<"$out")" = "mentat: MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/config.json must be a whole number of 1 or more; no reviewer ran" ]'
 # The mode one outside reviewer ran by is gone: it is a usage error that starts nothing.
 out=$(PATH="$tmp/stubs:$sys" "$core/bin/mentat" review --codex 7 2>&1); rc=$?
 check "review --codex 7 exits 64 with the usage line, which names --outside, and hands nothing over" '[ "$rc" = 64 ] && [ "$out" = "mentat: usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number>" ]'

@@ -144,6 +144,11 @@ reset() {
   printf "Claude has a view.\n\nSECOND OPINION VERDICT: DON'T - it costs more than it saves\n" >"$STUB/claude_out"
 }
 claude_ran() { [ -f "$STUB/claude_args" ]; }
+# timeout_file <JSON value>: sets MENTAT_REVIEW_TIMEOUT_SECONDS in the settings file reset wrote.
+timeout_file() {
+  jq --argjson t "$1" '. + {MENTAT_REVIEW_TIMEOUT_SECONDS: $t}' "$HOME/.config/mentat/config.json" >"$root/timeout.json" &&
+    mv "$root/timeout.json" "$HOME/.config/mentat/config.json"
+}
 # The usage line every usage error of second-opinion prints.
 USAGE_LINE="mentat: usage: mentat second-opinion [--first] <file>"
 run() { (cd "$top/sub" && "$mentat" second-opinion "$@" >"$STUB/stdout" 2>"$STUB/stderr" </dev/null); echo $?; }
@@ -273,7 +278,7 @@ reset; printf 'Codex thinks it is fine.\n' >"$STUB/codex_out"; codex_model_file 
 check "a Codex reply with no verdict line and MENTAT_CODEX_MODEL set names the filtered model asked for and the setting" '[ "$rc" = 0 ] && grep -q "^- Codex ([0-9]* seconds): no second opinion (the reply has no final SECOND OPINION VERDICT line; Codex was asked for model gpt-other-2x with MENTAT_CODEX_MODEL)$" "$STUB/stdout"'
 reset; printf 'Codex thinks it is fine.\n' >"$STUB/codex_out"; rc=$(run "$idea")
 check "a Codex reply with no verdict line and MENTAT_CODEX_MODEL unset names no model asked for" '[ "$rc" = 0 ] && grep -q "^- Codex ([0-9]* seconds): no second opinion (the reply has no final SECOND OPINION VERDICT line)$" "$STUB/stdout" && ! grep -q MENTAT_CODEX_MODEL "$STUB/stdout"'
-reset; touch "$STUB/codex_hang"; codex_model_file 'gpt-other-2@x'; took=$SECONDS; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=3 run "$idea"); took=$((SECONDS - took))
+reset; touch "$STUB/codex_hang"; codex_model_file 'gpt-other-2@x'; timeout_file 3; took=$SECONDS; rc=$(run "$idea"); took=$((SECONDS - took))
 # More than the 3-second limit, then the 2 seconds between TERM and KILL.
 check "a Codex timeout fires no sooner than its limit" '[ "$took" -ge 5 ]'
 check "a Codex timeout gives no second opinion (exit 0), naming the model asked for, the second reviewer's result stays, and nothing is left behind" '[ "$rc" = 0 ] && grep -q "no second opinion (Codex did not finish within 3 seconds; Codex was asked for model gpt-other-2x with MENTAT_CODEX_MODEL)" "$STUB/stdout" && grep -q "^- Other ([0-9]* seconds): SECOND OPINION VERDICT" "$STUB/stdout" && ! kill -0 "$(cat "$STUB/codex_pid")" 2>/dev/null && clean'
@@ -298,19 +303,21 @@ reset; printf 'Looks fine to me.\n' >"$STUB/other_out"; rc=$(run "$idea")
 other_no_opinion "a reply without a verdict line" "the reply has no final SECOND OPINION VERDICT line)"
 reset; printf "SECOND OPINION VERDICT: DON'T - nope\n" >"$STUB/other_out"; rc=$(run "$idea")
 check "a reply that is only a verdict line counts" '[ "$rc" = 0 ] && grep -q "^- Other ([0-9]* seconds): SECOND OPINION VERDICT: DON.T - nope$" "$STUB/stdout"'
-reset; touch "$STUB/other_hang"; took=$SECONDS; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=3 run "$idea"); took=$((SECONDS - took))
+reset; touch "$STUB/other_hang"; timeout_file 3; took=$SECONDS; rc=$(run "$idea"); took=$((SECONDS - took))
 # More than the 3-second limit, then the 2 seconds between TERM and KILL; well under the
 # 30 seconds the hung tool would take to end by itself.
 check "the second reviewer's timeout fires no sooner than its limit" '[ "$took" -ge 5 ]'
 check "the second reviewer's timeout stops the tool instead of waiting for it to end" '[ "$took" -lt 20 ]'
 other_no_opinion "a timeout (MENTAT_REVIEW_TIMEOUT_SECONDS)" "Other did not finish within 3 seconds)"
 check "the timed-out tool was stopped" '! kill -0 "$(cat "$STUB/other_pid")" 2>/dev/null'
-# MENTAT_REVIEW_TIMEOUT_SECONDS is every reviewer's one time limit: anything but a whole
-# number of 1 or more is a usage error before any reviewer starts.
-for v in 0 soon -5 1.5 ""; do
-  reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=$v run "$idea")
-  check "MENTAT_REVIEW_TIMEOUT_SECONDS=$v is a usage error (exit 64), and no reviewer started" '[ "$rc" = 64 ] && [ "$(cat "$STUB/stderr")" = "mentat: MENTAT_REVIEW_TIMEOUT_SECONDS must be a whole number of 1 or more, not \"$v\"" ] && ! codex_ran && ! other_ran'
+# MENTAT_REVIEW_TIMEOUT_SECONDS, from the settings file alone, is every reviewer's one time
+# limit: anything but a whole number of 1 or more refuses (exit 1) before any reviewer starts.
+for v in 0 '"soon"' -5 1.5 '""'; do
+  reset; timeout_file "$v"; rc=$(run "$idea")
+  check "MENTAT_REVIEW_TIMEOUT_SECONDS $v in the settings file refuses (exit 1), and no reviewer started" '[ "$rc" = 1 ] && [ "$(cat "$STUB/stderr")" = "mentat: MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/config.json must be a whole number of 1 or more; no reviewer ran" ] && ! codex_ran && ! other_ran'
 done
+reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=0 run "$idea")
+check "MENTAT_REVIEW_TIMEOUT_SECONDS set only in the environment has no effect: the reviewers run" '[ "$rc" = 0 ] && codex_ran && other_ran'
 rm -rf "$root/noother"; mkdir "$root/noother"; for t in git jq; do ln -s "$(command -v $t)" "$root/noother/$t"; done; ln -s "$root/tools/bin/codex" "$root/noother/codex"
 reset; rc=$(PATH="$root/noother:/usr/bin:/bin" run "$idea")
 other_no_opinion "a missing other-tool" "other-tool is not installed)"

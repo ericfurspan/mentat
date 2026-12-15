@@ -193,6 +193,17 @@ clear_comments() {
   claude_said "$H" clean
 }
 run() { (cd "$root/work" && "$mentat" review --outside "$@" >"$STUB/out" 2>"$STUB/err"); echo $?; }
+# with_timeout <JSON value> <command>...: runs <command> with MENTAT_REVIEW_TIMEOUT_SECONDS set
+# to the value in the home's settings file, then puts the file back as it was.
+with_timeout() {
+  local f="$HOME/.config/mentat/config.json" had rc=0
+  had=$(cat "$f") || return 1
+  jq --argjson t "$1" '. + {MENTAT_REVIEW_TIMEOUT_SECONDS: $t}' "$f" >"$root/timeout.json" && mv "$root/timeout.json" "$f" || return 1
+  shift
+  "$@" || rc=$?
+  printf '%s\n' "$had" >"$f"
+  return "$rc"
+}
 posted() { [ -f "$STUB/comment" ]; }
 heading() { [ "$(head -n 1 "$STUB/comment")" = "## Outside review of $H: spec fingerprint ${2:-none}, reviewers $1" ]; }
 row() { grep -qxF -- "- $1" "$STUB/comment"; }
@@ -241,7 +252,7 @@ check "fail-closed: a CLEAN reply marking a (blocking) finding is promoted to bl
 # Did not finish: a reviewer that times out, whose tool is missing or fails, never blocks.
 listing "beta,slow,delta"
 mv "$root/tools/bin/delta-cli" "$root/delta-cli.off"
-reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 run --all 7)
+reset; rc=$(with_timeout 1 run --all 7)
 mv "$root/delta-cli.off" "$root/tools/bin/delta-cli"
 check "did not finish: the others' results stand, nothing blocks (exit 0), and the run says not every reviewer finished" '[ "$rc" = 0 ] && posted && heading "beta, slow, delta" && row "beta: clean" && said "The outside review found no blocking findings on $H, but not every reviewer finished: https://example.test/comment" && ! said "The outside review found no blocking findings on $H: https://example.test/comment"'
 check "did not finish: a timeout is said in public-safe words, under the one time limit" 'row "slow: did not finish (Slow did not finish within 1 seconds)" && said "slow: did not finish (Slow did not finish within 1 seconds)"'
@@ -318,7 +329,7 @@ kill -9 -- "-$ip" 2>/dev/null
 # until the raise is on stderr, waiting at most 5 seconds for it, and runs 10 at most.
 listing "slow,beta"
 reset; touch "$STUB/beta.fails"; run --all 7 >/dev/null; clear_comments; rm -f "$STUB/slow.release"; touch "$STUB/slow.hold"
-MENTAT_REVIEW_TIMEOUT_SECONDS=30 run --all 7 >"$STUB/rc.txt" &
+with_timeout 30 run --all 7 >"$STUB/rc.txt" &
 i=0; while ! grep -q "^mentat: tell the maintainer now: Beta" "$STUB/err" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 grep -q "^mentat: tell the maintainer now: Beta" "$STUB/err" 2>/dev/null && touch "$STUB/raised_while_slow_ran"
 touch "$STUB/slow.release"
@@ -336,7 +347,7 @@ check "a tool failure after a reply whose paths could not be rewritten is the fi
 rm -f "$STUB/beta.fails"
 listing "slow,delta"
 mv "$root/tools/bin/delta-cli" "$root/delta-cli.off"
-reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 run --all 7)
+reset; rc=$(with_timeout 1 run --all 7)
 mv "$root/delta-cli.off" "$root/tools/bin/delta-cli"
 check "no reviewer finishes: still posted, one line each, exit 0, and the run says no reviewer finished, not that it found no blocking findings" '[ "$rc" = 0 ] && posted && row "slow: did not finish (Slow did not finish within 1 seconds)" && row "delta: did not finish (delta-cli is not installed)" && said "The outside review posted on $H, but no reviewer finished: https://example.test/comment" && ! grep -q "found no blocking findings" "$STUB/out"'
 
@@ -572,8 +583,10 @@ check "a malformed committed list: unknown, naming why; nothing runs or posts (e
 listing "alpha"
 reset; rc=$(MENTAT_REVIEWERS=beta run 7)
 check "the process environment's MENTAT_REVIEWERS is not read" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ]'
+reset; rc=$(with_timeout 0 run 7)
+check "a time limit of 0 in the settings file refuses (exit 1); nothing runs" '[ "$rc" = 1 ] && no_tool_ran && grep -qxF "mentat: MENTAT_REVIEW_TIMEOUT_SECONDS in ~/.config/mentat/config.json must be a whole number of 1 or more; no reviewer ran" "$STUB/err"'
 reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=0 run 7)
-check "a time limit of 0 is a usage error (exit 64); nothing runs" '[ "$rc" = 64 ] && no_tool_ran && grep -qF "MENTAT_REVIEW_TIMEOUT_SECONDS must be a whole number of 1 or more" "$STUB/err"'
+check "the process environment's MENTAT_REVIEW_TIMEOUT_SECONDS is not read" '[ "$(ran alpha)" = 1 ]'
 reset; rc=$(run x)
 check "a bad pull request number is a usage error (exit 64)" '[ "$rc" = 64 ] && grep -qF "usage: mentat review --outside [--all] [--request <file>] [--require-ci] <pull request number>" "$STUB/err"'
 
@@ -748,7 +761,7 @@ reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(opinion)
 check "second opinion: each listed reviewer gives a verdict, in parallel, in opinion mode (exit 0)" '[ "$rc" = 0 ] && grep -qF -- "- Alpha (" "$STUB/out" && grep -q "^- Beta (.*): SECOND OPINION VERDICT: DO IT$" "$STUB/out" && [ -f "$STUB/alpha.together" ] && [ "$(grep -c " opinion " "$STUB/tool_calls")" = 2 ] && grep -q "An idea." "$STUB/alpha.prompt"'
 check "second opinion: a name with no command gives none, naming its key; nothing posted; no head hook ran" 'grep -q "^- nope (.*): no second opinion (MENTAT_REVIEWER_NOPE_COMMAND is not set in ~/.config/mentat/config.json)$" "$STUB/out" && ! grep -q "^pr comment" "$STUB/calls" 2>/dev/null && [ ! -f "$STUB/hook_ran" ]'
 listing "slow"
-reset; rc=$(MENTAT_REVIEW_TIMEOUT_SECONDS=1 opinion)
+reset; rc=$(with_timeout 1 opinion)
 check "second opinion: none delivered (exit 1)" '[ "$rc" = 1 ] && grep -q "^- Slow (.*): no second opinion (Slow did not finish within 1 seconds)$" "$STUB/out"'
 listing ""
 reset; rc=$(opinion)
