@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `mentat review` and `mentat second-opinion` read `MENTAT_REVIEW_MODEL`, `MENTAT_FALLBACK_REVIEW_MODEL` and `MENTAT_REVIEW_TIMEOUT_SECONDS` only from `~/.config/mentat/config.json` ([the settings file](docs/settings.md#the-settings-file)), as `mentat-git` does, never from the environment. Move any you set in the `env` block of Claude Code's settings into that file; `mentat check` names each one left ([0054](docs/adr/0054-mentat-reads-every-review-setting-from-the-settings-file.md)).
+
 ### Added
 
 - `MENTAT_DIRECT_PUSH_REPOS` in `~/.config/mentat/config.json` lists GitHub repositories, as `owner/name`, whose default branch agents may fast-forward directly through the git hooks, such as a private notes repository no one reviews; a deletion, a rewrite and a first branch stay refused, the secret scans and the repository's own hooks still run, and `mentat check` reports a list it cannot use ([0052](docs/adr/0052-listed-repositories-take-a-direct-fast-forward-of-the-default-branch.md)).
