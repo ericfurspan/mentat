@@ -430,6 +430,9 @@ mentat_git() {
       [ -n "${n:-}" ] && [ -n "$agent" ] || mg_die "$mg_usage" 64
       mg_gh_steps "$home" "$agent" login
       mg_reviewer_settings "$home"
+      # A fallback review's merge base now is read with a fetch (review_base_now).
+      mg_no_http_credential
+      mg_fetch_helper "$agent"
       if [ -n "$req" ]; then
         mg_spec "$mg_tmp/spec"
         mg_run status "$n" --request "$mg_tmp/spec"
@@ -453,6 +456,8 @@ mentat_git() {
       mg_gh_steps "$home" "$agent" write
       mg_pr_tie "$n" "$agent"
       mg_reviewer_settings "$home"
+      mg_no_http_credential
+      mg_fetch_helper "$agent"
       if [ -n "$req" ]; then
         mg_spec "$mg_tmp/spec"
         mg_run ready_command "$n" --head "$base" --request "$mg_tmp/spec"

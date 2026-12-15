@@ -987,9 +987,7 @@ listed '["codex"]'
 reset; record_model opus; QUOTA_MB=$SHA1 quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run)
 check "fallback: the merge base moved since the outside review (a retargeted base): Claude does not run (exit 8), saying why" 'not_run "claude built ${H:0:7}, in the whole pull request; a fallback review on fable may not count: the merge base moved from ${SHA1:0:7} to ${BASE:0:7} since the outside review"'
 reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; jq -n --arg h "$H" --arg b "$BASE" --arg o "$SHA2" '[{sha: $h, parents: [{sha: $b}, {sha: $o}]}]' >"$STUB/commits.json"; rc=$(fallback_run)
-check "fallback: the current merge base cannot be told from the pull request's commits: Claude does not run (exit 8), saying why" 'not_run "claude built ${H:0:7}, in the whole pull request; a fallback review on fable may not count: the current merge base could not be read from the pull request'"'"'s commits"'
-reset; record_model opus; QUOTA_MB=$SHA1 quota_run "rotation for #7" "$QUOTA_ROW"; echo "$SHA1" >"$STUB/base_commit"; rc=$(fallback_run)
-check "fallback: the merge base fetched differs from the one the outside review judged: Claude does not run (exit 8)" 'not_run "the merge base of $H with main is $BASE, not $SHA1, which the outside review judged"'
+check "fallback: a pull request that merged its base branch in (two parents outside its commits): git gives the merge base, and Claude reviews on the fallback model" '[ "$rc" = 0 ] && posted && [ "$(arg --model)" = fable ] && folded | grep -qx -- "- Fallback review: on fable, merge base $BASE"'
 # The fallback always reviews the whole pull request: pull request 8, whose two commits Claude
 # built, has a finished outside review of its first commit, for an earlier spec, which starts the
 # round of its head, yet the fallback on its head reviews from the merge base, not from there.

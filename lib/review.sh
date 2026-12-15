@@ -364,8 +364,7 @@ review_prep_claude() {
 # its commits and the outside reviewers here. Sets the caller's review_ineligible to why
 # Claude may not review this head (review_eligible), else empty, where a fallback review on
 # REVIEW_FALLBACK_MODEL may count there (review_fallback_check) clearing it, running the
-# review on that model instead and setting review_fallback to it and review_fallback_base to
-# the merge base its quota result judged; and
+# review on that model instead and setting review_fallback to it; and
 # review_refused to why the budget refuses it: 3 distinct reviewed heads other than the current head already
 # exist, Claude already posted a completed review of the current head for the same spec
 # fingerprint, or 2 completed reviews of it. Only finished reviews by reviewers eligible on
@@ -383,12 +382,11 @@ review_check_claude() {
   fi
   commits=$(build_commits "$repo" "$pr") || not_reviewed "could not read the commits of #$pr, which the build records need"
   review_own_need
-  review_rounds "$comment_lines" "$comments_json" "$me" "$head" "$commits" "$round_own" "$round_need" || not_reviewed "could not read the build records on #$pr"
+  review_rounds "$comment_lines" "$comments_json" "$me" "$head" "$commits" "$round_own" "$round_need" "$(review_base_now "$comments_json" "$me" "$pr" "$head" "$base")" || not_reviewed "could not read the build records on #$pr"
   review_ineligible=$(review_eligible claude "$round_own" "$round_need") || :
   if [ -n "$review_ineligible" ]; then
     if why=$(review_fallback_check "$REVIEW_FALLBACK_MODEL" "$round_need"); then
       review_ineligible="" REVIEW_MODEL=$REVIEW_FALLBACK_MODEL review_fallback=$REVIEW_FALLBACK_MODEL
-      review_fallback_base=$(jq -r '.quota_base' <<<"$round_head")
       review_model_where=${review_model_where/MENTAT_REVIEW_MODEL/MENTAT_FALLBACK_REVIEW_MODEL}
     elif [ -n "$why" ]; then
       review_ineligible="$review_ineligible; a fallback review on $REVIEW_FALLBACK_MODEL may not count: $why"
@@ -423,6 +421,25 @@ review_meta_claude() {
     *) printf ' (asked for %s)' "$REVIEW_MODEL" ;;
   esac
   printf '\n- Effort asked for: %s\n' "$CLAUDE_REVIEW_EFFORT"
+}
+
+# review_base_now <comments JSON> <login> <pull request> <head> [<base branch>]: prints the merge
+# base of <head> with the base branch as origin has it now, which a fallback review needs
+# (REVIEW_ROUND_JQ), read only when an outside review of the pull request stopped at its quota
+# (review_quota_json): <head> and the base branch (read from GitHub when not given) fetched
+# into refs of this run's own (review_fetch_refs), removed after. Prints nothing when it is not
+# needed or a read fails.
+review_base_now() {
+  local pr=$3 head=$4 base=${5:-} top q h="refs/mentat/base-$3-$$/head" b="refs/mentat/base-$3-$$/base"
+  q=$(review_quota_json "$2" <<<"$1") && [ "$q" != "{}" ] || return 0
+  [ -n "$base" ] || base=$(gh_call pr view "$pr" --json headRefOid,baseRefName | jq -r '.baseRefName // empty') || return 0
+  top=$(git rev-parse --show-toplevel) || return 0
+  if review_fetch_refs "$h" "$b" >/dev/null 2>&1 && [ "$(git -C "$top" rev-parse --verify -q "$h")" = "$head" ]; then
+    git -C "$top" merge-base "$head" "$b"
+  fi
+  git -C "$top" update-ref -d "$h" >/dev/null 2>&1
+  git -C "$top" update-ref -d "$b" >/dev/null 2>&1
+  return 0
 }
 
 # Fetches the pull request's head and its base into refs of this run's own, named with the
@@ -466,7 +483,7 @@ review_checkout() { # $1 folder, $2 commit
 # functions are above.
 review_local() {
   local reviewer="$1" pr="${2:-}" name repo info head base title body top tmp mb base_sha="" now issues request request_fp claude_models=""
-  local me="" comments_json="" comment_lines="" review_ineligible="" review_refused="" prev_head="" review_mode=discovery review_from="" review_prev_head="" review_fallback_why="" prior_blocking="" review_fallback="" review_fallback_base=""
+  local me="" comments_json="" comment_lines="" review_ineligible="" review_refused="" prev_head="" review_mode=discovery review_from="" review_prev_head="" review_fallback_why="" prior_blocking="" review_fallback=""
   "review_name_$reviewer"
   case "$pr" in '' | *[!0-9]*) die "$REVIEW_USAGE" 64 ;; esac
   sweep_leftovers
@@ -498,8 +515,6 @@ review_local() {
   body=$(jq -r '.body // ""' <<<"$info")
   read_issues "$pr" "$info"
   review_fetch "mentat review"
-  [ -z "$review_fallback" ] || [ "$mb" = "$review_fallback_base" ] ||
-    die "not run: the merge base of $head with $base is $mb, not $review_fallback_base, which the outside review judged; nothing was posted" 8
   # A fallback review always reviews the whole pull request, from the merge base.
   [ -n "$review_fallback" ] || prev_head=$(status_prev_head "$comment_lines" local "" "$head" "$request_fp")
   review_scope "$top" "$head" "$base" "$base_sha" "$mb" "$prev_head"

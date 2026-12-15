@@ -42,6 +42,7 @@ case "$*" in
     h=$(cat "$STUB/head"); [ "$n" -gt 1 ] && [ -f "$STUB/moved_head" ] && h=$(cat "$STUB/moved_head")
     jq -n --arg s "$(cat "$STUB/state" 2>/dev/null || echo OPEN)" --arg h "$h" '{state: $s, headRefOid: $h}' ;;
   "pr view 7 --json headRefOid --jq .headRefOid") cat "$STUB/head" ;;
+  "pr view 7 --json headRefOid,baseRefName") jq -n --arg h "$(cat "$STUB/head")" '{headRefOid: $h, baseRefName: "main"}' ;;
   "api --paginate repos/owner/repo/issues/"*"/comments")
     n=${3#repos/owner/repo/issues/}; n=${n%/comments}
     if [ "$n" = 7 ] && [ -f "$STUB/move_on_comments_read" ]; then
@@ -88,6 +89,12 @@ case "$*" in
   "ls-tree refs/mentat/reviewers-"*" -- .claude/settings.json") printf '100644 blob 0123456789012345678901234567890123456789\t.claude/settings.json\n'; exit 0 ;;
   "cat-file blob refs/mentat/reviewers-"*":.claude/settings.json") cat "$STUB/settings"; exit 0 ;;
   "update-ref -d refs/mentat/reviewers-"*) echo "$*" >>"$STUB/git-writes"; exit 0 ;;
+  # Pull request 7's head and main fetched into refs of the run's own, whose merge base is
+  # $STUB/merge_base (the fetch fails when it is missing); each removed after.
+  "fetch -q --no-write-fetch-head --refmap= origin +pull/7/head:refs/mentat/"*" +refs/heads/main:refs/mentat/"*) [ -f "$STUB/merge_base" ]; exit ;;
+  "rev-parse --verify -q refs/mentat/"*"/head") cat "$STUB/head"; exit 0 ;;
+  "merge-base "*" refs/mentat/"*"/base") cat "$STUB/merge_base"; exit 0 ;;
+  "update-ref -d refs/mentat/"*) exit 0 ;;
 esac
 echo "git $*" >>"$STUB/unknown"; exit 99
 STUBEOF
@@ -95,8 +102,8 @@ chmod +x "$root/bin/gh" "$root/bin/git"
 export PATH="$root/bin:$PATH"
 
 OLD=1111111111111111111111111111111111111111
-# The merge base of pull request 7: the parent of its first commit (commits).
-MB=0000000000000000000000000000000000000000
+# The merge base of pull request 7's head with main, as git gives it from the fetched refs.
+MB=4444444444444444444444444444444444444444
 H=2222222222222222222222222222222222222222
 N=3333333333333333333333333333333333333333
 # The request text and fingerprint tests/status.sh checks.
@@ -118,6 +125,7 @@ commits() {
 reset() {
   rm -f "$STUB"/* "$HOME/.config/mentat/config.json"; rm -rf "${GITDIR:?}"/*
   printf '%s\n' "$H" >"$STUB/head"; echo '[]' >"$STUB/comments-7"; commits "$STUB/commits-7" "$OLD" "$H"
+  printf '%s\n' "$MB" >"$STUB/merge_base"
   checks completed success
   echo '{"env":{"MENTAT_REVIEWERS":"off"}}' >"$STUB/settings"
   echo '{"author": {"login": "mentat-bot"}, "reviews": [], "reviewRequests": [{"__typename": "User", "login": "owner"}]}' >"$STUB/pr"
@@ -318,14 +326,17 @@ check "fallback: a review that records it ran as the fallback counts only as one
 reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; claude_on "$H" claude-fable-5-2 fable; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; rc=$(run 7 --head "$H")
 check "fallback: a fallback review posted before the outside review's quota result is not counted: not ready" '[ "$rc" = 2 ] && nothing_written'
 # The quota result holds for the change it judged: the head's merge base with the base branch,
-# which a retargeted base changes without moving the head; the pull request's commits give it
-# now, the one parent outside them.
+# which a retargeted base changes without moving the head; git gives it now, from the head and
+# the base branch fetched.
 reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable
-jq -n --arg o "$OLD" --arg h "$H" --arg n "$N" '[{sha: $o, parents: [{sha: $n}]}, {sha: $h, parents: [{sha: $o}]}]' >"$STUB/commits-7"; rc=$(run 7 --head "$H")
+printf '%s\n' "$N" >"$STUB/merge_base"; rc=$(run 7 --head "$H")
 check "fallback: the merge base moved since the outside review (a retargeted base): not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
 reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable
-jq -n --arg o "$OLD" --arg h "$H" --arg m "$MB" --arg n "$N" '[{sha: $o, parents: [{sha: $m}]}, {sha: $h, parents: [{sha: $o}, {sha: $n}]}]' >"$STUB/commits-7"; rc=$(run 7 --head "$H")
-check "fallback: the current merge base cannot be told, after a merge from outside the pull request: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+rm -f "$STUB/merge_base"; rc=$(run 7 --head "$H")
+check "fallback: the head and base branch cannot be fetched, so the merge base now is unknown: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable
+jq -n --arg o "$OLD" --arg h "$H" --arg n "$N" '[{sha: $o, parents: [{sha: "0000000000000000000000000000000000000000"}]}, {sha: $h, parents: [{sha: $o}, {sha: $n}]}]' >"$STUB/commits-7"; rc=$(run 7 --head "$H")
+check "fallback: a pull request that merged its base branch in (two parents outside its commits): Ready, labeled fallback (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: fallback, reviewers claude, spec fingerprint none"'
 reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable "$N"; rc=$(run 7 --head "$H")
 check "fallback: a fallback review of another merge base than the quota result's and the current one: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
 OUT_MB="" fallback_case opus "rotation for #7" "$QUOTA_ROW"

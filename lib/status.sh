@@ -256,7 +256,7 @@ status_state() {
   # Only finished reviews by reviewers eligible on their head count (review_rounds); with the
   # commits unread, only Claude's where it reviews its own build.
   review_own_need
-  review_rounds "$lines" "$comments" "$me" "$head" "$commits" "$round_own" "$round_need" || die "could not read the build records on #$pr"
+  review_rounds "$lines" "$comments" "$me" "$head" "$commits" "$round_own" "$round_need" "$(review_base_now "$comments" "$me" "$pr" "$head")" || die "could not read the build records on #$pr"
   lines=$round_lines
   status_heads "$lines"
   # The outside review on the current head, or else on the last head Claude reviewed:
