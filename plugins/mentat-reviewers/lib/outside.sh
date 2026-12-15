@@ -314,6 +314,8 @@ outside_review() {
       printf -- '\n- Change reviewed: %s..%s\n' "$top_from" "$head"
     fi
     printf -- '- Reviewers chosen by: %s\n' "$chosen_by"
+    # The merge base the change was judged from, so a quota result holds only for that change.
+    printf -- '- Merge base: %s\n' "$mb"
     printf -- '- Time limit: %s seconds\n- Time: %s\n' "$REVIEW_TIMEOUT_SECONDS" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     for n in $names; do
       if [ -s "$res/$n.reply" ]; then

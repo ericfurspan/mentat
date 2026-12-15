@@ -163,9 +163,10 @@ build_records_json() { # $1 this account's login (reads raw comments JSON from s
 # change that is not security-sensitive: this account's outside review comments on it (the
 # reviewers module's lib/outside.sh) all chose their reviewers by rotation, so the change
 # touched no guardrail path and none ran with --all; none gives a finished result; and the
-# newest gives every reviewer it chose the result quota. Prints, from raw comments JSON on
-# stdin, one JSON object: each quota-blocked head's commit with the reviewers at their quota,
-# separated by ", ".
+# newest gives every reviewer it chose the result quota and records the merge base it judged
+# the change from. Prints, from raw comments JSON on stdin, one JSON object: each
+# quota-blocked head's commit with {names, the reviewers at their quota separated by ", ",
+# and base, that merge base}.
 review_quota_json() { # $1 this account's login (reads raw comments JSON from stdin)
   jq -cs --arg me "$1" '
     [ .[][] | select(.user.login == $me) | (.body | split("\n") | map(sub("\r$"; ""))) as $l |
@@ -174,12 +175,13 @@ review_quota_json() { # $1 this account's login (reads raw comments JSON from st
       ($l[2:] | (index("") // length) as $e | {rows: .[:$e], rest: .[$e + 1:]}) as $p |
       {sha: $c.sha,
        rows: [$p.rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped|builder|quota)")?],
-       by: ([$p.rest | (index("") // length) as $e | .[:$e][] | capture("^- Reviewers chosen by: (?<b>.*)$")? | .b] | .[0] // "")} ]
+       by: ([$p.rest | (index("") // length) as $e | .[:$e][] | capture("^- Reviewers chosen by: (?<b>.*)$")? | .b] | .[0] // ""),
+       base: ([$p.rest | (index("") // length) as $e | .[:$e][] | capture("^- Merge base: (?<b>[0-9a-f]{40})$")? | .b] | .[0])} ]
     | reduce .[] as $x ({}; .[$x.sha] += [$x])
     | with_entries(.value |= (
         if all(.[]; (.by | startswith("rotation for #")) and all(.rows[]; .r | test("^(clean|non-blocking only|blocking|findings|no findings)$") | not))
-          and (last | (.rows | length) > 0 and all(.rows[]; .r == "quota"))
-        then last | [.rows[].n] | join(", ") else null end))
+          and (last | (.rows | length) > 0 and all(.rows[]; .r == "quota") and .base != null)
+        then last | {names: ([.rows[].n] | join(", ")), base} else null end))
     | with_entries(select(.value != null))'
 }
 
@@ -224,9 +226,13 @@ build_summary() { # $1 comments JSON, $2 login, $3 commits JSON
 # fallback review (its local line's sixth field) and follows every outside review of its head
 # in the lines: it counts as an eligible one when the records cover the round, no claude record of the round gives no model, and no
 # record of the round names a model that one of the models the review ran (its local line's
-# fifth field) contains or is contained in, letters compared in either case; its line then
-# ends "fallback". The head's round also gives records, the round's records' names and
-# models, and quota, the head's reviewers at their quota, or null.
+# fifth field) contains or is contained in, letters compared in either case, and, on head $h,
+# the merge base now is the one its quota result judged: the one commit outside the pull
+# request's commits that is a parent of one of them, and unknown, so never that one, with the
+# commits unread or more than one such commit, as after a merge from the base branch. Its line
+# then ends "fallback". The head's round also gives records, the round's records' names and
+# models, quota, the head's reviewers at their quota, or null, quota_base, the merge base that
+# result judged, and base_now, the merge base now or null.
 # shellcheck disable=SC2016 # the $ names are jq's own
 REVIEW_FALLBACK_JQ='
   def mlist($s): $s | split(",") | map(ascii_downcase | select(length > 0));
@@ -260,10 +266,12 @@ REVIEW_ROUND_JQ=$REVIEW_FALLBACK_JQ'
     or (($n == "claude" or $own == "yes" or $need == "yes") and ($i.unread | not) and $i.built[$n] == null and ($need != "yes" or ($i.uncovered | length) == 0));
   def fin($l): if $l[0] == "local" then (if $l[2] != "incomplete" then ["claude"] else [] end)
     else [$l[4] | split(";")[] | split("=") | select(length == 2 and (.[1] | finished)) | .[0]] end;
+  (if $c == null then null else [$c[].parents[]] - [$c[].sha] | unique | if length == 1 then .[0] else null end end) as $mb |
   ($lines | split("\n") | map(select(length > 0) | split(" "))) as $L |
   (reduce range(0; $L | length) as $k ({}; if $L[$k][0] == "outside" then .[$L[$k][1]] = $k else . end)) as $lo |
   def fallback($i; $l; $k): $need == "yes" and $l[0] == "local" and $l[2] != "incomplete" and $l[5] == "fallback"
-    and $q[$l[1]] != null and $k > ($lo[$l[1]] // $k) and ([fallback_why($i; mlist($l[4] // ""))] | length) == 0;
+    and $q[$l[1]] != null and $k > ($lo[$l[1]] // $k) and ($l[1] != $h or $q[$h].base == $mb)
+    and ([fallback_why($i; mlist($l[4] // ""))] | length) == 0;
   (reduce range(0; $L | length) as $k ({anchors: [], out: []};
     $L[$k] as $l | $l[1] as $s |
     if $s == $h then .out += [{l: $l, k: $k}]
@@ -272,7 +280,7 @@ REVIEW_ROUND_JQ=$REVIEW_FALLBACK_JQ'
       (if any(fin($l)[]; eligible($i; .)) or fallback($i; $l; $k) then .anchors += [$s] else . end) | .out += [{l: $l, i: $i, k: $k}]
     end)) as $w |
   round($h; $w.anchors) as $hi |
-  if $want == "head" then $hi + {quota: $q[$h]}
+  if $want == "head" then $hi + {quota: $q[$h].names, quota_base: $q[$h].base, base_now: $mb}
   else $w.out[] | (.i // $hi) as $i | .l[:5] as $l |
     if .keep then $l | join(" ")
     elif $l[0] == "local" then
@@ -289,9 +297,9 @@ REVIEW_ROUND_JQ=$REVIEW_FALLBACK_JQ'
 # ends "fallback") or marked "<result>-ineligible" (an outside reviewer's), and round_head, the
 # round of head $4 as JSON: from (the head it starts after, or null for the whole pull
 # request), built (each name a record gives for it, with the newest commit it built),
-# uncovered (its commits no record covers), records and quota (REVIEW_ROUND_JQ). $2 is the
-# comments JSON by account $3; $5 the commits JSON (build_commits), or empty when unread;
-# $6 own and $7 need, yes or no, as REVIEW_ROUND_JQ says.
+# uncovered (its commits no record covers), records, quota, quota_base and base_now
+# (REVIEW_ROUND_JQ). $2 is the comments JSON by account $3; $5 the commits JSON
+# (build_commits), or empty when unread; $6 own and $7 need, yes or no, as REVIEW_ROUND_JQ says.
 # shellcheck disable=SC2034 # round_lines and round_head are the caller's
 review_rounds() { # $1 lines, $2 comments JSON, $3 login, $4 head, $5 commits JSON or "", $6 own, $7 need
   local recs q
@@ -341,6 +349,8 @@ review_fallback_check() { # $1 model, $2 need
   [ "$2" = yes ] && [ -n "$1" ] || return 2
   out=$(jq -r --arg m "$1" "$REVIEW_FALLBACK_JQ"'
     if .quota == null then empty
+    elif .base_now == null then "no the current merge base could not be read from the pull request'"'"'s commits"
+    elif .base_now != .quota_base then "no the merge base moved from \(.quota_base[0:7]) to \(.base_now[0:7]) since the outside review"
     else ([fallback_why(.; mlist($m))][0]) as $why | if $why == null then "ok " + .quota else "no " + $why end end' <<<"$round_head") || return 2
   case "$out" in
     "ok "*) printf '%s\n' "${out#ok }" ;;

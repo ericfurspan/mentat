@@ -518,6 +518,7 @@ status_heading plugins/mentat-reviewers/lib/outside.sh "chosen_by=\"rotation for
 status_heading plugins/mentat-reviewers/lib/outside.sh "elif [ -e \"\$res/\$1.quota\" ]; then printf 'quota (%s)'"
 status_heading lib/review.sh "printf -- '- Claude Code: %s\n- Model: %s'"
 status_heading lib/build-record.sh "[ -z \"\$model\" ] || printf -- '- Model: %s\n' \"\$model\""
+status_heading plugins/mentat-reviewers/lib/outside.sh "printf -- '- Merge base: %s\n' \"\$mb\""
 # The build skill's documented build-record call gives the model of every claude round, which a
 # fallback review needs.
 if grep -qF "A \`claude\` round always passes \`--model\`: \`MENTAT_BUILDER_MODEL\`, else the session's own model" skills/build/helpers.md; then

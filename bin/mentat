@@ -63,7 +63,8 @@
 #     It waits for CI on that head first, then runs each chosen reviewer, prints each
 #     reviewer's reply and one summary line per reviewer, and posts one record, in the pull
 #     request's Mentat comment as mentat build-record says, naming the head, the spec
-#     fingerprint and the reviewers chosen, with each reviewer's result (clean, non-blocking
+#     fingerprint, the reviewers chosen and the merge base the change was judged from (which a
+#     fallback review needs unchanged), with each reviewer's result (clean, non-blocking
 #     only, blocking, quota with a public-safe reason for one that stopped at its usage quota,
 #     did not finish with a public-safe reason, skipped for a name an older module does not ship, or builder (built
 #     <commit>) for one a build record names for the head's round, which never starts, as

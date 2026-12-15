@@ -95,6 +95,8 @@ chmod +x "$root/bin/gh" "$root/bin/git"
 export PATH="$root/bin:$PATH"
 
 OLD=1111111111111111111111111111111111111111
+# The merge base of pull request 7: the parent of its first commit (commits).
+MB=0000000000000000000000000000000000000000
 H=2222222222222222222222222222222222222222
 N=3333333333333333333333333333333333333333
 # The request text and fingerprint tests/status.sh checks.
@@ -240,16 +242,18 @@ check "Claude's and an outside review of the head: both named, independent" '[ "
 # rotation stopped at its usage quota, Claude's review on a model no build record of the round
 # names counts, labeled; a security-sensitive head, a matching model, a claude record with no
 # model or another failure leaves it uncounted.
-# outside_run <head> <chosen by> <row>...: the outside review's whole comment, as lib/outside.sh writes it.
+# outside_run <head> <chosen by> <row>...: the outside review's whole comment, as lib/outside.sh writes it,
+# judged from merge base $OUT_MB ($MB when unset; none when empty).
 outside_run() {
-  local h=$1 by=$2 rows="" r
+  local h=$1 by=$2 rows="" r m=${OUT_MB-$MB}
   shift 2
   for r in "$@"; do rows="$rows- $r"$'\n'; done
   comment mentat-bot "## Outside review of $h: spec fingerprint none, reviewers $(printf '%s\n' "$@" | sed 's/:.*//' | paste -sd, - | sed 's/,/, /g')
 
 $rows
 - Change reviewed: $OLD..$h
-- Reviewers chosen by: $by
+- Reviewers chosen by: $by${m:+
+- Merge base: $m}
 - Time limit: 1800 seconds
 - Time: 2026-01-01T00:00:00Z"
 }
@@ -310,6 +314,17 @@ reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$
 check "fallback: an ordinary Claude review with no fallback record, on a model no record names, is not counted: not ready" '[ "$rc" = 2 ] && nothing_written'
 reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; claude_on "$H" claude-fable-5-2 fable; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; rc=$(run 7 --head "$H")
 check "fallback: a fallback review posted before the outside review's quota result is not counted: not ready" '[ "$rc" = 2 ] && nothing_written'
+# The quota result holds for the change it judged: the head's merge base with the base branch,
+# which a retargeted base changes without moving the head; the pull request's commits give it
+# now, the one parent outside them.
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable
+jq -n --arg o "$OLD" --arg h "$H" --arg n "$N" '[{sha: $o, parents: [{sha: $n}]}, {sha: $h, parents: [{sha: $o}]}]' >"$STUB/commits-7"; rc=$(run 7 --head "$H")
+check "fallback: the merge base moved since the outside review (a retargeted base): not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable
+jq -n --arg o "$OLD" --arg h "$H" --arg m "$MB" --arg n "$N" '[{sha: $o, parents: [{sha: $m}]}, {sha: $h, parents: [{sha: $o}, {sha: $n}]}]' >"$STUB/commits-7"; rc=$(run 7 --head "$H")
+check "fallback: the current merge base cannot be told, after a merge from outside the pull request: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+OUT_MB="" fallback_case opus "rotation for #7" "$QUOTA_ROW"
+check "fallback: an outside review that records no merge base: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
 
 # A second Ready check on a new head: the newest one is shown, both kept under History with
 # the times they were written, the first time unchanged.

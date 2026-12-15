@@ -44,7 +44,7 @@ echo dirty >"$root/work/README"
 # read on), and a file named push_on_ci holds a head to switch to when CI is read;
 # pr comment records the body, or fails when comment_fails exists, and adds it to
 # the comments mentat status reads, as this account's; reading them fails when comments_fail exists.
-# The pull request's commits are $STUB/commits.json, else its head alone.
+# The pull request's commits are $STUB/commits.json, else its head alone, after $STUB/base_commit.
 cat >"$root/tools/bin/gh" <<'STUBEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB/calls"
@@ -83,7 +83,7 @@ case "$1 $2" in
       */comments) [ -f "$STUB/comments_fail" ] && exit 1; cat "$STUB/issue_comments.json" 2>/dev/null || echo '[]' ;;
       # The head's commit statuses, none (mentat status reads them).
       */status) echo '{"state": "pending", "statuses": []}' ;;
-      */pulls/*/commits) cat "$STUB/commits.json" 2>/dev/null || jq -n --arg h "$(cat "$STUB/head")" '[{sha: $h, parents: [{sha: "0000000000000000000000000000000000000000"}]}]' ;;
+      */pulls/*/commits) cat "$STUB/commits.json" 2>/dev/null || jq -n --arg h "$(cat "$STUB/head")" --arg b "$(cat "$STUB/base_commit")" '[{sha: $h, parents: [{sha: $b}]}]' ;;
       *) exit 99 ;;
     esac ;;
   "api user") echo agent-bot ;;
@@ -150,7 +150,7 @@ while IFS= read -r -d : d; do [ -x "$d/mentat-review-outside" ] || nomod="$nomod
 # stub_reset clears the stubs' state; reset also clears the record of failures in a row.
 stub_reset() {
   rm -f "$STUB"/*
-  echo "$H" >"$STUB/head"
+  echo "$H" >"$STUB/head"; echo "$BASE" >"$STUB/base_commit"
   printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN\n' >"$STUB/reply"
   echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"success"}]}' >"$STUB/check_runs.json"
 }
@@ -961,6 +961,7 @@ quota_run() { mine "## Outside review of $H: spec fingerprint none, reviewers co
 
 - Change reviewed: $BASE..$H
 - Reviewers chosen by: $1
+- Merge base: ${QUOTA_MB:-$BASE}
 - Time limit: 1800 seconds"; }
 QUOTA_ROW="quota (codex exited with status 1)"
 fallback_run() { echo claude-fable-5-2 >"$STUB/model_ran"; MENTAT_FALLBACK_REVIEW_MODEL=${1-fable} run; }
@@ -982,6 +983,13 @@ check "fallback: a record naming a model the fallback model matches: Claude does
 reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; cfg_fb='{"MENTAT_REVIEWERS": ["codex"], "MENTAT_FALLBACK_REVIEW_MODEL": "fable"}'; printf '%s' "$cfg_fb" >"$HOME/.config/mentat/config.json"; rc=$(fallback_run "")
 check "fallback: mentat takes MENTAT_FALLBACK_REVIEW_MODEL from its environment, not the settings file, which accepts it" 'not_run "claude built ${H:0:7}, in the whole pull request"'
 listed '["codex"]'
+# The quota result holds for the change it judged, from the merge base its comment records.
+reset; record_model opus; QUOTA_MB=$SHA1 quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run)
+check "fallback: the merge base moved since the outside review (a retargeted base): Claude does not run (exit 8), saying why" 'not_run "claude built ${H:0:7}, in the whole pull request; a fallback review on fable may not count: the merge base moved from ${SHA1:0:7} to ${BASE:0:7} since the outside review"'
+reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; jq -n --arg h "$H" --arg b "$BASE" --arg o "$SHA2" '[{sha: $h, parents: [{sha: $b}, {sha: $o}]}]' >"$STUB/commits.json"; rc=$(fallback_run)
+check "fallback: the current merge base cannot be told from the pull request's commits: Claude does not run (exit 8), saying why" 'not_run "claude built ${H:0:7}, in the whole pull request; a fallback review on fable may not count: the current merge base could not be read from the pull request'"'"'s commits"'
+reset; record_model opus; QUOTA_MB=$SHA1 quota_run "rotation for #7" "$QUOTA_ROW"; echo "$SHA1" >"$STUB/base_commit"; rc=$(fallback_run)
+check "fallback: the merge base fetched differs from the one the outside review judged: Claude does not run (exit 8)" 'not_run "the merge base of $H with main is $BASE, not $SHA1, which the outside review judged"'
 # The fallback reviews the round from its start: pull request 8, whose two commits Claude built,
 # has an earlier Claude review of its first commit that does not count with outside reviewers
 # on, so the fallback on its head reviews the whole pull request, not from that review.
@@ -1002,6 +1010,7 @@ mine "## Outside review of $H2: spec fingerprint none, reviewers codex
 
 - Change reviewed: $BASE..$H2
 - Reviewers chosen by: rotation for #8
+- Merge base: $BASE
 - Time limit: 1800 seconds"
 echo claude-fable-5-2 >"$STUB/model_ran"; rc=$(MENTAT_FALLBACK_REVIEW_MODEL=fable run 8)
 check "fallback: an earlier Claude review that does not count leaves the fallback reviewing the whole pull request ($BASE..$H2)" '[ "$rc" = 0 ] && posted && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ] && grep -q "Change reviewed: $BASE..$H2" "$STUB/comment" && grep -qx -- "- Review mode: discovery" "$STUB/comment"'

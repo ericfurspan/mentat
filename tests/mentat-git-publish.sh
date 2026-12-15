@@ -1630,6 +1630,7 @@ quota_blocked() { # $1 the settings file's keys after the list, or empty
 
 - Change reviewed: trunk..$head
 - Reviewers chosen by: rotation for #5
+- Merge base: $(git -C "$ps/remote.git" merge-base "$head" trunk)
 - Time limit: 1800 seconds" '[{user: {login: "invented-publisher"}, body: $r}, {user: {login: "invented-publisher"}, body: $o}]' >"$ps/comments5"
 }
 rstart 'quota_blocked ", \"MENTAT_FALLBACK_REVIEW_MODEL\": \"fable\""'
