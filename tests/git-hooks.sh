@@ -464,6 +464,9 @@ cat >"$tmp/exec/git-remote-https" <<'STUBEOF'
 #!/usr/bin/env bash
 path=${2#https://github.com/}
 case $path in *.git) ;; *) path=$path.git ;; esac
+# GitHub matches owner and name ignoring case; the fixtures are lowercase, so look up the
+# lowercased path, which also holds on a case-sensitive volume.
+path=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
 while IFS= read -r line; do
   case $line in
     capabilities) printf 'connect\n\n' ;;
