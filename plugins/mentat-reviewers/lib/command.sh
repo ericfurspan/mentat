@@ -76,8 +76,8 @@ adapter_run() {
     0) ;;
     3)
       # The local line is Mentat's own words for the command's fixed words, never its text;
-      # the quota line wins over any other.
-      if grep -qxF "no answer: usage quota reached" "$out"; then adapter_fail "$name gave no answer" "$name's usage quota was reached"; fi
+      # the quota line wins over any other, and is a usage quota.
+      if grep -qxF "no answer: usage quota reached" "$out"; then adapter_quota "$name gave no answer" "$name's usage quota was reached"; fi
       case "$(cat "$out")" in
         "no answer: timeout") adapter_fail "the $name command's own time limit passed" ;;
         "no answer: guard check failed: "*) adapter_fail "$name gave no answer" "the $name command's guard check failed" ;;

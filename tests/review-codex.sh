@@ -730,8 +730,11 @@ reset
 # Codex exiting non-zero: its log's last line, apart from the token-count footer, names the
 # cause on the maintainer's local line only when it is an ERROR: line Mentat knows, and then
 # only in Mentat's own words and a strictly formed time. The posted comment gives the exit
-# status alone, and no copy of the log is kept or named.
+# status alone, its row's result quota for a usage limit or an account stop (the outside
+# reviewer stopped at its usage quota) and did not finish for any other cause, and no copy of
+# the log is kept or named.
 EXITED="did not finish (codex exited with status 1)"
+QUOTA_ROW="quota (codex exited with status 1)"
 LIMIT="Codex's usage limit was reached"
 ACCOUNT="Codex stopped at its account's spend cap, credits or quota, so the account's plan or billing may need a change"
 codex_fails() { # $@ the log's lines after the echoed prompt; the footer follows unless $NO_FOOTER is set
@@ -740,27 +743,29 @@ codex_fails() { # $@ the log's lines after the echoed prompt; the footer follows
     [ -n "${NO_FOOTER:-}" ] || printf '%s\n' "tokens used" "12,345"; } >"$STUB/log"
 }
 local_line() { grep "^mentat: codex: " "$STUB/out"; }
-# The failure is posted with the exit status alone, naming no cause, and no log is kept or named.
+# The failure is posted with the exit status alone, its row's result $1 (did not finish when not
+# given), naming no cause, and no log is kept or named.
 failed_quietly() {
-  [ "$rc" = 0 ] && posted && grep -qxF "codex: $EXITED" "$STUB/out" && heading "$EXITED" &&
-    ! grep -qiE "usage limit|spend cap|credits|quota|try again|plan or billing" "$STUB/comment" &&
+  local r=${1:-$EXITED}
+  [ "$rc" = 0 ] && posted && grep -qxF "codex: $r" "$STUB/out" && heading "$r" && [ "$(grep -c "quota" "$STUB/comment")" = "$([ "$r" = "$EXITED" ] && echo 0 || echo 1)" ] &&
+    ! grep -qiE "usage limit|spend cap|credits|try again|plan or billing" "$STUB/comment" &&
     ! grep -qE "mentat-log|credentials|can read it at" "$STUB/out" "$STUB/comment" &&
     [ -z "$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'mentat-log.*')" ]
 }
 U="ERROR: You’ve hit your usage limit. Upgrade to Pro (https://example.com/pricing), visit https://example.com/usage to purchase more credits"
 reset; codex_fails "$U or try again at 4:08 PM."; rc=$(run)
-check "a usage limit with a same-day time: the local line names the limit and the time, the comment neither" 'failed_quietly && [ "$(local_line)" = "mentat: codex: $LIMIT; try again at 4:08 PM" ]'
+check "a usage limit with a same-day time: the row is quota, the local line names the limit and the time, the comment neither" 'failed_quietly "$QUOTA_ROW" && [ "$(local_line)" = "mentat: codex: $LIMIT; try again at 4:08 PM" ]'
 reset; NO_FOOTER=1 codex_fails "ERROR: You've hit your usage limit. Try again at Dec 5th, 2026 11:30 AM."; rc=$(run)
-check "a usage limit with a dated time, a straight apostrophe and no footer: the local line names the limit and the time" 'failed_quietly && [ "$(local_line)" = "mentat: codex: $LIMIT; try again at Dec 5th, 2026 11:30 AM" ]'
+check "a usage limit with a dated time, a straight apostrophe and no footer: the row is quota, the local line names the limit and the time" 'failed_quietly "$QUOTA_ROW" && [ "$(local_line)" = "mentat: codex: $LIMIT; try again at Dec 5th, 2026 11:30 AM" ]'
 reset; codex_fails "ERROR: You’ve hit your usage limit. Try again later."; rc=$(run)
-check "a usage limit with no time: the local line names the limit only" 'failed_quietly && [ "$(local_line)" = "mentat: codex: $LIMIT" ]'
+check "a usage limit with no time: the row is quota, the local line names the limit only" 'failed_quietly "$QUOTA_ROW" && [ "$(local_line)" = "mentat: codex: $LIMIT" ]'
 for t in "13:08 PM" "4:8 PM" "4:08 pm" "Dec 5th, 2026 4:08 PM (https://example.com/x)" "Smarch 5th, 2026 4:08 PM" "4:08 PM; see https://example.com/y"; do
   reset; codex_fails "$U or try again at $t."; rc=$(run)
-  check "a usage limit with a malformed time ($t): the local line names the limit, with no time" 'failed_quietly && [ "$(local_line)" = "mentat: codex: $LIMIT" ]'
+  check "a usage limit with a malformed time ($t): the row is quota, the local line names the limit, with no time" 'failed_quietly "$QUOTA_ROW" && [ "$(local_line)" = "mentat: codex: $LIMIT" ]'
 done
 for e in "You hit your spend cap set in your workspace. Increase your spend cap to continue." "Your workspace is out of credits. Add credits to continue." "Quota exceeded. Check your plan and billing details."; do
   reset; codex_fails "ERROR: $e"; rc=$(run)
-  check "an account stop ($e): the local line names it and that the plan or billing may need a change" 'failed_quietly && [ "$(local_line)" = "mentat: codex: $ACCOUNT" ]'
+  check "an account stop ($e): the row is quota, the local line names it and that the plan or billing may need a change" 'failed_quietly "$QUOTA_ROW" && [ "$(local_line)" = "mentat: codex: $ACCOUNT" ]'
 done
 reset; codex_fails "$U or try again at 4:08 PM." "ERROR: Quota exceeded. Check your plan and billing details." "ERROR: stream disconnected before completion: connection reset"; rc=$(run)
 check "limit and account texts only on earlier lines, then another ERROR: line last: no local line" 'failed_quietly && [ -z "$(local_line)" ]'
@@ -772,7 +777,7 @@ reset; codex_fails "Authorization: Bearer sk-FAKE-INVENTED-0000" "ERROR: unexpec
 check "another failure, whose log holds a secret-like line: no local line, and nothing from the log printed or posted" 'failed_quietly && [ -z "$(local_line)" ] && ! grep -q "FAKE-INVENTED\|unexpected status\|Authorization" "$STUB/out" "$STUB/comment"'
 reset; codex_fails "$U or try again at 4:08 PM."; rc=$(run 7)
 stub_reset; echo "$H2" >"$STUB/head"; codex_fails "$U or try again at 4:08 PM."; rc=$(run 8)
-check "a second failure in a row with a known cause: the tell-now line holds the exit status and the cause, and no log path" '[ "$rc" = 0 ] && posted && [ "$(raised)" = "mentat: tell the maintainer now: Codex has failed 2 times in a row (owner/repo#7, owner/repo#8): codex exited with status 1; $LIMIT; try again at 4:08 PM" ] && ! grep -qiE "usage limit|try again" "$STUB/comment" && ! grep -qE "mentat-log|credentials" "$STUB/out"'
+check "a second failure in a row with a known cause: the tell-now line holds the exit status and the cause, and no log path" '[ "$rc" = 0 ] && posted && grep -qxF -- "- codex: $QUOTA_ROW" "$STUB/comment" && [ "$(raised)" = "mentat: tell the maintainer now: Codex has failed 2 times in a row (owner/repo#7, owner/repo#8): codex exited with status 1; $LIMIT; try again at 4:08 PM" ] && ! grep -qiE "usage limit|try again" "$STUB/comment" && ! grep -qE "mentat-log|credentials" "$STUB/out"'
 reset
 
 # At start, reviewers' run folders older than a day, and kept logs and held comments older

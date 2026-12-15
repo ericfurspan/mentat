@@ -144,11 +144,13 @@ outside_runner() {
 }
 
 # The result word of reviewer $1, as the comment and the summary give it: clean,
-# non-blocking only, blocking, did not finish (<why>) or, for one that built this head's
-# round and so did not run, builder (built <commit>).
+# non-blocking only, blocking, quota (<why>) for one that stopped at its usage quota
+# (adapter_quota), did not finish (<why>) or, for one that built this head's round and so did
+# not run, builder (built <commit>). Neither quota nor did not finish is a review.
 outside_result() {
   if [ -s "$res/$1.builder" ]; then printf 'builder (%s)' "$(cat "$res/$1.builder")"
   elif [ -s "$res/$1.final" ]; then result_word "$(cat "$res/$1.final")"
+  elif [ -e "$res/$1.quota" ]; then printf 'quota (%s)' "$(adapter_why_text "$1")"
   else printf 'did not finish (%s)' "$(adapter_why_text "$1")"; fi
 }
 
@@ -288,7 +290,7 @@ outside_review() {
     printf '%s: %s\n' "$n" "$result"
     [ "$result" != blocking ] || any=yes
     case "$result" in clean | "non-blocking only" | blocking) finished=$((finished + 1)) ;; esac
-    case "$result" in "did not finish"*)
+    case "$result" in "did not finish"* | "quota ("*)
       unfinished=$((unfinished + 1))
       for f in "$res/$n.reply" "$res/$n.partial"; do
         [ -s "$f" ] && has_blocking_finding "$f" && any=yes
