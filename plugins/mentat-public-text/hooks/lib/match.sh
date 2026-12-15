@@ -12,8 +12,8 @@
 # mentat_config_value <home> <key> <kind>: reads one key of the settings file
 # <home>/.config/mentat/config.json as data with jq. <kind> is string, strings (an array of
 # strings), repos (an array of GitHub repositories, each owner/name: an owner of 1 to 39 letters,
-# digits and hyphens, not starting with a hyphen, and a name of 1 to 100 letters, digits and ._-,
-# not ending in .git) or boolean. Returns 0 with mc_value set to the value (each string of an array on a
+# digits and single hyphens, not starting or ending with a hyphen, and a name of 1 to 100
+# letters, digits and ._-, not . or .. and not ending in .git) or boolean. Returns 0 with mc_value set to the value (each string of an array on a
 # line of its own) when the file sets the key; 3 when there is no file or it does not set the
 # key; 2, with mc_subject (the file, or the key in it) and mc_why (what is wrong with it), when
 # the file is a symlink, in a folder that resolves anywhere but <home>'s own .config/mentat,
@@ -64,7 +64,7 @@ mentat_config_value() {
             | if $kind == "boolean" then (if ($v | type) == "boolean" then "set", $v else "kind" end)
               elif $kind == "string" then (if $v | plain then "set", $v else "kind" end)
               elif $kind == "repos" then
-                (if ($v | type) == "array" and all($v[]; type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}\\z") and (test("\\.git\\z"; "i") | not))
+                (if ($v | type) == "array" and all($v[]; type == "string" and test("\\A(?=[A-Za-z0-9-]{1,39}/)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/(?!\\.\\.?\\z)[A-Za-z0-9._-]{1,100}\\z") and (test("\\.git\\z"; "i") | not))
                  then "set", $v[] else "kind" end)
               elif ($v | type) == "array" and all($v[]; entry) then "set", $v[]
               else "kind" end

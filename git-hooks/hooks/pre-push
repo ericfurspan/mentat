@@ -105,8 +105,10 @@ if [ -n "$confirmed" ] && [ -z "${MENTAT_PUBLISH_PUSH:-}" ]; then
     ssh://git@github.com/*) slug=${dest#ssh://git@github.com/} ;;
   esac
   slug=${slug%.git}
-  slug_re='^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$'
-  [[ $slug =~ $slug_re ]] || slug=""
+  # As GitHub names them, and as the settings reader takes them: an owner of 1 to 39 letters,
+  # digits and single hyphens, not starting or ending with one, and a name other than . and ..
+  slug_re='^[A-Za-z0-9]+(-[A-Za-z0-9]+)*/[A-Za-z0-9._-]{1,100}$' owner=${slug%%/*}
+  { [[ $slug =~ $slug_re ]] && [ "${#owner}" -le 39 ] && [ "${slug#*/}" != . ] && [ "${slug#*/}" != .. ]; } || slug=""
 fi
 if [ -n "$slug" ]; then
   slug=$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]')

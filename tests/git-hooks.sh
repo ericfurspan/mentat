@@ -514,6 +514,9 @@ git -C "$tmp/ghc" checkout -q main
 gh_reset; gh_commit "pending"; notes_main=$(gh_head notes)
 for bad in '{"MENTAT_DIRECT_PUSH_REPOS": "octo/notes"}' '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes", "not a repo"]}' \
   '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"], "MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"]}' '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"]' \
+  '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes", "octo-/notes"]}' '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes", "octo--x/notes"]}' \
+  '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes", "octo/.."]}' '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes", "octo/."]}' \
+  '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes", "abcdefghij-abcdefghij-abcdefghij-abcdefg/notes"]}' \
   '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"], "MENTAT_PRIVATE_WORDS": "invented"}' \
   '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"], "MENTAT_NOT_A_SETTING": true}'; do
   gh_config "$bad"; gh_reset

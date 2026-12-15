@@ -556,7 +556,9 @@ reset; rc=$(run)
 check "no MENTAT_DIRECT_PUSH_REPOS: no line about it" '[ "$rc" = 0 ] && ! grep -q MENTAT_DIRECT_PUSH_REPOS "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
 direct '["octo/notes", "Octo-2/notes.archive"]'; reset; rc=$(run)
 check "a MENTAT_DIRECT_PUSH_REPOS of two repositories: one OK line with the count, no name" '[ "$rc" = 0 ] && grep -qxF "OK: MENTAT_DIRECT_PUSH_REPOS in ~/.config/mentat/config.json lists 2 repositories whose default branch agents may fast-forward directly" "$STUB/out" && ! grep -q octo "$STUB/out" && [ "$(last)" = "Check OK (0 warning(s))" ]'
-for bad in '"octo/notes"' '{"octo": "notes"}' '["octo/notes", "octo"]' '["octo/notes", "octo/no tes"]' '["-octo/notes"]' '["octo/notes.git"]' '[""]' '["octo/notes/extra"]'; do
+for bad in '"octo/notes"' '{"octo": "notes"}' '["octo/notes", "octo"]' '["octo/notes", "octo/no tes"]' '["-octo/notes"]' '["octo/notes.git"]' '[""]' '["octo/notes/extra"]' \
+  '["octo/notes", "octo-/notes"]' '["octo/notes", "octo--x/notes"]' '["octo/notes", "octo/.."]' '["octo/notes", "octo/."]' \
+  '["octo/notes", "abcdefghij-abcdefghij-abcdefghij-abcdefg/notes"]'; do
   direct "$bad"; reset; rc=$(run)
   check "a MENTAT_DIRECT_PUSH_REPOS of $bad: one warning naming the key, no name" '[ "$rc" = 0 ] && grep -qxF "$DP_BAD" "$STUB/out" && ! grep -q "notes" "$STUB/out" && [ "$(last)" = "Check OK (1 warning(s))" ]'
 done
