@@ -513,12 +513,18 @@ check "direct push: a push to the default branch of an unlisted repository is re
 git -C "$tmp/ghc" checkout -q main
 gh_reset; gh_commit "pending"; notes_main=$(gh_head notes)
 for bad in '{"MENTAT_DIRECT_PUSH_REPOS": "octo/notes"}' '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes", "not a repo"]}' \
-  '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"], "MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"]}' '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"]'; do
+  '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"], "MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"]}' '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"]' \
+  '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"], "MENTAT_PRIVATE_WORDS": "invented"}' \
+  '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"], "MENTAT_NOT_A_SETTING": true}'; do
   gh_config "$bad"; gh_reset
   A push -q origin main; rc=$?
   check "direct push: with a settings file that cannot be used ($bad), a push to a listed default branch is refused, naming the setting" \
     '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -q "default branch (main)" "$STUB/out" && grep -q "MENTAT_DIRECT_PUSH_REPOS could not be read" "$STUB/out"'
 done
+# Another key of the file that cannot be used makes the whole file unusable, as reviews and mentat check read it.
+gh_config '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes"], "MENTAT_PRIVATE_WORDS": "invented"}'; gh_reset
+A push -q origin main; rc=$?
+check "direct push: a listed repository with another key of the file invalid is refused, naming that key" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -q "MENTAT_DIRECT_PUSH_REPOS could not be read (MENTAT_PRIVATE_WORDS in ~/.config/mentat/config.json is not an array of strings" "$STUB/out"'
 gh_config '{"MENTAT_DIRECT_PUSH_REPOS": []}'; gh_reset
 A push -q origin main; rc=$?
 check "direct push: with an empty list, a push to the default branch is refused" '[ "$rc" != 0 ] && [ "$(gh_head notes)" = "$notes_main" ] && grep -q "default branch (main)" "$STUB/out"'
