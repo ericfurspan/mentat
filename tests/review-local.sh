@@ -988,9 +988,32 @@ reset; record_model opus; QUOTA_MB=$SHA1 quota_run "rotation for #7" "$QUOTA_ROW
 check "fallback: the merge base moved since the outside review (a retargeted base): Claude does not run (exit 8), saying why" 'not_run "claude built ${H:0:7}, in the whole pull request; a fallback review on fable may not count: the merge base moved from ${SHA1:0:7} to ${BASE:0:7} since the outside review"'
 reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; jq -n --arg h "$H" --arg b "$BASE" --arg o "$SHA2" '[{sha: $h, parents: [{sha: $b}, {sha: $o}]}]' >"$STUB/commits.json"; rc=$(fallback_run)
 check "fallback: a pull request that merged its base branch in (two parents outside its commits): git gives the merge base, and Claude reviews on the fallback model" '[ "$rc" = 0 ] && posted && [ "$(arg --model)" = fable ] && folded | grep -qx -- "- Fallback review: on fable, merge base $BASE"'
-# The fallback always reviews the whole pull request: pull request 8, whose two commits Claude
-# built, has a finished outside review of its first commit, for an earlier spec, which starts the
-# round of its head, yet the fallback on its head reviews from the merge base, not from there.
+# The fallback always reviews the whole pull request. Pull request 8, whose two commits Claude
+# built, has an earlier Claude review of its first commit that does not count with outside
+# reviewers on: the fallback on its head reviews from the merge base, not from that review.
+reset; echo "$H2" >"$STUB/head"
+jq -n --arg b "$BASE" --arg h "$H" --arg h2 "$H2" '[{sha: $h, parents: [{sha: $b}]}, {sha: $h2, parents: [{sha: $h}]}]' >"$STUB/commits.json"
+mine "## Local Claude review of $H: clean, spec fingerprint none"
+mine "## Build record of $H2
+
+- Built by: claude
+- Model: opus
+- Range: $BASE..$H2 (from the base of the pull request)
+- Commits (2):
+  - $H
+  - $H2"
+mine "## Outside review of $H2: spec fingerprint none, reviewers codex
+
+- codex: $QUOTA_ROW
+
+- Change reviewed: $BASE..$H2
+- Reviewers chosen by: rotation for #8
+- Merge base: $BASE
+- Time limit: 1800 seconds"
+echo claude-fable-5-2 >"$STUB/model_ran"; rc=$(MENTAT_FALLBACK_REVIEW_MODEL=fable run 8)
+check "fallback: an earlier Claude review that does not count leaves the fallback reviewing the whole pull request ($BASE..$H2)" '[ "$rc" = 0 ] && posted && [ "$(cat "$STUB/seen_diff")" = "$(git -C "$root/seed" diff "$BASE" "$H2")" ] && grep -qx -- "- Review mode: discovery" "$STUB/comment"'
+# The same pull request with a finished outside review of its first commit, for an earlier spec,
+# which starts the round of its head: the fallback still reviews from the merge base.
 reset; echo "$H2" >"$STUB/head"
 jq -n --arg b "$BASE" --arg h "$H" --arg h2 "$H2" '[{sha: $h, parents: [{sha: $b}]}, {sha: $h2, parents: [{sha: $h}]}]' >"$STUB/commits.json"
 mine "## Build record of $H
