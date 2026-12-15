@@ -40,7 +40,7 @@ Send the maintainer a `mentat: tell the maintainer now:` line as soon as any run
 
 ## Spec
 
-With an external backlog, or an issue the pull request only refers to (`Refs #`), the spec is in no issue it closes. Before each review, copy the spec (`mentat:backlog` "Where the spec lives") unchanged into a `mktemp` file and pass `--request <file>` to `mentat review` and `mentat review --outside`; remove the file afterwards. A review without `--request` counts a head but does not cover the spec. While the spec cannot be read, no review runs: the Status line is `Not reviewed: <why>`. A `No spec needed:` pull request is reviewed without `--request` until a spec is published for it.
+With an external backlog, or an issue the pull request only refers to (`Refs #`), the spec is in no issue it closes. Before each review, copy the spec (`mentat:backlog` "Where the spec lives") unchanged into a `mktemp` file and pass `--request <file>` to `mentat review` and `mentat review --outside`; remove the file afterwards. A review without `--request` counts a head but does not cover the spec. While the spec cannot be read, no review runs: the Status line is `Not reviewed: <why>`. A `No spec needed:` pull request is reviewed without `--request` until a spec is published for it. A pull request carrying a `Local spec` line is the exception: the review, `mentat status` and `mentat ready` read its approved spec from the local backlog item linking it, so pass no `--request` (`mentat:backlog`'s `local.md`).
 
 ## Final check
 

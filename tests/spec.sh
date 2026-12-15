@@ -160,10 +160,57 @@ check "spec dir prints the default drafts folder and creates it when missing (ex
 
 rc=$(run "$D/missing.md" "$FP")
 check "a missing draft exits 2" '[ "$rc" = 2 ] && [ ! -s "$root/out" ]'
-for args in "" "check" "check a b c" "other $D/ABC-12.md" "check $D/ABC-12.md not-a-fingerprint" "dir extra"; do
+
+# spec dir --local: a local backlog item's drafts live in <drafts>/<owner>/<repo>, the repository
+# the pull requests target as gh names it (a stub here, naming the one $root/gh-repo holds, or
+# failing when it is missing), lowercased, whatever origin's URL says; spec check takes a draft
+# there.
+mkdir -p "$root/bin"
+cat >"$root/bin/gh" <<'STUBEOF'
+#!/usr/bin/env bash
+case "$*" in
+  "repo view --json nameWithOwner --jq .nameWithOwner") cat "$GH_REPO" 2>/dev/null || exit 1 ;;
+  *) exit 99 ;;
+esac
+STUBEOF
+chmod +x "$root/bin/gh"
+export PATH="$root/bin:$PATH" GH_REPO="$root/gh-repo"
+echo Example-Owner/Example-Repo >"$GH_REPO"
+local_repo="$root/local repo"
+git init -q "$local_repo"
+git -C "$local_repo" remote add origin https://github.com/fork-owner/old-name.git
+rc=$( (cd "$local_repo" && "$mentat" spec dir --local >"$root/out" 2>"$root/err"); echo $?)
+check "spec dir --local prints the repository's <owner>/<repo> subfolder of the drafts folder, made private (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$D/example-owner/example-repo" ] && [ -d "$D/example-owner/example-repo" ] && [ "$(ls -ld "$D/example-owner/example-repo" | cut -c1-10)" = drwx------ ] && [ ! -s "$root/err" ]'
+cp "$D/ABC-12.md" "$D/example-owner/example-repo/L1.md"
+rc=$(run "$D/example-owner/example-repo/L1.md" "$FP")
+check "spec check takes a draft in a local item's subfolder (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$PUBLISHABLE" ]'
+cp "$D/ABC-12.md" "$D/example-owner/L1.md"
+rc=$(run "$D/example-owner/L1.md" "$FP")
+check "spec check refuses a draft one folder down, which is no repository's (exit 1)" '[ "$rc" = 1 ] && grep -qF "not in the drafts folder" "$root/err"'
+mkdir -p "$D/example-owner/example-repo/deeper"
+cp "$D/ABC-12.md" "$D/example-owner/example-repo/deeper/L1.md"
+rc=$(run "$D/example-owner/example-repo/deeper/L1.md" "$FP")
+check "spec check refuses a draft three folders down (exit 1)" '[ "$rc" = 1 ] && grep -qF "not in the drafts folder" "$root/err"'
+for name in .github -repo; do
+  echo "Example-Owner/$name" >"$GH_REPO"
+  rc=$( (cd "$local_repo" && "$mentat" spec dir --local >"$root/out" 2>"$root/err"); echo $?)
+  check "spec dir --local takes a repository name starting with ${name%"${name#?}"} (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$D/example-owner/$name" ] && [ -d "$D/example-owner/$name" ]'
+done
+for name in Example-Owner/. Example-Owner/.. .owner/repo -owner/repo; do
+  echo "$name" >"$GH_REPO"
+  rc=$( (cd "$local_repo" && "$mentat" spec dir --local >"$root/out" 2>"$root/err"); echo $?)
+  check "spec dir --local refuses the repository name $name (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "could not read the repository with gh" "$root/err"'
+done
+rm -f "$GH_REPO"
+rc=$( (cd "$local_repo" && "$mentat" spec dir --local >"$root/out" 2>"$root/err"); echo $?)
+check "spec dir --local when gh cannot name the repository: refused (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "could not read the repository with gh" "$root/err"'
+rc=$( (cd "$local_repo" && "$mentat" spec dir >"$root/out" 2>"$root/err"); echo $?)
+check "spec dir with no --local is unchanged there (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$D" ]'
+
+for args in "" "check" "check a b c" "other $D/ABC-12.md" "check $D/ABC-12.md not-a-fingerprint" "dir extra" "dir --local extra"; do
   # shellcheck disable=SC2086 # the words are the arguments
   rc=$("$mentat" spec $args >"$root/out" 2>"$root/err"; echo $?)
-  check "usage error (exit 64) for: mentat spec $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat spec check <draft> [<approved fingerprint>] | mentat spec dir" "$root/err" && [ ! -s "$root/out" ]'
+  check "usage error (exit 64) for: mentat spec $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat spec check <draft> [<approved fingerprint>] | mentat spec dir [--local]" "$root/err" && [ ! -s "$root/out" ]'
 done
 
 [ "$failures" -eq 0 ] || exit 1

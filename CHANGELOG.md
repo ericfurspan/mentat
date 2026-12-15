@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- With `MENTAT_LOCAL_BACKLOG` on, a repository with no external tracker keeps its new items, their specs, decisions and agent records in a local backlog on your computer instead of public GitHub issues; `mentat item` writes it, and a pull request carries a `Local spec` line in place of an item number ([0054](docs/adr/0054-planning-can-stay-in-local-files.md)).
 - `MENTAT_DIRECT_PUSH_REPOS` in `~/.config/mentat/config.json` lists GitHub repositories, as `owner/name`, whose default branch agents may fast-forward directly through the git hooks, such as a private notes repository no one reviews; a deletion, a rewrite and a first branch stay refused, the secret scans and the repository's own hooks still run, and `mentat check` reports a list it cannot use ([0052](docs/adr/0052-listed-repositories-take-a-direct-fast-forward-of-the-default-branch.md)).
 - `MENTAT_FALLBACK_REVIEW_MODEL`, off by default: when the outside reviewer chosen for a pull request that is not security-sensitive stops at its usage quota, which the outside review now posts as `quota`, `mentat review` runs on that model, and `mentat ready` counts it as a `fallback` review when no build record of the round names its model.
 

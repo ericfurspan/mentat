@@ -49,6 +49,11 @@ case "$*" in
       k=$(($(cat "$STUB/comment_reads" 2>/dev/null || echo 0) + 1)); echo "$k" >"$STUB/comment_reads"
       [ "$k" -lt 2 ] || cp "$STUB/move_on_comments_read" "$STUB/moved_head"
     fi
+    # $STUB/run_on_comments_read, a script, runs at the second read of pull request 7's comments.
+    if [ "$n" = 7 ] && [ -f "$STUB/run_on_comments_read" ]; then
+      k=$(($(cat "$STUB/run_reads" 2>/dev/null || echo 0) + 1)); echo "$k" >"$STUB/run_reads"
+      [ "$k" -lt 2 ] || bash "$STUB/run_on_comments_read"
+    fi
     cat "$STUB/comments-$n" ;;
   "api --paginate repos/owner/repo/pulls/"*"/commits") n=${3#repos/owner/repo/pulls/}; cat "$STUB/commits-${n%/commits}" ;;
   "api --paginate repos/owner/repo/commits/$(cat "$STUB/head")/check-runs") cat "$STUB/checks" ;;
@@ -99,6 +104,11 @@ esac
 echo "git $*" >>"$STUB/unknown"; exit 99
 STUBEOF
 chmod +x "$root/bin/gh" "$root/bin/git"
+# The PATH without the stubs, for mentat item and mentat spec in a real repository (section 5),
+# but for the gh stub, which names the repository the pull requests target.
+mkdir -p "$root/gh only"
+ln -s "$root/bin/gh" "$root/gh only/gh"
+PATH_REAL="$root/gh only:$PATH"
 export PATH="$root/bin:$PATH"
 
 OLD=1111111111111111111111111111111111111111
@@ -404,6 +414,76 @@ for args in "x" "--limit" "--limit 0" "--limit 101" "--limit 05" "--limit 5 x"; 
   check "stats usage error (exit 64): mentat stats $args" '[ "$rc" = 64 ] && grep -qF "usage: mentat stats [--limit <n>]" "$STUB/err"'
 done
 
+# 5. A local backlog item's lifecycle (skills/backlog/local.md): it is agreed, a pull request
+# carrying the Local spec line and no item id is linked to it, a fresh session finds it again,
+# and mentat ready reads the approved spec from the item itself. mentat item and mentat spec run
+# in a real repository, the stub gh naming the pull requests' repository, owner/repo.
+export XDG_DATA_HOME="$root/data"
+LB="$XDG_DATA_HOME/mentat/backlog/owner/repo"
+lrepo="$root/local repo"
+PATH=$PATH_REAL git init -q "$lrepo"
+PATH=$PATH_REAL git -C "$lrepo" remote add origin git@github.com:owner/repo.git
+# item <arguments>...: mentat item in that repository, as a fresh session runs it.
+item() { (cd "$lrepo" && PATH=$PATH_REAL "$mentat" item "$@"); }
+# relink <id> <pull requests>: the item's pull requests, written through mentat item edit.
+relink() { local v; v=$(item show "$1" --version); sed "s/^Pull requests:.*/Pull requests: $2/" "$LB/$1.md" | item edit "$1" --base "$v" >/dev/null; }
+# lreset: section 1's pull request 7, its description carrying the Local spec line, Claude's
+# review of a round another agent built, and the switch on.
+lreset() {
+  reset
+  echo '{"MENTAT_LOCAL_BACKLOG": true}' >"$HOME/.config/mentat/config.json"
+  printf '**Status:** In review\n\nLocal spec: the agreed spec is in the local backlog.\n\n## Summary\n\nA change.\n\n## Decisions and Risks\n\n- None.\n' >"$STUB/body"
+  built_by "$H" other-agent "$OLD" "$H"
+}
+lreset
+printf 'The greeting is fixed.\n' | item new --title "Make the greeting configurable" >/dev/null
+DR=$(cd "$lrepo" && PATH=$PATH_REAL "$mentat" spec dir --local)
+LSPEC=$'### Problem\n\nThe greeting is fixed.\n\n### Done checks\n\n1. The greeting comes from the settings file.'
+printf '# L1: Make the greeting configurable\n\n%s\n\n## Clarifications\n\n- Q: Where? → A: The settings file.\n' "$LSPEC" >"$DR/L1.md"
+LFP=$(cd "$lrepo" && PATH=$PATH_REAL "$mentat" spec check "$DR/L1.md")
+item agree L1 --draft "$DR/L1.md" --approved "$LFP" >/dev/null
+check "local: the item is agreed, its spec recorded with the approved fingerprint" '[ "$DR" = "$XDG_DATA_HOME/mentat/drafts/owner/repo" ] && grep -qx "Approved fingerprint: $LFP" "$LB/L1.md" && grep -qx "Stage: Todo" "$LB/L1.md"'
+claude_local "$H" clean "$LFP"; rc=$(run 7 --head "$H")
+check "local: a pull request no item links: not ready (exit 2), saying so, nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: no item in the local backlog of owner/repo links #7" ] && nothing_written'
+v=$(item show L1 --version)
+sed 's/^Stage: Todo$/Stage: In Progress/; s/^Branch:$/Branch: feat\/greeting/; s/^Pull requests:$/Pull requests: #7/' "$LB/L1.md" | item edit L1 --base "$v" >/dev/null
+check "local: a fresh session finds the item from its pull request and from its branch" '[ "$(item list --pr 7 | cut -f1)" = L1 ] && [ "$(item list --branch feat/greeting | cut -f1,2)" = "$(printf "L1\tIn Progress")" ]'
+lreset; claude_local "$H" clean "$LFP"; rc=$(run 7 --head "$H")
+check "local: the head reviewed against the approved spec: Ready recorded with its fingerprint (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: independent, reviewers claude, spec fingerprint $LFP" && ! grep -q "^pr view 7 --json closingIssuesReferences\|issue view" "$STUB/calls"'
+(cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err")
+check "local: mentat status reads the same spec, with no --request" 'grep -q ", spec: matches, owner review: " "$STUB/out"'
+lreset; claude_local "$H" clean "$REQ_FP"; rc=$(run 7 --head "$H")
+check "local: a review of a stale approval (another fingerprint): not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: the review of 2222222 is not of the agreed request (spec: differs (last review $REQ_FP, file $LFP))" ] && nothing_written'
+cp "$LB/L1.md" "$root/L1.kept"
+sed 's/^The greeting is fixed\.$/The greeting is fixed in code./' "$root/L1.kept" >"$LB/L1.md"
+lreset; claude_local "$H" clean "$LFP"; rc=$(run 7 --head "$H")
+check "local: a spec changed after its approval: not ready (exit 2), naming both fingerprints, nothing written" '[ "$rc" = 2 ] && grep -qx "not ready: the spec of L1, which links #7, has fingerprint [0-9a-f]\{12\}, not the approved $LFP: it changed after the approval" "$STUB/out" && nothing_written'
+(cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err")
+check "local: mentat status shows that spec as unknown, with why" 'grep -q ", spec: unknown (the spec of L1, which links #7, has fingerprint .* it changed after the approval)," "$STUB/out"'
+cp "$root/L1.kept" "$LB/L1.md"
+lreset; claude_local "$H" clean "$LFP"; rc=$(run 7 --head "$H" --request "$root/work dir/other request.md")
+check "local: a --request file that is not the approved spec: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && grep -q "^not ready: the --request file (fingerprint [0-9a-f]*) is not the approved spec of #7 in the local backlog ($LFP)$" "$STUB/out" && nothing_written'
+lreset
+printf 'sed "s/comes from the settings/is read from the settings/" "%s" >"%s"\n' "$root/L1.kept" "$LB/L1.md" >"$STUB/run_on_comments_read"
+claude_local "$H" clean "$LFP"; rc=$(run 7 --head "$H")
+check "local: a spec changed while the check runs, read again right before the write: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: the approved spec of #7 in the local backlog changed or could not be read during the check" ] && [ "$(cat "$STUB/run_reads")" = 2 ] && nothing_written'
+cp "$root/L1.kept" "$LB/L1.md"
+printf 'Another idea.\n' | item new --title "Another item" >/dev/null; relink L2 "#7"
+lreset; claude_local "$H" clean "$LFP"; rc=$(run 7 --head "$H")
+check "local: two items linking the pull request: not ready (exit 2), naming both, nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: more than one item in the local backlog of owner/repo links #7 (L1, L2)" ] && nothing_written'
+relink L2 ""
+# Where lib/item.sh is not loaded, as in mentat-git, which sources the rest of these libraries,
+# the local backlog is not read, and local Ready stops there.
+lreset; claude_local "$H" clean "$LFP"
+rc=$( (cd "$root/work dir" && bash -c 'l=$1; shift; for f in shared build-record status review ready; do . "$l/$f.sh" || exit 1; done; ready_command "$@"' _ "$(dirname "$mentat")/../lib" 7 --head "$H" >"$STUB/out" 2>"$STUB/err"); echo $?)
+check "local: without the local backlog's code, as mentat-git runs: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: the spec of #7 is in the local backlog, which is not read here: run this where the local backlog can be read" ] && nothing_written'
+
+# A Local spec line inside a fenced code block, as in a pull request documenting the feature,
+# carries nothing: the pull request is read as one with no local spec.
+lreset
+printf '**Status:** In review\n\n## Summary\n\nDocuments the line:\n\n```text\nLocal spec: the agreed spec is in the local backlog.\n```\n\n  ~~~\n  Local spec\n  ~~~\n\n## Decisions and Risks\n\n- None.\n' >"$STUB/body"
+claude_local "$H" clean; rc=$(run 7 --head "$H")
+check "local: a Local spec line only inside fenced code blocks: read as no local spec, Ready recorded (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: independent, reviewers claude, spec fingerprint none"'
 if [ "$failures" -gt 0 ]; then
   exit 1
 fi

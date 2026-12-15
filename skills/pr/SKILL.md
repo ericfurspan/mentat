@@ -4,7 +4,7 @@ description: "Writes a pull request body. Use when opening one, or when its diff
 user-invocable: false
 ---
 
-1. Read the diff and the spec, not from memory: before the pull request exists, `git diff <remote>/<base>...HEAD` after fetching; after, `mentat pr diff <pr>`. Read the spec where `mentat:backlog` "Where the spec lives" says (with GitHub issues, `mentat issue view <issue> --json title,body`). With an external backlog, never name its workspace or item in the body. A change with no spec (`mentat:plan` "No spec needed") has, right below the Status line, `No spec needed: <the intended effect, in one line>`, kept until a spec is published for it.
+1. Read the diff and the spec, not from memory: before the pull request exists, `git diff <remote>/<base>...HEAD` after fetching; after, `mentat pr diff <pr>`. Read the spec where `mentat:backlog` "Where the spec lives" says (with GitHub issues, `mentat issue view <issue> --json title,body`). With an external backlog, never name its workspace or item in the body. For a local backlog item, name no item and put the line `Local spec: the agreed spec is in the maintainer's local backlog.` right below the Status line (`mentat:backlog`'s `local.md`); one pull request delivers one local item. A change with no spec (`mentat:plan` "No spec needed") has, right below the Status line, `No spec needed: <the intended effect, in one line>`, kept until a spec is published for it.
 2. Use the repository's pull request template if it has one, putting the Status line first and any wait right below it; Decisions and Risks always goes under its own `## Decisions and Risks` heading, since `mentat status` reads that heading. Otherwise use the template below. Titles follow Conventional Commits; title and body follow `records.md` in `mentat:backlog`'s folder. Open a normal pull request. Pass the body to `mentat pr create` and `mentat pr edit` in a file with `--body-file` (a host making no worktree: piped to `mentat-git pr create <branch> --agent <your name> --title <title>` or `mentat-git pr edit <N> --agent <your name> --body`).
 3. The Summary's first sentence says, in plain words with no path, command or flag, what changes for the maintainer; the second says why. If you cannot say the change in one sentence, ask the maintainer before opening the pull request.
 4. Every claim matches the diff at the head, and an "agreed" or "agreed by default" mark matches the spec or decisions line it rests on. After every push, rewrite the Status line, the Test plan and the `Head:` line, removing every pointer ("Writing Decisions and Risks"); when the push changes what the diff does, update the rest too.
@@ -32,7 +32,7 @@ user-invocable: false
 
 **See it:** <only when there is something to try: a command, a URL or a repository-relative path; never a local machine path>
 
-Closes #<issue, with GitHub issues; `Refs #` instead on every part of an item split over several pull requests; none with an external backlog>
+Closes #<issue, with GitHub issues; `Refs #` instead on every part of an item split over several pull requests; none with an external or the local backlog>
 
 <details>
 <summary>Review details</summary>

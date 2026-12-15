@@ -233,9 +233,22 @@
 #     publishable text. 0 passed, 1 refused (the drafts folder missing or in a git work tree,
 #     the draft not in it, a marker left, no spec, or the fingerprint differs), 2 the draft or
 #     the settings file cannot be read, 64 usage.
-#   mentat spec dir  Prints the drafts folder after the same folder checks, creating it when
-#     missing. 0 printed, 1 refused (in a git work tree), 2 the settings file cannot be read or
-#     the folder made, 64 usage.
+#     A draft may also be in a folder two levels below the drafts folder (a local item's).
+#   mentat spec dir [--local]  Prints the drafts folder after the same folder checks, creating it
+#     when missing; with --local, its <owner>/<repo> subfolder for a local backlog item's draft,
+#     named from the repository the pull requests target, as gh names it. 0 printed, 1 refused
+#     (in a git work tree, or with --local a repository gh cannot name), 2 the settings file
+#     cannot be read or the folder made, 64 usage.
+#   mentat item switch|new|show|list|edit|agree|sync  The local backlog's only writer
+#     (skills/backlog/local.md), in the folder backlog_dir in ~/.config/mentat/config.json
+#     names, else ${XDG_DATA_HOME:-~/.local/share}/mentat/backlog, one folder per repository and
+#     one file per item, each write under one lock per repository; lib/item.sh says each form
+#     and its exits. MENTAT_LOCAL_BACKLOG, true or false in that file, decides where new items
+#     go. A pull request whose description has the line "Local spec" names no item: mentat
+#     review, review --outside, status and ready read its spec from the local item that links
+#     it, refusing a missing or doubled link, a missing spec or one that differs from its
+#     recorded approval; mentat-git cannot read it, so there it is not reviewed or ready
+#     without the spec on standard input, and never ready.
 #   mentat worktree branch <name>  In the current checkout, first checks for a local branch
 #     <name>, then runs git fetch --prune origin, then the sweep below (without its fetch),
 #     then makes <name> from origin/<default> with no upstream (the default branch found as
@@ -345,7 +358,7 @@ while [ -L "$src" ]; do
   case "$src" in /*) ;; *) src="$dir/$src" ;; esac
 done
 root=$(cd -P "$(dirname "$src")/.." && pwd) || exit 1
-for lib in shared publish-check review git-hooks checkouts-folder check status build-record ready worktree takeover wait-merge gate-hint spec; do
+for lib in shared publish-check review git-hooks checkouts-folder check status build-record ready worktree takeover wait-merge gate-hint spec item; do
   if [ ! -f "$root/lib/$lib.sh" ]; then
     printf 'mentat: missing %s\n' "$root/lib/$lib.sh" >&2
     exit 1
@@ -404,6 +417,7 @@ case "${1:-}" in
   check) shift; check "$@" ;;
   fingerprint) shift; fingerprint_command "$@" ;;
   spec) shift; spec_command "$@" ;;
+  item) shift; item_command "$@" ;;
   worktree) shift; worktree_command "$@" ;;
   takeover) shift; takeover_command "$@" ;;
   # Its reads retry for half an hour; once its arguments pass, where it runs as in a sandbox (the
@@ -415,6 +429,6 @@ case "${1:-}" in
     [ -z "$(gate_why github)" ] || die "no merge is watched from here" 5
     wait_merge_command "$@" ;;
   pr | issue | api) github_command "$@" ;;
-  *) die "usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> [--model <id>] [--effort <level>] <name>... | mentat ready <pull request number> --head <commit> [--request <file>] | mentat stats [--limit <n>] | mentat reviewers | mentat second-opinion [--first] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat spec dir | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover [--idle <minutes>] <branch> <head> | mentat wait-merge <pull request number>... | mentat pr|issue|api <gh arguments>" 64 ;;
+  *) die "usage: mentat review [--outside [--all]] [--request <file>] [--require-ci] <pull request number> | mentat ci [--rerun <job id>] [--require-ci] <pull request number> | mentat status <pull request number> [--request <file>] | mentat build-record <pull request number> --head <commit> [--model <id>] [--effort <level>] <name>... | mentat ready <pull request number> --head <commit> [--request <file>] | mentat stats [--limit <n>] | mentat reviewers | mentat second-opinion [--first] <file> | mentat check | mentat fingerprint <file> [<expected>] | mentat spec check <draft> [<approved fingerprint>] | mentat spec dir [--local] | mentat item switch|new|show|list|edit|agree|sync ... | mentat worktree branch <name> | mentat worktree sweep [--list] | mentat worktree snapshot [<checkout>] | mentat worktree verify <line> [<checkout>] | mentat worktree cleanup <pull request number> <branch> | mentat worktree merge <base commit> [<head commit>...] | mentat takeover [--idle <minutes>] <branch> <head> | mentat wait-merge <pull request number>... | mentat pr|issue|api <gh arguments>" 64 ;;
 esac
 exit

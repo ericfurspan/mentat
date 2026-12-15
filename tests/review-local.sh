@@ -62,7 +62,7 @@ case "$1 $2" in
     h=$(cat "$STUB/head"); [ "$n" -gt 1 ] && [ -f "$STUB/moved_head" ] && h=$(cat "$STUB/moved_head")
     case "$*" in
       *--jq*) echo "$h" ;;
-      *) jq -n --arg h "$h" --argjson c "$(cat "$STUB/closes" 2>/dev/null || echo '[]')" '{headRefOid: $h, baseRefName: "main", title: "Change README", body: "Requirement: README says change.", closingIssuesReferences: $c}' ;;
+      *) jq -n --arg h "$h" --argjson c "$(cat "$STUB/closes" 2>/dev/null || echo '[]')" --arg b "$(cat "$STUB/body" 2>/dev/null || echo "Requirement: README says change.")" '{headRefOid: $h, baseRefName: "main", title: "Change README", body: $b, closingIssuesReferences: $c}' ;;
     esac ;;
   "repo view")
     case "$*" in
@@ -1218,5 +1218,26 @@ mkdir -p "$root/nojq" && ln -s "$(command -v bash)" "$(command -v dirname)" "$ro
 reset; rc=$( (cd "$root/work" && PATH="$root/nojq" "$mentat" review 7 >"$STUB/out" 2>&1); echo $?)
 check "jq missing refuses the review (exit 1) before anything is read, naming it" '[ "$rc" = 1 ] && grep -qxF "mentat: jq is not installed, which reading ~/.config/mentat/config.json needs; no reviewer ran" "$STUB/out" && [ ! -f "$STUB/calls" ] && ! posted'
 reset
+
+# A pull request whose description carries the Local spec line names no item: with no
+# --request, the review reads the approved spec from the local backlog item that links it
+# (lib/item.sh), and is not reviewed when none does.
+export XDG_DATA_HOME="$root/data"
+LB="$XDG_DATA_HOME/mentat/backlog/owner/repo"
+mkdir -p "$LB"
+LSPEC=$'### Done checks\n\n1. The README says change.'
+LFP=$(printf '%s' "$LSPEC" | shasum -a 256 | cut -c1-12)
+local_item() { # $1 id, $2 its pull requests
+  printf '# %s: Change the README\n\nStage: In Progress\nRank: 1\nBlocked by:\nBranch: feature\nPull requests: %s\n\n## Description\n\nThe README is old.\n\n## Decisions\n\n## Agent records\n\nSpec fingerprint: %s, agreed 2026-01-02\nApproved fingerprint: %s\n\n## Spec\n\n%s\n' "$1" "$2" "$LFP" "$LFP" "$LSPEC" >"$LB/$1.md"
+}
+reset; printf 'Local spec: the agreed spec is in the local backlog.\n' >"$STUB/body"; local_item L1 "#7"; rc=$(run)
+check "Local spec: the local item's approved spec reaches Claude as the agreed request, its fingerprint recorded (exit 0)" '[ "$rc" = 0 ] && sed -n "/^--- BEGIN AGREED REQUEST DATA ---\$/,/^--- END AGREED REQUEST DATA ---\$/p" "$STUB/prompt" | grep -qxF "1. The README says change." && heading clean "$LFP" && grep -qx -- "- Agreed request fingerprint: $LFP" "$STUB/comment"'
+reset; printf 'Local spec: the agreed spec is in the local backlog.\n' >"$STUB/body"; rc=$(runq "$root/req dir/agreed request.md")
+check "Local spec with --request: the file is the agreed request, as before" '[ "$rc" = 0 ] && heading clean "$REQ_FP"'
+reset; printf 'Local spec: the agreed spec is in the local backlog.\n' >"$STUB/body"; local_item L1 "#8"; rc=$(run)
+check "Local spec with no item linking the pull request: not reviewed (exit 1), Claude does not run, nothing posted" '[ "$rc" = 1 ] && grep -qF "not reviewed: no item in the local backlog of owner/repo links #7" "$STUB/out" && ! grep -qx claude "$STUB/calls" && ! posted'
+reset; printf 'Local spec: the agreed spec is in the local backlog.\n' >"$STUB/body"; local_item L1 "#7"; sed -i.bak 's/says change\./says something else./' "$LB/L1.md"; rm -f "$LB/L1.md.bak"; rc=$(run)
+check "Local spec changed after its approval: not reviewed (exit 1), nothing posted" '[ "$rc" = 1 ] && grep -qF "it changed after the approval" "$STUB/out" && ! posted'
+reset; rm -rf "$LB"; unset XDG_DATA_HOME
 
 [ "$failures" -eq 0 ]

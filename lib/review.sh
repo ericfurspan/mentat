@@ -38,14 +38,16 @@ review_timeout() {
 # a model (a string of letters, digits and ._:/@[]-, not starting with -; empty is unset), a
 # path (an absolute one as a string; empty is unset), seconds (a whole number from 1 to
 # 999999999) or names (an array of reviewer names, each lowercase letters, digits and hyphens).
-# drafts_dir, the folder of planning drafts, is read only by mentat spec check (lib/spec.sh).
-review_config_core='"MENTAT_REVIEW_MODEL": "model", "MENTAT_FALLBACK_REVIEW_MODEL": "model", "MENTAT_REVIEW_TIMEOUT_SECONDS": "seconds", "MENTAT_CLAUDE_PATH": "path", "MENTAT_REVIEWERS": "names", "drafts_dir": "path"'
-# The keys mentat-git and mentat check read on their own (lib/public-text-match.sh's
+# drafts_dir, the folder of planning drafts, is read only by mentat spec check (lib/spec.sh), and
+# backlog_dir, the local backlog's folder, only by mentat item and the commands that read a local
+# item's spec (lib/item.sh).
+review_config_core='"MENTAT_REVIEW_MODEL": "model", "MENTAT_FALLBACK_REVIEW_MODEL": "model", "MENTAT_REVIEW_TIMEOUT_SECONDS": "seconds", "MENTAT_CLAUDE_PATH": "path", "MENTAT_REVIEWERS": "names", "drafts_dir": "path", "backlog_dir": "path"'
+# The keys mentat-git, mentat check and mentat item read on their own (lib/public-text-match.sh's
 # mentat_config_value): checked here with the rest of the file, never set from here. Words are an
 # array of strings, none holding a control character but a tab (as a line of the old word file
 # may); a switch is true or false; repos are an array of GitHub repositories, each owner/name, as
 # mentat_config_value's repos kind takes them (the git pre-push hook reads MENTAT_DIRECT_PUSH_REPOS).
-review_config_core="$review_config_core"', "MENTAT_CHECKOUTS_FOLDER": "path", "MENTAT_PRIVATE_WORDS": "words", "MENTAT_WARN_KEPT_BRANCHES": "switch", "MENTAT_DIRECT_PUSH_REPOS": "repos"'
+review_config_core="$review_config_core"', "MENTAT_CHECKOUTS_FOLDER": "path", "MENTAT_PRIVATE_WORDS": "words", "MENTAT_WARN_KEPT_BRANCHES": "switch", "MENTAT_DIRECT_PUSH_REPOS": "repos", "MENTAT_LOCAL_BACKLOG": "switch"'
 review_config_read=""
 # Mentat's own folder, whose plugins/mentat-reviewers is the module beside this code.
 review_core=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -64,8 +66,8 @@ review_config_declared() {
   done
 }
 # review_config <home> <module folder>: reads the settings file in <home> as data, with the jq
-# on PATH, and sets config_review_model, config_fallback_model, config_timeout, config_claude_path, config_drafts_dir and
-# config_reviewers (the names MENTAT_REVIEWERS lists, each once, in its order, separated by spaces), and for each
+# on PATH, and sets config_review_model, config_fallback_model, config_timeout, config_claude_path, config_drafts_dir,
+# config_backlog_dir and config_reviewers (the names MENTAT_REVIEWERS lists, each once, in its order, separated by spaces), and for each
 # setting the module in <module folder> declares (none when empty) and each reviewer's command
 # the file sets its name in config_names and its value at the same place in config_values, each
 # value empty when the file does not set it or there is none. Returns 1, with config_why naming a key (by its place among the keys
@@ -78,7 +80,7 @@ review_config_declared() {
 review_config() {
   # shellcheck disable=SC2088 # The path as the user writes it, for messages.
   local f=$1/.config/mentat/config.json label='~/.config/mentat/config.json' kinds=$review_config_core home dir size out why key value w lines=() i
-  config_review_model="" config_fallback_model="" config_timeout="" config_claude_path="" config_reviewers="" config_drafts_dir="" config_names=() config_values=() config_why=""
+  config_review_model="" config_fallback_model="" config_timeout="" config_claude_path="" config_reviewers="" config_drafts_dir="" config_backlog_dir="" config_names=() config_values=() config_why=""
   command -v jq >/dev/null 2>&1 || { config_why="jq is not installed, which reading $label needs"; return 1; }
   for w in $(review_config_declared "$2"); do
     config_names+=("${w%%:*}") config_values+=("")
@@ -161,7 +163,8 @@ review_config() {
             MENTAT_CLAUDE_PATH) config_claude_path=$value ;;
             MENTAT_REVIEWERS) config_reviewers=$value ;;
             drafts_dir) config_drafts_dir=$value ;;
-            MENTAT_CHECKOUTS_FOLDER | MENTAT_PRIVATE_WORDS | MENTAT_WARN_KEPT_BRANCHES | MENTAT_DIRECT_PUSH_REPOS) ;;
+            backlog_dir) config_backlog_dir=$value ;;
+            MENTAT_CHECKOUTS_FOLDER | MENTAT_PRIVATE_WORDS | MENTAT_WARN_KEPT_BRANCHES | MENTAT_DIRECT_PUSH_REPOS | MENTAT_LOCAL_BACKLOG) ;;
             *)
               why=""
               for i in "${!config_names[@]}"; do
@@ -224,6 +227,62 @@ review_config_try() {
   review_config "${HOME:-}" "$mod" || return 1
   review_config_read=yes
   review_config_set
+}
+
+# A pull request whose spec is in the local backlog (skills/backlog/local.md) carries a line
+# "Local spec" in its description, alone or followed by a colon, and names no item. The
+# commands that read its spec find it from the local item that links the pull request
+# (lib/item.sh item_pr_spec), never from a file or text a caller gives. mentat-git loads no
+# lib/item.sh, so there such a pull request has no spec and is refused.
+# local_spec_marked <description>: 0 when it carries the line outside a fenced code block, the
+# fences tracked as lib/spec.sh spec_parse tracks them, so a description showing the line as an
+# example carries nothing.
+local_spec_marked() {
+  printf '%s\n' "${1//$'\r'/}" | awk '
+    function fence(s,   n, c) {
+      while (substr(s, 1, 1) == " ") s = substr(s, 2)
+      c = substr(s, 1, 1)
+      if (c != "`" && c != "~") return ""
+      n = 0
+      while (substr(s, 1, 1) == c) { s = substr(s, 2); n++ }
+      if (n < 3 || (c == "`" && index(s, "`"))) return ""
+      return c n "|" s
+    }
+    {
+      f = fence($0)
+      if (open != "") {
+        if (f != "" && substr(f, 1, 1) == substr(open, 1, 1) && substr(f, 2, index(f, "|") - 2) + 0 >= substr(open, 2) + 0 && substr(f, index(f, "|") + 1) ~ /^[ \t]*$/) open = ""
+        next
+      }
+      if (f != "") { open = substr(f, 1, index(f, "|") - 1); next }
+      if ($0 == "Local spec" || index($0, "Local spec:") == 1) found = 1
+    }
+    END { exit !found }'
+}
+# local_spec_resolve <owner/repo> <pull request>: sets local_spec_text and local_spec_fp to the
+# approved spec of the one local item linking the pull request and its fingerprint; 1 with
+# local_spec_why when it cannot (no item or two link it, it holds no spec, the spec differs from
+# its recorded approval, or the local backlog is not read here).
+# shellcheck disable=SC2154 # item_why, item_spec_text and item_spec_fp are set by item_pr_spec
+local_spec_resolve() {
+  local slug
+  local_spec_text="" local_spec_fp="" local_spec_why=""
+  if ! declare -F item_pr_spec >/dev/null; then
+    local_spec_why="the spec of #$2 is in the local backlog, which is not read here: run this where the local backlog can be read"
+    return 1
+  fi
+  slug=$(slug_check "$1") || { local_spec_why="the repository name $1 names no local backlog folder"; return 1; }
+  item_pr_spec "$slug" "$2" || { local_spec_why=$item_why; return 1; }
+  local_spec_text=$item_spec_text local_spec_fp=$item_spec_fp
+}
+# review_local_request <pull request> <owner/repo> <pull request JSON>: with no --request, a pull
+# request carrying the Local spec line is reviewed against its local item's approved spec, set
+# as the caller's request and request_fp (read_request's); not reviewed when it cannot be read.
+review_local_request() {
+  [ "${request_given:-no}" = no ] || return 0
+  local_spec_marked "$(jq -r '.body // ""' <<<"$3")" || return 0
+  local_spec_resolve "$2" "$1" || not_reviewed "$local_spec_why"
+  request=$local_spec_text request_fp=$local_spec_fp
 }
 # The command that runs Claude, its arguments added after it: claude on PATH, or what
 # mentat-git sets (lib/mentat-git/review.sh).
@@ -501,6 +560,7 @@ review_local() {
   if ! repo=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$repo" ]; then
     not_reviewed "could not read the repository with gh"
   fi
+  review_local_request "$pr" "$repo" "$info"
   if declare -F "review_check_$reviewer" >/dev/null; then "review_check_$reviewer"; fi
   # A spent budget refuses at once, unless Claude may not review this head: then failed CI
   # (exit 4) and a moved head (exit 3) outrank its refusal (exit 8), which outranks the budget.

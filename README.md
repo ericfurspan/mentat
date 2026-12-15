@@ -19,7 +19,7 @@ Mentat is a Claude Code plugin that takes a change from idea to a reviewed pull 
 - **Plans when they matter.** Claude asks one question at a time and drafts a short spec for your yes; small changes skip it.
 - **Secret scanning.** With `gitleaks` installed, git hooks scan agents' commits and pushes for likely secrets ([setup](docs/setup.md#git-hooks)).
 - **Sandbox gate.** Once [set up](docs/setup.md#sandboxed-agents), sandboxed agents write to git and GitHub only through `mentat-git`.
-- **Your tracker.** GitHub issues, or Linear with `mentat-linear`.
+- **Your tracker.** GitHub issues, Linear with `mentat-linear`, or a local backlog on your computer that keeps planning off GitHub (`MENTAT_LOCAL_BACKLOG` in [settings](docs/settings.md)).
 
 [Architecture](docs/architecture.md#guardrails) lists each rule code enforces and the test that checks it.
 

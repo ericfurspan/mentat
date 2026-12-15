@@ -630,11 +630,12 @@ printf '%s\t%s\n' \
   "POST $scope_api/issues" '201 {"html_url":"https://github.com/example-org/example-repo/issues/9"}' >"$STUB/more-replies"
 
 # The code whose calls always run gh, which the scan leaves out: lib/github.sh is the transport
-# itself; mentat check's account reads (lib/check.sh), mentat worktree cleanup (lib/worktree.sh)
-# and the host's held_comment (lib/publish-check.sh) are the host's alone, which mentat-git never
-# loads (checked below), replacing held_comment with its write path's own check.
-scope_gh_only='lib/(github|check|worktree|publish-check)\.sh'
-loaded=$(cd "$top" && grep -nE '(lib|\})/(check|worktree|publish-check)\.sh"' lib/mentat-git.sh lib/shared.sh)
+# itself; mentat check's account reads (lib/check.sh), mentat worktree cleanup (lib/worktree.sh),
+# the local backlog's mentat item sync (lib/item.sh) and the host's held_comment
+# (lib/publish-check.sh) are the host's alone, which mentat-git never loads (checked below),
+# replacing held_comment with its write path's own check.
+scope_gh_only='lib/(github|check|worktree|publish-check|item)\.sh'
+loaded=$(cd "$top" && grep -nE '(lib|\})/(check|worktree|publish-check|item)\.sh"' lib/mentat-git.sh lib/shared.sh)
 check "mentat-git loads none of the code whose calls always run gh" '[ -z "$loaded" ] || { printf "%s\n" "$loaded"; false; }'
 
 # Each transport call in that code: the text from the call to where it ends (a closing
@@ -657,6 +658,7 @@ gh_call pr view "$2" --json mergeable --jq .mergeable => pr view 5 --json mergea
 gh_call pr view "$2" --json author,reviews => pr view 5 --json author,reviews
 gh_call pr view "$2" --json reviewRequests => pr view 5 --json reviewRequests
 gh_call pr view "$1" --json body --jq .body => pr view 5 --json body --jq .body
+gh_call pr view "$pr" --json body --jq .body => pr view 5 --json body --jq .body
 gh_call pr view "$n" --json state,mergedBy => pr view 5 --json state,mergedBy
 gh_call pr view "$n" -R "$mg_slug" --json state,headRefName,headRefOid => pr view 5 -R example-org/example-repo --json state,headRefName,headRefOid
 gh_call "$kind" view "$n" -R "$mg_slug" --json "$5" => pr view 5 -R example-org/example-repo --json state,headRefOid

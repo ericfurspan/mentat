@@ -12,16 +12,44 @@ ready_at() { gh_call pr view "$1" --json state,headRefOid | jq -r '"\(.state // 
 ready_unmoved() {
   local at
   at=$(ready_at "$pr") || { printf 'mentat: could not read pull request #%s; nothing written\n' "$pr" >&2; return 1; }
-  [ "$at" != "OPEN $want" ] || return 0
-  printf 'not ready: the head of #%s moved from %s to %s during the check, or it was closed\n' "$pr" "$want" "${at#* }" >&3
+  if [ "$at" != "OPEN $want" ]; then
+    printf 'not ready: the head of #%s moved from %s to %s during the check, or it was closed\n' "$pr" "$want" "${at#* }" >&3
+    return 2
+  fi
+  # A local item's spec read again, in a subshell, as a failure there exits: still the one the
+  # check passed on.
+  [ -n "$ready_local" ] || return 0
+  [ "$(local_spec_resolve "$ready_local" "$pr" 2>/dev/null && printf '%s' "$local_spec_fp")" != "$fp" ] || return 0
+  printf 'not ready: the approved spec of #%s in the local backlog changed or could not be read during the check\n' "$pr" >&3
   return 2
+}
+
+# ready_local_spec <pull request>: when its description carries the Local spec line
+# (lib/review.sh local_spec_marked), sets the caller's fp to the fingerprint of the approved spec
+# of the local item that links it and ready_local to the repository, after checking that a
+# --request file, when given, is that spec; else not ready (2), saying why.
+ready_local_spec() {
+  local body slug file_fp=$fp
+  body=$(gh_call pr view "$1" --json body --jq .body) || die "could not read pull request #$1; nothing written"
+  local_spec_marked "$body" || return 0
+  if ! slug=$(gh_call repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$slug" ]; then
+    die "could not read the repository with gh; nothing written"
+  fi
+  local_spec_resolve "$slug" "$1" || { printf 'not ready: %s\n' "$local_spec_why"; exit 2; }
+  if [ -n "$file_fp" ] && [ "$file_fp" != "$local_spec_fp" ]; then
+    printf 'not ready: the --request file (fingerprint %s) is not the approved spec of #%s in the local backlog (%s)\n' "$file_fp" "$1" "$local_spec_fp"
+    exit 2
+  fi
+  fp=$local_spec_fp ready_local=$slug
 }
 
 # mentat ready <PR> --head <commit> [--request <file>]: the mechanical part of the Ready check
 # (skills/review/ready-gate.md). It reads the pull request as mentat status does (status_state)
 # and passes only when it is open with head <commit> at the start and right before the write
 # (ready_unmoved), a finished review by a reviewer eligible on that head covers it (and, with
-# --request, matches the file's fingerprint, as mentat status --request's "spec: matches"), CI
+# --request, matches the file's fingerprint, as mentat status --request's "spec: matches"; for a
+# pull request carrying the Local spec line, the fingerprint of the approved spec of the local
+# item linking it, read again right before the write, as ready_local_spec says), CI
 # (status_state's ci) passed on it or none ran, the owner review is neither "not requested" nor
 # "unknown" and the Decisions and Risks heading is present. On a pass it adds a Ready check
 # entry to the pull request's Mentat comment:
@@ -37,7 +65,9 @@ ready_unmoved() {
 # 0 recorded, 1 a read or the write failed, 2 not ready (each failed condition printed on
 # standard output as "not ready: <why>", nothing written), 64 usage.
 ready_command() {
-  local pr="" want="" request_file="" given=no fp="" at why="" names="" strength kind sha a b c n r body url held pr_comment_check
+  local pr="" want="" request_file="" given=no fp="" at why="" names="" strength kind sha a b c n r body url held pr_comment_check ready_local=""
+  # shellcheck disable=SC2034 # set by local_spec_resolve
+  local local_spec_text local_spec_fp local_spec_why
   # shellcheck disable=SC2034 # set and read by status_state
   local repo me head comments commits lines round_lines round_own round_need round_head outside reviewed head_done head_fp fallback ci spec owner calls built
   # shellcheck disable=SC2034 # set by status_heads
@@ -60,6 +90,7 @@ ready_command() {
     else printf 'not ready: the head of #%s is %s, not %s\n' "$pr" "${at#* }" "$want"; fi
     exit 2
   fi
+  ready_local_spec "$pr"
   status_state "$pr" "$fp" current
   # The counted reviews of the head: each finished one by a reviewer eligible there (review_rounds
   # left out the others, or marked them -ineligible), with --request only those of its fingerprint.
