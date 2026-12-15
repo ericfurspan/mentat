@@ -253,7 +253,8 @@ $rows
 - Time limit: 1800 seconds
 - Time: 2026-01-01T00:00:00Z"
 }
-# claude_on <head> <models>: Claude's review of the head, its record naming the models that ran.
+# claude_on <head> <models> [<fallback model>]: Claude's review of the head, its record naming the
+# models that ran and, with a fallback model, that it ran as the fallback review on it.
 claude_on() { comment mentat-bot "## Local Claude review of $1: clean, spec fingerprint none
 
 <details><summary>Full review</summary>
@@ -264,7 +265,8 @@ claude_on() { comment mentat-bot "## Local Claude review of $1: clean, spec fing
 - Claude Code: 2.1.322
 - Model: $2
 - Effort asked for: high
-- Review mode: discovery
+- Review mode: discovery${3:+
+- Fallback review: on $3}
 - Time: 2026-01-01T00:00:00Z
 
 ---
@@ -276,7 +278,7 @@ QUOTA_ROW="codex: quota (codex exited with status 1)"
 fallback_case() { # $1 the build record's model, or empty; then the rule that chose and the rows
   local m=$1
   shift
-  reset; listed codex; MODEL=$m built_by "$H" claude "$OLD" "$H"; outside_run "$H" "$@"; claude_on "$H" claude-fable-5-2; rc=$(run 7 --head "$H")
+  reset; listed codex; MODEL=$m built_by "$H" claude "$OLD" "$H"; outside_run "$H" "$@"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
 }
 fallback_case opus "rotation for #7" "$QUOTA_ROW"
 check "fallback: the only outside reviewer at its quota, a record naming another model, Claude's review on the fallback model: Ready, labeled fallback (exit 0)" '[ "$rc" = 0 ] &&
@@ -298,12 +300,16 @@ for why in "did not finish (Codex did not finish within 1 seconds)" "did not fin
   fallback_case opus "rotation for #7" "codex: $why"
   check "fallback: an outside reviewer that $why is not at its quota: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
 done
-reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; outside_run "$H" "--all" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2; rc=$(run 7 --head "$H")
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; outside_run "$H" "--all" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
 check "fallback: a later run on the head with --all makes it not quota-blocked: not ready" '[ "$rc" = 2 ] && nothing_written'
-reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-opus-5-5; rc=$(run 7 --head "$H")
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-opus-5-5 opus; rc=$(run 7 --head "$H")
 check "fallback: Claude's review on the builder's model (opus in claude-opus-5-5) is not ready" '[ "$rc" = 2 ] && nothing_written'
-reset; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2; rc=$(run 7 --head "$H")
+reset; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
 check "fallback: with outside reviewers off, Claude's review of its own build stays same-model" '[ "$rc" = 0 ] && entry "## Ready check of $H: same-model, reviewers claude, spec fingerprint none"'
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2; rc=$(run 7 --head "$H")
+check "fallback: an ordinary Claude review with no fallback record, on a model no record names, is not counted: not ready" '[ "$rc" = 2 ] && nothing_written'
+reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; claude_on "$H" claude-fable-5-2 fable; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; rc=$(run 7 --head "$H")
+check "fallback: a fallback review posted before the outside review's quota result is not counted: not ready" '[ "$rc" = 2 ] && nothing_written'
 
 # A second Ready check on a new head: the newest one is shown, both kept under History with
 # the times they were written, the first time unchanged.

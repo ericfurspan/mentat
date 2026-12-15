@@ -220,8 +220,9 @@ build_summary() { # $1 comments JSON, $2 login, $3 commits JSON
 # among the commits cannot be walked: its reviews count and it ends any earlier round.
 # With the commits unread ($c null), only Claude with $own yes is eligible.
 # A fallback review is Claude's finished review of a head where it is not eligible, with
-# $need yes, on a quota-blocked head ($q, review_quota_json): it counts as an eligible one
-# when the records cover the round, no claude record of the round gives no model, and no
+# $need yes, on a quota-blocked head ($q, review_quota_json), that records it ran as the
+# fallback review (its local line's sixth field) and follows every outside review of its head
+# in the lines: it counts as an eligible one when the records cover the round, no claude record of the round gives no model, and no
 # record of the round names a model that one of the models the review ran (its local line's
 # fifth field) contains or is contained in, letters compared in either case; its line then
 # ends "fallback". The head's round also gives records, the round's records' names and
@@ -259,23 +260,24 @@ REVIEW_ROUND_JQ=$REVIEW_FALLBACK_JQ'
     or (($n == "claude" or $own == "yes" or $need == "yes") and ($i.unread | not) and $i.built[$n] == null and ($need != "yes" or ($i.uncovered | length) == 0));
   def fin($l): if $l[0] == "local" then (if $l[2] != "incomplete" then ["claude"] else [] end)
     else [$l[4] | split(";")[] | split("=") | select(length == 2 and (.[1] | finished)) | .[0]] end;
-  def fallback($i; $l): $need == "yes" and $l[0] == "local" and $l[2] != "incomplete" and $q[$l[1]] != null
-    and ([fallback_why($i; mlist($l[4] // ""))] | length) == 0;
   ($lines | split("\n") | map(select(length > 0) | split(" "))) as $L |
-  (reduce $L[] as $l ({anchors: [], out: []};
-    $l[1] as $s |
-    if $s == $h then .out += [{l: $l}]
+  (reduce range(0; $L | length) as $k ({}; if $L[$k][0] == "outside" then .[$L[$k][1]] = $k else . end)) as $lo |
+  def fallback($i; $l; $k): $need == "yes" and $l[0] == "local" and $l[2] != "incomplete" and $l[5] == "fallback"
+    and $q[$l[1]] != null and $k > ($lo[$l[1]] // $k) and ([fallback_why($i; mlist($l[4] // ""))] | length) == 0;
+  (reduce range(0; $L | length) as $k ({anchors: [], out: []};
+    $L[$k] as $l | $l[1] as $s |
+    if $s == $h then .out += [{l: $l, k: $k}]
     elif $c != null and $g[$s] == null then (if (fin($l) | length) > 0 then .anchors += [$s] else . end) | .out += [{l: $l, keep: true}]
     else round($s; .anchors) as $i |
-      (if any(fin($l)[]; eligible($i; .)) or fallback($i; $l) then .anchors += [$s] else . end) | .out += [{l: $l, i: $i}]
+      (if any(fin($l)[]; eligible($i; .)) or fallback($i; $l; $k) then .anchors += [$s] else . end) | .out += [{l: $l, i: $i, k: $k}]
     end)) as $w |
   round($h; $w.anchors) as $hi |
   if $want == "head" then $hi + {quota: $q[$h]}
-  else $w.out[] | (.i // $hi) as $i | .l as $l |
+  else $w.out[] | (.i // $hi) as $i | .l[:5] as $l |
     if .keep then $l | join(" ")
     elif $l[0] == "local" then
       if $l[2] == "incomplete" or eligible($i; "claude") then $l | join(" ")
-      elif fallback($i; $l) then $l[:5] + ["fallback"] | join(" ")
+      elif fallback($i; .l; .k) then $l + ["fallback"] | join(" ")
       else empty end
     else $l[:4] + [$l[4] | split(";") | map(split("=") as $p |
         if ($p | length) == 2 and ($p[1] | finished) and (eligible($i; $p[0]) | not) then "\($p[0])=\($p[1])-ineligible" else . end) | join(";")] | join(" ")

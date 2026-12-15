@@ -933,6 +933,7 @@ check "situation b, its record in the Mentat comment: Claude reviews, and the re
 | \`${BASE:0:7}..${H:0:7}\` (1) | codex | not given | not given |" ] && jq -r ".[0].body" "$STUB/issue_comments.json" | grep -qxE "<!-- mentat entry 2 [0-9T:-]+Z -->" && jq -r ".[0].body" "$STUB/issue_comments.json" | grep -qx "<details><summary>History (1 entry)</summary>"'
 reset; record codex; rc=$(run)
 check "situation b: Codex built the round: Claude reviews and posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+check "situation b: a review Claude may give anyway records no fallback review" '! grep -q "Fallback review" "$STUB/comment"'
 reset; record "claude, codex"; rc=$(run)
 check "situation e: Claude and Codex both built the round: Claude does not run (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
 reset; rc=$(run)
@@ -964,7 +965,7 @@ quota_run() { mine "## Outside review of $H: spec fingerprint none, reviewers co
 QUOTA_ROW="quota (codex exited with status 1)"
 fallback_run() { echo claude-fable-5-2 >"$STUB/model_ran"; MENTAT_FALLBACK_REVIEW_MODEL=${1-fable} run; }
 reset; record_model opus; quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run)
-check "fallback: the outside reviewer at its quota and MENTAT_FALLBACK_REVIEW_MODEL set: Claude reviews its own build on that model and posts" '[ "$rc" = 0 ] && posted && [ "$(arg --model)" = fable ] && folded | grep -qx -- "- Model: claude-fable-5-2"'
+check "fallback: the outside reviewer at its quota and MENTAT_FALLBACK_REVIEW_MODEL set: Claude reviews its own build on that model and posts, recording that it ran as the fallback review" '[ "$rc" = 0 ] && posted && [ "$(arg --model)" = fable ] && folded | grep -qx -- "- Model: claude-fable-5-2" && folded | grep -qx -- "- Fallback review: on fable"'
 check "fallback: mentat status counts the head reviewed by the fallback review" 'status | grep -q "head reviewed: yes (fallback review: Claude on claude-fable-5-2; codex out of usage), outside: posted on ${H:0:7} (codex: quota; "'
 rm -f "$STUB/calls" "$STUB/comment"; rc=$(fallback_run)
 check "fallback: a second fallback review of the head and spec is refused by the budget (exit 7)" '[ "$rc" = 7 ] && ! posted && ! grep -qx claude "$STUB/calls"'

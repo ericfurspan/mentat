@@ -358,8 +358,8 @@ review_prep_claude() {
 # keeping me, comments_json and comment_lines for scope and prior blocking data lookup, then
 # its commits and the outside reviewers here. Sets the caller's review_ineligible to why
 # Claude may not review this head (review_eligible), else empty, where a fallback review on
-# REVIEW_FALLBACK_MODEL may count there (review_fallback_check) clearing it and running the
-# review on that model instead; and review_refused to why
+# REVIEW_FALLBACK_MODEL may count there (review_fallback_check) clearing it, running the
+# review on that model instead and setting review_fallback to it; and review_refused to why
 # the budget refuses it: 3 distinct reviewed heads other than the current head already
 # exist, Claude already posted a completed review of the current head for the same spec
 # fingerprint, or 2 completed reviews of it. Only finished reviews by reviewers eligible on
@@ -381,7 +381,7 @@ review_check_claude() {
   review_ineligible=$(review_eligible claude "$round_own" "$round_need") || :
   if [ -n "$review_ineligible" ]; then
     if why=$(review_fallback_check "$REVIEW_FALLBACK_MODEL" "$round_need"); then
-      review_ineligible="" REVIEW_MODEL=$REVIEW_FALLBACK_MODEL
+      review_ineligible="" REVIEW_MODEL=$REVIEW_FALLBACK_MODEL review_fallback=$REVIEW_FALLBACK_MODEL
       review_model_where=${review_model_where/MENTAT_REVIEW_MODEL/MENTAT_FALLBACK_REVIEW_MODEL}
     elif [ -n "$why" ]; then
       review_ineligible="$review_ineligible; a fallback review on $REVIEW_FALLBACK_MODEL may not count: $why"
@@ -459,7 +459,7 @@ review_checkout() { # $1 folder, $2 commit
 # functions are above.
 review_local() {
   local reviewer="$1" pr="${2:-}" name repo info head base title body top tmp mb base_sha="" now issues request request_fp claude_models=""
-  local me="" comments_json="" comment_lines="" review_ineligible="" review_refused="" prev_head="" review_mode=discovery review_from="" review_prev_head="" review_fallback_why="" prior_blocking=""
+  local me="" comments_json="" comment_lines="" review_ineligible="" review_refused="" prev_head="" review_mode=discovery review_from="" review_prev_head="" review_fallback_why="" prior_blocking="" review_fallback=""
   "review_name_$reviewer"
   case "$pr" in '' | *[!0-9]*) die "$REVIEW_USAGE" 64 ;; esac
   sweep_leftovers
@@ -538,6 +538,8 @@ review_local() {
     printf -- '- Agreed request fingerprint: %s\n' "$request_fp"
     "review_meta_$reviewer"
     printf -- '- Review mode: %s\n' "$(review_mode_label "$review_mode" "$review_prev_head" "$review_fallback_why")"
+    # Only a review that ran as the fallback review records it, so Ready counts no other as one.
+    [ -z "$review_fallback" ] || printf -- '- Fallback review: on %s\n' "$review_fallback"
     [ "$promoted" = no ] || printf -- '- Note: promoted to blocking because the reply marked a (blocking) finding\n'
     printf -- '- Time: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf -- '\n---\n\n'
