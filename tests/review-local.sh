@@ -983,6 +983,8 @@ reset; cfg '{"MENTAT_REVIEW_MODEL": "sonnet", "MENTAT_REVIEW_TIMEOUT_SECONDS": 1
 check "settings file: a valid file is read, but the local review keeps the default model and the claude on PATH" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls" && [ "$(arg --model)" = opus ]'
 reset; cfg '{"MENTAT_PRIVATE_WORDS": ["#\tan invented comment", "invented\tword"]}'; rc=$(run)
 check "settings file: a word list moved from the old file with tabs in its lines is read and the review posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
+reset; cfg '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes", "Octo-2/notes.archive"]}'; rc=$(run)
+check "settings file: a direct-push list is read and the review posts" '[ "$rc" = 0 ] && posted && grep -qx claude "$STUB/calls"'
 reset; cfg '{"MENTAT_REVIEW_MODEL": "sonnet"}'; rc=$(MENTAT_REVIEW_MODEL=haiku run)
 check "settings file: the environment's MENTAT_REVIEW_MODEL sets the local review's model, not the file's" '[ "$rc" = 0 ] && [ "$(arg --model)" = haiku ]'
 # An old ~/.config/mentat/reviewer-settings is not read: one that the old loader refused changes nothing.
@@ -1040,6 +1042,8 @@ cfg_case '{"MENTAT_CLAUDE_PATH": "/invented-secret\nclaude"}' "a path holding a 
 cfg_case '{"MENTAT_CLAUDE_PATH": "/invented-secret\u0000claude"}' "a path holding an escaped NUL" "MENTAT_CLAUDE_PATH in $f holds a control character"
 cfg_case '{"MENTAT_PRIVATE_WORDS": ["invented-secret\u001bword"]}' "a word list holding an escape character" "MENTAT_PRIVATE_WORDS in $f is not an array of strings (none holding a control character but a tab)"
 cfg_case '{"MENTAT_PRIVATE_WORDS": ["invented-secret\nword"]}' "a word list holding a newline" "MENTAT_PRIVATE_WORDS in $f is not an array of strings (none holding a control character but a tab)"
+cfg_case '{"MENTAT_DIRECT_PUSH_REPOS": "invented-secret/notes"}' "a direct-push list that is a string" "MENTAT_DIRECT_PUSH_REPOS in $f is not an array of GitHub repositories, each owner/name (a name not ending in .git)"
+cfg_case '{"MENTAT_DIRECT_PUSH_REPOS": ["octo/notes", "invented-secret notes"]}' "a direct-push list with one entry that is not owner/name" "MENTAT_DIRECT_PUSH_REPOS in $f is not an array of GitHub repositories, each owner/name (a name not ending in .git)"
 reset; { printf '{"MENTAT_CODEX_MODEL": "'; head -c 65536 /dev/zero | tr '\0' a; printf '"}'; } >"$config"; rc=$(run)
 cfg_refused "a file over 65536 bytes" "$f is unreadable, longer than 65536 bytes or holds a NUL byte"
 reset; printf '{"MENTAT_CODEX_MODEL": "invented-secret\000"}' >"$config"; rc=$(run)
