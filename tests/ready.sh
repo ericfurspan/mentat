@@ -478,6 +478,12 @@ lreset; claude_local "$H" clean "$LFP"
 rc=$( (cd "$root/work dir" && bash -c 'l=$1; shift; for f in shared build-record status review ready; do . "$l/$f.sh" || exit 1; done; ready_command "$@"' _ "$(dirname "$mentat")/../lib" 7 --head "$H" >"$STUB/out" 2>"$STUB/err"); echo $?)
 check "local: without the local backlog's code, as mentat-git runs: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: the spec of #7 is in the local backlog, which is not read here: run this where the local backlog can be read" ] && nothing_written'
 
+# A Local spec line inside a fenced code block, as in a pull request documenting the feature,
+# carries nothing: the pull request is read as one with no local spec.
+lreset
+printf '**Status:** In review\n\n## Summary\n\nDocuments the line:\n\n```text\nLocal spec: the agreed spec is in the local backlog.\n```\n\n  ~~~\n  Local spec\n  ~~~\n\n## Decisions and Risks\n\n- None.\n' >"$STUB/body"
+claude_local "$H" clean; rc=$(run 7 --head "$H")
+check "local: a Local spec line only inside fenced code blocks: read as no local spec, Ready recorded (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: independent, reviewers claude, spec fingerprint none"'
 if [ "$failures" -gt 0 ]; then
   exit 1
 fi

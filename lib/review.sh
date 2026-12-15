@@ -234,11 +234,30 @@ review_config_try() {
 # commands that read its spec find it from the local item that links the pull request
 # (lib/item.sh item_pr_spec), never from a file or text a caller gives. mentat-git loads no
 # lib/item.sh, so there such a pull request has no spec and is refused.
-# local_spec_marked <description>: 0 when it carries the line.
+# local_spec_marked <description>: 0 when it carries the line outside a fenced code block, the
+# fences tracked as lib/spec.sh spec_parse tracks them, so a description showing the line as an
+# example carries nothing.
 local_spec_marked() {
-  local b=$'\n'"${1//$'\r'/}"$'\n'
-  case "$b" in *$'\nLocal spec\n'* | *$'\nLocal spec:'*) return 0 ;; esac
-  return 1
+  printf '%s\n' "${1//$'\r'/}" | awk '
+    function fence(s,   n, c) {
+      while (substr(s, 1, 1) == " ") s = substr(s, 2)
+      c = substr(s, 1, 1)
+      if (c != "`" && c != "~") return ""
+      n = 0
+      while (substr(s, 1, 1) == c) { s = substr(s, 2); n++ }
+      if (n < 3 || (c == "`" && index(s, "`"))) return ""
+      return c n "|" s
+    }
+    {
+      f = fence($0)
+      if (open != "") {
+        if (f != "" && substr(f, 1, 1) == substr(open, 1, 1) && substr(f, 2, index(f, "|") - 2) + 0 >= substr(open, 2) + 0 && substr(f, index(f, "|") + 1) ~ /^[ \t]*$/) open = ""
+        next
+      }
+      if (f != "") { open = substr(f, 1, index(f, "|") - 1); next }
+      if ($0 == "Local spec" || index($0, "Local spec:") == 1) found = 1
+    }
+    END { exit !found }'
 }
 # local_spec_resolve <owner/repo> <pull request>: sets local_spec_text and local_spec_fp to the
 # approved spec of the one local item linking the pull request and its fingerprint; 1 with
