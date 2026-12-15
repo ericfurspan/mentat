@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- With `MENTAT_LOCAL_BACKLOG` on, a repository with no external tracker keeps its new items, their specs, decisions and agent records in a local backlog on your computer instead of public GitHub issues; `mentat item` writes it, and a pull request carries a `Local spec` line in place of an item number.
+
 ## [2.0.0] - 2026-12-14
 
 ### Upgrade notes
