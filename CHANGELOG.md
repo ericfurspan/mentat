@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `MENTAT_FALLBACK_REVIEW_MODEL`, off by default: when the outside reviewer chosen for a pull request that is not security-sensitive stops at its usage quota, which the outside review now posts as `quota`, `mentat review` runs on that model, and `mentat ready` counts it as a `fallback` review when no build record of the round names its model.
+
 ## [2.0.0] - 2026-12-14
 
 ### Upgrade notes
