@@ -191,6 +191,16 @@ mkdir -p "$D/example-owner/example-repo/deeper"
 cp "$D/ABC-12.md" "$D/example-owner/example-repo/deeper/L1.md"
 rc=$(run "$D/example-owner/example-repo/deeper/L1.md" "$FP")
 check "spec check refuses a draft three folders down (exit 1)" '[ "$rc" = 1 ] && grep -qF "not in the drafts folder" "$root/err"'
+for name in .github -repo; do
+  echo "Example-Owner/$name" >"$GH_REPO"
+  rc=$( (cd "$local_repo" && "$mentat" spec dir --local >"$root/out" 2>"$root/err"); echo $?)
+  check "spec dir --local takes a repository name starting with ${name%"${name#?}"} (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$D/example-owner/$name" ] && [ -d "$D/example-owner/$name" ]'
+done
+for name in Example-Owner/. Example-Owner/.. .owner/repo -owner/repo; do
+  echo "$name" >"$GH_REPO"
+  rc=$( (cd "$local_repo" && "$mentat" spec dir --local >"$root/out" 2>"$root/err"); echo $?)
+  check "spec dir --local refuses the repository name $name (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "could not read the repository with gh" "$root/err"'
+done
 rm -f "$GH_REPO"
 rc=$( (cd "$local_repo" && "$mentat" spec dir --local >"$root/out" 2>"$root/err"); echo $?)
 check "spec dir --local when gh cannot name the repository: refused (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "could not read the repository with gh" "$root/err"'

@@ -51,13 +51,14 @@ repo_slug() {
   slug_check "$name"
 }
 # slug_check <owner/repo>: prints it lowercased when it is one GitHub repository's name, each
-# part letters, digits, ., _ and -, not starting with . or -; else 1.
+# part letters, digits, ., _ and -, the owner not starting with . or - and the repository not
+# . or .. (such as .github, as GitHub allows); else 1.
 slug_check() {
   local o=${1%%/*} r=${1#*/}
   case "$1" in */*/* | *[!A-Za-z0-9._/-]*) return 1 ;; esac
   [ "$o" != "$1" ] && [ -n "$o" ] && [ -n "$r" ] || return 1
   case "$o" in .* | -*) return 1 ;; esac
-  case "$r" in .* | -*) return 1 ;; esac
+  case "$r" in . | ..) return 1 ;; esac
   printf '%s\n' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]'
 }
 
