@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- With GitHub issues as the backlog, your own instructions may name a backlog home for every item not yet agreed, or separate homes for the Inbox and the Backlog: accepted ideas, found defects, asked-for filings and leftover scope go there, never into a new issue, and agreeing a spec creates the issue with a public-safe summary and the spec. A home named for the Inbox only keeps working as before ([0055](docs/adr/0055-items-not-yet-agreed-stay-in-the-maintainers-backlog-home.md)).
+- With GitHub issues as the backlog, your own instructions may name a backlog home for every item not yet agreed, or separate homes for the Inbox and the Backlog: ideas, found defects, asked-for filings and leftover scope go there, never into a new issue, and agreeing a spec creates the issue with a public-safe summary and the spec. A home named for the Inbox only keeps working as before ([0055](docs/adr/0055-items-not-yet-agreed-stay-in-the-maintainers-backlog-home.md)).
 
 ## [2.0.0] - 2026-12-14
 
