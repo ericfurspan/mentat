@@ -552,43 +552,28 @@ if grep -qxF '## Decisions and Risks' skills/pr/SKILL.md && grep -qF "local head
 else
   fail "skills/pr/SKILL.md's template must write the heading \"## Decisions and Risks\" that lib/status.sh reads; update lib/status.sh and tests/status.sh with it"
 fi
-# mentat status behaves as specified (stub gh), and its test passes shellcheck.
+# mentat status behaves as specified (stub gh).
 if command -v jq >/dev/null 2>&1; then
   if out=$(tests/status.sh 2>&1); then printf '%s\n' "$out"; else printf '%s\n' "$out"; fail tests/status.sh; fi
 else
   fail "jq not installed, mentat status not tested"
-fi
-if command -v shellcheck >/dev/null 2>&1; then
-  if shellcheck tests/status.sh; then pass "shellcheck tests/status.sh"; else fail "shellcheck tests/status.sh"; fi
-else
-  fail "shellcheck not installed, tests/status.sh not checked"
 fi
 # mentat status reads build records from the lines mentat build-record writes. Each must still
 # be written as below; a change here also changes build_records_json and tests/build-record.sh.
 status_heading lib/build-record.sh "printf '## Build record of %s\n\n' \"\$head\""
 status_heading lib/build-record.sh "printf -- '- Built by: %s\n' \"\$list\""
 status_heading lib/build-record.sh "while read -r n; do printf -- '  - %s\n' \"\$n\"; done <<<\"\$range\""
-# mentat build-record behaves as specified (stub gh), and its test passes shellcheck.
+# mentat build-record behaves as specified (stub gh).
 if command -v jq >/dev/null 2>&1; then
   if out=$(tests/build-record.sh 2>&1 </dev/null); then printf '%s\n' "$out"; else printf '%s\n' "$out"; fail tests/build-record.sh; fi
 else
   fail "jq not installed, mentat build-record not tested"
 fi
-if command -v shellcheck >/dev/null 2>&1; then
-  if shellcheck tests/build-record.sh; then pass "shellcheck tests/build-record.sh"; else fail "shellcheck tests/build-record.sh"; fi
-else
-  fail "shellcheck not installed, tests/build-record.sh not checked"
-fi
-# mentat ready and mentat stats behave as specified (stub gh), and their test passes shellcheck.
+# mentat ready and mentat stats behave as specified (stub gh).
 if command -v jq >/dev/null 2>&1; then
   if out=$(tests/ready.sh 2>&1 </dev/null); then printf '%s\n' "$out"; else printf '%s\n' "$out"; fail tests/ready.sh; fi
 else
   fail "jq not installed, mentat ready and mentat stats not tested"
-fi
-if command -v shellcheck >/dev/null 2>&1; then
-  if shellcheck tests/ready.sh; then pass "shellcheck tests/ready.sh"; else fail "shellcheck tests/ready.sh"; fi
-else
-  fail "shellcheck not installed, tests/ready.sh not checked"
 fi
 # A build run's own session records Ready only on a head the combined test passes, and a changed
 # planning draft needs a new yes.
@@ -895,8 +880,8 @@ fi
 # Shell scripts pass shellcheck, lib/mentat-git/ and lib/shared/ checked (-a -x) as the file
 # beside each sources it, where their names are defined.
 sc_lint=(shellcheck -a -x)
+checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-command.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish-check.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/fingerprint.sh tests/spec.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-sweep.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh bin/mentat-stage tests/mentat-stage.sh tests/status.sh tests/build-record.sh tests/ready.sh)
 if command -v shellcheck >/dev/null 2>&1; then
-  checked=(tests/run hooks/session-start hooks/lib/*.sh hooks/no-merge hooks/no-skipped-hooks git-hooks/scan git-hooks/own-hook.sh git-hooks/hooks/* bin/mentat lib/*.sh plugins/mentat-reviewers/bin/* plugins/mentat-reviewers/lib/*.sh plugins/mentat-reviewers/adapters/*.sh tests/reviewers.sh tests/review.sh tests/review-local.sh tests/review-outside.sh tests/review-codex.sh tests/review-command.sh tests/second-opinion.sh tests/check.sh tests/hook-contract.sh tests/no-merge.sh tests/no-skipped-hooks.sh tests/publish-check.sh tests/git-hooks.sh tests/git-env.sh tests/setup.sh plugins/mentat-public-text/hooks/public-text plugins/mentat-public-text/hooks/lib/*.sh tests/public-text.sh tests/private-match.sh tests/modules.sh tests/settings.sh tests/references.sh tests/references-cases.sh tests/fingerprint.sh tests/spec.sh tests/worktree-branch.sh tests/worktree-check.sh tests/worktree-cleanup.sh tests/worktree-sweep.sh tests/worktree-merge.sh tests/takeover.sh tests/wait-merge.sh tests/github.sh tests/gate-hint.sh bin/mentat-stage tests/mentat-stage.sh)
   if "${sc_lint[@]}" "${checked[@]}"; then
     pass "shellcheck ${checked[*]}"
   else
@@ -908,11 +893,30 @@ fi
 
 # mentat-git and its test pass shellcheck, its code given with its entry so the entry's source is followed,
 # and lib/mentat-git/ and lib/shared/ checked (-a -x) as lib/mentat-git.sh and lib/shared.sh source them.
+mg_checked=(bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh lib/checkouts-folder.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh lib/review.sh lib/ready.sh tests/mentat-git.sh tests/mentat-git-publish.sh)
 if command -v shellcheck >/dev/null 2>&1; then
-  mg_checked=(bin/mentat-git lib/mentat-git.sh lib/public-text-match.sh lib/github.sh lib/checkouts-folder.sh lib/shared.sh lib/build-record.sh lib/wait-merge.sh lib/status.sh lib/review.sh lib/ready.sh tests/mentat-git.sh tests/mentat-git-publish.sh)
   if "${sc_lint[@]}" "${mg_checked[@]}"; then pass "shellcheck ${mg_checked[*]}"; else fail "shellcheck ${mg_checked[*]}"; fi
 else
   fail "shellcheck not installed, bin/mentat-git, tests/mentat-git.sh and tests/mentat-git-publish.sh not checked"
+fi
+
+# Every tracked shell script (a .sh file or one with a sh or bash shebang) is in one of those runs,
+# lib/mentat-git/ and lib/shared/ through the files that source them.
+if tracked=$(git ls-files -z | tr '\0' '\n') && [ -n "$tracked" ]; then
+  unchecked=0
+  while IFS= read -r f; do
+    case "$f" in lib/mentat-git/* | lib/shared/*) continue ;; esac
+    case "$f" in
+      *.sh) ;;
+      *) head -n 1 -- "$f" 2>/dev/null | grep -Eq '^#!.*[/ ](ba)?sh( |$)' || continue ;;
+    esac
+    for c in "${checked[@]}" "${mg_checked[@]}"; do [ "$c" = "$f" ] && continue 2; done
+    fail "$f is a tracked shell script no shellcheck run checks; add it to checked or mg_checked"
+    unchecked=$((unchecked + 1))
+  done <<<"$tracked"
+  if [ "$unchecked" = 0 ]; then pass "every tracked shell script is shellchecked"; fi
+else
+  fail "git ls-files failed, tracked shell scripts not checked for shellcheck coverage"
 fi
 
 # That run reports a fault in a part file: in a copy of lib/, an unchecked cd and an unquoted $1
