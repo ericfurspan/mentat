@@ -1,0 +1,5 @@
+# Listed repositories take a direct fast-forward of the default branch
+
+Status: Accepted.
+
+The pre-push hook refused every agent push to a remote's default branch, so a repository no one reviews, such as private notes only agents read, needed a pull request per change for the maintainer to merge. Now `MENTAT_DIRECT_PUSH_REPOS` in the settings file lists the GitHub repositories, by the `owner/name` in their github.com push URL, whose default branch, as `ls-remote --symref` confirms it, agents may fast-forward directly; a deletion, a rewrite and a first branch stay refused, and the secret scans and the repository's own hook still run. The list opts repositories out of the guardrail, so an unlisted or new repository stays guarded and anything that cannot be read lists none. It is keyed by `owner/name` rather than a repository's immutable ID, which a hook could not learn offline, or a local path, which differs per checkout, at the cost that a renamed or transferred repository must be listed again.

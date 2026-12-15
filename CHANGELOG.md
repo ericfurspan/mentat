@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `MENTAT_DIRECT_PUSH_REPOS` in `~/.config/mentat/config.json` lists GitHub repositories, as `owner/name`, whose default branch agents may fast-forward directly through the git hooks, such as a private notes repository no one reviews; a deletion, a rewrite and a first branch stay refused, the secret scans and the repository's own hooks still run, and `mentat check` reports a list it cannot use ([0052](docs/adr/0052-listed-repositories-take-a-direct-fast-forward-of-the-default-branch.md)).
+
 ## [2.0.0] - 2026-12-14
 
 ### Upgrade notes

@@ -41,8 +41,9 @@ review_config_core='"MENTAT_REVIEW_MODEL": "model", "MENTAT_REVIEW_TIMEOUT_SECON
 # The keys mentat-git and mentat check read on their own (lib/public-text-match.sh's
 # mentat_config_value): checked here with the rest of the file, never set from here. Words are an
 # array of strings, none holding a control character but a tab (as a line of the old word file
-# may); a switch is true or false.
-review_config_core="$review_config_core"', "MENTAT_CHECKOUTS_FOLDER": "path", "MENTAT_PRIVATE_WORDS": "words", "MENTAT_WARN_KEPT_BRANCHES": "switch"'
+# may); a switch is true or false; repos are an array of GitHub repositories, each owner/name, as
+# mentat_config_value's repos kind takes them (the git pre-push hook reads MENTAT_DIRECT_PUSH_REPOS).
+review_config_core="$review_config_core"', "MENTAT_CHECKOUTS_FOLDER": "path", "MENTAT_PRIVATE_WORDS": "words", "MENTAT_WARN_KEPT_BRANCHES": "switch", "MENTAT_DIRECT_PUSH_REPOS": "repos"'
 review_config_read=""
 # Mentat's own folder, whose plugins/mentat-reviewers is the module beside this code.
 review_core=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -115,6 +116,9 @@ review_config() {
         elif $kind == "words" then
           (if ($v | type) == "array" and all($v[]; type == "string" and (gsub("\t"; "") | test("[[:cntrl:]]") | not)) then empty else "words" end)
         elif $kind == "switch" then (if ($v | type) == "boolean" then empty else "switch" end)
+        elif $kind == "repos" then
+          (if ($v | type) == "array" and all($v[]; type == "string" and test("\\A(?=[A-Za-z0-9-]{1,39}/)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/(?!\\.\\.?\\z)[A-Za-z0-9._-]{1,100}\\z") and (test("\\.git\\z"; "i") | not))
+           then empty else "repos" end)
         elif ($v | type) != "string" then $kind
         elif ($v | test("[[:cntrl:]]")) then "control"
         elif $kind == "model" then (if $v | test("\\A([A-Za-z0-9._:/@\\[\\]][A-Za-z0-9._:/@\\[\\]-]*)?\\z") then empty else "model" end)
@@ -154,7 +158,7 @@ review_config() {
             MENTAT_CLAUDE_PATH) config_claude_path=$value ;;
             MENTAT_REVIEWERS) config_reviewers=$value ;;
             drafts_dir) config_drafts_dir=$value ;;
-            MENTAT_CHECKOUTS_FOLDER | MENTAT_PRIVATE_WORDS | MENTAT_WARN_KEPT_BRANCHES) ;;
+            MENTAT_CHECKOUTS_FOLDER | MENTAT_PRIVATE_WORDS | MENTAT_WARN_KEPT_BRANCHES | MENTAT_DIRECT_PUSH_REPOS) ;;
             *)
               why=""
               for i in "${!config_names[@]}"; do
@@ -177,6 +181,7 @@ review_config() {
     names) config_why="$key in $label is not an array of names (each lowercase letters, digits and hyphens)" ;;
     words) config_why="$key in $label is not an array of strings (none holding a control character but a tab)" ;;
     switch) config_why="$key in $label is not true or false" ;;
+    repos) config_why="$key in $label is not an array of GitHub repositories, each owner/name (a name not ending in .git)" ;;
     *) config_why="$label could not be read" ;;
   esac
   return 1
