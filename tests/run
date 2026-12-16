@@ -524,11 +524,9 @@ status_heading lib/review.sh "printf '## Local %s review of %s: %s, spec fingerp
 status_heading lib/review.sh "review_name_claude() { name=Claude; }"
 status_heading plugins/mentat-reviewers/lib/outside.sh "printf '## Outside review of %s: spec fingerprint %s, reviewers %s\n\n' \"\$head\" \"\$request_fp\" \"\$(printf '%s' \"\$names\" | sed 's/ /, /g')\""
 status_heading plugins/mentat-reviewers/lib/outside.sh "for n in \$names; do printf -- '- %s: %s\n' \"\$n\" \"\$(outside_result \"\$n\")\"; done"
-# A fallback review (lib/build-record.sh REVIEW_ROUND_JQ) reads the rule that chose the outside
-# reviewers, the quota result, the merge base it judged, the models a local review ran, its
-# record that it ran as the fallback and a build record's model.
-status_heading plugins/mentat-reviewers/lib/outside.sh "printf -- '- Reviewers chosen by: %s\n' \"\$chosen_by\""
-status_heading plugins/mentat-reviewers/lib/outside.sh "chosen_by=\"rotation for #\$pr"
+# A fallback review (lib/build-record.sh REVIEW_ROUND_JQ) reads the quota result, the merge base
+# it judged, the models a local review ran, its record that it ran as the fallback and a build
+# record's model.
 status_heading plugins/mentat-reviewers/lib/outside.sh "elif [ -e \"\$res/\$1.quota\" ]; then printf 'quota (%s)'"
 status_heading lib/review.sh "printf -- '- Claude Code: %s\n- Model: %s'"
 status_heading lib/build-record.sh "[ -z \"\$model\" ] || printf -- '- Model: %s\n' \"\$model\""

@@ -41,6 +41,7 @@ adapter_run() {
   fi
   (cd "$tree" && exec @TOOL@ "$1" "$work/prompt") >"$reply" 2>"$work/err" </dev/null &
   adapter_wait "$!" "the log is kept at $work/err"
+  [ "$adapter_rc" -ne 75 ] || adapter_quota "@TOOL@ is out of usage"
   [ "$adapter_rc" -eq 0 ] || adapter_fail "@TOOL@ exited with status $adapter_rc" "its log may hold credentials; the maintainer can read it at $work/err"
 }
 adapter_meta() { printf -- '- Model: @TOOL@-model-1\n'; }
@@ -81,6 +82,8 @@ fi
 # Hung, any tool records its process and never finishes on its own.
 [ -f "$STUB/$n.hang" ] && { echo $$ >"$STUB/$n.pid"; exec sleep 30; }
 [ -f "$STUB/$n.fails" ] && { echo "fake-token-in-log" >&2; exit 3; }
+# Out of usage, any tool exits 75, which its stub adapter gives as its usage quota.
+[ -f "$STUB/$n.out_of_usage" ] && exit 75
 # A folder where the path rewrite writes its copy of the reply, so the rewrite fails.
 [ -f "$STUB/$n.block_rewrite" ] && mkdir "$(dirname "$2")/reply.localized"
 if [ -f "$STUB/$n.$1" ]; then cat "$STUB/$n.$1"; exit 0; fi
@@ -642,100 +645,166 @@ outside_said "$H" none "alpha, beta, delta" "- alpha: builder (built ${H:0:7})
 - delta: did not finish (Delta is out of quota)"
 rc=$(run --all 7)
 check "a fill after a builder's row names only the missing eligible reviewer" '[ "$rc" = 0 ] && posted && heading delta && row "delta: clean" && ! grep -q "^- alpha:" "$STUB/comment" && ! grep -q "^- beta:" "$STUB/comment" && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 1 ] && said "Outside reviewer chosen by --all, skipping beta (finished on this head and spec): delta"'
-# A fill after a rotation run that finished one review, with no builder row before it: the
+# A fill after a one-reviewer run that finished one review, with no builder row before it: the
 # builder still gets no row; the fill names the missing eligible reviewer alone.
 reset; touch "$STUB/no_record"; built "$H" alpha "$H"
 outside_said "$H" none "beta" "- beta: clean"
 rc=$(run --all 7)
-check "a fill after a rotation run gives a builder no row, naming only the missing eligible reviewer" '[ "$rc" = 0 ] && posted && heading delta && row "delta: clean" && ! grep -q "^- alpha:" "$STUB/comment" && ! grep -q "^- beta:" "$STUB/comment" && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 1 ] && said "Outside reviewer chosen by --all, skipping beta (finished on this head and spec): delta"'
+check "a fill after a one-reviewer run gives a builder no row, naming only the missing eligible reviewer" '[ "$rc" = 0 ] && posted && heading delta && row "delta: clean" && ! grep -q "^- alpha:" "$STUB/comment" && ! grep -q "^- beta:" "$STUB/comment" && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 1 ] && said "Outside reviewer chosen by --all, skipping beta (finished on this head and spec): delta"'
 listing "alpha,beta"
 reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' >"$STUB/check_runs.json"; rc=$(run --all 7)
 check "failed CI (exit 4) outranks no eligible reviewer" '[ "$rc" = 4 ] && ! posted && no_tool_ran'
 reset; touch "$STUB/no_record"; built "$H" "alpha, beta" "$H"; for s in 1111111111111111111111111111111111111111 3333333333333333333333333333333333333333 4444444444444444444444444444444444444444; do claude_said "$s" blocking; done; rc=$(run --all 7)
 check "no eligible reviewer (exit 8) outranks a spent budget (exit 7)" '[ "$rc" = 8 ] && ! posted && no_tool_ran'
 
-# One outside reviewer per pull request: the listed one at the pull request's number modulo
-# the list's length, in list order, else the next eligible, available one after it; every
-# eligible one when the change touches a guardrail path, or with --all. Each run prints the
-# rule that chose, and the comment names it.
+# One outside reviewer per pull request: the first listed one that did not build the round and
+# is available, whatever the pull request's number; when it stops at its usage quota, the next
+# such one in list order, in the same run and comment. A change to a guardrail path gets the
+# first such one alone, never the next; --all gets every eligible one. Each run prints the rule
+# that chose, and the comment names it.
 first_line() { head -n 1 "$STUB/comment"; }
+# quota_blocked [<pull request>]: the quota-blocked heads, as mentat review and mentat ready read
+# them (review_quota_json), from the comments posted so far; {} for none.
+quota_blocked() { bash -c '. "$1/lib/shared.sh" && . "$1/lib/build-record.sh" && pr_comments_json owner/repo "$2" | review_quota_json agent-bot' _ "$copy" "${1:-7}"; }
+MB7=$(git -C "$root/origin.git" merge-base "$H" main)
 listing "alpha,beta"
 reset; rc=$(run 7)
-check "one reviewer: #7 with 2 listed gets beta alone (7 mod 2 is 1), the rule printed and posted" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && heading beta && said "Outside reviewer chosen by rotation for #7: beta" && grep -qxF -- "- Reviewers chosen by: rotation for #7" "$STUB/comment"'
-check "the comment records the merge base the change was judged from, which a fallback review checks" 'grep -qxF -- "- Merge base: $(git -C "$root/origin.git" merge-base "$H" main)" "$STUB/comment"'
+check "one reviewer: #7 with 2 listed gets the first, alpha, alone, the rule printed and posted" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && heading alpha && said "Outside reviewer chosen by list order: alpha" && grep -qxF -- "- Reviewers chosen by: list order" "$STUB/comment"'
+check "the comment records the merge base the change was judged from, which a fallback review checks" 'grep -qxF -- "- Merge base: $MB7" "$STUB/comment"'
 reset; echo "$H2" >"$STUB/head"; rc=$(run 8)
-check "one reviewer: the next pull request, #8, gets alpha alone, so consecutive pull requests alternate" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && [ "$(first_line)" = "## Outside review of $H2: spec fingerprint none, reviewers alpha" ] && said "Outside reviewer chosen by rotation for #8: alpha"'
+check "one reviewer: the next pull request, #8, gets the first, alpha, alone too" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && [ "$(first_line)" = "## Outside review of $H2: spec fingerprint none, reviewers alpha" ] && said "Outside reviewer chosen by list order: alpha"'
 reset; rc=$(run 7); rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run 7)
-check "one reviewer: a rerun on the same head chooses the same reviewer, so its finished review refuses the rerun (exit 7)" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -q "already has a completed outside review of $H for spec fingerprint none and reviewers beta" "$STUB/err"'
-mv "$root/tools/bin/beta-tool" "$root/beta-tool.off"
+check "one reviewer: a rerun on the same head chooses the same reviewer, so its finished review refuses the rerun (exit 7)" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -q "already has a completed outside review of $H for spec fingerprint none and reviewers alpha" "$STUB/err"'
+mv "$root/tools/bin/alpha-tool" "$root/alpha-tool.off"
 reset; rc=$(run 7)
-mv "$root/beta-tool.off" "$root/tools/bin/beta-tool"
-check "fallback: the chosen reviewer not available, the next one in list order reviews alone, the rule saying why" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && heading alpha && said "Outside reviewer chosen by rotation for #7, passing over beta (not available): alpha"'
-reset; touch "$STUB/no_record"; built "$H" beta "$H"; rc=$(run 7)
-check "fallback: the chosen reviewer implemented the head, the next one in list order reviews alone, the rule saying why" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && heading alpha && said "Outside reviewer chosen by rotation for #7, passing over beta (built this round): alpha"'
+mv "$root/alpha-tool.off" "$root/tools/bin/alpha-tool"
+check "the first not available: the next one in list order reviews alone, the rule saying why" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && heading beta && said "Outside reviewer chosen by list order, passing over alpha (not available): beta"'
+reset; touch "$STUB/no_record"; built "$H" alpha "$H"; rc=$(run 7)
+check "the first implemented the head: the next one in list order reviews alone, the rule saying why" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && heading beta && said "Outside reviewer chosen by list order, passing over alpha (built this round): beta"'
 mv "$root/tools/bin/alpha-tool" "$root/alpha-tool.off"; mv "$root/tools/bin/beta-tool" "$root/beta-tool.off"
 reset; rc=$(run 7)
 mv "$root/alpha-tool.off" "$root/tools/bin/alpha-tool"; mv "$root/beta-tool.off" "$root/tools/bin/beta-tool"
-check "fallback: none available, the chosen one runs and does not finish, so no review counts" '[ "$rc" = 0 ] && heading beta && row "beta: did not finish (beta-tool is not installed)" && said "The outside review posted on $H, but no reviewer finished: https://example.test/comment"'
-# A pull request whose change touches a guardrail path gets every eligible reviewer.
+check "none available: the first runs and does not finish, so no review counts" '[ "$rc" = 0 ] && heading alpha && row "alpha: did not finish (alpha-tool is not installed)" && said "The outside review posted on $H, but no reviewer finished: https://example.test/comment"'
+# The next listed reviewer takes the place of one at its usage quota, in the same run and comment.
+reset; touch "$STUB/alpha.out_of_usage"; rc=$(run 7)
+check "quota: the first stops at its usage quota, so the same run gets a finished review from the next, one comment naming both" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && [ "$(grep -c "^pr comment" "$STUB/calls")" = 1 ] && heading "alpha, beta" && row "alpha: quota (alpha-tool is out of usage)" && row "beta: clean" && said "alpha stopped at its usage quota; the next listed reviewer reviews: beta" && grep -qxF -- "- Reviewers chosen by: list order, then beta after alpha'"'"'s usage quota" "$STUB/comment"'
+out=$(cd "$root/work" && "$mentat" status 7 2>&1)
+check "quota: the head is not quota-blocked, and status counts the next one's finished review" '[ "$(quota_blocked)" = "{}" ] && grep -qF "head reviewed: yes, outside: posted on ${H:0:7} (alpha: quota, beta: clean;" <<<"$out"'
+rm -f "$STUB/comment" "$STUB/tool_calls"; rc=$(run 7)
+check "quota: a rerun on the head is refused (exit 7) by the next one's finished review, running no reviewer" '[ "$rc" = 7 ] && ! posted && no_tool_ran && grep -q "already has a completed outside review of $H for spec fingerprint none and reviewers beta" "$STUB/err"'
+reset; touch "$STUB/alpha.out_of_usage" "$STUB/beta.out_of_usage"; rc=$(run 7)
+want=$(jq -cn --arg h "$H" --arg b "$MB7" '{($h): {names: "alpha, beta", base: $b}}')
+check "quota: every listed reviewer stops at its usage quota, each run once, and the head is quota-blocked for the fallback review" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && heading "alpha, beta" && row "alpha: quota (alpha-tool is out of usage)" && row "beta: quota (beta-tool is out of usage)" && said "The outside review posted on $H, but no reviewer finished: https://example.test/comment" && [ "$(quota_blocked)" = "$want" ]'
+listing "alpha,beta,delta"
+reset; touch "$STUB/no_record" "$STUB/alpha.out_of_usage"; built "$H" beta "$H"; rc=$(run 7)
+check "quota: the next one is the next that did not build the round, the builder never starting or getting a row" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 1 ] && heading "alpha, delta" && row "alpha: quota (alpha-tool is out of usage)" && row "delta: clean" && ! grep -q "^- beta:" "$STUB/comment" && said "alpha stopped at its usage quota; the next listed reviewer reviews: delta"'
+listing "alpha,beta"
+reset; touch "$STUB/alpha.fails"; rc=$(run 7)
+check "a first that did not finish for another reason is not replaced: the next never runs" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && heading alpha && row "alpha: did not finish (alpha-tool exited with status 3)"'
+# A pull request whose change touches a guardrail path gets the first eligible, available
+# reviewer alone: at its usage quota, no other listed reviewer runs, and the head is
+# quota-blocked for the fallback review. Each case below has alpha out of usage, so only the
+# guardrail rule keeps beta from running.
 (cd "$root/seed" && git checkout -q -b guard main && mkdir -p hooks && echo deny >hooks/no-merge && git add hooks && git commit -qm guard &&
   git push -q "$root/origin.git" HEAD:refs/pull/11/head && git checkout -q main)
 HG=$(git -C "$root/seed" rev-parse guard)
-reset; echo "$HG" >"$STUB/head"; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run 11)
-check "guardrail path: a change to hooks/no-merge gets every eligible reviewer, in parallel, the rule printed and posted" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && [ -f "$STUB/alpha.together" ] && [ "$(first_line)" = "## Outside review of $HG: spec fingerprint none, reviewers alpha, beta" ] && said "Outside reviewers chosen by the guardrail path hooks/no-merge: alpha, beta" && grep -qxF -- "- Reviewers chosen by: the guardrail path hooks/no-merge" "$STUB/comment"'
-# Only access, token and sandbox paths get every reviewer: tests/run alone is not one, so #12
-# gets alpha by rotation (12 mod 2 is 0). The reviewer sandbox adapters and a library mentat-git
-# sources are: #13 alone would get beta and #14 alpha, so each runs both only through the
-# guardrail rule.
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/alpha.out_of_usage"; rc=$(run 11)
+want=$(jq -cn --arg h "$HG" --arg b "$(git -C "$root/origin.git" merge-base "$HG" main)" '{($h): {names: "alpha", base: $b}}')
+check "guardrail path: a change to hooks/no-merge gets the first reviewer alone; at its usage quota no other listed reviewer runs, and the head is quota-blocked for the fallback review" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && [ "$(first_line)" = "## Outside review of $HG: spec fingerprint none, reviewers alpha" ] && row "alpha: quota (alpha-tool is out of usage)" && said "Outside reviewer chosen by the guardrail path hooks/no-merge: alpha" && grep -qxF -- "- Reviewers chosen by: the guardrail path hooks/no-merge" "$STUB/comment" && [ "$(quota_blocked 11)" = "$want" ]'
+reset; echo "$HG" >"$STUB/head"; rc=$(run 11)
+check "guardrail path: the first reviewer finishing is the outside review" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && row "alpha: blocking"'
+# Only access, token and sandbox paths keep the next reviewer out: tests/run alone is not one, so
+# #12's next reviewer takes the first's place. The reviewer sandbox adapters and a library
+# mentat-git sources are.
 guard_change() { # <branch> <pull request number> <file>
   (cd "$root/seed" && git checkout -q -b "$1" main && mkdir -p "$(dirname "$3")" && echo changed >"$3" && git add "$3" && git commit -qm "$1" &&
     git push -q "$root/origin.git" HEAD:refs/pull/"$2"/head && git checkout -q main)
 }
+# guard_case <head> <pull request number>: the run with alpha out of usage.
+guard_case() { reset; echo "$1" >"$STUB/head"; touch "$STUB/alpha.out_of_usage"; rc=$(run "$2"); }
 guard_change guard-tests 12 tests/run
 HT=$(git -C "$root/seed" rev-parse guard-tests)
-reset; echo "$HT" >"$STUB/head"; rc=$(run 12)
-check "not a guardrail path: a change to tests/run alone gets one reviewer by rotation" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by rotation for #12: alpha"'
+guard_case "$HT" 12
+check "not a guardrail path: a change to tests/run alone gets the next reviewer when the first is at its usage quota" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewer chosen by list order: alpha"'
 guard_change guard-adapter 13 plugins/mentat-reviewers/adapters/codex.sh
 HA=$(git -C "$root/seed" rev-parse guard-adapter)
-reset; echo "$HA" >"$STUB/head"; rc=$(run 13)
-check "guardrail path: a change to plugins/mentat-reviewers/adapters/codex.sh alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path plugins/mentat-reviewers/adapters/codex.sh: alpha, beta"'
+guard_case "$HA" 13
+check "guardrail path: a change to plugins/mentat-reviewers/adapters/codex.sh alone never gets the next reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by the guardrail path plugins/mentat-reviewers/adapters/codex.sh: alpha"'
 guard_change guard-sourced 14 lib/wait-merge.sh
 HS=$(git -C "$root/seed" rev-parse guard-sourced)
-reset; echo "$HS" >"$STUB/head"; rc=$(run 14)
-check "guardrail path: a change to lib/wait-merge.sh, which mentat-git sources, alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/wait-merge.sh: alpha, beta"'
+guard_case "$HS" 14
+check "guardrail path: a change to lib/wait-merge.sh, which mentat-git sources, alone never gets the next reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by the guardrail path lib/wait-merge.sh: alpha"'
 # The command adapter, which the adapter library loads for every listed reviewer with no
-# adapter of its own, so mentat-git runs it (#15 alone would get beta), and the public-text
-# hook, which controls GitHub writes (#16 alone would get alpha).
+# adapter of its own, so mentat-git runs it, and the public-text hook, which controls GitHub
+# writes.
 guard_change guard-command 15 plugins/mentat-reviewers/lib/command.sh
 HC=$(git -C "$root/seed" rev-parse guard-command)
-reset; echo "$HC" >"$STUB/head"; rc=$(run 15)
-check "guardrail path: a change to plugins/mentat-reviewers/lib/command.sh alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path plugins/mentat-reviewers/lib/command.sh: alpha, beta"'
+guard_case "$HC" 15
+check "guardrail path: a change to plugins/mentat-reviewers/lib/command.sh alone never gets the next reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by the guardrail path plugins/mentat-reviewers/lib/command.sh: alpha"'
 guard_change guard-public-text 16 plugins/mentat-public-text/hooks/public-text
 HP=$(git -C "$root/seed" rev-parse guard-public-text)
-reset; echo "$HP" >"$STUB/head"; rc=$(run 16)
-check "guardrail path: a change to the public-text hook alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path plugins/mentat-public-text/hooks/public-text: alpha, beta"'
+guard_case "$HP" 16
+check "guardrail path: a change to the public-text hook alone never gets the next reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by the guardrail path plugins/mentat-public-text/hooks/public-text: alpha"'
 guard_change guard-ready 17 lib/ready.sh
 HR=$(git -C "$root/seed" rev-parse guard-ready)
-reset; echo "$HR" >"$STUB/head"; rc=$(run 17)
-check "guardrail path: a change to lib/ready.sh, which mentat-git sources, alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/ready.sh: alpha, beta"'
-# A file in the library folders mentat-git sources, lib/mentat-git/ (#18 alone would get alpha)
-# and lib/shared/ (#19 alone would get beta).
+guard_case "$HR" 17
+check "guardrail path: a change to lib/ready.sh, which mentat-git sources, alone never gets the next reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by the guardrail path lib/ready.sh: alpha"'
+# A file in the library folders mentat-git sources, lib/mentat-git/ and lib/shared/.
 guard_change guard-mg-folder 18 lib/mentat-git/core.sh
 HF=$(git -C "$root/seed" rev-parse guard-mg-folder)
-reset; echo "$HF" >"$STUB/head"; rc=$(run 18)
-check "guardrail path: a change to lib/mentat-git/core.sh alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/mentat-git/core.sh: alpha, beta"'
+guard_case "$HF" 18
+check "guardrail path: a change to lib/mentat-git/core.sh alone never gets the next reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by the guardrail path lib/mentat-git/core.sh: alpha"'
 guard_change guard-shared-folder 19 lib/shared/ci.sh
 HD=$(git -C "$root/seed" rev-parse guard-shared-folder)
-reset; echo "$HD" >"$STUB/head"; rc=$(run 19)
-check "guardrail path: a change to lib/shared/ci.sh alone gets every eligible reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewers chosen by the guardrail path lib/shared/ci.sh: alpha, beta"'
+guard_case "$HD" 19
+check "guardrail path: a change to lib/shared/ci.sh alone never gets the next reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by the guardrail path lib/shared/ci.sh: alpha"'
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" alpha "$HG"; rc=$(run 11)
-check "guardrail path: a reviewer that implemented the head still never starts, its row saying so" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && row "alpha: builder (built ${HG:0:7})" && row "beta: clean"'
+check "guardrail path: a first reviewer that implemented the head never starts, and the first that did not reviews alone" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && [ "$(first_line)" = "## Outside review of $HG: spec fingerprint none, reviewers beta" ] && row "beta: clean" && said "Outside reviewer chosen by the guardrail path hooks/no-merge, passing over alpha (built this round): beta"'
+# MENTAT_SECURITY_REVIEWERS, when the settings file sets it, chooses for a guardrail path change
+# alone: its first eligible, available reviewer, then the next of it at a quota, as list order
+# does for the rest; a change no guardrail path touches ignores it. security <names,
+# comma-separated>: the list, added to the home's settings file.
+security() {
+  local f="$HOME/.config/mentat/config.json"
+  jq --arg l "$1" '. + {MENTAT_SECURITY_REVIEWERS: ($l | split(",") | map(select(length > 0)))}' "$f" >"$f.new" && mv "$f.new" "$f"
+}
+listing "alpha,beta"; security "beta,delta"
+reset; echo "$HG" >"$STUB/head"; rc=$(run 11)
+check "security list: a guardrail path change gets the security list's first reviewer, not the first of MENTAT_REVIEWERS" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && [ "$(ran delta)" = 0 ] && [ "$(first_line)" = "## Outside review of $HG: spec fingerprint none, reviewers beta" ] && said "Outside reviewer chosen by the guardrail path hooks/no-merge, from MENTAT_SECURITY_REVIEWERS: beta"'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/beta.out_of_usage"; rc=$(run 11)
+check "security list: its first at its usage quota, the next of the security list reviews in its place, in the same comment" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && [ "$(ran delta)" = 1 ] && [ "$(first_line)" = "## Outside review of $HG: spec fingerprint none, reviewers beta, delta" ] && row "beta: quota (beta-tool is out of usage)" && row "delta: clean" && said "beta stopped at its usage quota; the next listed reviewer reviews: delta" && [ "$(quota_blocked 11)" = "{}" ]'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/beta.out_of_usage" "$STUB/delta.out_of_usage"; rc=$(run 11)
+want=$(jq -cn --arg h "$HG" --arg b "$(git -C "$root/origin.git" merge-base "$HG" main)" '{($h): {names: "beta, delta", base: $b}}')
+check "security list: every one of it at its usage quota, no reviewer of MENTAT_REVIEWERS alone runs, and the head is quota-blocked for the fallback review" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && [ "$(ran delta)" = 1 ] && [ "$(quota_blocked 11)" = "$want" ]'
+reset; rc=$(run 7)
+check "security list: a change no guardrail path touches ignores it, the first of MENTAT_REVIEWERS reviewing" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 0 ] && said "Outside reviewer chosen by list order: alpha"'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run --all 11)
+check "security list: --all on a guardrail path change still runs every eligible reviewer of MENTAT_REVIEWERS" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && [ "$(ran delta)" = 0 ] && said "Outside reviewers chosen by --all: alpha, beta"'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" beta "$HG"; rc=$(run 11)
+check "security list: its reviewer that built the round never starts, and the next of it reviews" '[ "$rc" = 0 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 1 ] && [ "$(ran alpha)" = 0 ] && said "Outside reviewer chosen by the guardrail path hooks/no-merge, from MENTAT_SECURITY_REVIEWERS, passing over beta (built this round): delta"'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" "beta, delta" "$HG"; rc=$(run 11)
+check "security list: every one of it built the round: none runs, not even the first of MENTAT_REVIEWERS, nothing posted (exit 8), each named" '[ "$rc" = 8 ] && ! posted && no_tool_ran && grep -qxF "mentat: not run: beta built ${HG:0:7}, in the whole pull request" "$STUB/err" && grep -qxF "mentat: not run: delta built ${HG:0:7}, in the whole pull request" "$STUB/err" && grep -qxF "mentat: no listed reviewer may review $HG; nothing was posted" "$STUB/err"'
+listing "alpha"; security "beta"
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" alpha "$HG"; rc=$(run 11)
+check "security list: with every reviewer of MENTAT_REVIEWERS the builder, a guardrail path change still gets the security list's reviewer (no exit 8)" '[ "$rc" = 0 ] && posted && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewer chosen by the guardrail path hooks/no-merge, from MENTAT_SECURITY_REVIEWERS: beta"'
+listing "alpha,beta"; security "beta,delta"; settings '{"env":{"MENTAT_REVIEWERS":"alpha beta"}}'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/beta.out_of_usage"; rc=$(run 11)
+check "security list: a repository's committed list narrows it as it does MENTAT_REVIEWERS, so delta, which it leaves out, never runs" '[ "$(ran beta)" = 1 ] && [ "$(ran delta)" = 0 ] && [ "$(ran alpha)" = 0 ] && row "beta: quota (beta-tool is out of usage)"'
+listing "alpha,beta"; security ""
+reset; echo "$HG" >"$STUB/head"; rc=$(run 11)
+check "security list: an empty one is as none, the first of MENTAT_REVIEWERS reviewing" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by the guardrail path hooks/no-merge: alpha"'
+jq '. + {MENTAT_SECURITY_REVIEWERS: "beta"}' "$HOME/.config/mentat/config.json" >"$root/sec.json" && mv "$root/sec.json" "$HOME/.config/mentat/config.json"
+reset; echo "$HG" >"$STUB/head"; rc=$(run 11)
+check "security list: one that is not an array of names refuses (exit 1); nothing runs" '[ "$rc" = 1 ] && no_tool_ran && grep -qF "MENTAT_SECURITY_REVIEWERS in ~/.config/mentat/config.json is not an array of names" "$STUB/err"'
+listing "alpha,beta"
 reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run --all 7)
 check "--all: every eligible reviewer on a change the guardrail paths miss, the rule printed and posted" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && heading "alpha, beta" && said "Outside reviewers chosen by --all: alpha, beta" && grep -qxF -- "- Reviewers chosen by: --all" "$STUB/comment"'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/expect_alpha" "$STUB/expect_beta" "$STUB/alpha.out_of_usage"; rc=$(run --all 11)
+check "--all on a guardrail path: every eligible reviewer, in parallel, unchanged" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && [ -f "$STUB/beta.together" ] && [ "$(first_line)" = "## Outside review of $HG: spec fingerprint none, reviewers alpha, beta" ] && row "alpha: quota (alpha-tool is out of usage)" && said "Outside reviewers chosen by --all: alpha, beta"'
 reset; rc=$(cd "$root/work" && "$mentat" review --all 7 >"$STUB/out" 2>"$STUB/err"; echo $?)
 check "--all without --outside, or given twice, is a usage error (exit 64); nothing runs" '[ "$rc" = 64 ] && no_tool_ran && [ "$(run --all --all 7)" = 64 ] && no_tool_ran'
 # An older core, whose review_args never sets all_given, handing over to this module: the module
-# runs as without --all, rotation choosing one reviewer, rather than stopping on the unset name.
+# runs as without --all, choosing one reviewer, rather than stopping on the unset name.
 older="$root/older"
 mkdir -p "$older" && cp -R "$copy/bin" "$copy/lib" "$older/" &&
   sed 's/outside_given=no all_given=no /outside_given=no /' "$copy/lib/shared/review.sh" >"$older/lib/shared/review.sh" || exit 1
@@ -743,7 +812,7 @@ mkdir -p "$older" && cp -R "$copy/bin" "$copy/lib" "$older/" &&
 older_all=$(bash -c '. "$1/lib/shared.sh" || exit 1; unset all_given; review_args "" 7; printf %s "${all_given-unset}"' _ "$older")
 check "the older-core copy's review_args, loaded through lib/shared.sh, leaves all_given unset" '[ "$older_all" = unset ]'
 reset; rc=$(cd "$root/work" && MENTAT_ROOT="$older" "$copy/plugins/mentat-reviewers/bin/mentat-review-outside" 7 >"$STUB/out" 2>"$STUB/err"; echo $?)
-check "an older core that never sets all_given: the module reviews by rotation, beta alone for #7" '! grep -q "all_given=no" "$older/lib/shared/review.sh" && [ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewer chosen by rotation for #7: beta"'
+check "an older core that never sets all_given: the module reviews with one reviewer, the first, alpha" '! grep -q "all_given=no" "$older/lib/shared/review.sh" && [ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by list order: alpha"'
 
 # Second opinion: every listed, available reviewer, in parallel; 0 with a verdict, 1 with
 # none, 6 with none listed and nothing sent.

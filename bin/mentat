@@ -23,8 +23,8 @@
 #     posted. With outside reviewers off or none listed, Claude reviews its own build too and
 #     no record is needed. With MENTAT_FALLBACK_REVIEW_MODEL set (in the settings file, as
 #     each review setting is), Claude reviews its own build
-#     on that model as a fallback review where every outside reviewer chosen (by turn, a
-#     guardrail path or --all) stopped at its usage quota (its row says quota) and no build record of the
+#     on that model as a fallback review where every outside reviewer the outside review ran
+#     stopped at its usage quota (its row says quota) and no build record of the
 #     round names a matching model or is claude's with none; exit 8 says why one may not. Only finished reviews by reviewers eligible on their head count
 #     toward the budget, the same-head cap and matching coverage.
 #     When no CI check ran on the head, a line says so.
@@ -46,13 +46,16 @@
 #     before anything else is read when jq is missing or the file has a fault; these three
 #     review settings come from that file alone, never from the environment.
 #   mentat review --outside [--all] <PR>  One outside reviewer listed here reviews the head
-#     (and may run in parallel with mentat review or standalone): the listed one at the
-#     pull request's number modulo the list's length, in list order, else the next after it
-#     that did not build the round and is available, so consecutive pull requests alternate.
-#     Every eligible listed reviewer reviews it at once, in parallel, when the change touches
-#     an access, token or sandbox path (plugins/mentat-reviewers/lib/outside.sh
-#     OUTSIDE_GUARDRAIL_PATHS), or with --all. It prints the rule that chose and the comment
-#     names it. Each runs through
+#     (and may run in parallel with mentat review or standalone): the first listed one that
+#     did not build the round and is available, whatever the pull request's number. When it
+#     stops at its usage quota, the next such listed one reviews in its place, after it, in the
+#     same run and comment, and so on, except when the change touches an access, token or
+#     sandbox path (plugins/mentat-reviewers/lib/outside.sh OUTSIDE_GUARDRAIL_PATHS): then
+#     MENTAT_SECURITY_REVIEWERS, when the settings file sets it, chooses the same way in its
+#     place, else the first alone reviews it; when every one tried stops at its quota, the
+#     fallback review covers it. With --all, every
+#     eligible listed reviewer reviews it at once, in parallel. It prints the rule that chose
+#     and the comment names it. Each runs through
 #     the mentat-reviewers module, read-only, on a checkout made with the head's git hooks
 #     off. The list is MENTAT_REVIEWERS in ~/.config/mentat/config.json,
 #     narrowed by .claude/settings.json on origin's default branch, as mentat reviewers
