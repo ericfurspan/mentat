@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # mentat spec check <draft> [<approved fingerprint>]: the local mistake net before a planning
-# draft (skills/plan) is published as an item's spec. It writes nothing and reads no tracker.
+# draft (skills/plan) is published as an item's spec. It writes nothing and reads no tracker
+# (only, on a public-text hit, the repository's visibility).
 # mentat spec dir [--local]: prints the drafts folder, created when missing, after the same folder
 # checks, so a draft is written only there; with --local, the subfolder <owner>/<repo> of it that
 # holds the drafts of this repository's local backlog items (skills/backlog/local.md), the
@@ -18,8 +19,12 @@
 # in it nor in a folder two levels below it (<owner>/<repo>, a local item's), a [NEEDS
 # CLARIFICATION marker is left outside a fence, the publishable text is blank, or
 # its fingerprint (mentat fingerprint's) differs from the approved one. With no approved
-# fingerprint it prints that fingerprint; with one, on a pass, the publishable text. 2 when the
-# draft or the settings file cannot be read, 64 usage.
+# fingerprint it prints that fingerprint, after, for a draft in the drafts folder itself (not a
+# local item's), the public-text check mentat issue create runs (lib/github.sh gh_public_check,
+# with HOME's private word list): a local path or a private word is refused (1), naming its
+# category and never the match, unless GitHub confirms private the repository an issue create
+# with no -R goes to (gp_private), a read that fails counting as public. With one, on a pass, it
+# prints the publishable text. 2 when the draft or the settings file cannot be read, 64 usage.
 
 spec_usage="usage: mentat spec check <draft> [<approved fingerprint>] | mentat spec dir [--local]"
 
@@ -166,7 +171,18 @@ spec_check() {
   text=$(spec_parse text "$draft") || die "could not read the draft: $draft" 2
   case "$text" in *[![:space:]]*) ;; *) die "the draft holds no spec outside its title and Clarifications" 1 ;; esac
   if ! fp=$(request_fingerprint "$text") || [ -z "$fp" ]; then die "could not fingerprint the draft: $draft" 2; fi
-  if [ -z "$approved" ]; then printf '%s\n' "$fp"; return 0; fi
+  if [ -z "$approved" ]; then
+    # Before the yes, a draft that may become a public issue gets mentat issue create's check,
+    # its repository's visibility read as gp_private reads it for an issue create with no -R.
+    if [ "$draft_dir" = "$spec_real" ]; then
+      # shellcheck disable=SC2034 # gp_private reads them.
+      p_group=issue p_target="" p_repo="" gp_vis=""
+      # shellcheck disable=SC2154 # gh_why is set by gh_public_check.
+      gh_public_check "${HOME:-}" "the spec" "$text" gp_private || die "${gh_why%; nothing sent}: fix the draft before the yes" 1
+    fi
+    printf '%s\n' "$fp"
+    return 0
+  fi
   [ "$fp" = "$approved" ] || die "fingerprint $fp, approved $approved: differs, so the draft changed after the approval" 1
   printf '%s\n' "$text"
 }
