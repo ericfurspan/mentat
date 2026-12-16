@@ -23,8 +23,8 @@
 #     posted. With outside reviewers off or none listed, Claude reviews its own build too and
 #     no record is needed. With MENTAT_FALLBACK_REVIEW_MODEL set (in the settings file, as
 #     each review setting is), Claude reviews its own build
-#     on that model as a fallback review where the outside reviewer chosen by turn (no guardrail
-#     path, no --all) stopped at its usage quota (its row says quota) and no build record of the
+#     on that model as a fallback review where every outside reviewer chosen (by turn, a
+#     guardrail path or --all) stopped at its usage quota (its row says quota) and no build record of the
 #     round names a matching model or is claude's with none; exit 8 says why one may not. Only finished reviews by reviewers eligible on their head count
 #     toward the budget, the same-head cap and matching coverage.
 #     When no CI check ran on the head, a line says so.
