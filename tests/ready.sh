@@ -256,8 +256,8 @@ check "Claude's review with the commits unread: not ready (exit 2), nothing writ
 reset; listed codex; built_by "$H" other-agent "$OLD" "$H"; claude_local "$H" clean; outside "$H" none codex "codex: blocking"; rc=$(run 7 --head "$H")
 check "Claude's and an outside review of the head: both named, independent" '[ "$rc" = 0 ] && shown "Ready at 2222222: independent review (claude, codex)"'
 
-# 3a. The fallback review: on a head whose outside review ran and every reviewer it chose, by
-# rotation, a guardrail path or --all, stopped at its usage quota, Claude's review on a model no
+# 3a. The fallback review: on a head whose outside review ran and every reviewer it ran stopped
+# at its usage quota, Claude's review on a model no
 # build record of the round names counts, labeled; a finished outside review of the head, a
 # matching model, a claude record with no model or another failure leaves it uncounted.
 # outside_run <head> <chosen by> <row>...: the outside review's whole comment, as lib/outside.sh writes it,

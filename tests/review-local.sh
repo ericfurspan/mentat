@@ -959,8 +959,8 @@ reset; record claude; mine "## Outside review of $H: spec fingerprint none, revi
 
 - codex: did not finish (timed out)"; rc=$(run)
 check "outside reviewers on and none finishing: Claude still does not review the round it built (exit 8), so the head stays not reviewed" 'not_run "claude built ${H:0:7}, in the whole pull request"'
-# The fallback review: on a head where every reviewer its outside review chose, by rotation,
-# a guardrail path or --all, stopped at its usage quota, MENTAT_FALLBACK_REVIEW_MODEL runs Claude there, on that
+# The fallback review: on a head where every reviewer its outside review ran stopped at its
+# usage quota, MENTAT_FALLBACK_REVIEW_MODEL runs Claude there, on that
 # model, when no build record of the round names a model matching it and no claude record
 # gives none; with it unset, or on any other head, Claude still may not review its own build.
 # record_model <model> adds claude's build record with that Model line, or none when empty;
