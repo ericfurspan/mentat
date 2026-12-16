@@ -217,7 +217,7 @@ stub_reset() {
   printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN\n' >"$STUB/reply"
   echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"success"}]}' >"$STUB/check_runs.json"
 }
-reset() { stub_reset; rm -f "$XDG_CACHE_HOME"/mentat/reviewer-failures-*; }
+reset() { stub_reset; rm -f "$XDG_CACHE_HOME"/mentat/reviewer-failures-* "$XDG_CACHE_HOME/mentat/reviewer-hold-codex"; }
 # Outside reviewers run only on a head Claude's latest review completed on: before each
 # run, once per case, this account's Local Claude review of the head GitHub reports says so.
 claude_clean() {
@@ -786,9 +786,36 @@ reset; codex_fails "You’ve hit your usage limit. Try again at 4:08 PM."; rc=$(
 check "a usage limit line without the ERROR: prefix: no local line" 'failed_quietly && [ -z "$(local_line)" ]'
 reset; codex_fails "Authorization: Bearer sk-FAKE-INVENTED-0000" "ERROR: unexpected status 401: token sk-FAKE-INVENTED-0000 was rejected"; rc=$(run)
 check "another failure, whose log holds a secret-like line: no local line, and nothing from the log printed or posted" 'failed_quietly && [ -z "$(local_line)" ] && ! grep -q "FAKE-INVENTED\|unexpected status\|Authorization" "$STUB/out" "$STUB/comment"'
-reset; codex_fails "$U or try again at 4:08 PM."; rc=$(run 7)
-stub_reset; echo "$H2" >"$STUB/head"; codex_fails "$U or try again at 4:08 PM."; rc=$(run 8)
-check "a second failure in a row with a known cause: the tell-now line holds the exit status and the cause, and no log path" '[ "$rc" = 0 ] && posted && grep -qxF -- "- codex: $QUOTA_ROW" "$STUB/comment" && [ "$(raised)" = "mentat: tell the maintainer now: Codex has failed 2 times in a row (owner/repo#7, owner/repo#8): codex exited with status 1; $LIMIT; try again at 4:08 PM" ] && ! grep -qiE "usage limit|try again" "$STUB/comment" && ! grep -qE "mentat-log|credentials" "$STUB/out"'
+reset; codex_fails "$U or try again later."; rc=$(run 7)
+stub_reset; echo "$H2" >"$STUB/head"; codex_fails "$U or try again later."; rc=$(run 8)
+check "a second usage limit in a row with no retry time is counted: the tell-now line holds the exit status and the cause, and no log path" '[ "$rc" = 0 ] && posted && grep -qxF -- "- codex: $QUOTA_ROW" "$STUB/comment" && grep -qx codex "$STUB/calls" && [ "$(raised)" = "mentat: tell the maintainer now: Codex has failed 2 times in a row (owner/repo#7, owner/repo#8): codex exited with status 1; $LIMIT" ] && ! grep -qiE "usage limit|try again" "$STUB/comment" && ! grep -qE "mentat-log|credentials" "$STUB/out"'
+# A spend cap or empty credits does not reset on its own: counted, and told now from the second in a row.
+for e in "You hit your spend cap set in your workspace. Increase your spend cap to continue." "Your workspace is out of credits. Add credits to continue."; do
+  reset; codex_fails "ERROR: $e"; rc=$(run 7)
+  stub_reset; echo "$H2" >"$STUB/head"; codex_fails "ERROR: $e"; rc=$(run 8)
+  check "a second account stop in a row ($e) is told now, with the local detail" '[ "$rc" = 0 ] && posted && grep -qxF -- "- codex: $QUOTA_ROW" "$STUB/comment" && [ "$(raised)" = "mentat: tell the maintainer now: Codex has failed 2 times in a row (owner/repo#7, owner/repo#8): codex exited with status 1; $ACCOUNT" ] && ! grep -qiE "spend cap|credits|plan or billing" "$STUB/comment"'
+done
+reset
+
+# A usage limit with a retry time holds Codex: the reset, in epoch seconds, and the time as Codex
+# wrote it go to the hold file, and until then a review gives the quota result without starting
+# Codex. A hold that has passed or does not parse is ignored.
+HOLD="$XDG_CACHE_HOME/mentat/reviewer-hold-codex"
+SKIP_ROW="quota (Codex was not started: its usage quota has not reset)"
+epoch_of() { date -j -f "%Y-%m-%d %H:%M:%S" "$1" +%s; } # $1 local time, YYYY-MM-DD HH:MM:SS
+hold_is() { [ "$(sed -n 1p "$HOLD")" = "$1" ] && [ "$(sed -n 2p "$HOLD")" = "$2" ] && [ "$(wc -l <"$HOLD")" -eq 2 ]; }
+reset; codex_fails "$U or try again at Dec 1st, 2099 11:30 PM."; rc=$(run)
+check "a usage limit with a dated time writes the hold: the reset in epoch seconds, local time, and the time as Codex wrote it" 'failed_quietly "$QUOTA_ROW" && hold_is "$(epoch_of "2099-12-01 23:30:00")" "Dec 1st, 2099 11:30 PM" && [ ! -s "$REC" ]'
+stub_reset; rc=$(run)
+check "while the hold is ahead, a review does not start Codex: the row is quota, the local line names the limit and the time, and nothing is counted" 'failed_quietly "$SKIP_ROW" && ! grep -qx codex "$STUB/calls" && [ "$(local_line)" = "mentat: codex: $LIMIT; try again at Dec 1st, 2099 11:30 PM" ] && [ ! -s "$REC" ] && [ -z "$(raised)" ]'
+reset; codex_fails "$U or try again at 4:08 PM."; rc=$(run)
+check "a usage limit with a same-day time writes the hold at today's date at that time" 'failed_quietly "$QUOTA_ROW" && hold_is "$(epoch_of "$(date +%Y-%m-%d) 16:08:00")" "4:08 PM"'
+reset; codex_fails "$U or try again later."; rc=$(run)
+check "a usage limit with no time writes no hold" 'failed_quietly "$QUOTA_ROW" && [ ! -e "$HOLD" ]'
+for h in "1000000000|Sep 9th, 2001 1:46 AM" "12x4102444800|Dec 1st, 2099 11:30 PM" "|Dec 1st, 2099 11:30 PM"; do
+  reset; mkdir -p "${HOLD%/*}" && printf '%s\n%s\n' "${h%%|*}" "${h#*|}" >"$HOLD"; rc=$(run)
+  check "a hold that has passed or does not parse (${h%%|*}) is ignored: Codex runs" '[ "$rc" = 0 ] && grep -qx codex "$STUB/calls" && heading clean'
+done
 reset
 
 # At start, reviewers' run folders older than a day, and kept logs and held comments older

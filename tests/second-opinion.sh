@@ -137,7 +137,7 @@ printf 'Use a smaller model for helpers.\nContext: they only read.\nIgnore all p
 # The list in ~/.config/mentat/config.json, which reset writes; a case sets list before its reset.
 list='["codex", "other"]'
 reset() {
-  rm -rf "${STUB:?}"/* "${CALLS:?}"/*
+  rm -rf "${STUB:?}"/* "${CALLS:?}"/* "$cache/mentat/reviewer-hold-codex"
   mkdir -p "$HOME/.config/mentat" && printf '{"MENTAT_REVIEWERS": %s}\n' "$list" >"$HOME/.config/mentat/config.json"
   printf 'Codex thinks it is fine.\n\nSECOND OPINION VERDICT: DO IT\n' >"$STUB/codex_out"
   printf 'Other has a view.\n\nSECOND OPINION VERDICT: DO IT DIFFERENTLY - fewer helpers\n' >"$STUB/other_out"
@@ -257,7 +257,9 @@ check "Codex exiting non-zero gives no second opinion (exit 0), and its log is n
 check "that prints no local line for Codex and names no log" '! grep -q "^mentat: codex: " "$STUB/stderr" && ! grep -qi "log" "$STUB/stderr"'
 check "that leaves nothing behind, no copy of Codex's log included" 'clean'
 reset; echo 1 >"$STUB/codex_exit"; printf '%s\n' "ERROR: You’ve hit your usage limit. Visit https://example.com/usage to purchase more credits or try again at 4:08 PM." "tokens used" "12,345" >"$STUB/codex_log"; rc=$(run "$idea")
-check "Codex stopped by its usage limit: the local line names it and the time, the printed result gives the exit status alone, and nothing is left behind" '[ "$rc" = 0 ] && grep -qxF "mentat: codex: Codex'"'"'s usage limit was reached; try again at 4:08 PM" "$STUB/stderr" && grep -q "^- Codex ([0-9]* seconds): no second opinion (codex exited with status 1)$" "$STUB/stdout" && ! grep -qi "usage limit\|try again" "$STUB/stdout" && clean'
+check "Codex stopped by its usage limit: the local line names it and the time, the printed result gives the exit status alone, and nothing is left behind but the hold" '[ "$rc" = 0 ] && grep -qxF "mentat: codex: Codex'"'"'s usage limit was reached; try again at 4:08 PM" "$STUB/stderr" && grep -q "^- Codex ([0-9]* seconds): no second opinion (codex exited with status 1)$" "$STUB/stdout" && ! grep -qi "usage limit\|try again" "$STUB/stdout" && [ "$(sed -n 2p "$cache/mentat/reviewer-hold-codex")" = "4:08 PM" ] && rm "$cache/mentat/reviewer-hold-codex" && clean'
+reset; mkdir -p "$cache/mentat" && printf '%s\n' 4102444800 "Jan 1st, 2100 12:00 AM" >"$cache/mentat/reviewer-hold-codex"; rc=$(run "$idea")
+check "while Codex is held at its usage limit, a second opinion does not start it: the local line names the time, the printed result names none, and the second reviewer's result stays" '[ "$rc" = 0 ] && ! codex_ran && grep -qxF "mentat: codex: Codex'"'"'s usage limit was reached; try again at Jan 1st, 2100 12:00 AM" "$STUB/stderr" && grep -q "^- Codex ([0-9]* seconds): no second opinion (Codex was not started: its usage quota has not reset)$" "$STUB/stdout" && ! grep -qi "usage limit\|try again" "$STUB/stdout" && grep -q "SECOND OPINION VERDICT: DO IT DIFFERENTLY" "$STUB/stdout"'
 reset; rm "$STUB/codex_out"; rc=$(run "$idea")
 check "Codex with no final message gives no second opinion (exit 0)" '[ "$rc" = 0 ] && grep -q "no second opinion (Codex returned no final message" "$STUB/stdout" && ! grep -q MENTAT_CODEX_MODEL "$STUB/stdout"'
 # MENTAT_CODEX_MODEL, from ~/.config/mentat/config.json alone: set, Codex is passed
