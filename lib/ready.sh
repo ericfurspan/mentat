@@ -58,8 +58,8 @@ ready_local_spec() {
 # Claude when the build records cover the round and none names it), same-model when a record
 # names Claude (reviewing its own build, which counts only with outside reviewers off or none
 # listed), fallback when Claude's fallback review alone counts (lib/build-record.sh
-# REVIEW_ROUND_JQ: the outside reviewers stopped at their usage quota on a head that is not
-# security-sensitive, and the review ran on a model no build record of the round names), its
+# REVIEW_ROUND_JQ: the outside reviewers stopped at their usage quota on the head, and the
+# review ran on a model no build record of the round names), its
 # entry then adding the line "- Fallback: Claude on <models>; <reviewers> out of usage", and
 # not ready when the records cannot tell.
 # 0 recorded, 1 a read or the write failed, 2 not ready (each failed condition printed on

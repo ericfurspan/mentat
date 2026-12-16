@@ -159,12 +159,11 @@ build_records_json() { # $1 this account's login (reads raw comments JSON from s
        model: ([$l[] | capture("^- Model: (?<m>[A-Za-z0-9._:/@\\[\\]-]+)$")? | .m] | .[0])} ]'
 }
 
-# A head is quota-blocked when its outside review ran and stopped only at usage quotas on a
-# change that is not security-sensitive: this account's outside review comments on it (the
-# reviewers module's lib/outside.sh) all chose their reviewers by rotation, so the change
-# touched no guardrail path and none ran with --all; none gives a finished result; and the
-# newest gives every reviewer it chose the result quota and records the merge base it judged
-# the change from. Prints, from raw comments JSON on stdin, one JSON object: each
+# A head is quota-blocked when its outside review ran and stopped only at usage quotas,
+# whatever chose its reviewers (rotation, a guardrail path or --all): none of this account's
+# outside review comments on it (the reviewers module's lib/outside.sh) gives a finished
+# result, and the newest gives every reviewer it chose the result quota and records the merge
+# base it judged the change from. Prints, from raw comments JSON on stdin, one JSON object: each
 # quota-blocked head's commit with {names, the reviewers at their quota separated by ", ",
 # and base, that merge base}.
 review_quota_json() { # $1 this account's login (reads raw comments JSON from stdin)
@@ -175,11 +174,10 @@ review_quota_json() { # $1 this account's login (reads raw comments JSON from st
       ($l[2:] | (index("") // length) as $e | {rows: .[:$e], rest: .[$e + 1:]}) as $p |
       {sha: $c.sha,
        rows: [$p.rows[] | capture("^- (?<n>[a-z0-9-]+): (?<r>clean|non-blocking only|blocking|findings|no findings|did not finish|skipped|builder|quota)")?],
-       by: ([$p.rest | (index("") // length) as $e | .[:$e][] | capture("^- Reviewers chosen by: (?<b>.*)$")? | .b] | .[0] // ""),
        base: ([$p.rest | (index("") // length) as $e | .[:$e][] | capture("^- Merge base: (?<b>[0-9a-f]{40})$")? | .b] | .[0])} ]
     | reduce .[] as $x ({}; .[$x.sha] += [$x])
     | with_entries(.value |= (
-        if all(.[]; (.by | startswith("rotation for #")) and all(.rows[]; .r | test("^(clean|non-blocking only|blocking|findings|no findings)$") | not))
+        if all(.[]; all(.rows[]; .r | test("^(clean|non-blocking only|blocking|findings|no findings)$") | not))
           and (last | (.rows | length) > 0 and all(.rows[]; .r == "quota") and .base != null)
         then last | {names: ([.rows[].n] | join(", ")), base} else null end))
     | with_entries(select(.value != null))'
