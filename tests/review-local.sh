@@ -959,8 +959,8 @@ reset; record claude; mine "## Outside review of $H: spec fingerprint none, revi
 
 - codex: did not finish (timed out)"; rc=$(run)
 check "outside reviewers on and none finishing: Claude still does not review the round it built (exit 8), so the head stays not reviewed" 'not_run "claude built ${H:0:7}, in the whole pull request"'
-# The fallback review: on a head whose outside review chose its reviewer by rotation and that
-# reviewer stopped at its usage quota, MENTAT_FALLBACK_REVIEW_MODEL runs Claude there, on that
+# The fallback review: on a head where every reviewer its outside review chose, by rotation,
+# a guardrail path or --all, stopped at its usage quota, MENTAT_FALLBACK_REVIEW_MODEL runs Claude there, on that
 # model, when no build record of the round names a model matching it and no claude record
 # gives none; with it unset, or on any other head, Claude still may not review its own build.
 # record_model <model> adds claude's build record with that Model line, or none when empty;
@@ -992,7 +992,7 @@ check "fallback: with MENTAT_FALLBACK_REVIEW_MODEL empty in the settings file, C
 reset; record_model opus; quota_run "rotation for #7" "did not finish (Codex did not finish within 1 seconds)"; rc=$(fallback_run)
 check "fallback: an outside reviewer that timed out is not at its quota: Claude does not run (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
 reset; record_model opus; quota_run "the guardrail path lib/review.sh" "$QUOTA_ROW"; rc=$(fallback_run)
-check "fallback: a security-sensitive head (the guardrail rule chose): Claude does not run (exit 8)" 'not_run "claude built ${H:0:7}, in the whole pull request"'
+check "fallback: a security-sensitive head (the guardrail rule chose): Claude reviews on the fallback model and posts" '[ "$rc" = 0 ] && posted && [ "$(arg --model)" = fable ] && folded | grep -qx -- "- Fallback review: on fable, merge base $BASE"'
 reset; record_model ""; quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run)
 check "fallback: a claude record with no model: Claude does not run (exit 8), saying why the fallback may not count" 'not_run "claude built ${H:0:7}, in the whole pull request; a fallback review on fable may not count: a claude build record of the round gives no model"'
 reset; record_model claude-fable-5-2; quota_run "rotation for #7" "$QUOTA_ROW"; rc=$(fallback_run)

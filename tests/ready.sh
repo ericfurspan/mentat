@@ -256,10 +256,10 @@ check "Claude's review with the commits unread: not ready (exit 2), nothing writ
 reset; listed codex; built_by "$H" other-agent "$OLD" "$H"; claude_local "$H" clean; outside "$H" none codex "codex: blocking"; rc=$(run 7 --head "$H")
 check "Claude's and an outside review of the head: both named, independent" '[ "$rc" = 0 ] && shown "Ready at 2222222: independent review (claude, codex)"'
 
-# 3a. The fallback review: on a head whose outside review ran and every reviewer it chose by
-# rotation stopped at its usage quota, Claude's review on a model no build record of the round
-# names counts, labeled; a security-sensitive head, a matching model, a claude record with no
-# model or another failure leaves it uncounted.
+# 3a. The fallback review: on a head whose outside review ran and every reviewer it chose, by
+# rotation, a guardrail path or --all, stopped at its usage quota, Claude's review on a model no
+# build record of the round names counts, labeled; a finished outside review of the head, a
+# matching model, a claude record with no model or another failure leaves it uncounted.
 # outside_run <head> <chosen by> <row>...: the outside review's whole comment, as lib/outside.sh writes it,
 # judged from merge base $OUT_MB ($MB when unset; none when empty).
 outside_run() {
@@ -310,9 +310,9 @@ check "fallback: the only outside reviewer at its quota, a record naming another
 (cd "$root/work dir" && "$mentat" status 7 >"$STUB/out" 2>"$STUB/err")
 check "fallback: mentat status shows the head reviewed by the fallback review and the outside reviewer at its quota" 'grep -q "^head 2222222, reviewed heads 1 of 3, head reviewed: yes (fallback review: Claude on claude-fable-5-2; codex out of usage), outside: posted on 2222222 (codex: quota; " "$STUB/out"'
 fallback_case opus "the guardrail path lib/ready.sh" "$QUOTA_ROW"
-check "fallback: a security-sensitive head (the guardrail rule chose) is not ready, nothing written" '[ "$rc" = 2 ] && grep -q "^not ready: no finished review by an eligible reviewer covers 2222222" "$STUB/out" && nothing_written'
+check "fallback: a security-sensitive head (the guardrail rule chose) at its quota: Ready, labeled fallback (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: fallback, reviewers claude, spec fingerprint none"'
 fallback_case opus "--all" "$QUOTA_ROW"
-check "fallback: a head the outside review ran on with --all is not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
+check "fallback: a head the outside review ran on with --all at its quota: Ready, labeled fallback (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: fallback, reviewers claude, spec fingerprint none"'
 fallback_case claude-fable-5-2 "rotation for #7" "$QUOTA_ROW"
 check "fallback: a build record naming the review's model is not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
 fallback_case fable "rotation for #7" "$QUOTA_ROW"
@@ -323,8 +323,8 @@ for why in "did not finish (Codex did not finish within 1 seconds)" "did not fin
   fallback_case opus "rotation for #7" "codex: $why"
   check "fallback: an outside reviewer that $why is not at its quota: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
 done
-reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; outside_run "$H" "--all" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
-check "fallback: a later run on the head with --all makes it not quota-blocked: not ready" '[ "$rc" = 2 ] && nothing_written'
+reset; listed codex; MODEL=opus built_by "$H" "claude, gemini" "$OLD" "$H"; outside_run "$H" "--all" "$QUOTA_ROW" "gemini: clean"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
+check "fallback: an earlier outside review of the head where a chosen reviewer finished (gemini, which built the round) makes it not quota-blocked: not ready" '[ "$rc" = 2 ] && nothing_written'
 reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-opus-5-5 opus; rc=$(run 7 --head "$H")
 check "fallback: Claude's review on the builder's model (opus in claude-opus-5-5) is not ready" '[ "$rc" = 2 ] && nothing_written'
 reset; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2; rc=$(run 7 --head "$H")
