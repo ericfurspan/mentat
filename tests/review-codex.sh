@@ -788,7 +788,13 @@ reset; codex_fails "Authorization: Bearer sk-FAKE-INVENTED-0000" "ERROR: unexpec
 check "another failure, whose log holds a secret-like line: no local line, and nothing from the log printed or posted" 'failed_quietly && [ -z "$(local_line)" ] && ! grep -q "FAKE-INVENTED\|unexpected status\|Authorization" "$STUB/out" "$STUB/comment"'
 reset; codex_fails "$U or try again later."; rc=$(run 7)
 stub_reset; echo "$H2" >"$STUB/head"; codex_fails "$U or try again later."; rc=$(run 8)
-check "a second quota stop in a row is not a failure: no fail line in the record and nothing told now" '[ "$rc" = 0 ] && posted && grep -qxF -- "- codex: $QUOTA_ROW" "$STUB/comment" && grep -qx codex "$STUB/calls" && [ ! -s "$REC" ] && [ -z "$(raised)" ]'
+check "a second usage limit in a row with no retry time is counted: the tell-now line holds the exit status and the cause, and no log path" '[ "$rc" = 0 ] && posted && grep -qxF -- "- codex: $QUOTA_ROW" "$STUB/comment" && grep -qx codex "$STUB/calls" && [ "$(raised)" = "mentat: tell the maintainer now: Codex has failed 2 times in a row (owner/repo#7, owner/repo#8): codex exited with status 1; $LIMIT" ] && ! grep -qiE "usage limit|try again" "$STUB/comment" && ! grep -qE "mentat-log|credentials" "$STUB/out"'
+# A spend cap or empty credits does not reset on its own: counted, and told now from the second in a row.
+for e in "You hit your spend cap set in your workspace. Increase your spend cap to continue." "Your workspace is out of credits. Add credits to continue."; do
+  reset; codex_fails "ERROR: $e"; rc=$(run 7)
+  stub_reset; echo "$H2" >"$STUB/head"; codex_fails "ERROR: $e"; rc=$(run 8)
+  check "a second account stop in a row ($e) is told now, with the local detail" '[ "$rc" = 0 ] && posted && grep -qxF -- "- codex: $QUOTA_ROW" "$STUB/comment" && [ "$(raised)" = "mentat: tell the maintainer now: Codex has failed 2 times in a row (owner/repo#7, owner/repo#8): codex exited with status 1; $ACCOUNT" ] && ! grep -qiE "spend cap|credits|plan or billing" "$STUB/comment"'
+done
 reset
 
 # A usage limit with a retry time holds Codex: the reset, in epoch seconds, and the time as Codex

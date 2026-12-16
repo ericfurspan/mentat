@@ -247,11 +247,11 @@ codex_prefixes() {
 # opinion on an idea, which checks current practice. Search runs on OpenAI's side,
 # outside the permissions profile below.
 run_codex() {
-  local dir="$1" prompt="$2" out="$3" search="$4" log filesystem prefixes asked stopped
+  local dir="$1" prompt="$2" out="$3" search="$4" log filesystem prefixes asked stopped count
   log="${out%/*}/codex.log"
   asked=$(codex_asked_note)
   # Codex held at its usage limit (codex_held) is not started until the limit resets.
-  ! codex_held || adapter_quota "Codex was not started: its usage quota has not reset" "Codex's usage limit was reached; try again at $codex_held_until"
+  ! codex_held || adapter_quota "Codex was not started: its usage quota has not reset" "Codex's usage limit was reached; try again at $codex_held_until" none
   codex_prefixes || codex_refused "$adapter_why"
   filesystem=$(codex_filesystem "$dir" "$prefixes")
   # Plain `codex exec`, not `codex exec review`: review mode forces a JSON-only
@@ -283,9 +283,11 @@ run_codex() {
     # The log is Codex's raw output and may hold a credential, so it is not printed
     # into the agent's session or posted, and no copy of it is kept; the maintainer's
     # local line names its cause only in Mentat's own words (codex_stopped). Each cause it
-    # names, a usage limit or an account's spend cap, credits or quota, is a usage quota.
+    # names, a usage limit or an account's spend cap, credits or quota, is a usage quota;
+    # only a usage limit with a retry time, which holds Codex (codex_hold), is not counted.
     stopped=$(codex_stopped "$log")
-    [ -z "$stopped" ] || adapter_quota "codex exited with status $adapter_rc$asked" "$stopped"
+    case "$stopped" in *"; try again at "*) count=none ;; *) count="" ;; esac
+    [ -z "$stopped" ] || adapter_quota "codex exited with status $adapter_rc$asked" "$stopped" "$count"
     adapter_fail "codex exited with status $adapter_rc$asked"
   fi
   [ -s "$out" ] || adapter_fail "Codex returned no final message$asked"
