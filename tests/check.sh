@@ -467,6 +467,10 @@ check "commands missing or not executable: one warning for each listed reviewer,
 chmod +x "$root/other-9-runner"
 reset; rc=$(tools_run "$root/reviewers")
 check "a listed reviewer whose command is executable is listed and available" 'grep -qx "OK: outside reviewer other-9 is listed and available" "$STUB/out"'
+# A reviewer listed only in MENTAT_SECURITY_REVIEWERS is checked too, once though listed in both.
+jq -n '{MENTAT_REVIEWERS: ["codex"], MENTAT_SECURITY_REVIEWERS: ["other-9", "codex"]}' >"$HOME/.config/mentat/config.json"
+reset; rc=$(tools_run "$root/reviewers")
+check "a reviewer only the security list names, with no command: one warning names its key; a name in both lists is checked once" '[ "$rc" = 0 ] && grep -qxF "$OTHER_NOT_SET" "$STUB/out" && [ "$(grep -c "outside reviewer codex is listed" "$STUB/out")" = 1 ] && [ "$(last)" = "Check OK (1 warning(s))" ]'
 listed '[]'
 reset; rc=$(tools_run "$root/reviewers")
 check "none listed in the settings file: one warning says so, that none will run and the review is weaker" '[ "$rc" = 0 ] && grep -qxF "WARN: no outside reviewer is listed here: MENTAT_REVIEWERS in ~/.config/mentat/config.json lists none, so none will run and the review is weaker" "$STUB/out" && no_reviewer_lines && [ "$(last)" = "Check OK (1 warning(s))" ]'

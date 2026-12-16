@@ -149,21 +149,25 @@ module_entry() {
   command -v "$entry" 2>/dev/null
 }
 # For outside reviewers on here with names listed (reviewers_here first), sets the caller's
-# reviewers_lines: one "<available|unavailable|skipped> <name> <why>" line per listed name,
-# in the list's order, from the module's offline checks (mentat-reviewer-list), which run
-# no reviewer. Without the module every listed name is unavailable.
+# reviewers_lines: one "<available|unavailable|skipped> <name> <why>" line per name listed in
+# reviewers_list, then in reviewers_security_list, each once, in the lists' order, from the
+# module's offline checks (mentat-reviewer-list), which run no reviewer. Without the module
+# every listed name is unavailable.
 reviewers_listing() {
-  local entry n
+  local entry n all=" "
   reviewers_lines=""
   if [ "$reviewers" != on ] || [ -z "$reviewers_list" ]; then return 0; fi
+  for n in $reviewers_list ${reviewers_security_list:-}; do
+    case "$all" in *" $n "*) ;; *) all="$all$n " ;; esac
+  done
   if entry=$(module_entry reviewer-list) && [ -n "$entry" ]; then
     # shellcheck disable=SC2086 # the list is plain names
-    if reviewers_lines=$(MENTAT_ROOT=${root:-${MENTAT_ROOT:-}} "$entry" $reviewers_list); then return 0; fi
+    if reviewers_lines=$(MENTAT_ROOT=${root:-${MENTAT_ROOT:-}} "$entry" $all); then return 0; fi
     reviewers_lines="" n="the mentat-reviewers module could not check it"
   else
     n="the mentat-reviewers module was not found"
   fi
-  for entry in $reviewers_list; do reviewers_lines="$reviewers_lines${reviewers_lines:+$'\n'}unavailable $entry $n"; done
+  for entry in $all; do reviewers_lines="$reviewers_lines${reviewers_lines:+$'\n'}unavailable $entry $n"; done
 }
 # Prints listing line $1 as mentat reviewers shows it: "<name>: available", "<name>: not
 # available (<why>)" or "<name>: skipped (<why>)".
