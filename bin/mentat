@@ -236,9 +236,11 @@
 #     2 the file is missing, unreadable or blank (no fingerprint printed), 64 usage.
 #   mentat spec check <draft> [<approved fingerprint>]  Checks a planning draft before its
 #     spec is published, as lib/spec.sh says, writing nothing and reading no tracker. With no
-#     fingerprint, prints the publishable text's fingerprint; with one, on a pass, prints the
+#     fingerprint, prints the publishable text's fingerprint, after mentat issue create's
+#     public-text check for a draft in the drafts folder itself; with one, on a pass, prints the
 #     publishable text. 0 passed, 1 refused (the drafts folder missing or in a git work tree,
-#     the draft not in it, a marker left, no spec, or the fingerprint differs), 2 the draft or
+#     the draft not in it, a marker left, no spec, a local path or private word for a
+#     repository GitHub does not confirm private, or the fingerprint differs), 2 the draft or
 #     the settings file cannot be read, 64 usage.
 #     A draft may also be in a folder two levels below the drafts folder (a local item's).
 #   mentat spec dir [--local]  Prints the drafts folder after the same folder checks, creating it

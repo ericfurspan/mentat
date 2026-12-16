@@ -207,6 +207,50 @@ check "spec dir --local when gh cannot name the repository: refused (exit 1)" '[
 rc=$( (cd "$local_repo" && "$mentat" spec dir >"$root/out" 2>"$root/err"); echo $?)
 check "spec dir with no --local is unchanged there (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$D" ]'
 
+# Before the yes, spec check runs mentat issue create's public-text check on a draft in the
+# drafts folder itself: a local path or a word of the private word list (invented here) is
+# refused when GitHub does not confirm the repository private (the stub prints the visibility
+# $root/gh-private holds, or fails when it is missing), naming the category, never the match.
+cat >"$root/bin/gh" <<'STUBEOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$GH_LOG"
+case "$*" in
+  "repo view"*"--json isPrivate --jq .isPrivate") cat "$GH_PRIVATE" 2>/dev/null || exit 1 ;;
+  *) exit 99 ;;
+esac
+STUBEOF
+export GH_LOG="$root/gh-log" GH_PRIVATE="$root/gh-private"
+printf '{"MENTAT_PRIVATE_WORDS": ["Zorblaxian"]}\n' >"$HOME/.config/mentat/config.json"
+printf '# new-word: Word\n\n### Problem\n\nThe zorblaxian tracker is slow.\n' >"$D/new-word.md"
+printf '# new-path: Path\n\n### Problem\n\nThe log at %s/notes/run.log is slow.\n' "$HOME" >"$D/new-path.md"
+fp_of() { printf '%s' "$(sed 1,2d "$1")" | shasum -a 256 | cut -c1-12; }
+echo false >"$GH_PRIVATE"
+for kind in word:"a configured private name" path:"a local path"; do
+  : >"$GH_LOG"
+  rc=$(run "$D/new-${kind%%:*}.md")
+  check "a public repository's draft holding ${kind#*:} is refused before the yes (exit 1), the match not named" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "${kind#*:}" "$root/err" && ! grep -qiF -e zorblaxian -e "$HOME" "$root/err"'
+done
+rc=$(run "$D/ABC-12.md")
+check "a clean draft for a public repository prints its fingerprint (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$FP" ]'
+rc=$(run "$D/new-word.md" "$(fp_of "$D/new-word.md")")
+check "the check with an approved fingerprint runs no public-text check (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$(sed 1,2d "$D/new-word.md")" ]'
+echo true >"$GH_PRIVATE"
+for kind in word path; do
+  rc=$(run "$D/new-$kind.md")
+  check "a private repository's draft holding a $kind prints its fingerprint (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$(fp_of "$D/new-$kind.md")" ] && grep -q "isPrivate" "$GH_LOG"'
+done
+rm -f "$GH_PRIVATE"
+rc=$(run "$D/new-word.md")
+check "a hit when the repository's visibility cannot be read is refused (exit 1)" '[ "$rc" = 1 ] && [ ! -s "$root/out" ] && grep -qF "a configured private name" "$root/err"'
+cp "$D/new-word.md" "$D/example-owner/example-repo/L2.md"
+: >"$GH_LOG"
+rc=$(run "$D/example-owner/example-repo/L2.md")
+check "a local item's draft is not public-text checked, nor GitHub read (exit 0)" '[ "$rc" = 0 ] && [ "$(out)" = "$(fp_of "$D/new-word.md")" ] && [ ! -s "$GH_LOG" ]'
+printf '{"MENTAT_PRIVATE_WORDS": "Zorblaxian"}\n' >"$HOME/.config/mentat/config.json"
+rc=$(run "$D/ABC-12.md")
+check "a private word list that cannot be read refuses even a clean draft (exit 2)" '[ "$rc" = 2 ] && [ ! -s "$root/out" ] && grep -qF "MENTAT_PRIVATE_WORDS" "$root/err"'
+rm -f "$HOME/.config/mentat/config.json"
+
 for args in "" "check" "check a b c" "other $D/ABC-12.md" "check $D/ABC-12.md not-a-fingerprint" "dir extra" "dir --local extra"; do
   # shellcheck disable=SC2086 # the words are the arguments
   rc=$("$mentat" spec $args >"$root/out" 2>"$root/err"; echo $?)
