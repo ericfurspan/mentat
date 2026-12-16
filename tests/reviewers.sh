@@ -215,6 +215,11 @@ codex: available"
 listing "a name listed twice is counted once" '["codex", "codex", "other-9", "codex"]' "$ON" "reviewers: on
 codex: available
 $OTHER_NOT_SET"
+config '{"MENTAT_REVIEWERS": ["codex"], "MENTAT_SECURITY_REVIEWERS": ["other-9", "codex"]}'; main_has "$ON"; rc=$(run)
+want="reviewers: on
+codex: available
+$OTHER_NOT_SET"
+check "a name only the security list names gets a line too, a name in both lists one" 'said_lines "$want"'
 listing "a name with no adapter of its own and no command: not available, naming its command's key" '["codex", "other-9"]' "$ON" "reviewers: on
 codex: available
 $OTHER_NOT_SET"
