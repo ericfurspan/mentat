@@ -217,7 +217,7 @@ stub_reset() {
   printf 'Nothing to flag.\n\nREVIEW RESULT: CLEAN\n' >"$STUB/reply"
   echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"success"}]}' >"$STUB/check_runs.json"
 }
-reset() { stub_reset; rm -f "$XDG_CACHE_HOME"/mentat/reviewer-failures-*; }
+reset() { stub_reset; rm -f "$XDG_CACHE_HOME"/mentat/reviewer-failures-* "$XDG_CACHE_HOME/mentat/reviewer-hold-codex"; }
 # Outside reviewers run only on a head Claude's latest review completed on: before each
 # run, once per case, this account's Local Claude review of the head GitHub reports says so.
 claude_clean() {
@@ -789,6 +789,27 @@ check "another failure, whose log holds a secret-like line: no local line, and n
 reset; codex_fails "$U or try again later."; rc=$(run 7)
 stub_reset; echo "$H2" >"$STUB/head"; codex_fails "$U or try again later."; rc=$(run 8)
 check "a second quota stop in a row is not a failure: no fail line in the record and nothing told now" '[ "$rc" = 0 ] && posted && grep -qxF -- "- codex: $QUOTA_ROW" "$STUB/comment" && grep -qx codex "$STUB/calls" && [ ! -s "$REC" ] && [ -z "$(raised)" ]'
+reset
+
+# A usage limit with a retry time holds Codex: the reset, in epoch seconds, and the time as Codex
+# wrote it go to the hold file, and until then a review gives the quota result without starting
+# Codex. A hold that has passed or does not parse is ignored.
+HOLD="$XDG_CACHE_HOME/mentat/reviewer-hold-codex"
+SKIP_ROW="quota (Codex was not started: its usage quota has not reset)"
+epoch_of() { date -j -f "%Y-%m-%d %H:%M:%S" "$1" +%s; } # $1 local time, YYYY-MM-DD HH:MM:SS
+hold_is() { [ "$(sed -n 1p "$HOLD")" = "$1" ] && [ "$(sed -n 2p "$HOLD")" = "$2" ] && [ "$(wc -l <"$HOLD")" -eq 2 ]; }
+reset; codex_fails "$U or try again at Dec 1st, 2099 11:30 PM."; rc=$(run)
+check "a usage limit with a dated time writes the hold: the reset in epoch seconds, local time, and the time as Codex wrote it" 'failed_quietly "$QUOTA_ROW" && hold_is "$(epoch_of "2099-12-01 23:30:00")" "Dec 1st, 2099 11:30 PM" && [ ! -s "$REC" ]'
+stub_reset; rc=$(run)
+check "while the hold is ahead, a review does not start Codex: the row is quota, the local line names the limit and the time, and nothing is counted" 'failed_quietly "$SKIP_ROW" && ! grep -qx codex "$STUB/calls" && [ "$(local_line)" = "mentat: codex: $LIMIT; try again at Dec 1st, 2099 11:30 PM" ] && [ ! -s "$REC" ] && [ -z "$(raised)" ]'
+reset; codex_fails "$U or try again at 4:08 PM."; rc=$(run)
+check "a usage limit with a same-day time writes the hold at today's date at that time" 'failed_quietly "$QUOTA_ROW" && hold_is "$(epoch_of "$(date +%Y-%m-%d) 16:08:00")" "4:08 PM"'
+reset; codex_fails "$U or try again later."; rc=$(run)
+check "a usage limit with no time writes no hold" 'failed_quietly "$QUOTA_ROW" && [ ! -e "$HOLD" ]'
+for h in "1000000000|Sep 9th, 2001 1:46 AM" "12x4102444800|Dec 1st, 2099 11:30 PM" "|Dec 1st, 2099 11:30 PM"; do
+  reset; mkdir -p "${HOLD%/*}" && printf '%s\n%s\n' "${h%%|*}" "${h#*|}" >"$HOLD"; rc=$(run)
+  check "a hold that has passed or does not parse (${h%%|*}) is ignored: Codex runs" '[ "$rc" = 0 ] && grep -qx codex "$STUB/calls" && heading clean'
+done
 reset
 
 # At start, reviewers' run folders older than a day, and kept logs and held comments older

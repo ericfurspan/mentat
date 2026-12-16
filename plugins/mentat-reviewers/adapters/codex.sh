@@ -95,6 +95,7 @@ codex_model() {
 # "ERROR: ", so the same text earlier in the log (the prompt Codex echoes, a file it reads)
 # is never taken. Prints only Mentat's own words, plus a retry time that matched a strict
 # pattern; else nothing. Nothing else from the log, which may hold a credential, is printed.
+# A usage limit with that retry time also writes the hold (codex_hold).
 codex_stopped() {
   local line t
   line=$(LC_ALL=C awk '{ l[NR] = $0 } END { n = NR; if (n >= 2 && l[n - 1] == "tokens used") n -= 2; if (n > 0) print l[n] }' "$1" 2>/dev/null) || return 0
@@ -105,7 +106,7 @@ codex_stopped() {
       case "$line" in *[Tt]"ry again at "*.) ;; *) return 0 ;; esac
       t=${line##*[Tt]ry again at }
       t=${t%.}
-      if codex_retry_time "$t"; then printf '; try again at %s' "$t"; fi ;;
+      if codex_retry_time "$t"; then printf '; try again at %s' "$t"; codex_hold "$t"; fi ;;
     "You hit your spend cap"* | "Your workspace is out of credits"* | "Quota exceeded."*)
       printf '%s' "Codex stopped at its account's spend cap, credits or quota, so the account's plan or billing may need a change" ;;
   esac
@@ -117,6 +118,35 @@ codex_retry_time() {
   local dated="(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ([1-9]|[12][0-9]|3[01])(st|nd|rd|th), [0-9]{4} $clock"
   local re="^($clock|$dated)\$" LC_ALL=C
   [[ $1 =~ $re ]]
+}
+# The hold file: while Codex's usage limit has not reset, its reset in epoch seconds and the
+# retry time as Codex wrote it, in Mentat's cache folder (lib/shared.sh reviewer_record), so
+# every run on this machine skips Codex until then. Deleting it makes the next run try Codex.
+codex_hold_file() {
+  local cache=${XDG_CACHE_HOME:-$HOME/.cache}
+  case "$cache" in /*) printf '%s/mentat/reviewer-hold-codex' "$cache" ;; *) return 1 ;; esac
+}
+# Writes the hold for retry time $1, which codex_retry_time accepted, read in the local time
+# zone: a time alone is today's. When the time cannot be read, or the file written, there is
+# no hold.
+codex_hold() {
+  local f t=$1 epoch tmp=""
+  f=$(codex_hold_file) || return 0
+  case "$t" in *,*) t=$(printf '%s' "$t" | sed -E 's/([0-9])(st|nd|rd|th),/\1,/') ;; *) t="$(LC_ALL=C date '+%b %d, %Y') $t" ;; esac
+  t="${t% *}:00 ${t##* }"
+  epoch=$(LC_ALL=C date -j -f '%b %d, %Y %I:%M:%S %p' "$t" +%s 2>/dev/null || LC_ALL=C date -d "$t" +%s 2>/dev/null)
+  case "$epoch" in '' | *[!0-9]*) return 0 ;; esac
+  { mkdir -p "${f%/*}" && tmp=$(mktemp "$f.XXXXXX") && printf '%s\n%s\n' "$epoch" "$1" >"$tmp" && mv -f "$tmp" "$f"; } 2>/dev/null || rm -f "$tmp" 2>/dev/null
+  return 0
+}
+# Whether a hold that parses is still ahead; sets codex_held_until to its retry time. A hold
+# that has passed, cannot be read or is malformed is ignored.
+codex_held() {
+  local f epoch
+  f=$(codex_hold_file) || return 1
+  { IFS= read -r epoch && IFS= read -r codex_held_until; } 2>/dev/null <"$f" || return 1
+  case "$epoch" in '' | *[!0-9]*) return 1 ;; esac
+  codex_retry_time "$codex_held_until" && [ "$epoch" -gt "$(date +%s)" ] 2>/dev/null
 }
 # Prints $1 with only model-name characters, at most 64.
 model_chars() { printf '%s' "$1" | tr -cd 'A-Za-z0-9._:/-' | head -c 64; }
@@ -220,6 +250,8 @@ run_codex() {
   local dir="$1" prompt="$2" out="$3" search="$4" log filesystem prefixes asked stopped
   log="${out%/*}/codex.log"
   asked=$(codex_asked_note)
+  # Codex held at its usage limit (codex_held) is not started until the limit resets.
+  ! codex_held || adapter_quota "Codex was not started: its usage quota has not reset" "Codex's usage limit was reached; try again at $codex_held_until"
   codex_prefixes || codex_refused "$adapter_why"
   filesystem=$(codex_filesystem "$dir" "$prefixes")
   # Plain `codex exec`, not `codex exec review`: review mode forces a JSON-only
