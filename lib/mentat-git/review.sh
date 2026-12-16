@@ -141,7 +141,7 @@ mg_opinion_run() {
 # freshness check and no uncommitted change to name.
 mg_opinion_reviewers() {
   local ref=refs/mentat/opinion-$$ entry got f
-  reviewers=unknown reviewers_list="" reviewers_why="" reviewers_def="" mg_opinion_commit=""
+  reviewers=unknown reviewers_list="" reviewers_security_list="" reviewers_why="" reviewers_def="" mg_opinion_commit=""
   reviewers_def=$(gh_call api "repos/$mg_slug" --jq .default_branch 2>/dev/null) && [ -n "$reviewers_def" ] ||
     { reviewers_why="the default branch of $mg_slug could not be read from github.com"; return 0; }
   f=".claude/settings.json on $reviewers_def"

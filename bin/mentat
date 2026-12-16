@@ -50,8 +50,10 @@
 #     did not build the round and is available, whatever the pull request's number. When it
 #     stops at its usage quota, the next such listed one reviews in its place, after it, in the
 #     same run and comment, and so on, except when the change touches an access, token or
-#     sandbox path (plugins/mentat-reviewers/lib/outside.sh OUTSIDE_GUARDRAIL_PATHS): the
-#     first alone reviews it, and at its quota the fallback review covers it. With --all, every
+#     sandbox path (plugins/mentat-reviewers/lib/outside.sh OUTSIDE_GUARDRAIL_PATHS): then
+#     MENTAT_SECURITY_REVIEWERS, when the settings file sets it, chooses the same way in its
+#     place, else the first alone reviews it; when every one tried stops at its quota, the
+#     fallback review covers it. With --all, every
 #     eligible listed reviewer reviews it at once, in parallel. It prints the rule that chose
 #     and the comment names it. Each runs through
 #     the mentat-reviewers module, read-only, on a checkout made with the head's git hooks

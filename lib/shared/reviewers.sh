@@ -13,15 +13,17 @@
 # not one object, env not an object, a value that is not a string, a name with another
 # character), or a settings file with a fault, makes the state unknown, so no outside reviewer
 # runs. The working tree, local and user settings, the process environment and other branches
-# never count. Sets the caller's reviewers (on, off or unknown), reviewers_list (the names,
-# separated by spaces; empty unless on), reviewers_why (why it is unknown, else empty) and
+# never count. MENTAT_SECURITY_REVIEWERS in the settings file, the reviewers for a
+# security-sensitive change, is narrowed the same way. Sets the caller's reviewers (on, off or
+# unknown), reviewers_list (the names, separated by spaces; empty unless on),
+# reviewers_security_list (the same for MENTAT_SECURITY_REVIEWERS), reviewers_why (why it is unknown, else empty) and
 # reviewers_def (the default branch, or empty when none was found). The default branch is the one the remote
 # names, else the local origin/HEAD. It is fetched into a ref of this run's own deleted once
 # read, so origin/<default> and git's record of the last fetch stay as they are; a failed fetch is unknown, never a
 # stale local origin/<default>. Call it before setting an EXIT trap: it sets and clears its own.
 reviewers_state() { # $1 top level
   local top=$1 ref="refs/mentat/reviewers-$$"
-  reviewers=unknown reviewers_list="" reviewers_why="" reviewers_def=""
+  reviewers=unknown reviewers_list="" reviewers_security_list="" reviewers_why="" reviewers_def=""
   if ! command -v jq >/dev/null 2>&1; then reviewers_why="jq is not installed"; return 0; fi
   if ! git -C "$top" remote get-url origin >/dev/null 2>&1; then reviewers_why="the checkout has no origin remote"; return 0; fi
   reviewers_def=$(default_branch "$top")
@@ -74,16 +76,20 @@ reviewers_settings_jq() {
     end' 2>/dev/null
 }
 # reviewers_settings <reviewers_settings_jq word> <the file, as named in why>: sets reviewers,
-# reviewers_list and reviewers_why from it and the settings file's list (reviewers_file).
+# reviewers_list, reviewers_security_list and reviewers_why from it and the settings file's lists
+# (reviewers_file).
 reviewers_settings() {
   local n
   case "$1" in
-    all) reviewers_file && reviewers=on reviewers_list=$config_reviewers ;;
+    all) reviewers_file && reviewers=on reviewers_list=$config_reviewers reviewers_security_list=${config_security_reviewers:-} ;;
     "only "*)
       reviewers_file || return 0
       reviewers=on
       for n in $config_reviewers; do
         case " ${1#only } " in *" $n "*) reviewers_list="$reviewers_list${reviewers_list:+ }$n" ;; esac
+      done
+      for n in ${config_security_reviewers:-}; do
+        case " ${1#only } " in *" $n "*) reviewers_security_list="$reviewers_security_list${reviewers_security_list:+ }$n" ;; esac
       done ;;
     off) reviewers=off ;;
     not-object) reviewers_why="$2 is not one JSON object" ;;
@@ -107,7 +113,7 @@ reviewers_file() {
 reviewers_here() {
   local top
   if ! top=$(git rev-parse --show-toplevel 2>/dev/null) || [ -z "$top" ]; then
-    reviewers=unknown reviewers_list="" reviewers_why="not inside a git repository" reviewers_def=""
+    reviewers=unknown reviewers_list="" reviewers_security_list="" reviewers_why="not inside a git repository" reviewers_def=""
     return 0
   fi
   reviewers_state "$top"
@@ -118,7 +124,7 @@ reviewers_here() {
 # when github.com has no such file, unknown when a read fails or the file is not a regular file.
 reviewers_github() {
   local def ref got f
-  reviewers=unknown reviewers_list="" reviewers_why="" reviewers_def=""
+  reviewers=unknown reviewers_list="" reviewers_security_list="" reviewers_why="" reviewers_def=""
   def=$(gh_call api "repos/$1" --jq .default_branch 2>/dev/null) && [ -n "$def" ] ||
     { reviewers_why="the default branch of $1 could not be read from github.com"; return 0; }
   reviewers_def=$def f=".claude/settings.json on $def"

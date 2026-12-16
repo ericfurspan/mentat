@@ -760,6 +760,38 @@ guard_case "$HD" 19
 check "guardrail path: a change to lib/shared/ci.sh alone never gets the next reviewer" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by the guardrail path lib/shared/ci.sh: alpha"'
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" alpha "$HG"; rc=$(run 11)
 check "guardrail path: a first reviewer that implemented the head never starts, and the first that did not reviews alone" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && [ "$(first_line)" = "## Outside review of $HG: spec fingerprint none, reviewers beta" ] && row "beta: clean" && said "Outside reviewer chosen by the guardrail path hooks/no-merge, passing over alpha (built this round): beta"'
+# MENTAT_SECURITY_REVIEWERS, when the settings file sets it, chooses for a guardrail path change
+# alone: its first eligible, available reviewer, then the next of it at a quota, as list order
+# does for the rest; a change no guardrail path touches ignores it. security <names,
+# comma-separated>: the list, added to the home's settings file.
+security() {
+  local f="$HOME/.config/mentat/config.json"
+  jq --arg l "$1" '. + {MENTAT_SECURITY_REVIEWERS: ($l | split(",") | map(select(length > 0)))}' "$f" >"$f.new" && mv "$f.new" "$f"
+}
+listing "alpha,beta"; security "beta,delta"
+reset; echo "$HG" >"$STUB/head"; rc=$(run 11)
+check "security list: a guardrail path change gets the security list's first reviewer, not the first of MENTAT_REVIEWERS" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && [ "$(ran delta)" = 0 ] && [ "$(first_line)" = "## Outside review of $HG: spec fingerprint none, reviewers beta" ] && said "Outside reviewer chosen by the guardrail path hooks/no-merge, from MENTAT_SECURITY_REVIEWERS: beta"'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/beta.out_of_usage"; rc=$(run 11)
+check "security list: its first at its usage quota, the next of the security list reviews in its place, in the same comment" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && [ "$(ran delta)" = 1 ] && [ "$(first_line)" = "## Outside review of $HG: spec fingerprint none, reviewers beta, delta" ] && row "beta: quota (beta-tool is out of usage)" && row "delta: clean" && said "beta stopped at its usage quota; the next listed reviewer reviews: delta" && [ "$(quota_blocked 11)" = "{}" ]'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/beta.out_of_usage" "$STUB/delta.out_of_usage"; rc=$(run 11)
+want=$(jq -cn --arg h "$HG" --arg b "$(git -C "$root/origin.git" merge-base "$HG" main)" '{($h): {names: "beta, delta", base: $b}}')
+check "security list: every one of it at its usage quota, no reviewer of MENTAT_REVIEWERS alone runs, and the head is quota-blocked for the fallback review" '[ "$rc" = 0 ] && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && [ "$(ran delta)" = 1 ] && [ "$(quota_blocked 11)" = "$want" ]'
+reset; rc=$(run 7)
+check "security list: a change no guardrail path touches ignores it, the first of MENTAT_REVIEWERS reviewing" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 0 ] && said "Outside reviewer chosen by list order: alpha"'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run --all 11)
+check "security list: --all on a guardrail path change still runs every eligible reviewer of MENTAT_REVIEWERS" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && [ "$(ran delta)" = 0 ] && said "Outside reviewers chosen by --all: alpha, beta"'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" beta "$HG"; rc=$(run 11)
+check "security list: its reviewer that built the round never starts, and the next of it reviews" '[ "$rc" = 0 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 1 ] && [ "$(ran alpha)" = 0 ] && said "Outside reviewer chosen by the guardrail path hooks/no-merge, from MENTAT_SECURITY_REVIEWERS, passing over beta (built this round): delta"'
+listing "alpha,beta"; security "beta,delta"; settings '{"env":{"MENTAT_REVIEWERS":"alpha beta"}}'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/beta.out_of_usage"; rc=$(run 11)
+check "security list: a repository's committed list narrows it as it does MENTAT_REVIEWERS, so delta, which it leaves out, never runs" '[ "$(ran beta)" = 1 ] && [ "$(ran delta)" = 0 ] && [ "$(ran alpha)" = 0 ] && row "beta: quota (beta-tool is out of usage)"'
+listing "alpha,beta"; security ""
+reset; echo "$HG" >"$STUB/head"; rc=$(run 11)
+check "security list: an empty one is as none, the first of MENTAT_REVIEWERS reviewing" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 0 ] && said "Outside reviewer chosen by the guardrail path hooks/no-merge: alpha"'
+jq '. + {MENTAT_SECURITY_REVIEWERS: "beta"}' "$HOME/.config/mentat/config.json" >"$root/sec.json" && mv "$root/sec.json" "$HOME/.config/mentat/config.json"
+reset; echo "$HG" >"$STUB/head"; rc=$(run 11)
+check "security list: one that is not an array of names refuses (exit 1); nothing runs" '[ "$rc" = 1 ] && no_tool_ran && grep -qF "MENTAT_SECURITY_REVIEWERS in ~/.config/mentat/config.json is not an array of names" "$STUB/err"'
+listing "alpha,beta"
 reset; touch "$STUB/expect_alpha" "$STUB/expect_beta"; rc=$(run --all 7)
 check "--all: every eligible reviewer on a change the guardrail paths miss, the rule printed and posted" '[ "$rc" = 2 ] && [ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && heading "alpha, beta" && said "Outside reviewers chosen by --all: alpha, beta" && grep -qxF -- "- Reviewers chosen by: --all" "$STUB/comment"'
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/expect_alpha" "$STUB/expect_beta" "$STUB/alpha.out_of_usage"; rc=$(run --all 11)

@@ -36,24 +36,33 @@ outside_guardrail_hit() {
 }
 
 # outside_choose: chooses who reviews from the caller's names (the list, in its order),
-# run_names (those eligible on the head, none empty) and covered, setting names and
-# run_names to the chosen, chosen_by to the rule, which the run prints and the comment names,
-# and outside_next to who may take a quota's place. With --all, every eligible reviewer,
-# names keeping the list so a builder's row says so. Else one: an eligible reviewer with a
-# finished review of this head and spec, so the run is refused; else the first listed one that
-# is eligible and available (adapter_list's offline check), with outside_next the later such
-# ones in list order, none for a change from $mb to $head touching a guardrail path (renames at
-# both ends); with none available, the first eligible one, which then does not finish, saying
-# why. A rerun on the head chooses the same while the list, the builders and what is available
-# stay the same.
+# run_names (those eligible on the head, none empty), security_list and security_names (the
+# security list, MENTAT_SECURITY_REVIEWERS, and those of it eligible on the head) and covered,
+# setting names and run_names to the chosen, chosen_by to the rule, which the run prints and the
+# comment names, and outside_next to who may take a quota's place. With --all, every eligible
+# reviewer, names keeping the list so a builder's row says so. Else one, from the security list
+# for a change from $mb to $head touching a guardrail path (renames at both ends) when any of it
+# is eligible, else from the list: an eligible reviewer with a finished review of this head and
+# spec, so the run is refused; else the first one that is eligible and available
+# (adapter_list's offline check), with outside_next the later such ones in order, none for a
+# guardrail path change chosen from the list; with none available, the first eligible one,
+# which then does not finish, saying why. A rerun on the head chooses the same while the lists,
+# the builders and what is available stay the same.
 outside_choose() {
-  local listed=() n first="" pick="" passed="" hit="" rule="list order"
+  local listed=() n first="" pick="" passed="" hit="" rule="list order" next=yes
   outside_next=""
   # An older core's review_args never sets all_given; without it, the run is as without --all.
   if [ "${all_given:-no}" = yes ]; then chosen_by="--all"; return 0; fi
   git -C "$top" diff --no-ext-diff --no-textconv --no-renames --name-only -z "$mb" "$head" >"$tmp/paths" ||
     not_reviewed "could not list the files $mb..$head changes"
-  if hit=$(outside_guardrail_hit "$tmp/paths"); then rule="the guardrail path $hit"; else hit=""; fi
+  if hit=$(outside_guardrail_hit "$tmp/paths"); then
+    rule="the guardrail path $hit"
+    if [ -n "$security_names" ]; then
+      names=$security_list run_names=$security_names rule="$rule, from MENTAT_SECURITY_REVIEWERS"
+    else
+      next=no
+    fi
+  fi
   for n in $run_names; do
     case " $covered " in *" $n "*) names=$n run_names=$n chosen_by=$rule; return 0 ;; esac
   done
@@ -65,7 +74,7 @@ outside_choose() {
       [ -n "$pick" ] || passed="$passed, $n (not available)"
     elif [ -z "$pick" ]; then
       pick=$n
-      [ -z "$hit" ] || break
+      [ "$next" = yes ] || break
     else
       outside_next="$outside_next $n"
     fi
@@ -189,7 +198,7 @@ outside_review() {
   # shellcheck disable=SC2034 # status_heads sets all summary variables
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   local top_from="" mixed_from=no r_mode="" r_from="" r_prev="" r_why=""
-  local commits round_lines round_head why run_names="" ineligible="" chosen_by="" covered head_fps left="" skipped="" outside_next="" prev
+  local commits round_lines round_head why run_names="" ineligible="" chosen_by="" covered head_fps left="" skipped="" outside_next="" prev security_list security_names=""
   review_args "" "$@"
   case "$pr" in '' | *[!0-9]*) die "$OUTSIDE_USAGE" 64 ;; esac
   review_timeout
@@ -223,6 +232,11 @@ outside_review() {
   for n in $names; do
     if why=$(review_eligible "$n" no yes); then run_names="$run_names $n"
     else ineligible="$ineligible$why"$'\n'; fi
+  done
+  # The security list's reviewers eligible on this head, for a guardrail path change.
+  security_list=${reviewers_security_list:-}
+  for n in $security_list; do
+    if review_eligible "$n" no yes >/dev/null; then security_names="$security_names $n"; fi
   done
   # Who reviews is chosen once the change is fetched; each chosen reviewer with a finished
   # review of this head and spec is dropped then, and a run with none left is refused. A spec

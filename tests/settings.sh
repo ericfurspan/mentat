@@ -107,8 +107,9 @@ if [ -z "$both" ]; then pass "no internal name is listed as a setting"; else fai
 
 while IFS= read -r n; do
   # Read somewhere: an expansion, printenv by name, jq reading a settings file's env, or the
-  # home's settings file's reader taking it as its key.
-  if grep -qE "\\\$\\{?$n([^A-Z0-9_]|\$)|printenv $n([^A-Z0-9_]|\$)|\\.env\\.$n([^A-Z0-9_]|\$)|mentat_config_value \"[^\"]*\" $n([^A-Z0-9_]|\$)" <<<"$code"; then
+  # home's settings file's reader taking it as its key (mentat_config_value, or review_config
+  # setting its config_ variable from it).
+  if grep -qE "\\\$\\{?$n([^A-Z0-9_]|\$)|printenv $n([^A-Z0-9_]|\$)|\\.env\\.$n([^A-Z0-9_]|\$)|mentat_config_value \"[^\"]*\" $n([^A-Z0-9_]|\$)|^[[:space:]]*$n\\) config_[a-z_]+=" <<<"$code"; then
     pass "$n is read in the code"
   else
     fail "$n is listed in $doc but read nowhere in the code"
