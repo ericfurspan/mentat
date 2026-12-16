@@ -24,6 +24,27 @@ ready_unmoved() {
   return 2
 }
 
+# ready_merge <pull request>: prints why GitHub's merge state of it keeps it from Ready, or
+# nothing: a conflict (CONFLICTING or DIRTY), BEHIND (reported only where the base requires
+# up-to-date branches), or a state still UNKNOWN after 5 reads 2 seconds apart or unread.
+ready_merge() {
+  local m i=1
+  while :; do
+    if ! m=$(gh_call pr view "$1" --json mergeable,mergeStateStatus) || ! m=$(jq -r '"\(.mergeable) \(.mergeStateStatus)"' <<<"$m") || [ -z "$m" ]; then
+      printf 'could not read whether #%s can merge\n' "$1"
+      return
+    fi
+    case "$m" in *UNKNOWN* | *null*) [ "$i" -lt 5 ] || break ;; *) break ;; esac
+    i=$((i + 1))
+    sleep 2
+  done
+  case "$m" in
+    CONFLICTING\ * | *\ DIRTY) printf '#%s has a merge conflict with its base; update the branch first\n' "$1" ;;
+    *\ BEHIND) printf '#%s is behind its base, which requires branches to be up to date; update the branch first\n' "$1" ;;
+    *UNKNOWN* | *null*) printf 'GitHub has not yet computed whether #%s can merge; run mentat ready again\n' "$1" ;;
+  esac
+}
+
 # ready_local_spec <pull request>: when its description carries the Local spec line
 # (lib/review.sh local_spec_marked), sets the caller's fp to the fingerprint of the approved spec
 # of the local item that links it and ready_local to the repository, after checking that a
@@ -51,8 +72,8 @@ ready_local_spec() {
 # pull request carrying the Local spec line, the fingerprint of the approved spec of the local
 # item linking it, read again right before the write, as ready_local_spec says), CI
 # (status_state's ci) passed on it or none ran, the owner review is neither "not requested" nor
-# "unknown" and the Decisions and Risks heading is present. On a pass it adds a Ready check
-# entry to the pull request's Mentat comment:
+# "unknown", the Decisions and Risks heading is present and GitHub can merge it cleanly
+# (ready_merge). On a pass it adds a Ready check entry to the pull request's Mentat comment:
 #   "## Ready check of <commit>: <independent|same-model|fallback>, reviewers <names>, spec fingerprint <fp|none>"
 # independent when a counted reviewer did not build the head's round (an outside reviewer, or
 # Claude when the build records cover the round and none names it), same-model when a record
@@ -65,7 +86,7 @@ ready_local_spec() {
 # 0 recorded, 1 a read or the write failed, 2 not ready (each failed condition printed on
 # standard output as "not ready: <why>", nothing written), 64 usage.
 ready_command() {
-  local pr="" want="" request_file="" given=no fp="" at why="" names="" strength kind sha a b c n r body url held pr_comment_check ready_local=""
+  local pr="" want="" request_file="" given=no fp="" at why="" merge names="" strength kind sha a b c n r body url held pr_comment_check ready_local=""
   # shellcheck disable=SC2034 # set by local_spec_resolve
   local local_spec_text local_spec_fp local_spec_why
   # shellcheck disable=SC2034 # set and read by status_state
@@ -120,6 +141,8 @@ ready_command() {
   esac
   case "$owner" in "not requested" | unknown*) why="${why}owner review: $owner"$'\n' ;; esac
   [ "$calls" = present ] || why="${why}the Decisions and Risks section is $calls"$'\n'
+  merge=$(ready_merge "$pr")
+  [ -z "$merge" ] || why="$why$merge"$'\n'
   # Independent when an outside reviewer is counted, or Claude alone on a round the build records
   # cover with none naming it; fallback when Claude's fallback review alone counts; same-model
   # when a record names Claude (its own-build fallback); with none known, not ready rather than

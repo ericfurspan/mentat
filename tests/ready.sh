@@ -42,6 +42,13 @@ case "$*" in
     h=$(cat "$STUB/head"); [ "$n" -gt 1 ] && [ -f "$STUB/moved_head" ] && h=$(cat "$STUB/moved_head")
     jq -n --arg s "$(cat "$STUB/state" 2>/dev/null || echo OPEN)" --arg h "$h" '{state: $s, headRefOid: $h}' ;;
   "pr view 7 --json headRefOid --jq .headRefOid") cat "$STUB/head" ;;
+  # The merge state: line N of $STUB/merge, "<mergeable> <mergeStateStatus>", at the Nth read
+  # (its last line from then on); a line "fail" fails the read.
+  "pr view 7 --json mergeable,mergeStateStatus")
+    n=$(($(cat "$STUB/merge_reads" 2>/dev/null || echo 0) + 1)); echo "$n" >"$STUB/merge_reads"
+    l=$(sed -n "${n}p" "$STUB/merge"); [ -n "$l" ] || l=$(tail -n 1 "$STUB/merge")
+    [ "$l" != fail ] || exit 1
+    jq -n --arg m "${l% *}" --arg s "${l#* }" '{mergeable: $m, mergeStateStatus: $s}' ;;
   "pr view 7 --json headRefOid,baseRefName") jq -n --arg h "$(cat "$STUB/head")" '{headRefOid: $h, baseRefName: "main"}' ;;
   "api --paginate repos/owner/repo/issues/"*"/comments")
     n=${3#repos/owner/repo/issues/}; n=${n%/comments}
@@ -104,6 +111,10 @@ esac
 echo "git $*" >>"$STUB/unknown"; exit 99
 STUBEOF
 chmod +x "$root/bin/gh" "$root/bin/git"
+# sleep, on the PATH only of the runs that wait on a merge state: records each wait.
+mkdir -p "$root/sleep"
+printf '#!/usr/bin/env bash\necho "$*" >>"$STUB/sleeps"\n' >"$root/sleep/sleep"
+chmod +x "$root/sleep/sleep"
 # The PATH without the stubs, for mentat item and mentat spec in a real repository (section 5),
 # but for the gh stub, which names the repository the pull requests target.
 mkdir -p "$root/gh only"
@@ -136,6 +147,7 @@ reset() {
   rm -f "$STUB"/* "$HOME/.config/mentat/config.json"; rm -rf "${GITDIR:?}"/*
   printf '%s\n' "$H" >"$STUB/head"; echo '[]' >"$STUB/comments-7"; commits "$STUB/commits-7" "$OLD" "$H"
   printf '%s\n' "$MB" >"$STUB/merge_base"
+  echo "MERGEABLE CLEAN" >"$STUB/merge"
   checks completed success
   echo '{"env":{"MENTAT_REVIEWERS":"off"}}' >"$STUB/settings"
   echo '{"author": {"login": "mentat-bot"}, "reviews": [], "reviewRequests": [{"__typename": "User", "login": "owner"}]}' >"$STUB/pr"
@@ -232,6 +244,18 @@ reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; printf '**Stat
 check "the older Calls made without the maintainer heading alone, which mentat status still accepts: not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: the Decisions and Risks section is missing" ] && nothing_written'
 reset; checks completed failure; printf 'No sections.\n' >"$STUB/body"; rc=$(run 7 --head "$H")
 check "several failed conditions: each printed on its own line" '[ "$rc" = 2 ] && [ "$(grep -c "^not ready: " "$STUB/out")" = 3 ] && grep -q "^not ready: CI failed" "$STUB/out" && grep -q "^not ready: the Decisions and Risks section is missing" "$STUB/out" && nothing_written'
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; echo "CONFLICTING DIRTY" >"$STUB/merge"; rc=$(run 7 --head "$H")
+check "a pull request GitHub reports as conflicting: not ready (exit 2), saying so, nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: #7 has a merge conflict with its base; update the branch first" ] && nothing_written'
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; echo "MERGEABLE DIRTY" >"$STUB/merge"; rc=$(run 7 --head "$H")
+check "a merge state of DIRTY: not ready (exit 2) as a conflict, nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: #7 has a merge conflict with its base; update the branch first" ] && nothing_written'
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; echo "MERGEABLE BEHIND" >"$STUB/merge"; rc=$(run 7 --head "$H")
+check "a pull request behind a base that requires up-to-date branches: not ready (exit 2), saying so, nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: #7 is behind its base, which requires branches to be up to date; update the branch first" ] && nothing_written'
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; echo "UNKNOWN UNKNOWN" >"$STUB/merge"; rc=$(PATH="$root/sleep:$PATH" run 7 --head "$H")
+check "a merge state that stays unknown: read 5 times 2 seconds apart, then not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: GitHub has not yet computed whether #7 can merge; run mentat ready again" ] && [ "$(cat "$STUB/merge_reads")" = 5 ] && [ "$(tr "\n" " " <"$STUB/sleeps")" = "2 2 2 2 " ] && nothing_written'
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; printf 'UNKNOWN UNKNOWN\nMERGEABLE BLOCKED\n' >"$STUB/merge"; rc=$(PATH="$root/sleep:$PATH" run 7 --head "$H")
+check "a merge state unknown at first, then computed as BLOCKED: read again, passes (exit 0)" '[ "$rc" = 0 ] && [ "$(cat "$STUB/merge_reads")" = 2 ] && entry "## Ready check of $H: same-model, reviewers claude, spec fingerprint none"'
+reset; built_by "$H" claude "$OLD" "$H"; claude_local "$H" clean; echo fail >"$STUB/merge"; rc=$(run 7 --head "$H")
+check "a failed read of the merge state: not ready (exit 2), saying so, nothing written" '[ "$rc" = 2 ] && [ "$(out)" = "not ready: could not read whether #7 can merge" ] && nothing_written'
 for args in "" "7" "7 --head" "7 --head ${H:0:7}" "x --head $H" "07 --head $H" "7 8 --head $H" "7 --head $H --head $H" "7 --head $(printf '%s' "$H" | tr 2 A)" "7 --head $H --request" "7 --head $H --other x"; do
   reset
   # shellcheck disable=SC2086 # split on purpose

@@ -655,6 +655,7 @@ gh_call pr view "$pr" --json headRefOid,baseRefName => pr view 5 --json headRefO
 gh_call pr view "$pr" --json headRefOid,baseRefName,title,body,closingIssuesReferences => pr view 5 --json headRefOid,baseRefName,title,body,closingIssuesReferences
 gh_call pr view "$1" --json state,headRefOid => pr view 5 --json state,headRefOid
 gh_call pr view "$2" --json mergeable --jq .mergeable => pr view 5 --json mergeable --jq .mergeable
+gh_call pr view "$1" --json mergeable,mergeStateStatus => pr view 5 --json mergeable,mergeStateStatus
 gh_call pr view "$2" --json author,reviews => pr view 5 --json author,reviews
 gh_call pr view "$2" --json reviewRequests => pr view 5 --json reviewRequests
 gh_call pr view "$1" --json body --jq .body => pr view 5 --json body --jq .body
