@@ -816,6 +816,18 @@ for h in "1000000000|Sep 9th, 2001 1:46 AM" "12x4102444800|Dec 1st, 2099 11:30 P
   reset; mkdir -p "${HOLD%/*}" && printf '%s\n%s\n' "${h%%|*}" "${h#*|}" >"$HOLD"; rc=$(run)
   check "a hold that has passed or does not parse (${h%%|*}) is ignored: Codex runs" '[ "$rc" = 0 ] && grep -qx codex "$STUB/calls" && heading clean'
 done
+# Held, Codex is passed over for the next listed reviewer in the same run: wren, an invented
+# command reviewer that answers clean, reviews in its place, and one comment holds both rows.
+wren="$root/wren-tool"
+cat >"$wren" <<EOF
+#!/bin/bash
+echo wren >>"$STUB/calls"
+printf 'model: wren-stub-1\n\nNothing to flag.\n%s\nREVIEW RESULT: CLEAN\n' "\$(tail -n 1 "\$2")"
+EOF
+chmod +x "$wren"
+reset; jq -n --arg w "$wren" '{MENTAT_REVIEWERS: ["codex", "wren"], MENTAT_REVIEWER_WREN_COMMAND: $w}' >"$CFG"
+mkdir -p "${HOLD%/*}" && printf '%s\n%s\n' "$(epoch_of "2099-12-01 23:30:00")" "Dec 1st, 2099 11:30 PM" >"$HOLD"; rc=$(run)
+check "while the hold is ahead, Codex is passed over for the next listed reviewer in the same run: wren reviews, one comment holding both rows" '[ "$rc" = 0 ] && ! grep -qx codex "$STUB/calls" && grep -qx wren "$STUB/calls" && [ "$(head -n 1 "$STUB/comment")" = "## Outside review of $H: spec fingerprint none, reviewers codex, wren" ] && grep -qxF -- "- codex: $SKIP_ROW" "$STUB/comment" && grep -qxF -- "- wren: clean" "$STUB/comment" && grep -qxF "codex stopped at its usage quota; the next listed reviewer reviews: wren" "$STUB/out"'
 reset
 
 # At start, reviewers' run folders older than a day, and kept logs and held comments older
