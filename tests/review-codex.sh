@@ -786,9 +786,9 @@ reset; codex_fails "You’ve hit your usage limit. Try again at 4:08 PM."; rc=$(
 check "a usage limit line without the ERROR: prefix: no local line" 'failed_quietly && [ -z "$(local_line)" ]'
 reset; codex_fails "Authorization: Bearer sk-FAKE-INVENTED-0000" "ERROR: unexpected status 401: token sk-FAKE-INVENTED-0000 was rejected"; rc=$(run)
 check "another failure, whose log holds a secret-like line: no local line, and nothing from the log printed or posted" 'failed_quietly && [ -z "$(local_line)" ] && ! grep -q "FAKE-INVENTED\|unexpected status\|Authorization" "$STUB/out" "$STUB/comment"'
-reset; codex_fails "$U or try again at 4:08 PM."; rc=$(run 7)
-stub_reset; echo "$H2" >"$STUB/head"; codex_fails "$U or try again at 4:08 PM."; rc=$(run 8)
-check "a second failure in a row with a known cause: the tell-now line holds the exit status and the cause, and no log path" '[ "$rc" = 0 ] && posted && grep -qxF -- "- codex: $QUOTA_ROW" "$STUB/comment" && [ "$(raised)" = "mentat: tell the maintainer now: Codex has failed 2 times in a row (owner/repo#7, owner/repo#8): codex exited with status 1; $LIMIT; try again at 4:08 PM" ] && ! grep -qiE "usage limit|try again" "$STUB/comment" && ! grep -qE "mentat-log|credentials" "$STUB/out"'
+reset; codex_fails "$U or try again later."; rc=$(run 7)
+stub_reset; echo "$H2" >"$STUB/head"; codex_fails "$U or try again later."; rc=$(run 8)
+check "a second quota stop in a row is not a failure: no fail line in the record and nothing told now" '[ "$rc" = 0 ] && posted && grep -qxF -- "- codex: $QUOTA_ROW" "$STUB/comment" && grep -qx codex "$STUB/calls" && [ ! -s "$REC" ] && [ -z "$(raised)" ]'
 reset
 
 # At start, reviewers' run folders older than a day, and kept logs and held comments older

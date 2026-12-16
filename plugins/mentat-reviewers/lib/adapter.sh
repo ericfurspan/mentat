@@ -77,7 +77,7 @@ adapter_settings_all() {
 # such as a failure's cause. $3: empty, a failure of the reviewer's own that counts in
 # its failures in a row (lib/shared.sh reviewer_failed), told now from the second in a
 # row; now, counted the same and told now from the first, for a step the reviewer must
-# not take; none, not counted. Only a review counts or is told now; a second opinion
+# not take; none, not counted, such as a usage quota (adapter_quota). Only a review counts or is told now; a second opinion
 # never is.
 adapter_fail() { # $1 public reason, $2 local detail, $3 empty, now or none
   review_raise=""
@@ -93,11 +93,12 @@ adapter_fail() { # $1 public reason, $2 local detail, $3 empty, now or none
   exit 1
 }
 
-# Ends a runner as adapter_fail does, with its arguments, for a reviewer that stopped at its
-# usage quota, which the outside review's row gives as the result quota.
-adapter_quota() {
+# Ends a runner as adapter_fail does, with public reason $1 and local detail $2, for a
+# reviewer that stopped at its usage quota, or was not started until it resets, which the
+# outside review's row gives as the result quota. Not counted: a quota is not a failure.
+adapter_quota() { # $1 public reason, $2 local detail
   : >"$res/$name.quota"
-  adapter_fail "$@"
+  adapter_fail "$1" "${2:-}" none
 }
 
 # Prints reason $1 for a failure the shared code finds in a reviewer's run, followed by the

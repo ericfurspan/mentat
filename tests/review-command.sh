@@ -235,7 +235,7 @@ check "exit 0 with no header line, only the blank line: the reply counts" '[ "$r
 
 # Exit 3 did not finish, counted. Its local line, which only the maintainer reads, is
 # Mentat's own words chosen from the command's fixed words, never its text; the quota line
-# wins over any other, and makes the row's result quota.
+# wins over any other, and makes the row's result quota, which is not counted.
 NO_ANSWER="rook gave no answer"
 QUOTA="mentat: rook: rook's usage quota was reached"
 GUARD_FAILED="mentat: rook: the rook command's guard check failed"
@@ -244,10 +244,10 @@ GUARD_NOT_RUN="mentat: rook: the rook command's guard check could not run"
 told() { grep "^mentat: tell the maintainer now:" "$STUB/out"; }
 said() { grep "^mentat: rook: " "$STUB/out"; }
 no_answer() { # $1 case, $2 the command's output, $3 the local line expected, or empty
-  local rc local_line=$3 r="did not finish" q=0
-  [ "$3" != "$QUOTA" ] || r=quota q=1
+  local rc local_line=$3 r="did not finish" q=0 n=counted
+  [ "$3" != "$QUOTA" ] || r=quota q=1 n=not_counted
   reset; printf '%s\n' "$2" >"$STUB/rook_out"; echo 3 >"$STUB/rook_exit"; rc=$(run)
-  check "exit 3, $1: $r ($NO_ANSWER), counted, not told now as the first in a row, local line: ${3:-none}" '[ "$rc" = 0 ] && row rook "$r ($NO_ANSWER)" && row codex clean && grep -qxF "rook: $r ($NO_ANSWER)" "$STUB/out" && counted && [ -z "$(told)" ] && [ "$(said)" = "$local_line" ] && [ "$(grep -ci "quota" "$STUB/comment")" = "$q" ] && ! grep -qi "guard" "$STUB/comment" && quiet'
+  check "exit 3, $1: $r ($NO_ANSWER), ${n//_/ }, not told now as the first in a row, local line: ${3:-none}" '[ "$rc" = 0 ] && row rook "$r ($NO_ANSWER)" && row codex clean && grep -qxF "rook: $r ($NO_ANSWER)" "$STUB/out" && $n && [ -z "$(told)" ] && [ "$(said)" = "$local_line" ] && [ "$(grep -ci "quota" "$STUB/comment")" = "$q" ] && ! grep -qi "guard" "$STUB/comment" && quiet'
 }
 no_answer "the quota line" "no answer: usage quota reached" "$QUOTA"
 no_answer "the quota line wins over a guard check's" "no answer: guard check failed: $MARK"$'\n'"no answer: usage quota reached" "$QUOTA"
@@ -258,7 +258,7 @@ no_answer "the guard check could not run" "no answer: guard check could not run:
 no_answer "another reason" "no answer: $MARK" ""
 no_answer "no reason" "" ""
 reset; printf 'no answer: usage quota reached\n' >"$STUB/rook_out"; echo 3 >"$STUB/rook_exit"; run >/dev/null; rc=$(again)
-check "the second quota failure in a row is told now, with the local line" '[ "$rc" = 0 ] && [ "$(told)" = "mentat: tell the maintainer now: rook has failed 2 times in a row (owner/repo#7): $NO_ANSWER; ${QUOTA#mentat: rook: }" ] && [ "$(said)" = "$QUOTA" ] && quiet'
+check "a second quota stop in a row is not counted or told now, and keeps the local line" '[ "$rc" = 0 ] && not_counted && [ -z "$(told)" ] && [ "$(said)" = "$QUOTA" ] && quiet'
 
 # Exit 4 did not finish, counted, and the first violation is told now; any other failure is
 # told now only from the second in a row.
