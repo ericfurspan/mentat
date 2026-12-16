@@ -1112,13 +1112,14 @@ check "1: through the entry, a pull request in a repository the publisher token 
 # --- CI, build records, merge waits and the planning reads ---
 # They read with the agent's read-only token, which the stand-in takes for reads alone, and
 # write (a job's rerun, a build record) with the publisher token.
-# gql_pr <state> [merger]: pull request 5 as GraphQL reads it, its head the worktree's commit.
+# gql_pr <state> [merger]: pull request 5 as GraphQL reads it, its head the worktree's commit,
+# merging cleanly.
 gql_pr() {
   jq -n --arg s "$1" --arg h "$head" --arg m "${2:-}" '{data: {repository: {pullRequest: {state: $s, headRefOid: $h, baseRefName: "trunk",
     mergedBy: (if $m == "" then null else {__typename: "User", login: $m, id: "U_invented", name: ""} end),
     author: {__typename: "User", login: "invented-agent", id: "U_agent", name: ""}, reviews: {nodes: []},
     reviewRequests: {nodes: [{requestedReviewer: {__typename: "User", login: "invented-owner"}}]},
-    body: "Status: invented.\n\n## Decisions and Risks\n\nNone.\n"}}}}' >"$ps/gql-pr"
+    body: "Status: invented.\n\n## Decisions and Risks\n\nNone.\n", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN"}}}}' >"$ps/gql-pr"
 }
 # checks <commit> <JSON list>: the check runs of the commit.
 checks() { jq -n --argjson c "$2" '{total_count: ($c | length), check_runs: $c}' >"$ps/checks-$1"; }
@@ -1481,6 +1482,9 @@ check "ready --request: a spec that is not the reviewed one is not ready (exit 2
 gstart :
 nrun "" ready 5 --agent codex --head "$head"
 check "ready: an unreviewed head is not ready (exit 2), saying why, nothing written" '[ "$rc" = 2 ] && [ "$(cat "$tmp/stdout")" = "not ready: no finished review by an eligible reviewer covers ${head:0:7} (head reviewed: no (no review yet))" ] && no_writes && no_token && no_temp'
+gstart "$claude_built"'; jq ".data.repository.pullRequest.mergeStateStatus = \"DIRTY\"" "$ps/gql-pr" >"$ps/gql-pr.new" && mv "$ps/gql-pr.new" "$ps/gql-pr"'
+nrun "" ready 5 --agent codex --head "$head"
+check "ready: a pull request GitHub reports as conflicting is not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(cat "$tmp/stdout")" = "not ready: #5 has a merge conflict with its base; update the branch first" ] && no_writes && no_token && no_temp'
 gstart "$claude_review"
 nrun "" ready 5 --agent codex --head "$parent"
 check "ready: a head that is not pull request 5's is not ready (exit 2), nothing written" '[ "$rc" = 2 ] && [ "$(cat "$tmp/stdout")" = "not ready: the head of #5 is $head, not $parent" ] && no_writes && no_token'

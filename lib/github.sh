@@ -657,7 +657,7 @@ gt_field() {
   gt_frag=$2 gt_shape=".$2"
   case "$1:$2" in
     *:number | *:title | *:body | *:url | *:id | *:state | *:createdAt | *:updatedAt | *:closed | *:closedAt) ;;
-    pr:isDraft | pr:headRefName | pr:headRefOid | pr:baseRefName | pr:baseRefOid | pr:mergeable | pr:mergedAt) ;;
+    pr:isDraft | pr:headRefName | pr:headRefOid | pr:baseRefName | pr:baseRefOid | pr:mergeable | pr:mergeStateStatus | pr:mergedAt) ;;
     *:author | pr:mergedBy) gt_frag="$2 $who" gt_shape="(.$2 | $user)" ;;
     *:labels) gt_frag='labels(first: 100) {nodes {id name description color}}' gt_shape='[.labels.nodes[]]' ;;
     pr:reviews | pr:latestReviews)
