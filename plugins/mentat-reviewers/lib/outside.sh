@@ -35,34 +35,43 @@ outside_guardrail_hit() {
   return 1
 }
 
-# outside_choose: chooses who reviews from the caller's names (the list, in its order),
-# run_names (those eligible on the head, none empty), security_list and security_names (the
-# security list, MENTAT_SECURITY_REVIEWERS, and those of it eligible on the head) and covered,
-# setting names and run_names to the chosen, chosen_by to the rule, which the run prints and the
-# comment names, and outside_next to who may take a quota's place. With --all, every eligible
-# reviewer, names keeping the list so a builder's row says so. Else one, from the security list
-# for a change from $mb to $head touching a guardrail path (renames at both ends) when any of it
-# is eligible, else from the list: an eligible reviewer with a finished review of this head and
-# spec, so the run is refused; else the first one that is eligible and available
-# (adapter_list's offline check), with outside_next the later such ones in order, none for a
-# guardrail path change chosen from the list; with none available, the first eligible one,
-# which then does not finish, saying why. A rerun on the head chooses the same while the lists,
-# the builders and what is available stay the same.
-outside_choose() {
-  local listed=() n first="" pick="" passed="" hit="" rule="list order" next=yes
-  outside_next=""
+# outside_list: for a run without --all, the list who reviews comes from. A change from $mb to
+# $head touching a guardrail path (renames at both ends) takes the security list,
+# MENTAT_SECURITY_REVIEWERS narrowed (security_list), when it is set: names, run_names and
+# ineligible become security_list, security_names (those of it eligible on the head) and
+# security_ineligible. Unset, it keeps MENTAT_REVIEWERS with no next reviewer at a quota.
+# Sets outside_rule, the rule so far, and outside_chain, no when no next reviewer may run.
+outside_list() {
+  local hit
+  outside_rule="list order" outside_chain=yes
   # An older core's review_args never sets all_given; without it, the run is as without --all.
-  if [ "${all_given:-no}" = yes ]; then chosen_by="--all"; return 0; fi
+  [ "${all_given:-no}" != yes ] || return 0
   git -C "$top" diff --no-ext-diff --no-textconv --no-renames --name-only -z "$mb" "$head" >"$tmp/paths" ||
     not_reviewed "could not list the files $mb..$head changes"
-  if hit=$(outside_guardrail_hit "$tmp/paths"); then
-    rule="the guardrail path $hit"
-    if [ -n "$security_names" ]; then
-      names=$security_list run_names=$security_names rule="$rule, from MENTAT_SECURITY_REVIEWERS"
-    else
-      next=no
-    fi
+  hit=$(outside_guardrail_hit "$tmp/paths") || return 0
+  outside_rule="the guardrail path $hit"
+  if [ -n "$security_list" ]; then
+    names=$security_list run_names=$security_names ineligible=$security_ineligible
+    outside_rule="$outside_rule, from MENTAT_SECURITY_REVIEWERS"
+  else
+    outside_chain=no
   fi
+}
+
+# outside_choose: chooses who reviews from the caller's names (the list outside_list chose, in
+# its order), run_names (those eligible on the head, none empty), outside_rule, outside_chain
+# and covered, setting names and run_names to the chosen, chosen_by to the rule, which the run
+# prints and the comment names, and outside_next to who may take a quota's place. With --all,
+# every eligible reviewer, names keeping the list so a builder's row says so. Else one: an
+# eligible reviewer with a finished review of this head and spec, so the run is refused; else
+# the first one that is eligible and available (adapter_list's offline check), with
+# outside_next the later such ones in order unless outside_chain is no; with none available,
+# the first eligible one, which then does not finish, saying why. A rerun on the head chooses
+# the same while the lists, the builders and what is available stay the same.
+outside_choose() {
+  local listed=() n first="" pick="" passed="" rule=$outside_rule next=$outside_chain
+  outside_next=""
+  if [ "${all_given:-no}" = yes ]; then chosen_by="--all"; return 0; fi
   for n in $run_names; do
     case " $covered " in *" $n "*) names=$n run_names=$n chosen_by=$rule; return 0 ;; esac
   done
@@ -198,7 +207,7 @@ outside_review() {
   # shellcheck disable=SC2034 # status_heads sets all summary variables
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   local top_from="" mixed_from=no r_mode="" r_from="" r_prev="" r_why=""
-  local commits round_lines round_head why run_names="" ineligible="" chosen_by="" covered head_fps left="" skipped="" outside_next="" prev security_list security_names=""
+  local commits round_lines round_head why run_names="" ineligible="" chosen_by="" covered head_fps left="" skipped="" outside_next="" prev security_list security_names="" security_ineligible="" outside_rule outside_chain
   review_args "" "$@"
   case "$pr" in '' | *[!0-9]*) die "$OUTSIDE_USAGE" 64 ;; esac
   review_timeout
@@ -236,7 +245,8 @@ outside_review() {
   # The security list's reviewers eligible on this head, for a guardrail path change.
   security_list=${reviewers_security_list:-}
   for n in $security_list; do
-    if review_eligible "$n" no yes >/dev/null; then security_names="$security_names $n"; fi
+    if why=$(review_eligible "$n" no yes); then security_names="$security_names $n"
+    else security_ineligible="$security_ineligible$why"$'\n'; fi
   done
   # Who reviews is chosen once the change is fetched; each chosen reviewer with a finished
   # review of this head and spec is dropped then, and a run with none left is refused. A spec
@@ -246,9 +256,16 @@ outside_review() {
   if [ "$prior_heads" -ge "$REVIEW_HEAD_LIMIT" ]; then refused="#$pr has used its $prior_heads of $REVIEW_HEAD_LIMIT reviewed heads"
   elif [ "$head_fps" -ge 2 ] && [ -z "$covered" ]; then refused="#$pr already has completed outside reviews of $head for $head_fps spec fingerprints"
   fi
-  # Failed CI (exit 4) and a moved head (exit 3) outrank a run with no eligible reviewer
-  # (exit 8), which outranks a refusal (exit 7); each runs and posts nothing.
+  # Failed CI (exit 4) and a moved head (exit 3) outrank a run with no eligible reviewer on
+  # the list the change takes (exit 8), which outranks a refusal (exit 7); each runs and posts
+  # nothing.
   outside_ci_head
+  review_fetch "mentat review --outside"
+  tmp=$(review_tmp) || not_reviewed "could not create a temporary directory"
+  # shellcheck disable=SC2064 # expand now, so the paths are fixed when the trap is set
+  trap "git -C $(printf %q "$top") worktree remove --force $(printf %q "$tmp/tree") >/dev/null 2>&1; rm -rf $(printf %q "$tmp")" EXIT
+  tree="$tmp/tree" base_data="$tmp/data" data="$tmp/data" res="$tmp/res"
+  outside_list
   if [ -z "$run_names" ]; then
     printf '%s' "$ineligible" | awk '!seen[$0]++ { print "mentat: not run: " $0 }' >&2
     die "no listed reviewer may review $head; nothing was posted" 8
@@ -257,12 +274,7 @@ outside_review() {
   title=$(jq -r '.title // ""' <<<"$info")
   body=$(jq -r '.body // ""' <<<"$info")
   read_issues "$pr" "$info"
-  review_fetch "mentat review --outside"
   prior_blocking=$(status_prior_blocking_json "$me" "$head" "$request_fp" <<<"$comments_json") || not_reviewed "could not read prior blocking reviews on #$pr"
-  tmp=$(review_tmp) || not_reviewed "could not create a temporary directory"
-  # shellcheck disable=SC2064 # expand now, so the paths are fixed when the trap is set
-  trap "git -C $(printf %q "$top") worktree remove --force $(printf %q "$tmp/tree") >/dev/null 2>&1; rm -rf $(printf %q "$tmp")" EXIT
-  tree="$tmp/tree" base_data="$tmp/data" data="$tmp/data" res="$tmp/res"
   outside_choose
   names_csv=$(printf '%s' "$names" | tr ' ' ',')
   # A fill (a chosen reviewer already finished on this head and spec) names only the eligible

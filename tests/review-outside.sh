@@ -782,6 +782,11 @@ reset; echo "$HG" >"$STUB/head"; touch "$STUB/expect_alpha" "$STUB/expect_beta";
 check "security list: --all on a guardrail path change still runs every eligible reviewer of MENTAT_REVIEWERS" '[ "$(ran alpha)" = 1 ] && [ "$(ran beta)" = 1 ] && [ "$(ran delta)" = 0 ] && said "Outside reviewers chosen by --all: alpha, beta"'
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" beta "$HG"; rc=$(run 11)
 check "security list: its reviewer that built the round never starts, and the next of it reviews" '[ "$rc" = 0 ] && [ "$(ran beta)" = 0 ] && [ "$(ran delta)" = 1 ] && [ "$(ran alpha)" = 0 ] && said "Outside reviewer chosen by the guardrail path hooks/no-merge, from MENTAT_SECURITY_REVIEWERS, passing over beta (built this round): delta"'
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" "beta, delta" "$HG"; rc=$(run 11)
+check "security list: every one of it built the round: none runs, not even the first of MENTAT_REVIEWERS, nothing posted (exit 8), each named" '[ "$rc" = 8 ] && ! posted && no_tool_ran && grep -qxF "mentat: not run: beta built ${HG:0:7}, in the whole pull request" "$STUB/err" && grep -qxF "mentat: not run: delta built ${HG:0:7}, in the whole pull request" "$STUB/err" && grep -qxF "mentat: no listed reviewer may review $HG; nothing was posted" "$STUB/err"'
+listing "alpha"; security "beta"
+reset; echo "$HG" >"$STUB/head"; touch "$STUB/no_record"; built "$HG" alpha "$HG"; rc=$(run 11)
+check "security list: with every reviewer of MENTAT_REVIEWERS the builder, a guardrail path change still gets the security list's reviewer (no exit 8)" '[ "$rc" = 0 ] && posted && [ "$(ran alpha)" = 0 ] && [ "$(ran beta)" = 1 ] && said "Outside reviewer chosen by the guardrail path hooks/no-merge, from MENTAT_SECURITY_REVIEWERS: beta"'
 listing "alpha,beta"; security "beta,delta"; settings '{"env":{"MENTAT_REVIEWERS":"alpha beta"}}'
 reset; echo "$HG" >"$STUB/head"; touch "$STUB/beta.out_of_usage"; rc=$(run 11)
 check "security list: a repository's committed list narrows it as it does MENTAT_REVIEWERS, so delta, which it leaves out, never runs" '[ "$(ran beta)" = 1 ] && [ "$(ran delta)" = 0 ] && [ "$(ran alpha)" = 0 ] && row "beta: quota (beta-tool is out of usage)"'
