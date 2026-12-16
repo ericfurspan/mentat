@@ -160,7 +160,7 @@ build_records_json() { # $1 this account's login (reads raw comments JSON from s
 }
 
 # A head is quota-blocked when its outside review ran and stopped only at usage quotas,
-# whatever chose its reviewers (rotation, a guardrail path or --all): none of this account's
+# whatever chose its reviewers (list order, a guardrail path or --all): none of this account's
 # outside review comments on it (the reviewers module's lib/outside.sh) gives a finished
 # result, and the newest gives every reviewer it chose the result quota and records the merge
 # base it judged the change from. Prints, from raw comments JSON on stdin, one JSON object: each

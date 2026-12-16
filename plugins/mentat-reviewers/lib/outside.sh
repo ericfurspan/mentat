@@ -1,16 +1,17 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # pr, request_fp, reviewers_list and the run's variables are set by the functions called
 # mentat review --outside <PR>: one listed outside reviewer reviews the pull request's head,
-# or every eligible one at once, in parallel, for a change to a guardrail path or with --all,
-# and one comment records the run. Sourced by this module's bin/mentat-review-outside. Usage
+# the next listed one in its place when it stops at its usage quota, except for a change to a
+# guardrail path, or every eligible one at once, in parallel, with --all, and one comment
+# records the run. Sourced by this module's bin/mentat-review-outside. Usage
 # and exit codes are bin/mentat's.
 
 OUTSIDE_USAGE="usage: mentat review --outside [--all] [--request <file>] [--require-ci] <pull request number>"
 
-# The paths whose change gets every eligible reviewer, the one list of them: one outside
-# reviewer per pull request, both only for security-sensitive changes (access, tokens,
-# sandbox). Access: who can push, merge, skip checks or write to GitHub (the hooks, the git
-# hooks, the workflows, the public-text module's hook and its matcher). Tokens: the secret
+# The paths whose change gets the first eligible, available reviewer alone, never the next one
+# in its place at its usage quota, the one list of them: security-sensitive changes (access,
+# tokens, sandbox), which then wait for the labeled fallback review. Access: who can push,
+# merge, skip checks or write to GitHub (the hooks, the git hooks, the workflows, the public-text module's hook and its matcher). Tokens: the secret
 # scan (the git hooks), the token transport (lib/github.sh) and the reviewers' credential
 # deny lists (the adapters). Sandbox: mentat-git and every file it loads at run time, its
 # own libraries and the reviewers module's (lib/command.sh, which lib/adapter.sh loads for a
@@ -35,34 +36,43 @@ outside_guardrail_hit() {
 }
 
 # outside_choose: chooses who reviews from the caller's names (the list, in its order),
-# run_names (those eligible on the head, none empty) and pr, setting names and run_names to
-# the chosen and chosen_by to the rule, which the run prints and the comment names. With
-# --all, or a change from $mb to $head touching a guardrail path (renames at both ends), every
-# eligible reviewer, names keeping the list so a builder's row says so. Else one: the listed
-# reviewer at pr modulo the list's length, else the next after it, in list order and round,
-# that is eligible and available (adapter_list's offline check); with none available, the
-# first eligible one, which then does not finish, saying why. A rerun on the head chooses the
-# same while the list, the builders and what is available stay the same.
+# run_names (those eligible on the head, none empty) and covered, setting names and
+# run_names to the chosen, chosen_by to the rule, which the run prints and the comment names,
+# and outside_next to who may take a quota's place. With --all, every eligible reviewer,
+# names keeping the list so a builder's row says so. Else one: an eligible reviewer with a
+# finished review of this head and spec, so the run is refused; else the first listed one that
+# is eligible and available (adapter_list's offline check), with outside_next the later such
+# ones in list order, none for a change from $mb to $head touching a guardrail path (renames at
+# both ends); with none available, the first eligible one, which then does not finish, saying
+# why. A rerun on the head chooses the same while the list, the builders and what is available
+# stay the same.
 outside_choose() {
-  local listed=() k i n first="" passed="" hit
+  local listed=() n first="" pick="" passed="" hit="" rule="list order"
+  outside_next=""
   # An older core's review_args never sets all_given; without it, the run is as without --all.
   if [ "${all_given:-no}" = yes ]; then chosen_by="--all"; return 0; fi
   git -C "$top" diff --no-ext-diff --no-textconv --no-renames --name-only -z "$mb" "$head" >"$tmp/paths" ||
     not_reviewed "could not list the files $mb..$head changes"
-  if hit=$(outside_guardrail_hit "$tmp/paths"); then chosen_by="the guardrail path $hit"; return 0; fi
-  read -r -a listed <<<"$names"
-  k=${#listed[@]}
-  for ((i = 0; i < k; i++)); do
-    n=${listed[$(((10#$pr + i) % k))]}
-    case " $run_names " in *" $n "*) ;; *) passed="$passed, $n (built this round)"; continue ;; esac
-    [ -n "$first" ] || first=$n
-    if [ "$(adapter_list "$n")" = "available $n" ]; then
-      names=$n run_names=$n chosen_by="rotation for #$pr${passed:+, passing over ${passed#, }}"
-      return 0
-    fi
-    passed="$passed, $n (not available)"
+  if hit=$(outside_guardrail_hit "$tmp/paths"); then rule="the guardrail path $hit"; else hit=""; fi
+  for n in $run_names; do
+    case " $covered " in *" $n "*) names=$n run_names=$n chosen_by=$rule; return 0 ;; esac
   done
-  names=$first run_names=$first chosen_by="rotation for #$pr, none available"
+  read -r -a listed <<<"$names"
+  for n in ${listed[@]+"${listed[@]}"}; do
+    case " $run_names " in *" $n "*) ;; *) [ -n "$pick" ] || passed="$passed, $n (built this round)"; continue ;; esac
+    [ -n "$first" ] || first=$n
+    if [ "$(adapter_list "$n")" != "available $n" ]; then
+      [ -n "$pick" ] || passed="$passed, $n (not available)"
+    elif [ -z "$pick" ]; then
+      pick=$n
+      [ -z "$hit" ] || break
+    else
+      outside_next="$outside_next $n"
+    fi
+  done
+  outside_next=${outside_next# }
+  if [ -n "$pick" ]; then names=$pick run_names=$pick chosen_by="$rule${passed:+, passing over ${passed#, }}"
+  else names=$first run_names=$first chosen_by="$rule, none available"; fi
 }
 
 # outside_coverage <lines> <head> <fingerprint>: from status_comments_json lines (review_rounds
@@ -179,7 +189,7 @@ outside_review() {
   # shellcheck disable=SC2034 # status_heads sets all summary variables
   local reviewed_heads prior_heads last last_fp local_on_head local_same_fp outside_on_head outside_same_match
   local top_from="" mixed_from=no r_mode="" r_from="" r_prev="" r_why=""
-  local commits round_lines round_head why run_names="" ineligible="" chosen_by="" covered head_fps left="" skipped=""
+  local commits round_lines round_head why run_names="" ineligible="" chosen_by="" covered head_fps left="" skipped="" outside_next="" prev
   review_args "" "$@"
   case "$pr" in '' | *[!0-9]*) die "$OUTSIDE_USAGE" 64 ;; esac
   review_timeout
@@ -271,6 +281,16 @@ outside_review() {
 
   # shellcheck disable=SC2086 # run_names is a list of plain names
   adapters_run outside_runner $run_names
+  # While the one that ran stopped at its usage quota, the next listed one (outside_choose)
+  # takes its place, after it, in this run and comment.
+  n=${run_names# }
+  while [ -n "$outside_next" ] && [ -e "$res/$n.quota" ]; do
+    prev=$n n=${outside_next%% *}
+    outside_next=${outside_next#"$n"} outside_next=${outside_next# }
+    printf '%s stopped at its usage quota; the next listed reviewer reviews: %s\n' "$prev" "$n"
+    names="$names $n" chosen_by="$chosen_by, then $n after $prev's usage quota"
+    adapters_run outside_runner "$n"
+  done
   trap 'review_stop 130' INT
   trap 'review_stop 143' TERM
   trap 'review_stop 129' HUP

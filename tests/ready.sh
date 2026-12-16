@@ -313,6 +313,12 @@ fallback_case opus "the guardrail path lib/ready.sh" "$QUOTA_ROW"
 check "fallback: a security-sensitive head (the guardrail rule chose) at its quota: Ready, labeled fallback (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: fallback, reviewers claude, spec fingerprint none"'
 fallback_case opus "--all" "$QUOTA_ROW"
 check "fallback: a head the outside review ran on with --all at its quota: Ready, labeled fallback (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: fallback, reviewers claude, spec fingerprint none"'
+# The next listed reviewer takes the first's place at its usage quota, in the same comment: with
+# both at their quota the head is quota-blocked, and with the next one finished it is reviewed.
+reset; listed "codex, wren"; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "list order, then wren after codex's usage quota" "$QUOTA_ROW" "wren: quota (wren gave no answer)"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
+check "fallback: the first and the next listed reviewer both at their quota, in one comment: Ready, labeled fallback naming both (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: fallback, reviewers claude, spec fingerprint none" && shown "Ready at 2222222: fallback review (Claude on claude-fable-5-2; codex, wren out of usage)"'
+reset; listed "codex, wren"; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "list order, then wren after codex's usage quota" "$QUOTA_ROW" "wren: clean"; rc=$(run 7 --head "$H")
+check "the next listed reviewer finished in the place of the first at its quota: Ready, an independent review by it, not a fallback (exit 0)" '[ "$rc" = 0 ] && entry "## Ready check of $H: independent, reviewers wren, spec fingerprint none"'
 fallback_case claude-fable-5-2 "rotation for #7" "$QUOTA_ROW"
 check "fallback: a build record naming the review's model is not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
 fallback_case fable "rotation for #7" "$QUOTA_ROW"
