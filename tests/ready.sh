@@ -329,8 +329,8 @@ for why in "did not finish (Codex did not finish within 1 seconds)" "did not fin
   fallback_case opus "rotation for #7" "codex: $why"
   check "fallback: an outside reviewer that $why is not at its quota: not ready, nothing written" '[ "$rc" = 2 ] && nothing_written'
 done
-reset; listed codex; MODEL=opus built_by "$H" "claude, gemini" "$OLD" "$H"; outside_run "$H" "--all" "$QUOTA_ROW" "gemini: clean"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
-check "fallback: an earlier outside review of the head where a chosen reviewer finished (gemini, which built the round) makes it not quota-blocked: not ready" '[ "$rc" = 2 ] && nothing_written'
+reset; listed codex; MODEL=opus built_by "$H" "claude, kestrel" "$OLD" "$H"; outside_run "$H" "--all" "$QUOTA_ROW" "kestrel: clean"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2 fable; rc=$(run 7 --head "$H")
+check "fallback: an earlier outside review of the head where a chosen reviewer finished (kestrel, which built the round) makes it not quota-blocked: not ready" '[ "$rc" = 2 ] && nothing_written'
 reset; listed codex; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-opus-5-5 opus; rc=$(run 7 --head "$H")
 check "fallback: Claude's review on the builder's model (opus in claude-opus-5-5) is not ready" '[ "$rc" = 2 ] && nothing_written'
 reset; MODEL=opus built_by "$H" claude "$OLD" "$H"; outside_run "$H" "rotation for #7" "$QUOTA_ROW"; claude_on "$H" claude-fable-5-2; rc=$(run 7 --head "$H")
