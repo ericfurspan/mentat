@@ -252,8 +252,8 @@ check "the diff and the commit log are files in the folder Claude may also read,
 check "the prompt opening says only the checkout and the diff folder can be read, a read elsewhere is refused and fails the review, and a gap there is no reason for INCOMPLETE, which stays for an unreadable material file in the checkout or the diff" 'opening=$(grep "^Review pull request #7. " "$STUB/prompt") && grep -qF "Your file tools can read only this checkout and the folder holding the diff and the commit log" <<<"$opening" && grep -qF "a read anywhere else is refused and fails the whole review, so attempt none" <<<"$opening" && grep -qF "not as a reason for INCOMPLETE, which stays for a material file in this checkout, or the diff, that cannot be read, and not as a guessed finding" <<<"$opening"'
 reset; rc=$(CLAUDE_CODE_PLUGIN_DIRS="$root/plugins" ANTHROPIC_API_KEY=stub-key run)
 check "an inherited plugin folder does not reach Claude, and the sign-in variable does" '[ "$rc" = 0 ] && grep -qx "CLAUDE_CODE_PLUGIN_DIRS " "$STUB/env" && grep -qx "ANTHROPIC_API_KEY set" "$STUB/env"'
-reset; echo claude-sonnet-4-5 >"$STUB/model_ran"; rc=$(with_settings '{"MENTAT_REVIEW_MODEL": "sonnet"}' run)
-check "MENTAT_REVIEW_MODEL in the settings file sets the review model" '[ "$rc" = 0 ] && [ "$(arg --model)" = sonnet ] && folded | grep -qx -- "- Model: claude-sonnet-4-5"'
+reset; echo stub-model-full-id >"$STUB/model_ran"; rc=$(with_settings '{"MENTAT_REVIEW_MODEL": "stub-model"}' run)
+check "MENTAT_REVIEW_MODEL in the settings file sets the review model" '[ "$rc" = 0 ] && [ "$(arg --model)" = stub-model ] && folded | grep -qx -- "- Model: stub-model-full-id"'
 # The review settings are the file's alone: set only in this environment, none has an effect
 # (a time limit of 0 there would be refused if it were read).
 reset; rc=$(MENTAT_REVIEW_MODEL=sonnet MENTAT_REVIEW_TIMEOUT_SECONDS=0 run)
