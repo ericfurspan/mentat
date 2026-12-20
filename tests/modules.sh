@@ -3,7 +3,7 @@
 # (File-wide: each check is a string evaluated after its case runs.)
 # Checks the marketplace and its module plugins: each manifest parses and matches its
 # marketplace entry, the marketplace lists the core plugin and the four modules,
-# this repository's committed settings turn on
+# this repository's committed settings turn on the core plugin and
 # the modules it uses and list its outside reviewers, and bin/mentat hands the reviewers
 # module's commands to its entries, which name a core of another version, and reads the
 # removed orchestrator state command as a usage error. Prints PASS/FAIL per case; exits 1 on any FAIL.
@@ -38,13 +38,11 @@ for m in $modules; do
 done
 
 check "$settings parses" 'jq -e . "$settings" >/dev/null'
-for m in mentat-reviewers mentat-public-text; do
+for m in mentat mentat-lead mentat-reviewers mentat-public-text; do
   check "$settings turns on $m@$mname" '[ -n "$mname" ] && jq -e --arg k "$m@$mname" ".enabledPlugins[\$k] == true" "$settings" >/dev/null'
 done
 check "$settings lists no outside reviewers, which each user's settings file lists" '! jq -e ".env // {} | has(\"MENTAT_REVIEWERS\")" "$settings" >/dev/null'
-for m in mentat-linear mentat-lead; do
-  check "$settings leaves $m@$mname to each user" '! jq -e --arg k "$m@$mname" ".enabledPlugins | has(\$k)" "$settings" >/dev/null'
-done
+check "$settings leaves mentat-linear@$mname to each user" '! jq -e --arg k "mentat-linear@$mname" ".enabledPlugins | has(\$k)" "$settings" >/dev/null'
 
 # bin/mentat hands review --outside, with its other options in the order --request <file>,
 # --require-ci, the number, and second-opinion, with the arguments after its mode, to the

@@ -1,5 +1,7 @@
 {
   "enabledPlugins": {
+    "mentat@mentat": true,
+    "mentat-lead@mentat": true,
     "mentat-reviewers@mentat": true,
     "mentat-public-text@mentat": true
   }
